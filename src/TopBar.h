@@ -1143,7 +1143,7 @@ public:
                 String lastGroup;
                 for (auto& it : ControlBar::items())
                 {
-                    if (lastGroup != it.group) { auto* l = headers.add (new Label ({}, String (it.group).toUpperCase())); l->setFont (FontOptions (UI::fs (10.0f), Font::bold)); l->setColour (Label::textColourId, P().text3); addAndMakeVisible (l); order.add (l); lastGroup = it.group; }
+                    if (lastGroup != it.group) { auto* l = headers.add (new Label ({}, String (it.group))); l->setFont (FontOptions (UI::fs (10.0f), Font::bold)); l->setColour (Label::textColourId, P().text3); addAndMakeVisible (l); order.add (l); lastGroup = it.group; }
                     auto* t = toggles.add (new ToggleButton (it.name));
                     t->setToggleState (ControlBar::shown (it.id), dontSendNotification);
                     String id (it.id);

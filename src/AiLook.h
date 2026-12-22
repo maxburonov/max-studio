@@ -5,11 +5,12 @@
 namespace AiLook
 {
     // the house's saturated colours (no yellow / amber)
+    // (2026-12-22: the AI windows in the house blue too, no violet - the old names stay)
     namespace C
     {
-        const Colour violet (0xff7c4dff), cyan (0xff00c8ff), magenta (0xffe0249f), blue (0xff1f6bff), green (0xff00c853),
-                     grey (0xff6b6f7a), lane (0xff0e0e14), laneRowW (0xff111119), laneRowB (0xff0d0d13), panel (0xff0e0e14),
-                     line (0xff282838), text (0xffececf2), text2 (0xff9696a5), text3 (0xff646472);
+        const Colour violet (0xff0b63b5), cyan (0xff3d93e6), magenta (0xffe0249f), blue (0xff0b63b5), green (0xff00c853),
+                     grey (0xff6f6f6f), lane (0xff0f0f0f), laneRowW (0xff121212), laneRowB (0xff0e0e0e), panel (0xff0f0f0f),
+                     line (0xff2a2a2a), text (0xffededed), text2 (0xff989898), text3 (0xff666666);
     }
 
     inline void spark (Graphics& g, float x, float y, float r, Colour c)
@@ -65,7 +66,7 @@ namespace AiLook
             const auto c1 = s.getProperties().contains ("c1") ? Colour ((uint32) (int64) s.getProperties()["c1"]) : accB;
             const float r = (float) jmin (w, h) * 0.5f - 6.0f, cx = (float) x + (float) w * 0.5f, cy = (float) y + (float) h * 0.5f;
             Path bg; bg.addCentredArc (cx, cy, r, r, 0.0f, a0, a1, true);
-            g.setColour (Colour (0xff262634)); g.strokePath (bg, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (Colour (0xff282828)); g.strokePath (bg, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
             const float a = a0 + pos * (a1 - a0);
             const int steps = 40;
             for (int i = 0; i < steps; ++i)
@@ -86,7 +87,7 @@ namespace AiLook
             const float h = jmin (20.0f, r.getHeight() - 2.0f), w = h * 1.8f;
             auto sw = Rectangle<float> (r.getX() + 1, r.getCentreY() - h / 2, w, h);
             const auto c = b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : accA;
-            g.setColour (! b.isEnabled() ? Colour (0xff2a2a36) : on ? c : Colour (over ? 0xff3e3e50 : 0xff32323f));
+            g.setColour (! b.isEnabled() ? Colour (0xff2b2b2b) : on ? c : Colour (over ? 0xff404040 : 0xff333333));
             g.fillRoundedRectangle (sw, h / 2);
             const float k = h - 6, kx = on ? sw.getRight() - k - 3 : sw.getX() + 3;
             g.setColour (Colours::white.withAlpha (b.isEnabled() ? 1.0f : 0.4f)); g.fillEllipse (kx, sw.getY() + 3, k, k);
@@ -105,7 +106,7 @@ namespace AiLook
                 if (! b.isEnabled()) { g.setColour (Colour (0x99141418)); g.fillRoundedRectangle (r, rad); }
                 return;
             }
-            auto c = on ? (b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : accA) : Colour (0xff282836);
+            auto c = on ? (b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : accA) : Colour (0xff2a2a2a);
             if (over && ! on) c = c.brighter (0.12f);
             if (down) c = c.darker (0.1f);
             g.setColour (c); g.fillRoundedRectangle (r, rad);
@@ -151,7 +152,7 @@ namespace AiLook
         void paintButton (Graphics& g, bool over, bool) override
         {
             auto r = getLocalBounds().toFloat().reduced (2.0f);
-            g.setColour (Colour (over ? 0xff34344a : 0xff282836)); g.fillRoundedRectangle (r, 9.0f);
+            g.setColour (Colour (over ? 0xff373737 : 0xff2a2a2a)); g.fillRoundedRectangle (r, 9.0f);
             g.setColour (Colours::white); g.fillRect (r.withSizeKeepingCentre (11, 11));
         }
     };

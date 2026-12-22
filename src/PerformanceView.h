@@ -55,7 +55,7 @@ public:
         for (auto* t : te::getAudioTracks (edit))
         {
             Row r;
-            r.name = t->getName(); r.colour = t->getColour().isTransparent() ? Colour (0xff6b6f7a) : t->getColour();
+            r.name = t->getName(); r.colour = t->getColour().isTransparent() ? Colour (0xff6f6f6f) : t->getColour();
             int restable = 0, restingNow = 0;
             for (auto* pl : t->pluginList)
             {
@@ -91,7 +91,7 @@ public:
         g.fillAll (c.bg1.darker (0.15f));
         auto& dm = project.engine.getDeviceManager();
         auto* dev = dm.deviceManager.getCurrentAudioDevice();
-        const auto txt = Colour (0xffe1e4e8), dim = c.text3;
+        const auto txt = Colour (0xffe4e4e4), dim = c.text3;
         const auto acc = UI::vivid (Colour (0xff1f6bff)), green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e));
         const auto cyan = UI::vivid (Colour (0xff1fc8f0));
 
@@ -145,7 +145,7 @@ public:
             g.setColour (UI::vivid (r.colour)); g.fillRoundedRectangle (26.0f, y + 3, 4.0f, 18.0f, 2.0f);
             g.setColour (txt); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (r.name, 38, (int) y + 4, cols[1] - 38, 16, Justification::centredLeft, true);
-            const auto sc = r.state == "Running" ? green : r.state == "Resting" ? cyan : r.state == "Sleeping" ? Colour (0xff78828f) : Colour (0xff5f5f5f);
+            const auto sc = r.state == "Running" ? green : r.state == "Resting" ? cyan : r.state == "Sleeping" ? Colour (0xff808080) : Colour (0xff5f5f5f);
             g.setColour (sc); g.fillEllipse ((float) cols[1] + 10, y + 9, 7, 7);
             g.setColour (r.state == "Off" ? dim : sc); g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (r.state, cols[1] + 24, (int) y + 4, 100, 16, Justification::centredLeft);

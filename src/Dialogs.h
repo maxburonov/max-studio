@@ -512,7 +512,7 @@ public:
     }
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff050609));          // (the logo picture's own edge colour)
+        g.fillAll (Colour (0xff060606));          // (the logo picture's own edge colour)
         if (logo.isValid())
             g.drawImageWithin (logo, 0, 0, getWidth(), 420, RectanglePlacement::centred);
         g.setColour (Colour (0xff9e9e9e));

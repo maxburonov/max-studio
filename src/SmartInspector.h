@@ -928,7 +928,7 @@ private:
                 {
                     auto tr = it.valueR.toFloat().withSizeKeepingCentre ((float) it.valueR.getWidth(), 4.0f);
                     const float t = (float) jlimit (0.0, 1.0, (it.get() - it.min) / jmax (1.0e-9, it.max - it.min));
-                    g.setColour (Colour (0xff303036)); g.fillRoundedRectangle (tr, 2.0f);
+                    g.setColour (Colour (0xff313131)); g.fillRoundedRectangle (tr, 2.0f);
                     g.setColour (c.accent); g.fillRoundedRectangle (tr.withWidth (tr.getWidth() * t), 2.0f);
                     g.setColour (P().text); g.fillEllipse (tr.getX() + tr.getWidth() * t - 6.0f, tr.getCentreY() - 6.0f, 12.0f, 12.0f);
                     g.setColour (c.text2); g.drawText (txt, r.withTrimmedLeft (r.getWidth() - 60), Justification::centredRight, true);

@@ -80,7 +80,7 @@ public:
                 if (draw)
                 {
                     g.setColour (c.accent); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-                    g.drawText (gr.name.toUpperCase(), Rectangle<float> (x0(), y, colW, head - 4.0f), Justification::centredLeft);
+                    g.drawText (gr.name, Rectangle<float> (x0(), y, colW, head - 4.0f), Justification::centredLeft);
                 }
                 y += head;
                 for (auto& r : gr.rows)

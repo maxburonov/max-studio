@@ -255,7 +255,7 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      automation points at bars (17.5 = half way through bar 17); volume in dB, pan -100..100, plug-in values as inspect shows
 
 Looking first: to change a plug-in's settings or preset you need its parameters. Put an "inspect" step in the plan
-(after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("LOOKED AT") with the
+(after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("Looked at") with the
 request again, and you answer with the next plan ("set" / "preset" steps). Do not inspect the same plug-in twice.
 Up to 12 rounds for one request (a plan with only looking steps ends a round); a round with no step ends the request.
 When the settings are a matter of taste (a preset for a vocal, how hard), choose sensible ones and say what you set.
@@ -444,12 +444,12 @@ Rules:
             auto r = getLocalBounds().toFloat();
             const float rad = 20.0f;
             // the glass look: a deep tint with a little colour in two corners, a lit top edge
-            g.setGradientFill (ColourGradient (Colour::fromFloatRGBA (0.21f, 0.22f, 0.30f, 0.97f), 0.0f, 0.0f, Colour::fromFloatRGBA (0.11f, 0.12f, 0.17f, 0.98f), 0.0f, r.getHeight(), false));
+            g.setGradientFill (ColourGradient (Colour::fromFloatRGBA (0.15f, 0.15f, 0.15f, 0.98f), 0.0f, 0.0f, Colour::fromFloatRGBA (0.125f, 0.125f, 0.125f, 0.98f), 0.0f, r.getHeight(), false));
             g.fillRoundedRectangle (r, rad);
             {
-                g.setGradientFill (ColourGradient (p.accent.withAlpha (0.16f), 0.0f, 0.0f, p.accent.withAlpha (0.0f), 320.0f, 220.0f, true));
+                g.setGradientFill (ColourGradient (p.accent.withAlpha (0.0f), 0.0f, 0.0f, p.accent.withAlpha (0.0f), 320.0f, 220.0f, true));
                 g.fillRoundedRectangle (r, rad);
-                g.setGradientFill (ColourGradient (Glass::violet().withAlpha (0.14f), r.getRight(), r.getBottom(), Glass::violet().withAlpha (0.0f), r.getRight() - 340.0f, r.getBottom() - 240.0f, true));
+                g.setGradientFill (ColourGradient (Glass::violet().withAlpha (0.0f), r.getRight(), r.getBottom(), Glass::violet().withAlpha (0.0f), r.getRight() - 340.0f, r.getBottom() - 240.0f, true));
                 g.fillRoundedRectangle (r, rad);
             }
             // the sign in its tile: the ring turns, the glow breathes (slowly when idle)
@@ -457,7 +457,7 @@ Rules:
                 auto t = tileR;
                 const float breathe = busy ? 0.55f + 0.45f * std::sin (phase * 4.0f) : 0.25f + 0.25f * std::pow (std::sin (phase * 0.785f), 8.0f);
                 for (int k = 3; k >= 1; --k) { g.setColour (p.accent.withAlpha (0.06f * (float) (4 - k) * (0.6f + breathe))); g.fillRoundedRectangle (t.expanded ((float) k * 2.0f), 11.0f); }
-                g.setColour (Colour::fromFloatRGBA (0.04f, 0.05f, 0.09f, 0.6f)); g.fillRoundedRectangle (t, 9.0f);
+                g.setColour (Colour::fromFloatRGBA (0.05f, 0.05f, 0.05f, 0.6f)); g.fillRoundedRectangle (t, 9.0f);
                 g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (t.reduced (0.5f), 9.0f, 1.0f);
                 if (busy)
                 {
@@ -542,7 +542,7 @@ Rules:
                     g.setColour (Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (c.reduced (0.5f), 11.0f, 1.0f);
                     auto tr = c.withTrimmedLeft (10);
                     if (i == 0 && ctxColour.getAlpha() > 0) { g.setColour (ctxColour); g.fillRoundedRectangle (tr.getX(), c.getCentreY() - 4.0f, 8, 8, 2.0f); tr.removeFromLeft (14); }
-                    g.setColour (Colour (0xffdcdce6)); g.setFont (FontOptions (11.5f)); g.drawText (ctx[i], tr, Justification::centredLeft);
+                    g.setColour (Colour (0xffdddddd)); g.setFont (FontOptions (11.5f)); g.drawText (ctx[i], tr, Justification::centredLeft);
                     x += w + 6;
                 }
                 g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (0.0f, (float) (headH + ctxH - 1), (float) mw, 1.0f);
@@ -677,7 +677,7 @@ Rules:
         {
             shownChips.clear();
             if (busy) return;
-            if (! sideTracks.empty() && ! tryNext.isEmpty()) { shownLabel = "TRY NEXT"; shownChips = tryNext; }
+            if (! sideTracks.empty() && ! tryNext.isEmpty()) { shownLabel = "Try next"; shownChips = tryNext; }
             else if (msgs.empty()) { shownLabel = chipsLabel; shownChips = chips; }
         }
 
@@ -904,7 +904,7 @@ Rules:
                     }
                     // the sign
                     auto av = Rectangle<float> (0, y, 22, 22);
-                    g.setColour (Colour::fromFloatRGBA (0.04f, 0.05f, 0.09f, 0.6f)); g.fillRoundedRectangle (av, 7.0f);
+                    g.setColour (Colour::fromFloatRGBA (0.05f, 0.05f, 0.05f, 0.6f)); g.fillRoundedRectangle (av, 7.0f);
                     g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (av.reduced (0.5f), 7.0f, 1.0f);
                     MaxAiGlyph::draw (g, av.reduced (3.5f), -1.0f, p.accent, Colour (0xff9cc6ff), false);
                     AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (2.0f);
@@ -968,7 +968,7 @@ Rules:
                             rw = jmin (tr.getWidth() * 0.55f, GlyphArrangement::getStringWidth (Font (FontOptions (11.5f)), right) + 6);
                             g.drawText (right, tr.removeFromRight (rw), Justification::centredRight, true);
                         }
-                        g.setColour (Colour (0xffd4d4de).withMultipliedAlpha (sa)); g.setFont (FontOptions (12.5f));
+                        g.setColour (Colour (0xffd5d5d5).withMultipliedAlpha (sa)); g.setFont (FontOptions (12.5f));
                         g.drawText (s.d.label + (s.d.track.isNotEmpty() && s.d.kind != "name" ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + s.d.track : String()), tr, Justification::centredLeft, true);
                         ry += rowH;
                     }
@@ -1036,7 +1036,7 @@ Rules:
             g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
             r = r.reduced (16, 14);
             auto heading = [&] (const String& t) { g.setColour (p.text3); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (t, r.removeFromTop (16), Justification::centredLeft); r.removeFromTop (8); };
-            heading ("WHAT CHANGED");
+            heading ("What changed");
             for (auto& t : sideTracks)
             {
                 const float h = 52.0f + (t.fader ? 30.0f : 0.0f) + (t.plugins.isEmpty() && t.added.isEmpty() ? 0.0f : 38.0f);
@@ -1236,7 +1236,7 @@ Rules:
             chips.clear();
             if (sel.isNotEmpty())
             {
-                chipsLabel = "FOR " + sel.toUpperCase();
+                chipsLabel = "For " + sel.toUpperCase();
                 chips.add (sel + " 2 dB louder"); chips.add ("Add Max Voice to " + sel); chips.add ("Pan " + sel + " 20 left"); chips.add ("Mute everything but " + sel);
             }
             else
@@ -1343,7 +1343,7 @@ Rules:
             g.setColour ((over ? p.accent : Colours::white).withAlpha (over ? 0.8f : 0.16f)); g.drawRoundedRectangle (c.reduced (0.5f), c.getHeight() * 0.5f, 1.0f);
             g.setGradientFill (ColourGradient (p.accent, c.getX() + 9, c.getCentreY() - 6, Glass::violet(), c.getX() + 21, c.getCentreY() + 6, false));
             g.fillRoundedRectangle (c.getX() + 9, c.getCentreY() - 6, 12, 12, 4.0f);
-            g.setColour (Colour (0xffe6e6ee)); g.setFont (FontOptions (12.0f)); g.drawText (t, c.withTrimmedLeft (27).withTrimmedRight (8), Justification::centredLeft, true);
+            g.setColour (Colour (0xffe7e7e7)); g.setFont (FontOptions (12.0f)); g.drawText (t, c.withTrimmedLeft (27).withTrimmedRight (8), Justification::centredLeft, true);
         }
 
         TextEditor input;

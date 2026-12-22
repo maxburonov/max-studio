@@ -373,7 +373,7 @@ namespace MouseActions
             if (selected) { g.setColour (P().accent.withAlpha (0.22f)); g.fillRoundedRectangle (0, 0, (float) w, (float) h, 5.0f);
                             g.setColour (P().accent); g.fillRect (0, 0, 3, h); }
             g.setColour (P().text3); g.setFont (FontOptions (11.0f, Font::bold));
-            g.drawText (String (p.group).toUpperCase(), 12, 0, 90, h, Justification::centredLeft);
+            g.drawText (String (p.group), 12, 0, 90, h, Justification::centredLeft);
             g.setColour (selected ? P().text : P().text2); g.setFont (FontOptions (14.0f));
             g.drawText (p.name, 100, 0, w - 140, h, Justification::centredLeft);
             if (auto n = changedCount (p.key))

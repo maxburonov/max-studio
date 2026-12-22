@@ -822,7 +822,7 @@ public:
     void drawPopupMenuSectionHeader (Graphics& g, const Rectangle<int>& area, const String& name) override
     {
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-        g.drawText (name.toUpperCase(), area.withTrimmedLeft (14).withTrimmedTop (6), Justification::centredLeft, true);
+        g.drawText (name, area.withTrimmedLeft (14).withTrimmedTop (6), Justification::centredLeft, true);
     }
     void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
                             bool isTicked, bool hasSubMenu, const String& text, const String& shortcutKeyText,

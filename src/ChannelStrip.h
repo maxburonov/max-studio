@@ -238,7 +238,7 @@ struct ConsoleFaderLook : public LookAndFeel_V4
                            Slider::SliderStyle, Slider& s) override
     {
         auto cx = x + w * 0.5f;
-        g.setColour (Colour (0xff0d0d0f));
+        g.setColour (Colour (0xff0d0d0d));
         g.fillRoundedRectangle (cx - 2.0f, (float) y, 4.0f, (float) h, 2.0f);
         
         auto cap = Rectangle<float> (cx - 12.0f, sliderPos - 17.0f, 24.0f, 34.0f);
@@ -644,9 +644,9 @@ public:
             { "EQ", 0xff4fd1c5 }, { "Compressor", 0xffff7329 }, { "Limiter", 0xfff06a4f }, { "Mastering", 0xfff06a4f },
             { "Reverb", 0xffa78bfa }, { "Delay", 0xff7aa7ff }, { "Saturation", 0xffff7a9a }, { "Modulation", 0xff5ee08a },
             { "Pitch", 0xff35e0ff }, { "De-esser", 0xffff7329 }, { "Vocal", 0xffff9ad5 }, { "Stereo", 0xff6fd0ff },
-            { "Metering", 0xff9aa3b2 }, { "Utility", 0xff9aa3b2 }, { "Instrument", 0xff5ee08a } };
+            { "Metering", 0xffa2a2a2 }, { "Utility", 0xffa2a2a2 }, { "Instrument", 0xff5ee08a } };
         if (auto it = col.find (group); it != col.end()) return Colour (it->second);
-        return Colour (0xff9aa3b2);
+        return Colour (0xffa2a2a2);
     }
 
     // a small picture of the Channel EQ's curve (0 dB in the middle, +-18 dB at the edges)

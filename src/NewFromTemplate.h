@@ -179,7 +179,7 @@ private:
         int y = t.getBottom() + 12;
         Font tagF (FontOptions (UI::fs (9.5f), Font::bold)); tagF.setExtraKerningFactor (0.12f);
         g.setColour (c.text3); g.setFont (tagF);
-        g.drawText (it.tag.toUpperCase(), r.getX() + 14, y, r.getWidth() - 28, 14, Justification::centredLeft, true);
+        g.drawText (it.tag, r.getX() + 14, y, r.getWidth() - 28, 14, Justification::centredLeft, true);
         y += 18;
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
         g.drawText (it.title, r.getX() + 14, y, r.getWidth() - 28, 20, Justification::centredLeft, true);

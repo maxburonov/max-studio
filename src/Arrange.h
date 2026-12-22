@@ -785,7 +785,7 @@ namespace HeaderConfig
                 g.setColour (c.getPerceivedBrightness() > 0.7f ? Colour (0xff1a1a1a) : Colours::white);
                 g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (letter, b, Justification::centred);
             };
-            const auto grey = Colour (0xff3a3a3e);
+            const auto grey = Colour (0xff3a3a3a);
             if (key == "th.onoff")      { g.setColour (P().accent); g.fillRoundedRectangle (b, 5.0f);
                                           Path p; p.addCentredArc (b.getCentreX(), b.getCentreY() + 0.8f, 5.2f, 5.2f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
                                           p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
@@ -1109,7 +1109,7 @@ public:
         }
         else if (auto inst = HeaderConfig::on ("th.instrument") ? TrackHelpers::findInstrument (track.get()) : nullptr)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (inst->getName(), getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight, true);
         }
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && at->isFrozen (te::Track::anyFreeze))
@@ -4992,10 +4992,12 @@ private:
                 return x + 8;
             };
             int x = group (8, { { "edit", "Edit", "", true, false, {} }, { "functions", "Functions", "", true, false, {} }, { "view", "View", "", true, false, {} } });
+            x = group (x, { { "globals", "", "Global tracks: tempo, chords, markers... on / off (Shift+G)", false, false, {} }, { "tall", "", "Tall tracks / normal tracks", false, false, {} } });
             x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
             x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it", false, false, {} } });
             const int end = right > 0 ? right : getWidth();
             if (end - x > 96) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } });
+            if (end - x > 420) x = group (x, { { "more", String (CharPointer_UTF8 ("\xe2\x8b\xaf")), "How clips and tracks behave", true, false, {} } });
             // from the right: the zoom sliders' place, the two fits, snap with the grid
             if (end - x > 80) { const int w = 64; const int gx = end - w - 8; group (gx, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
                 if (gx - x > 200) { const int gw = 32 + GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), "1/16 bars") + 34; snapLabel = gx - gw - 8 - 46;
@@ -5003,7 +5005,8 @@ private:
         }
         static Path icon (const String& id)
         {
-            const char* d = id == "automation" ? "M2 13h3l6-8h5M5 13m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0"
+            const char* d = id == "globals" ? "M3 4h12M3 7.500h12M3 11h5M3 14h5M11 11h4M11 14h4" : id == "tall" ? "M3 3.500h12v4.500h-12zM3 10h12v4.500h-12z"
+                          : id == "automation" ? "M2 13h3l6-8h5M5 13m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0"
                           : id == "stretch"    ? "M3 4v10l5-5zM15 4v10l-5-5z"
                           : id == "follow"     ? "M9 3v12M3 9h3M4.5 7L6.500 9l-2 2M15 9h-3M13.500 7l-2 2 2 2"
                           : id == "scroll"     ? "M9 3v12M6 9H2M4 7L2 9l2 2M16 9h-4"

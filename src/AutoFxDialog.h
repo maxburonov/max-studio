@@ -3,7 +3,7 @@
 // vocal clip - delays, ping-pong, pitch echoes, a word repeated through a filter, stutters, reverb throws, auto-pan at
 // the phrase ends, and (the user, 16:51) FX under the voice while it sings: a word echo, an octave or whisper double, a
 // delay/reverb bed, a gate on the long note, a harmony. All on the project's tempo. The DSP is maxdsp/AutoFx (our
-// own, no plug-in); the result is ordinary clips on FX tracks in one "AUTO FX" bus folder (Undo takes it all back).
+// own, no plug-in); the result is ordinary clips on FX tracks in one "Auto FX" bus folder (Undo takes it all back).
 #include "Common.h"
 #include "AiLook.h"
 #include <map>
@@ -56,11 +56,11 @@ namespace AutoFxUI
     // the window's colours (design/autofx_marks_mock.png, 2026-12-22): graphite surfaces, the house blue accent
     namespace K
     {
-        const Colour bg (0xff121212), header (0xff1c1c1d), panel (0xff1b1b1c), card (0xff242426), cardOff (0xff1e1e20), line (0xff2a2a2c),
-                     line2 (0xff3a3a3d), chipOff (0xff2c2c30), accent (0xff2f7de1), accent2 (0xff5aa2f0), selCard (0xff1f2b3c),
-                     warn (0xffff6b57), lane (0xff1c1c1e), grid (0xff222224), gridBar (0xff2c2c2f);
+        const Colour bg (0xff121212), header (0xff1c1c1c), panel (0xff1b1b1b), card (0xff242424), cardOff (0xff1e1e1e), line (0xff2a2a2a),
+                     line2 (0xff3a3a3a), chipOff (0xff2c2c2c), accent (0xff0b63b5), accent2 (0xff3d93e6), selCard (0xff1f2b3c),
+                     warn (0xffff6b57), lane (0xff1c1c1c), grid (0xff222222), gridBar (0xff2c2c2c);
     }
-    inline const char* placeName (af::Place p) { return p == af::Place::before ? "BEFORE" : p == af::Place::over ? "OVER" : "AFTER"; }
+    inline const char* placeName (af::Place p) { return p == af::Place::before ? "Before" : p == af::Place::over ? "Over" : "After"; }
 
     // the recipes (a stack of FX for one place, user 2026-12-22) as JSON, remembered
     inline var recipesToVar (const std::vector<af::Recipe>& rs)
@@ -514,7 +514,7 @@ namespace AutoFxUI
                                   << dot << (source ? source->tempoText : String());
                 const int w = GlyphArrangement::getStringWidthInt (FontOptions (12.5f), info) + 50;
                 auto chip = Rectangle<float> (160, (float) headerH / 2 - 14, (float) std::min (w, modeBtn[0].getX() - 180), 28);
-                g.setColour (Colour (0xff1a1a1b)); g.fillRoundedRectangle (chip, 14.0f);
+                g.setColour (Colour (0xff1a1a1a)); g.fillRoundedRectangle (chip, 14.0f);
                 g.setColour (K::line2); g.drawRoundedRectangle (chip, 14.0f, 1.0f);
                 spark (g, chip.getX() + 16, chip.getCentreY(), 6.5f, K::accent2);
                 g.setColour (C::text); g.setFont (FontOptions (12.5f));
@@ -533,7 +533,7 @@ namespace AutoFxUI
             g.setColour (K::line); g.fillRect (leftArea.getX() + 14, knobArea.getY() - 6, leftArea.getWidth() - 28, 1);
             g.setColour (C::text2); g.setFont (FontOptions (10.0f, Font::bold));
             struct Grp { const char* t; Slider* first; int n; };
-            const Grp grps[4] = { { "PHRASE ENDS", &density, 3 }, { "UNDER THE VOICE", &underDensity, 3 }, { "SWELL / FILL", &startDensity, 2 }, { "DUCKING", &washDensity, 2 } };
+            const Grp grps[4] = { { "Phrase ends", &density, 3 }, { "Under the voice", &underDensity, 3 }, { "SWELL / FILL", &startDensity, 2 }, { "Ducking", &washDensity, 2 } };
             for (auto& gr : grps) g.drawText (gr.t, gr.first->getX() - 4, knobArea.getY() + 2, 200, 13, Justification::left);
             const char* kn[10] = { "Density", "Level", "Variety", "Density", "Level", "Variety", "Swells", "Fills", "Wash", "Pump" };
             Slider* ks[10] = { &density, &level, &variety, &underDensity, &underLevel, &underVariety, &startDensity, &fillDensity, &washDensity, &pumpDensity };
@@ -675,7 +675,7 @@ namespace AutoFxUI
             void paintButton (Graphics& g, bool over, bool) override
             {
                 auto r = getLocalBounds().toFloat().reduced (2.0f);
-                g.setColour (Colour (over ? 0xff3a3a3d : 0xff303033)); g.fillRoundedRectangle (r, 9.0f);
+                g.setColour (Colour (over ? 0xff3a3a3a : 0xff303030)); g.fillRoundedRectangle (r, 9.0f);
                 const float cx = r.getCentreX(), cy = r.getCentreY();
                 g.setColour (Colours::white); g.fillRect (cx - 7, cy - 7, 2.5f, 14.0f);
                 Path p; p.addTriangle (cx + 7, cy - 7, cx + 7, cy + 7, cx - 4, cy); g.fillPath (p);
@@ -854,7 +854,7 @@ namespace AutoFxUI
             auto L = leftArea.reduced (12, 0).toFloat();
             float y = (float) leftArea.getY() + 10;
             g.setColour (C::text2); g.setFont (FontOptions (10.5f, Font::bold));
-            g.drawText ("R E C I P E S", (int) L.getX() + 4, (int) y, 120, 28, Justification::centredLeft);
+            g.drawText ("Recipes", (int) L.getX() + 4, (int) y, 120, 28, Justification::centredLeft);
             g.setColour (C::text3); g.setFont (FontOptions (11.0f));
             g.drawText ("several effects at one place", (int) L.getX() + 108, (int) y, 200, 28, Justification::centredLeft);
             y += 38;
@@ -884,8 +884,8 @@ namespace AutoFxUI
                 g.drawText (tags, (int) c.getX() + 12, (int) c.getY() + (int) cardH - 24, (int) c.getWidth() - 180, 16, Justification::centredLeft, true);
                 // the small picture: the mark (a white line) and where each effect sits around it
                 auto mini = Rectangle<float> (c.getRight() - 160, c.getY() + 7, 148, cardH - 14);
-                g.setColour (Colour (0xff141415)); g.fillRoundedRectangle (mini, 6.0f);
-                g.setColour (Colour (0xff2c2c2f)); g.drawRoundedRectangle (mini, 6.0f, 1.0f);
+                g.setColour (Colour (0xff141414)); g.fillRoundedRectangle (mini, 6.0f);
+                g.setColour (Colour (0xff2c2c2c)); g.drawRoundedRectangle (mini, 6.0f, 1.0f);
                 const float mx = mini.getX() + 74;
                 const int n = (int) r.items.size();
                 for (int j = 0; j < n; ++j)
@@ -907,7 +907,7 @@ namespace AutoFxUI
             {
                 const auto& r = recipes[(size_t) curRecipe];
                 g.setColour (C::text2); g.setFont (FontOptions (10.5f, Font::bold));
-                g.drawText ("E D I T", (int) L.getX() + 4, (int) y, 60, 26, Justification::centredLeft);
+                g.drawText ("Edit", (int) L.getX() + 4, (int) y, 60, 26, Justification::centredLeft);
                 g.setColour (C::text); g.setFont (FontOptions (14.0f, Font::bold));
                 g.drawText (String (r.name), (int) L.getX() + 58, (int) y, (int) L.getWidth() - 200, 26, Justification::centredLeft, true);
                 g.setColour (C::text3); g.setFont (FontOptions (10.5f));
@@ -934,7 +934,7 @@ namespace AutoFxUI
                     }
                     auto pill = [&] (Rectangle<float> pr, const String& t, int what)
                     {
-                        g.setColour (Colour (0xff1a1a1b)); g.fillRoundedRectangle (pr, 6.0f);
+                        g.setColour (Colour (0xff1a1a1a)); g.fillRoundedRectangle (pr, 6.0f);
                         g.setColour (K::line2); g.drawRoundedRectangle (pr, 6.0f, 1.0f);
                         g.setColour (C::text); g.setFont (FontOptions (11.5f));
                         g.drawText (t, pr.reduced (8, 0).toNearestInt(), Justification::centredLeft, true);
@@ -957,7 +957,7 @@ namespace AutoFxUI
                 Path dash; dash.addRoundedRectangle (addItemRect.reduced (0.5f), 9.0f);
                 Path out; const float d[2] = { 5.0f, 4.0f };
                 PathStrokeType (1.4f).createDashedStroke (out, dash, d, 2);
-                g.setColour (Colour (0xff4a4a4f)); g.fillPath (out);
+                g.setColour (Colour (0xff4b4b4b)); g.fillPath (out);
                 g.setColour (C::text2); g.setFont (FontOptions (12.5f, Font::bold));
                 g.drawText ("+ Add an effect", addItemRect.toNearestInt(), Justification::centred);
                 y += 46;
@@ -1141,7 +1141,7 @@ namespace AutoFxUI
             if (r.type == Row::style)
             {
                 g.setColour (C::text2); g.setFont (FontOptions (10.5f, Font::bold));
-                g.drawText ("S T Y L E", r.area.getX() + 16, r.area.getY() + 4, 80, 14, Justification::centredLeft);
+                g.drawText ("Style", r.area.getX() + 16, r.area.getY() + 4, 80, 14, Justification::centredLeft);
                 {
                     Rectangle<float> tag ((float) r.area.getX() + 84, (float) r.area.getY() + 3, 22, 15);
                     g.setColour (K::accent); g.fillRoundedRectangle (tag, 5.0f);
@@ -1245,7 +1245,7 @@ namespace AutoFxUI
         {
             g.setColour (closed ? Colours::white : Colour (0xe0141420)); g.fillRoundedRectangle (x - 9, y - 9, 18, 18, 5.0f);
             g.setColour (Colours::white); g.drawRoundedRectangle (x - 9, y - 9, 18, 18, 5.0f, 1.2f);
-            const auto c = closed ? Colour (0xff1e1e2c) : Colours::white;
+            const auto c = closed ? Colour (0xff202020) : Colours::white;
             g.setColour (c); g.fillRoundedRectangle (x - 4.5f, y - 1, 9, 7, 1.5f);
             Path p; p.addCentredArc (x, y - 1, 3.5f, 4.0f, 0.0f, closed ? -MathConstants<float>::halfPi : -MathConstants<float>::halfPi * 0.7f, MathConstants<float>::halfPi, true);
             g.strokePath (p, PathStrokeType (1.6f));
@@ -1308,15 +1308,15 @@ namespace AutoFxUI
             }
             // the vocal lane
             auto vr = Rectangle<int> (inner.getX(), inner.getY(), inner.getWidth(), vocH);
-            g.setColour (Colour (0xffdcdce8)); g.fillRoundedRectangle ((float) vr.getX() + 2, (float) vr.getY() + 8, 4.0f, (float) vocH - 16, 2.0f);
+            g.setColour (Colour (0xffdddddd)); g.fillRoundedRectangle ((float) vr.getX() + 2, (float) vr.getY() + 8, 4.0f, (float) vocH - 16, 2.0f);
             g.setColour (C::text); g.setFont (FontOptions (14.0f, Font::bold));
-            g.drawText ("VOX", vr.getX() + 14, vr.getY(), labelW - 16, vocH, Justification::centredLeft);
+            g.drawText ("Vox", vr.getX() + 14, vr.getY(), labelW - 16, vocH, Justification::centredLeft);
             {
                 Graphics::ScopedSaveState s2 (g);
                 g.reduceClipRegion (Rectangle<int> ((int) x0, vr.getY(), (int) w + 1, vocH));
-                for (auto& p : source->phrases) { g.setColour (Colour (0xff2b2f36)); g.fillRoundedRectangle (xOf (p.start), (float) vr.getY() + 6, jmax (2.0f, xOf (p.end) - xOf (p.start)), (float) vocH - 12, 8.0f); }
+                for (auto& p : source->phrases) { g.setColour (Colour (0xff2f2f2f)); g.fillRoundedRectangle (xOf (p.start), (float) vr.getY() + 6, jmax (2.0f, xOf (p.end) - xOf (p.start)), (float) vocH - 12, 8.0f); }
                 float vmax = 0; for (auto v : vocPeaks) vmax = std::max (vmax, v);
-                wave (g, vocPeaks, 0.0, Rectangle<float> (x0, (float) vr.getY() + 8, w, (float) vocH - 16), Colour (0xffe6e6f5), Colour (0xffc8cdff), vmax * 0.95f, x0, x0 + w);
+                wave (g, vocPeaks, 0.0, Rectangle<float> (x0, (float) vr.getY() + 8, w, (float) vocH - 16), Colour (0xffe8e8e8), Colour (0xffc8cdff), vmax * 0.95f, x0, x0 + w);
             }
             g.setColour (K::line); g.fillRect (inner.getX(), vr.getBottom() + 2, inner.getWidth(), 1);
             placeHits.clear();

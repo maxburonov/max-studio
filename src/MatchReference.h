@@ -999,7 +999,7 @@ namespace MatchRef
         {
             auto r = transportR;
             const int cy = r.getCentreY();
-            g.setColour (Colour (0xff15151f)); g.fillRoundedRectangle (r.toFloat(), 12.0f);
+            g.setColour (Colour (0xff161616)); g.fillRoundedRectangle (r.toFloat(), 12.0f);
             g.setColour (C::line); g.drawRoundedRectangle (r.toFloat(), 12.0f, 1.0f);
             const double t = playerOn ? transport.getCurrentPosition() : playPos;
             g.setColour (C::text); g.setFont (FontOptions (15.0f, Font::bold));
@@ -1008,7 +1008,7 @@ namespace MatchRef
             g.setColour (C::text2); g.setFont (FontOptions (11.5f));
             g.drawText ("/ " + timeText (vocal->length, true), tx + 74, cy - 9, 80, 18, Justification::left);
             auto chip = Rectangle<float> ((float) srcBtn[1].getRight() + 14, (float) cy - 13, 210, 26);
-            g.setGradientFill (ColourGradient (Colour (0xff46289f), chip.getX(), 0, Colour (0xff006ea8), chip.getRight(), 0, false));
+            g.setGradientFill (ColourGradient (Colour (0xff0b63b5), chip.getX(), 0, Colour (0xff0b63b5), chip.getRight(), 0, false));
             g.fillRoundedRectangle (chip, 13.0f);
             spark (g, chip.getX() + 15, chip.getCentreY(), 6.5f, Colours::white);
             g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold));
@@ -1028,7 +1028,7 @@ namespace MatchRef
             const double t = nowSec();
             const double prog = overallProgress();
             Path clipP; clipP.addRoundedRectangle (r, 12.0f);
-            g.setColour (Colour (0xff0b0b12)); g.fillRoundedRectangle (r, 12.0f);
+            g.setColour (Colour (0xff0c0c0c)); g.fillRoundedRectangle (r, 12.0f);
             g.saveState();
             g.reduceClipRegion (clipP, {});
             // the aurora
@@ -1079,7 +1079,7 @@ namespace MatchRef
             };
             if (hasResult())
             {
-                strokeClipped (curveRef, revealUser, PathStrokeType (1.8f), Colour (0xff6a6a7c), true);
+                strokeClipped (curveRef, revealUser, PathStrokeType (1.8f), Colour (0xff6c6c6c), true);
                 strokeClipped (curveUser, revealUser, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded), Colours::white.withAlpha (wk ? 0.55f : 0.45f), false);
                 if (! curveMatch.isEmpty())
                 {
@@ -1119,7 +1119,7 @@ namespace MatchRef
                 {
                     const float cx = r.getRight() - 64, cy = r.getY() + 62, rr = 34.0f;
                     Path bg; bg.addCentredArc (cx, cy, rr, rr, 0.0f, 0.0f, MathConstants<float>::twoPi, true);
-                    g.setColour (Colour (0xff262634)); g.strokePath (bg, PathStrokeType (5.0f));
+                    g.setColour (Colour (0xff282828)); g.strokePath (bg, PathStrokeType (5.0f));
                     Path arc; arc.addCentredArc (cx, cy, rr, rr, 0.0f, 0.0f, (float) prog * MathConstants<float>::twoPi, true);
                     g.setGradientFill (ColourGradient (C::violet, cx - rr, cy, C::cyan, cx + rr, cy, false));
                     g.strokePath (arc, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
@@ -1143,7 +1143,7 @@ namespace MatchRef
             {
                 // the result: the places to look at, as ticks along the bottom
                 const float y1 = r.getBottom() - 8.0f, y0 = y1 - 18.0f;
-                g.setColour (Colour (0xff15151f)); g.fillRect (r.getX(), y0 - 4, r.getWidth(), r.getBottom() - y0 + 4);
+                g.setColour (Colour (0xff161616)); g.fillRect (r.getX(), y0 - 4, r.getWidth(), r.getBottom() - y0 + 4);
                 if (haveCheck)
                 {
                     for (auto& m : check.marks)
@@ -1239,7 +1239,7 @@ namespace MatchRef
                 if (act)
                 {
                     auto bar = Rectangle<float> ((float) tx.getX(), (float) row.getY() + 46, (float) tx.getWidth() - 4, 4.0f);
-                    g.setColour (Colour (0xff1a1a26)); g.fillRoundedRectangle (bar, 2.0f);
+                    g.setColour (Colour (0xff1b1b1b)); g.fillRoundedRectangle (bar, 2.0f);
                     g.setGradientFill (ColourGradient (C::violet, bar.getX(), 0, C::cyan, bar.getRight(), 0, false));
                     if (f >= 0) g.fillRoundedRectangle (bar.withWidth (std::max (4.0f, bar.getWidth() * (float) f)), 2.0f);
                     else
@@ -1268,7 +1268,7 @@ namespace MatchRef
                 auto b = s.getBounds();
                 g.setColour (C::text.withAlpha (locked ? 0.5f : 1.0f)); g.setFont (FontOptions (13.0f, Font::bold));
                 g.drawText (value, b.withSizeKeepingCentre (b.getWidth(), 18), Justification::centred);
-                g.setColour (Colour (0xffd2d2dc).withAlpha (locked ? 0.5f : 1.0f)); g.setFont (FontOptions (12.0f));
+                g.setColour (Colour (0xffd3d3d3).withAlpha (locked ? 0.5f : 1.0f)); g.setFont (FontOptions (12.0f));
                 g.drawText (name, b.getX() - 20, b.getBottom() + 2, b.getWidth() + 40, 15, Justification::centred);
                 g.setColour (C::text3); g.setFont (FontOptions (10.5f));
                 g.drawText (sub, b.getX() - 24, b.getBottom() + 17, b.getWidth() + 48, 13, Justification::centred);
@@ -1277,7 +1277,7 @@ namespace MatchRef
             knobText (steady, String (roundToInt (steady.getValue() * 100)) + " %", "Steady", "drift out");
             knobText (nola, String (roundToInt (nola.getValue() * 100)) + " %", "Nola", hasResult() ? String ((int) an.ornamentSpans.size()) + " places" : String ("ornaments"));
             knobText (feel, String (roundToInt (feel.getValue() * 100)) + " %", "Feel", "vibrato " + String (roundToInt (43.0 * feel.getValue())) + " %");
-            g.setColour (Colour (0xffd2d2dc)); g.setFont (FontOptions (12.0f));
+            g.setColour (Colour (0xffd3d3d3)); g.setFont (FontOptions (12.0f));
             g.drawText ("Timing", timingBtn[0].getX(), timingBtn[0].getY() - 19, 120, 16, Justification::left);
             g.drawText ("Your own way", wayBtn[0].getX(), wayBtn[0].getY() - 19, 120, 16, Justification::left);
             if (! NeuralModels::haveContentVec())
@@ -1329,7 +1329,7 @@ namespace MatchRef
             for (int i = 0; i < 6; ++i)
             {
                 auto tr = Rectangle<float> ((float) resultR.getX() + 16 + (float) (i % 3) * (float) (tw + gap), (float) resultR.getY() + 36 + (float) (i / 3) * (float) (th + gap), (float) tw, (float) th);
-                g.setColour (Colour (0xff14141c)); g.fillRoundedRectangle (tr, 9.0f);
+                g.setColour (Colour (0xff151515)); g.fillRoundedRectangle (tr, 9.0f);
                 g.setColour (tiles[i].c); g.fillRoundedRectangle (tr.withWidth (3.0f).reduced (0, 8), 1.5f);
                 g.setColour (tiles[i].c.brighter (0.3f)); g.setFont (FontOptions (22.0f, Font::bold));
                 g.drawText (tiles[i].big, tr.withTrimmedLeft (14).withHeight (30).withTrimmedRight (4).toNearestInt(), Justification::centredLeft);

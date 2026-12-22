@@ -127,7 +127,7 @@ public:
 
         // section labels
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-        g.drawText ("LIBRARY", placesLabel, Justification::centredLeft);
+        g.drawText ("Library", placesLabel, Justification::centredLeft);
         // breadcrumb
         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         auto crumb = similarTo != File() ? String (CharPointer_UTF8 ("Similar to \xe2\x80\x9c")) + similarTo.getFileNameWithoutExtension() + String (CharPointer_UTF8 ("\xe2\x80\x9d")) + (similarBusy ? String (CharPointer_UTF8 ("  \xc2\xb7 listening\xe2\x80\xa6")) : String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (items.size()))
@@ -443,9 +443,9 @@ private:
             if (rowIn < nc)
             {
                 const bool on = owner->category == categories()[rowIn] && owner->similarTo == File();
-                if (on) { g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
+                if (on) { g.setColour (c.headerSel); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
                 const Colour dots[] = { c.text3, Colour (0xff3b8eea), Colour (0xff3b8eea), Colour (0xff3fbf6a), Colour (0xffff4fa0), Colour (0xff9b7bff), Colour (0xff3fbf6a), Colour (0xffff375f) };
-                g.setColour (dots[rowIn]); g.fillEllipse (10.0f, h * 0.5f - 3.5f, 7.0f, 7.0f);
+                ignoreUnused (dots); g.setColour (on ? c.text : c.text3); g.fillEllipse (10.0f, h * 0.5f - 3.5f, 7.0f, 7.0f);
                 g.setColour (on ? c.text : c.text.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (12.0f), on ? Font::bold : Font::plain));
                 g.drawText (categories()[rowIn], 26, 0, w - 30, h, Justification::centredLeft, true);
                 return;
@@ -453,14 +453,14 @@ private:
             if (rowIn == nc)
             {
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-                g.drawText ("LOCATIONS", 6, 0, w - 8, h, Justification::bottomLeft);
+                g.drawText ("Locations", 6, 0, w - 8, h, Justification::bottomLeft);
                 return;
             }
             const int row = rowIn - nc - 1;
             if (! isPositiveAndBelow (row, owner->placeList.size())) return;
             auto& pl = owner->placeList.getReference (row);
             bool active = owner->category.isEmpty() && (pl.recent ? owner->showingRecent : (! owner->showingRecent && row == owner->activePlace()));
-            if (active) { g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
+            if (active) { g.setColour (c.headerSel); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
             g.setColour (pl.user ? c.yellow : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (String (CharPointer_UTF8 (pl.recent ? "\xe2\x8f\xb1" : pl.user ? "\xe2\x98\x85" : "\xe2\x96\xa2")), 6, 0, 16, h, Justification::centred);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), pl.user ? Font::bold : Font::plain));

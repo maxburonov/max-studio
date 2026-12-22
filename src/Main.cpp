@@ -388,6 +388,8 @@ public:
         arrange.bar.gridText = [this] { return LCDDisplay::gridName (arrange.view.gridBeats); };
         arrange.bar.ticked = [this] (const String& id)
         {
+            if (id == "globals") return GlobalLanes::isOpen();
+            if (id == "tall")    return arrange.view.defaultTrackH > 90;
             if (id == "automation") return project.getEditPtr() != nullptr && commandTicked (Cmd::toggleAutomation);
             if (id == "stretch") return Settings::get().getBoolValue ("flexView", false);
             if (id == "follow")  return Prefs::flag ("view.follow");
@@ -397,7 +399,8 @@ public:
         };
         arrange.bar.run = [this] (const String& id)
         {
-            const int c = id == "automation" ? (int) Cmd::toggleAutomation : id == "stretch" ? (int) Cmd::toggleFlex : id == "follow" ? (int) Cmd::toggleAutoScroll
+            if (id == "tall") { arrange.view.defaultTrackH = arrange.view.defaultTrackH > 90 ? 62 : 120; arrange.view.heights.clear(); arrange.view.changed(); return; }
+            const int c = id == "globals" ? (int) Cmd::toggleGlobal : id == "automation" ? (int) Cmd::toggleAutomation : id == "stretch" ? (int) Cmd::toggleFlex : id == "follow" ? (int) Cmd::toggleAutoScroll
                         : id == "scroll" ? (int) Cmd::scrollInPlay : id == "snap" ? (int) Cmd::toggleSnap : id == "fitsel" ? (int) Cmd::zoomSelection : (int) Cmd::zoomFit;
             commands.invokeDirectly (c, false);
         };
@@ -412,6 +415,19 @@ public:
                 const bool smart = Settings::get().getBoolValue ("smartTool", true);
                 m.addItem ("Smart: the place on a clip picks the job", true, smart, [this, smart] { if (! smart) commands.invokeDirectly (Cmd::toggleSmartTool, false); });
                 m.addItem ("Pointer: select and move only", true, ! smart, [this, smart] { if (smart) commands.invokeDirectly (Cmd::toggleSmartTool, false); });
+                return m;
+            }
+            if (id == "more")
+            {
+                const int rip = Prefs::choice ("rippleMode");
+                PopupMenu r; int k = 0;
+                for (auto n : { "Off", "Per track", "All tracks" }) { r.addItem (n, true, rip == k, [k] { Prefs::S().set ("rippleMode", k); }); ++k; }
+                m.addSubMenu ("Ripple edit (deleting closes the gap)", r);
+                const bool layer = Prefs::flag ("clips.layer");
+                m.addItem ("Overlapping clips play together (layers)", true, layer, [layer] { Prefs::S().set ("clips.layer", ! layer); });
+                m.addItem ("Short fades on new audio clips", true, Prefs::flag ("edit.autoFades"), [] { Prefs::S().set ("edit.autoFades", ! Prefs::flag ("edit.autoFades")); });
+                m.addSeparator();
+                m.addItem (String (CharPointer_UTF8 ("Track header buttons\xe2\x80\xa6")), [] { if (Prefs::ctx().trackHeaderPanel) Prefs::ctx().trackHeaderPanel(); });
                 return m;
             }
             for (double b : { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125 })

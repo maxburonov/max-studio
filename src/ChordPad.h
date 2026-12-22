@@ -252,10 +252,10 @@ namespace ChordPad
                 if (! isBlack (n))
                 {
                     auto b = whiteRect (n, ww).reduced (1.0f, 0.0f);
-                    g.setColour (down[(size_t) n] > 0 ? c.accent : Colour (0xffe9ebef)); g.fillRoundedRectangle (b, 4.0f);
+                    g.setColour (down[(size_t) n] > 0 ? c.accent : Colour (0xffebebeb)); g.fillRoundedRectangle (b, 4.0f);
                     if (n % 12 == 0)
                     {
-                        g.setColour (down[(size_t) n] > 0 ? Colours::white : Colour (0xff70757f)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+                        g.setColour (down[(size_t) n] > 0 ? Colours::white : Colour (0xff757575)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                         g.drawText ("C" + String (n / 12 - 1), b.removeFromBottom (18.0f), Justification::centred);
                     }
                 }
@@ -263,7 +263,7 @@ namespace ChordPad
                 if (isBlack (n))
                 {
                     auto b = blackRect (n, ww);
-                    g.setColour (down[(size_t) n] > 0 ? c.accent.darker (0.2f) : Colour (0xff17191e)); g.fillRoundedRectangle (b, 3.0f);
+                    g.setColour (down[(size_t) n] > 0 ? c.accent.darker (0.2f) : Colour (0xff191919)); g.fillRoundedRectangle (b, 3.0f);
                 }
         }
 

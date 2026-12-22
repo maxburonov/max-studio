@@ -208,8 +208,8 @@ public:
 
     // ---- colours: the header has the main window's top-bar colour; cyan and violet are the accents
     static bool grey()          { return ThemeManager::get().isLogicTheme(); }
-    static Colour cyan()        { return grey() ? Colour (0xff0a9fd6) : Colour (0xff00c2ff); }
-    static Colour violet()      { return grey() ? Colour (0xff6a4ff0) : Colour (0xff7c5cff); }
+    static Colour cyan()        { return grey() ? Colour (0xff0a9fd6) : P().accent2; }
+    static Colour violet()      { return grey() ? Colour (0xff6a4ff0) : P().accent; }
     static Colour groupFill()   { return grey() ? Colour (0xffb3b3b3) : Colour (0xff1d1d1d); }
     static Colour groupLine()   { return grey() ? Colour (0xff7d7d7d) : Colour (0xff3a3a3a); }
     static Colour fieldFill()   { return grey() ? Colour (0xffc4c4c4) : Colour (0xff353535); }
@@ -379,8 +379,7 @@ private:
             {
                 auto col = on ? PluginFrame::violet() : dim;
                 auto c = r.reduced (1.0f);
-                if (on) { g.setColour (col.withAlpha (0.30f)); g.fillEllipse (c.expanded (1.5f)); }
-                g.setGradientFill (ColourGradient (col.brighter (0.25f), c.getCentreX(), c.getY(), col.darker (0.25f), c.getCentreX(), c.getBottom(), false));
+                g.setColour (col);
                 g.fillEllipse (c.reduced (1.5f));
                 if (over) { g.setColour (Colours::white.withAlpha (0.12f)); g.fillEllipse (c.reduced (1.5f)); }
                 auto ir = c.reduced (10.0f);

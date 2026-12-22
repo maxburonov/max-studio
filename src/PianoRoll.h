@@ -876,7 +876,7 @@ private:
         {
             auto y = noteToY (n);
             if (y > grid.getBottom() || y + noteH < grid.getY()) continue;
-            auto row = light ? (isBlack (n) ? Colour (0xff1d1d1f) : Colour (0xff262628)) : (isBlack (n) ? Colour (0xff0f0f0f) : Colour (0xff202020));
+            auto row = light ? (isBlack (n) ? Colour (0xff1d1d1d) : Colour (0xff262626)) : (isBlack (n) ? Colour (0xff0f0f0f) : Colour (0xff202020));
             if (scaleBtn.getToggleState() && ! inScale (n)) row = row.darker (light ? 0.12f : 0.25f);
             g.setColour (row); g.fillRect (grid.getX(), y, grid.getWidth(), noteH);
             g.setColour (Colours::white.withAlpha (n % 12 == 0 ? 0.13f : 0.02f));
@@ -1079,7 +1079,7 @@ private:
     {
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (keys);
-        g.fillAll (Colour (0xffd4d4d6));
+        g.fillAll (Colour (0xffd4d4d4));
         for (int n = 0; n < 128; ++n)
         {
             auto y = noteToY (n);
@@ -1093,9 +1093,9 @@ private:
             }
             else
             {
-                g.setColour (held ? P().accent.withAlpha (0.6f) : Colour (0xffd8d8da));
+                g.setColour (held ? P().accent.withAlpha (0.6f) : Colour (0xffd8d8d8));
                 g.fillRect (r.withTrimmedRight (1));
-                g.setColour (Colour (0xff9c9ca0)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+                g.setColour (Colour (0xff9c9c9c)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
             }
             if (n % 12 == 0)
             {

@@ -213,7 +213,7 @@ public:
             {
                 g.setColour (c.bg1); g.fillRoundedRectangle (sidebar.toFloat(), 9.0f);
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-                g.drawText ("TYPES", sidebar.reduced (12, 0).withHeight (22).withY (sidebar.getY() + 2), Justification::centredLeft);
+                g.drawText ("Types", sidebar.reduced (12, 0).withHeight (22).withY (sidebar.getY() + 2), Justification::centredLeft);
                 const int vy = viewport.getViewPositionY();
                 int cur = 0; for (int i = 0; i < grid.secs.size(); ++i) if (grid.secs[i].y <= vy + 4) cur = i;
                 for (int i = 0; i < grid.secs.size(); ++i)
@@ -229,9 +229,9 @@ public:
                 }
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
             }
-            const String home = instruments ? "QUICK INSTRUMENT" : "QUICK FX";
+            const String home = instruments ? "Quick instrument" : "Quick FX";
             String l = search.getText().isNotEmpty() ? String (juce::CharPointer_UTF8 ("RESULTS \xc2\xb7 ")) + String (shown.size())
-                     : group != "Quick FX" ? group.toUpperCase() + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (shown.size())
+                     : group != "Quick FX" ? group + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (shown.size())
                      : home;
             g.drawText (l, sectionLabel, Justification::centredLeft);
             if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX" && ! instruments)
@@ -243,7 +243,7 @@ public:
         }
         else
         {
-            g.drawText (targetSlot == 0 ? "INSTRUMENTS" : "PLUGINS  " + String (shown.size()), sectionLabel, Justification::centredLeft);
+            g.drawText (targetSlot == 0 ? "Instruments" : "Plugins  " + String (shown.size()), sectionLabel, Justification::centredLeft);
             // sortable column header
             g.setColour (c.bg1); g.fillRoundedRectangle (header.toFloat(), 4.0f);
             for (int i = 0; i < 4; ++i)
@@ -252,7 +252,7 @@ public:
                 bool active = sortColumn == i;
                 g.setColour (active ? c.text : c.text3);
                 g.setFont (FontOptions (UI::fs (10.5f), active ? Font::bold : Font::plain));
-                String t = StringArray { "NAME", "MAKER", "TYPE", "FORMAT" }[i];
+                String t = StringArray { "Name", "Maker", "Type", "Format" }[i];
                 if (active) t << (sortAscending ? String (juce::CharPointer_UTF8 ("  \xe2\x96\xb2")) : String (juce::CharPointer_UTF8 ("  \xe2\x96\xbc")));
                 g.drawText (t, r.reduced (8, 0), i == 3 ? Justification::centredRight : Justification::centredLeft);
             }
@@ -541,7 +541,7 @@ private:
                 auto hr = Rectangle<int> (sc.x, sc.y, sc.cols * (tw + gap), headH - 6);
                 g.setColour (sc.col); g.fillRoundedRectangle (Rectangle<float> ((float) hr.getX() + 1, hr.getCentreY() - 4.0f, 8, 8), 2.0f);
                 g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-                g.drawText (sc.title.toUpperCase() + "  " + String (sc.count), hr.withTrimmedLeft (15), Justification::centredLeft, true);
+                g.drawText (sc.title + "  " + String (sc.count), hr.withTrimmedLeft (15), Justification::centredLeft, true);
             }
             const auto vis = getLocalBounds().toFloat();   // (the viewport clips; images load only when drawn)
             ignoreUnused (vis);
@@ -569,13 +569,11 @@ private:
                     }
                     else
                     {
-                        ColourGradient gg (base.withAlpha (0.45f).overlaidWith (c.bg1.withAlpha (0.0f)), tr.getX(), tr.getY(), c.bg1, tr.getRight(), tr.getBottom(), false);
-                        g.setGradientFill (gg); g.fillRect (tr);
+                        g.setColour (c.bg3); g.fillRect (tr);
                         g.setColour (base.interpolatedWith (Colours::white, 0.35f)); g.setFont (FontOptions (UI::fs (24.0f), Font::bold));
                         g.drawText (ch.name.substring (0, 1), tr, Justification::centred);
                     }
                 }
-                g.setColour (base); g.fillRect (r.withTop (r.getBottom() - 2.0f).reduced (6.0f, 0.0f));
                 if (sel || hi) { g.setColour (c.accent); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, sel ? 1.8f : 1.0f); }
                 auto txt = rects[i].reduced (6, 0).withTop (rects[i].getY() + thumbH + 9);
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));

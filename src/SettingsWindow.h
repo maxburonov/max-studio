@@ -407,7 +407,7 @@ namespace PrefsUI
         {
             int n = 0; for (auto& b : bs) if (Prefs::flag (b.first)) ++n;
             if (n == 0) return;
-            g.setColour (Colour (0xff353538)); g.fillRoundedRectangle (x, y, 22.0f * (float) n, 20.0f, 5.0f);
+            g.setColour (Colour (0xff353535)); g.fillRoundedRectangle (x, y, 22.0f * (float) n, 20.0f, 5.0f);
             g.setColour (c.text);
             for (auto& b : bs) if (Prefs::flag (b.first)) { g.drawText (String (CharPointer_UTF8 (b.second)), Rectangle<float> (x, y, 22.0f, 20.0f), Justification::centred); x += 22.0f; }
             x += 6.0f;

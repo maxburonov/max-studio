@@ -178,7 +178,7 @@ namespace DashDraw
 {
     inline Colour panel()  { return Colour (0xff1a1a1a); }
     inline Colour edge()   { return Colour (0xff2c2c2c); }
-    inline Colour label()  { return Colour (0xff7d8292); }
+    inline Colour label()  { return Colour (0xff828282); }
 
     inline Rectangle<float> card (Graphics& g, Rectangle<float> r, const String& title)
     {
@@ -186,7 +186,7 @@ namespace DashDraw
         g.setColour (edge()); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
         auto t = r.reduced (12.0f, 8.0f).removeFromTop (16.0f);
         g.setColour (label()); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-        g.drawText (title.toUpperCase(), t, Justification::centredLeft);
+        g.drawText (title, t, Justification::centredLeft);
         return r.reduced (12.0f, 8.0f).withTrimmedTop (20.0f);
     }
 
@@ -413,7 +413,7 @@ namespace DashDraw
         {
             auto row = in.removeFromTop (rh);
             g.setColour (Colours::white.withAlpha (0.04f)); g.fillRect (row.removeFromBottom (1.0f));
-            g.setColour (Colour (0xffb7bbc8)); g.setFont (FontOptions (jmin (14.0f, rh * 0.45f)));
+            g.setColour (Colour (0xffbbbbbb)); g.setFont (FontOptions (jmin (14.0f, rh * 0.45f)));
             g.drawText (name, row, Justification::centredLeft);
             bool bad = (String (name) == "Max true peak" && s.overTP) || (String (name) == "Max short-term" && pr.maxShort > -90 && s.sMax > pr.maxShort);
             g.setColour (bad ? red : Colours::white); g.setFont (FontOptions (jmin (16.0f, rh * 0.5f), Font::bold));

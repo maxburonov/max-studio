@@ -160,14 +160,14 @@ public:
     void paint (Graphics& g) override
     {
         auto& c = P();
-        g.fillAll (Colour (0xff1b1b1e));
+        g.fillAll (Colour (0xff1b1b1b));
         auto r = getLocalBounds();
         auto foot = r.removeFromBottom (footH);
         auto left = r.removeFromLeft (leftW);
         // left column
-        g.setGradientFill (ColourGradient (Colour (0xff17171b), 0, 0, Colour (0xff121215), 0, (float) left.getBottom(), false));
+        g.setGradientFill (ColourGradient (Colour (0xff171717), 0, 0, Colour (0xff121212), 0, (float) left.getBottom(), false));
         g.fillRect (left);
-        g.setColour (Colour (0xff2b2b30)); g.fillRect (left.getRight() - 1, 0, 1, left.getHeight());
+        g.setColour (Colour (0xff2c2c2c)); g.fillRect (left.getRight() - 1, 0, 1, left.getHeight());
         {
             Font bold (FontOptions (26.0f, Font::bold)), light (FontOptions (26.0f, Font::plain));
             const float w1 = GlyphArrangement::getStringWidth (bold, "MAX");
@@ -181,8 +181,8 @@ public:
         {
             g.setColour (c.bg2); g.fillRoundedRectangle (settingsR.toFloat(), 10.0f);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-            g.drawText ("NEW PROJECT", settingsR.getX() + 12, settingsR.getY() + 8, 200, 14, Justification::centredLeft);
-            for (auto [comp, label] : { std::pair<Component*, const char*> { &tempo, "TEMPO" }, { &sig, "SIGNATURE" }, { &key, "KEY" }, { &startWith, "START WITH" }, { &rate, "SAMPLE RATE" } })
+            g.drawText ("New project", settingsR.getX() + 12, settingsR.getY() + 8, 200, 14, Justification::centredLeft);
+            for (auto [comp, label] : { std::pair<Component*, const char*> { &tempo, "Tempo" }, { &sig, "Signature" }, { &key, "KEY" }, { &startWith, "Start with" }, { &rate, "Sample rate" } })
                 g.drawText (label, comp->getX(), comp->getY() - 14, comp->getWidth(), 12, Justification::centredLeft);
         }
         paintBig (g, openR, String (CharPointer_UTF8 ("\xe2\x86\x97")), String (CharPointer_UTF8 ("Open\xe2\x80\xa6")), "A project from disk", String (CharPointer_UTF8 ("\xe2\x8c\x98O")), false);
@@ -193,7 +193,7 @@ public:
             Path p; p.addRoundedRectangle (d, 10.0f);
             PathStrokeType st (1.5f); float dash[] = { 5.0f, 4.0f };
             Path dashed; st.createDashedStroke (dashed, p, dash, 2);
-            g.setColour (dragOver ? c.accent : Colour (0xff3d3d46)); g.fillPath (dashed);
+            g.setColour (dragOver ? c.accent : Colour (0xff3e3e3e)); g.fillPath (dashed);
             if (dragOver) { g.setColour (c.accent.withAlpha (0.12f)); g.fillRoundedRectangle (d, 10.0f); }
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
             g.drawText ("Drop a song or stems here", dropR.withTrimmedTop (16).withHeight (18), Justification::centred);
@@ -251,8 +251,8 @@ public:
                     gridArea().removeFromBottom (18), Justification::centredLeft, true);
 
         // footer
-        g.setColour (Colour (0xff18181b)); g.fillRect (foot);
-        g.setColour (Colour (0xff2b2b30)); g.fillRect (foot.removeFromTop (1));
+        g.setColour (Colour (0xff181818)); g.fillRect (foot);
+        g.setColour (Colour (0xff2c2c2c)); g.fillRect (foot.removeFromTop (1));
         auto* dev = engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
         g.setColour (dev != nullptr ? Colour (0xff00c853) : Colour (0xffff3d2e));
         g.fillEllipse (18.0f, (float) foot.getCentreY() - 4.0f, 8.0f, 8.0f);
@@ -431,7 +431,7 @@ private:
         g.saveState();
         Path clip; { auto tf = thumb.toFloat(); clip.addRoundedRectangle (tf.getX(), tf.getY(), tf.getWidth(), tf.getHeight(), 10.0f, 10.0f, true, true, false, false); }
         g.reduceClipRegion (clip);
-        g.setColour (Colour (0xff0e0e11)); g.fillRect (thumb);
+        g.setColour (Colour (0xff0e0e0e)); g.fillRect (thumb);
         if (cd.info.picture.isValid()) g.drawImage (cd.info.picture, thumb.toFloat(), RectanglePlacement::fillDestination | RectanglePlacement::xLeft | RectanglePlacement::yTop);
         else if (cd.info.read && cd.info.tracks > 0)
         {

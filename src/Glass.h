@@ -11,16 +11,16 @@ namespace Glass
 {
     // enabled() / attachPane(): Common.h (the look and feel needs them too)
 
-    inline Colour violet()  { return Colour (0xff7c4dff); }
-    inline Colour ink()     { return Colour (0xfff0f0f5); }       // text on glass (the glass is always dark)
-    inline Colour inkDim()  { return Colour (0xffc9c9d3); }
+    inline Colour violet()  { return P().accent; }        // (2026-12-22: no violet any more; the old name stays)
+    inline Colour ink()     { return Colour (0xffe6e6e6); }       // text on glass (the glass is always dark)
+    inline Colour inkDim()  { return Colour (0xffa4a4a4); }
 
     // the tint over the blurred backdrop; solid theme colour when glass is off
     inline void paintBackdrop (Graphics& g, Rectangle<int> r, bool glass)
     {
         if (! glass) { g.fillAll (P().bg2); return; }
-        g.setGradientFill (ColourGradient (Colour::fromFloatRGBA (0.30f, 0.30f, 0.36f, 0.44f), 0.0f, 0.0f,
-                                           Colour::fromFloatRGBA (0.16f, 0.16f, 0.21f, 0.52f), 0.0f, (float) r.getHeight(), false));
+        g.setGradientFill (ColourGradient (Colour::fromFloatRGBA (0.30f, 0.30f, 0.30f, 0.44f), 0.0f, 0.0f,
+                                           Colour::fromFloatRGBA (0.16f, 0.16f, 0.16f, 0.52f), 0.0f, (float) r.getHeight(), false));
         g.fillRect (r);
         g.setColour (Colours::white.withAlpha (0.10f));
         g.fillRect (r.getX(), r.getY(), r.getWidth(), 1);                 // the lit top edge

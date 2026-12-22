@@ -302,7 +302,7 @@ private:
         {
             auto& o = *owner;
             auto& c = P();
-            const auto txt = Colour (0xffe1e4e8), dim = c.text3;
+            const auto txt = Colour (0xffe4e4e4), dim = c.text3;
             const auto green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e)), cyan = UI::vivid (Colour (0xff1fc8f0));
             const auto mute = UI::vivid (Colour (0xff508cff)), solo = UI::vivid (Colour (0xff00c878));
             for (int i = 0; i < o.listed.size(); ++i)
@@ -345,9 +345,9 @@ private:
                 pill (cFreeze, "F", o.get (*t, cFreeze), cyan, audio);
                 g.setFont (FontOptions (UI::fs (11.5f)));
                 const auto in = audio ? inputOf (*t) : String ("-");
-                g.setColour (in == "-" ? dim : Colour (0xffd2d4d8));
+                g.setColour (in == "-" ? dim : Colour (0xffd4d4d4));
                 g.drawText (in, colX[cInput] + X + 10, (int) y + 7, colX[cOutput] - colX[cInput] - 14, 16, Justification::centredLeft, true);
-                g.setColour (Colour (0xffd2d4d8));
+                g.setColour (Colour (0xffd4d4d4));
                 const auto out = outputOf (*t);
                 g.drawText (out, colX[cOutput] + X + 10, (int) y + 7, colX[cPlugins] - colX[cOutput] - 30, 16, Justification::centredLeft, true);
                 if (audio)

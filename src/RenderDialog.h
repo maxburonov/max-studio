@@ -139,8 +139,8 @@ namespace RenderView
         void paint (Graphics& g) override
         {
             // a calm, neutral studio look whatever the theme: charcoal, one accent, monospaced numbers
-            const Colour bg (0xff111318), panel (0xff0b0c10), line (0xff262a33), grid (0xff1a1d24), txt (0xffe9edf3),
-                         txt2 (0xff9aa0ae), txt3 (0xff8a91a3), acc (0xff5aa8ff), ok (0xff34c76f), warn (0xffff7a1a), clip (0xffe5484d);
+            const Colour bg (0xff131313), panel (0xff0c0c0c), line (0xff2a2a2a), grid (0xff1d1d1d), txt (0xffececec),
+                         txt2 (0xffa0a0a0), txt3 (0xff919191), acc (0xff5aa8ff), ok (0xff34c76f), warn (0xffff7a1a), clip (0xffe5484d);
             g.fillAll (bg);
             const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (15.0f), Font::plain));
             auto r = getLocalBounds().reduced (28, 22).toFloat();
@@ -290,7 +290,7 @@ namespace RenderView
                 for (int ch = 0; ch < 2; ++ch)
                 {
                     auto bar = Rectangle<float> (m.getX() + (float) ch * (barW + 6.0f), m.getY(), barW, m.getHeight());
-                    g.setColour (Colour (0xff0d0e0f)); g.fillRect (bar);
+                    g.setColour (Colour (0xff0e0e0e)); g.fillRect (bar);
                     auto lv = done ? -100.0f : Decibels::gainToDecibels (wave.now[ch].load(), -100.0f);
                     if (lv > -48.0f)
                     {
@@ -381,7 +381,7 @@ namespace RenderView
         // the finished render window kept on screen (Render dialog): one at a time, closed by its Close button
         struct Kept : public DocumentWindow
         {
-            Kept() : DocumentWindow ("Render", Colour (0xff111318), DocumentWindow::closeButton, true) {}
+            Kept() : DocumentWindow ("Render", Colour (0xff131313), DocumentWindow::closeButton, true) {}
             void closeButtonPressed() override { MessageManager::callAsync ([] { kept().reset(); }); }
             std::shared_ptr<Wave> wave;
             std::unique_ptr<View> view;
