@@ -210,6 +210,7 @@ namespace Prefs
         add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
         add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
         add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));
+        add (toggle ("th.phase", "Appearance", "Track Header", "Phase button", "Polarity (phase) invert from the track header", true));
         add (toggle ("th.freeze", "Appearance", "Track Header", "Freeze button", "Render the track to audio from its header", false));
         add (toggle ("th.record", "Appearance", "Track Header", "Record button", "", true));
         add (toggle ("th.input", "Appearance", "Track Header", "Input Monitoring button", "Hear the input while not recording", false));

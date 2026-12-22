@@ -877,20 +877,28 @@ public:
         if (edit == nullptr || t == nullptr) return;
         midiTarget = t->itemID;
         edit->getTransport().ensureContextAllocated();
+        // (2026-12-22, the user: "selecting was slow") a selection is not an edit: the routing is not put on the undo
+        // list (Undo after a click took back the routing instead of the last edit), and the playback graph is built
+        // again only when a MIDI input really changed its target - with no keyboard connected a click on an
+        // instrument track rebuilt the whole graph for nothing
+        bool changed = false;
         for (auto instance : edit->getAllInputDevices())
         {
             if (instance->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice)
             {
+                const auto targets = instance->getTargets();
                 if ((surfacePort().isNotEmpty() && instance->getInputDevice().getName() == surfacePort())
                     || surfacePorts().contains (instance->getInputDevice().getName()))
                 {
-                    for (auto id : instance->getTargets()) [[maybe_unused]] auto r = instance->removeTarget (id, &edit->getUndoManager());
+                    for (auto id : targets) { [[maybe_unused]] auto r = instance->removeTarget (id, nullptr); changed = true; }
                     continue;
                 }
-                [[maybe_unused]] auto res = instance->setTarget (t->itemID, true, &edit->getUndoManager(), 0);
+                if (targets.size() == 1 && targets.getFirst() == t->itemID) continue;       // already there
+                [[maybe_unused]] auto res = instance->setTarget (t->itemID, true, nullptr, 0);
+                changed = true;
             }
         }
-        edit->restartPlayback();
+        if (changed) edit->restartPlayback();
     }
 
     std::function<void (const String&)> onDevicesChanged;

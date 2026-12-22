@@ -373,6 +373,8 @@ public:
             setStatus (on ? (n > 0 ? "Low Latency: " + String (n) + " plugin(s) that delay the sound are bypassed" : String ("Low Latency on (no plugin delays the sound now)"))
                           : "Low Latency off: " + String (n) + " plugin(s) back");
         };
+        arrange.runInBackground = [this] (const String& what, std::function<void()> work, std::function<void()> done) { runInBackground (what, std::move (work), std::move (done)); };
+        arrange.listenTo = [&engine = project.engine] (const File& f) { AI::classify (engine, f); };
         arrange.onTrackFromDrop = [this] (te::AudioTrack& t)
         {
             if (! Settings::get().getBoolValue ("ai.nameOnDrop", true)) return;
@@ -655,6 +657,61 @@ public:
             {
                 if (shot.contains ("rack")) toggleRack();
                 if (shot.contains ("monkey")) { static bool ran = false; if (! ran) { ran = true; runMonkey(); } }
+                // (user 2026-12-22 06:55: "selecting was slow") how long one selection costs, part by part: 40 tracks with
+                // clips, a clip on another track selected 30 times; "SELTEST ..." lines
+                if (shot.contains ("seltest"))
+                {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    File f ("/tmp/mshome/sel tone.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { AudioBuffer<float> b (1, 44100 * 4); for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.3f * (float) std::sin (i * 0.03));
+                      WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 24, {}, 0)); if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    std::vector<te::Clip::Ptr> clips;
+                    for (int i = 0; i < 40; ++i)
+                        if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                            for (int k = 0; k < 6; ++k)
+                                if (auto c = t->insertWaveClip ("c", f, { { te::TimePosition::fromSeconds (k * 5.0), te::TimeDuration::fromSeconds (4.0) }, {} }, false)) clips.push_back (c);
+                    Timer::callAfterDelay (2500, [this, clips]
+                    {
+                        auto ms = [] { return Time::getMillisecondCounterHiRes(); };
+                        double tSel = 0, tTrack = 0, tMain = 0, tArr = 0, tMix = 0, tSmart = 0, tInsp = 0, tPaint = 0;
+                        const int n = 30;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            auto* c = clips[(size_t) ((i * 37) % (int) clips.size())].get();
+                            double t0 = ms(); project.getSelection().selectOnly (c); tSel += ms() - t0;
+                            t0 = ms(); project.selectTrack (c->getTrack()); tTrack += ms() - t0;
+                            t0 = ms(); changeListenerCallback (&project.selectionChanged); tMain += ms() - t0;
+                            t0 = ms(); ((ChangeListener&) arrange).changeListenerCallback (&project.selectionChanged); tArr += ms() - t0;
+                            t0 = ms(); ((ChangeListener&) mixer).changeListenerCallback (&project.selectionChanged); tMix += ms() - t0;
+                            t0 = ms(); ((ChangeListener&) smart).changeListenerCallback (&project.selectionChanged); tSmart += ms() - t0;
+                            t0 = ms(); ((Timer&) regionInspector).timerCallback(); ((Timer&) smartInspector).timerCallback(); tInsp += ms() - t0;
+                            t0 = ms(); if (auto* p = getPeer()) p->performAnyPendingRepaintsNow(); tPaint += ms() - t0;
+                        }
+                        {
+                            // the waveform fill, the old way and the new one: 3400 x 110 real pixels, music-like peaks
+                            const int W = 3400, H = 110; std::vector<float> lo0 ((size_t) W), hi0 ((size_t) W); Random rnd (5);
+                            for (int i = 0; i < W; ++i) { const float env = 0.25f + 0.7f * std::abs (std::sin ((float) i * 0.011f)); hi0[(size_t) i] = env * (0.5f + 0.5f * rnd.nextFloat()); lo0[(size_t) i] = -env * (0.5f + 0.5f * rnd.nextFloat()); }
+                            double ms2[2] = { 0, 0 }; Image im[2];
+                            for (int way = 0; way < 2; ++way)
+                                for (int rep = 0; rep < 20; ++rep)
+                                {
+                                    im[way] = Image (Image::ARGB, W, H, true); Graphics g (im[way]); g.fillAll (Colour (0xff1f6b99)); g.setColour (Colour (0xffc5d8fb));
+                                    auto lo = lo0, hi = hi0; const double t0 = ms();
+                                    Rectangle<float> ar (0.0f, 4.0f, (float) W, (float) H - 8.0f);
+                                    if (way == 0) fillWaveOutlinePath (g, ar, lo, hi, 0, W, 1.0f); else fillWaveOutline (g, ar, lo, hi, 0, W, 1.0f);
+                                    ms2[way] += (ms() - t0) / 20.0;
+                                }
+                            double worst = 0, mean = 0; for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) { const double d = std::abs (im[0].getPixelAt (x, y).getRed() - im[1].getPixelAt (x, y).getRed()); worst = jmax (worst, d); mean += d / (W * H); }
+                            for (int way = 0; way < 2; ++way) { File png (way == 0 ? "/tmp/wave_old.png" : "/tmp/wave_new.png"); png.deleteFile(); FileOutputStream os (png); PNGImageFormat().writeImageToStream (im[way].getClippedImage ({ 0, 0, 700, H }), os); }
+                            std::cout << "SELTEST waveform 3400 x 110: path " << ms2[0] << " ms, mask " << ms2[1] << " ms; difference mean " << mean << ", worst " << worst << " of 255" << std::endl;
+                        }
+                        std::cout << "SELTEST ms per selection (240 clips, 40 tracks): select " << tSel / n << ", selectTrack " << tTrack / n << ", main window " << tMain / n
+                                  << ", arrange " << tArr / n << ", mixer " << tMix / n << ", smart controls " << tSmart / n << ", inspectors " << tInsp / n
+                                  << ", repaint " << tPaint / n << std::endl;
+                        JUCEApplication::quit();
+                    });
+                }
                 if (shot.contains ("newtemplate")) newFromTemplateMenu();            // (test) the New from Template window
                 if (shot.contains ("maxai"))
                 {

@@ -330,6 +330,13 @@ public:
                 onEmptySlotClicked (isMaster ? nullptr : currentTrack.get(), next, &fxBarB);
             };
         }
+        // (user 2026-12-22) the polarity button on the mixer's strips too (it was only in the inspector's strip)
+        if (style == Style::mixer && ! isMaster)
+        {
+            addAndMakeVisible (trkPhaseB);
+            trkPhaseB.setTooltip ("Polarity (phase) invert");
+            trkPhaseB.onClick = [this] { if (volume) { volume->polarity = ! volume->polarity.get(); trkPhaseB.setToggleState (volume->polarity.get(), dontSendNotification); } };
+        }
         if (style == Style::side)
         {
             for (auto* b : { &trkPhaseB, &routeB, &inB, &envB }) addAndMakeVisible (b);
@@ -532,7 +539,8 @@ public:
         }
 
         if (watched.isValid()) watched.addListener (this);
-        if (style == Style::side) { refreshInputs(); updateEnvButton(); trkPhaseB.setToggleState (volume && volume->polarity.get(), dontSendNotification); }
+        if (style == Style::side) { refreshInputs(); updateEnvButton(); }
+        if (style != Style::master) trkPhaseB.setToggleState (volume && volume->polarity.get(), dontSendNotification);
         if (style == Style::mixer)
         {
             // (293) a folder bus: no input, no record / input monitoring (its tracks have them)
@@ -813,6 +821,7 @@ public:
         auto colTop = col.removeFromTop (4);
         juce::ignoreUnused (colTop);
         auto placeCol = [&] (Component& b) { b.setBounds (col.removeFromTop (20)); col.removeFromTop (3); };
+        if (style == Style::mixer) trkPhaseB.setVisible (! isMaster);
         if (isMaster)
         {
             placeCol (muteB); placeCol (phaseB); placeCol (dimB);
@@ -2073,8 +2082,13 @@ private:
         }
         r.removeFromBottom (3);
         {
-            auto row = r.removeFromBottom (16).reduced (8, 0); auto w = row.getWidth() / 2;
-            recB.setBounds (row.removeFromLeft (w).reduced (2, 0)); inB.setBounds (row.reduced (2, 0));
+            // (user 2026-12-22) with the polarity button: record, input, phase
+            const bool phase = style != Style::master && volume != nullptr;
+            trkPhaseB.setVisible (phase);
+            auto row = r.removeFromBottom (16).reduced (phase ? 2 : 8, 0); auto w = row.getWidth() / (phase ? 3 : 2);
+            recB.setBounds (row.removeFromLeft (w).reduced (phase ? 1 : 2, 0));
+            if (phase) { inB.setBounds (row.removeFromLeft (w).reduced (1, 0)); trkPhaseB.setBounds (row.reduced (1, 0)); }
+            else inB.setBounds (row.reduced (2, 0));
         }
         r.removeFromBottom (6);
         // the fader: compact (Logic's height), the rest of the strip stays free above the controls
@@ -2247,7 +2261,7 @@ private:
         {
             auto y = LevelMeter::dbToY ((float) -d, mb);
             g.setColour (Colours::white.withAlpha (d == 0 ? 0.75f : 0.4f));
-            g.drawText (d == 0 ? String ("0") : String (CharPointer_UTF8 ("\xe2\x88\x92")) + String (d), Rectangle<float> ((float) cMeterScale.getX() + 3, y - 5, (float) cMeterScale.getWidth() - 3, 10), Justification::centredLeft);
+            g.drawText (d == 0 ? String ("0") : String (CharPointer_UTF8 ("\xe2\x88\x92")) + String (d), Rectangle<float> ((float) cMeterScale.getX() + 2, y - 5, (float) cMeterScale.getWidth() + 6, 10), Justification::centredLeft);
         }
 
         // name block in the track colour across the strip's foot

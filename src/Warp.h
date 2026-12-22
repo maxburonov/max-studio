@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 // included from Arrange.h (after ChordTrack.h)
 
 //==============================================================================
@@ -185,8 +186,9 @@ namespace Warp
     inline Info analyse (te::Engine& engine, const File& f)
     {
         static std::map<String, Info> cache;
+        static std::mutex lock;                 // (2026-12-22) a dropped file is analysed on a background thread now
         auto key = f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds());
-        if (auto it = cache.find (key); it != cache.end()) return it->second;
+        { std::lock_guard<std::mutex> g (lock); if (auto it = cache.find (key); it != cache.end()) return it->second; }
 
         Info info;
         std::vector<float> a; double rate = 0;
@@ -199,7 +201,7 @@ namespace Warp
             if (info.keyConfidence < 1.0f) estimateKey (a, rate, info);
             if (info.bpm > 0) info.beats = std::round (info.length * info.bpm / 60.0 * 4.0) / 4.0;
         }
-        cache[key] = info;
+        { std::lock_guard<std::mutex> g (lock); cache[key] = info; }
         return info;
     }
 
@@ -464,8 +466,17 @@ namespace Warp
     // Called for every audio file that lands in the project (drag & drop, browser).
     // Loops and played samples follow the project tempo, key and chord track
     // (Options in Settings: followOnDrop / followChordsOnDrop). Long files are left alone.
+    // is there anything for autoFollowOnInsert to find in this file? (over 45 s it changes nothing, but the whole file -
+    // a full song - used to be read and analysed before its length was looked at)
+    inline bool wouldAnalyseOnInsert (te::Engine& engine, const File& f)
+    {
+        if (! Settings::get().getBoolValue ("followOnDrop", true)) return false;
+        const double len = te::AudioFile (engine, f).getLength();
+        return len > 0.0 && len <= 45.0;
+    }
     inline String autoFollowOnInsert (te::WaveAudioClip& c)
     {
+        if (! wouldAnalyseOnInsert (c.edit.engine, c.getOriginalFile())) return {};
         if (! Settings::get().getBoolValue ("followOnDrop", true)) return {};
         auto info = analyse (c.edit.engine, c.getOriginalFile());
         if (info.length > 45.0 || info.length <= 0.0) return {};

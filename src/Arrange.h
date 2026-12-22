@@ -711,7 +711,7 @@ namespace HeaderConfig
     inline const std::vector<Item>& items()
     {
         static const std::vector<Item> v {
-            { "th.onoff", "On / Off", false, 0 }, { "th.mute", "Mute", true, 0 }, { "th.solo", "Solo", true, 0 }, { "th.freeze", "Freeze", false, 0 },
+            { "th.onoff", "On / Off", false, 0 }, { "th.mute", "Mute", true, 0 }, { "th.solo", "Solo", true, 0 }, { "th.phase", "Phase Invert", true, 0 }, { "th.freeze", "Freeze", false, 0 },
             { "th.record", "Record", true, 0 }, { "th.input", "Input Monitoring", false, 0 }, { "th.automation", "Automation", true, 0 },
             { "th.volume", "Volume", true, 1 }, { "th.pan", "Pan", true, 1 },
             { "th.numbers", "Track Numbers", true, 2 }, { "th.colourBar", "Colour Column", true, 2 }, { "th.icons", "Track Icons", true, 2 },
@@ -771,7 +771,8 @@ namespace HeaderConfig
                                           p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
                                           g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
             else if (key == "th.mute")       chip (Colour (0xff3a86d8), "M");
-            else if (key == "th.solo")       chip (UI::vivid (P().solo), "S");          // (review DS3: no amber)
+            else if (key == "th.solo")       chip (UI::vivid (P().solo), "S");
+            else if (key == "th.phase")      chip (Colour (0xff14b8a6), String (juce::CharPointer_UTF8 ("\xc3\x98")));     // (user 2026-12-22)          // (review DS3: no amber)
             else if (key == "th.freeze")     { g.setColour (Colour (0xff3aa0e8)); g.fillRoundedRectangle (b, 5.0f);
                                                Path p; for (int k = 0; k < 3; ++k) { const float a = MathConstants<float>::pi * (float) k / 3.0f;
                                                    p.startNewSubPath (b.getCentreX() - 5.5f * std::cos (a), b.getCentreY() - 5.5f * std::sin (a)); p.lineTo (b.getCentreX() + 5.5f * std::cos (a), b.getCentreY() + 5.5f * std::sin (a)); }
@@ -851,7 +852,7 @@ public:
         addAndMakeVisible (nameLabel);
         nameLabel.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         nameLabel.setInterceptsMouseClicks (false, false);
-        for (auto* b : { &muteB, &soloB, &recB, &onB, &freezeB, &inputB })
+        for (auto* b : { &muteB, &soloB, &recB, &onB, &freezeB, &inputB, &phaseB })
         {
             addAndMakeVisible (b);
             b->setClickingTogglesState (false);
@@ -859,6 +860,13 @@ public:
         onB.setTooltip ("Track On / Off (off: it does no work at all)");
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo  (Option-click: solo safe - other solos never silence this track)"); recB.setTooltip ("Record-arm this track  (Cmd-click: record safe - it cannot be armed)");
         freezeB.setTooltip ("Freeze: render the track to audio (frees the CPU)");
+        // (user 2026-12-22) polarity (phase) invert: the track's own level stage (the mixer strip shows the same)
+        phaseB.setTooltip ("Polarity (phase) invert");
+        phaseB.onClick = [this]
+        {
+            if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+                if (auto vp = at->getVolumePlugin()) { vp->polarity = ! vp->polarity.get(); phaseB.setToggleState (vp->polarity.get(), dontSendNotification); }
+        };
         inputB.setTooltip ("Input monitoring: hear the input while not recording");
         onB.onClick = [this]
         {
@@ -961,7 +969,7 @@ public:
                 pan.onValueChange = [this, vp] { vp->setPan ((float) pan.getValue()); };
                 pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Pan"); };
             }
-        for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB }) b->quiet = true;   // they sit in pill groups (painted by the header)
+        for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB, &phaseB }) b->quiet = true;   // they sit in pill groups (painted by the header)
         configHash = HeaderConfig::hash();
         if (isFolder()) { recB.setVisible (false); autoB.setVisible (false); }
         update();
@@ -1030,7 +1038,7 @@ public:
             g.fillRoundedRectangle (r, 6.0f);
         };
         // (review DS8) one rounded key per button
-        for (auto* b : { (Component*) &onB, (Component*) &muteB, (Component*) &soloB, (Component*) &freezeB, (Component*) &recB, (Component*) &inputB, (Component*) &autoB })
+        for (auto* b : { (Component*) &onB, (Component*) &muteB, (Component*) &soloB, (Component*) &phaseB, (Component*) &freezeB, (Component*) &recB, (Component*) &inputB, (Component*) &autoB })
             pill (*b, *b);
 
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
@@ -1154,12 +1162,13 @@ public:
         }
         auto nameRow = r.removeFromTop (nameH);
         nameLabel.setBounds (nameRow.withTrimmedRight (60));
-        if (small) { for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB }) b->setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
+        if (small) { for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB, &phaseB }) b->setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
         using HeaderConfig::on;
         const bool audio = dynamic_cast<te::AudioTrack*> (track.get()) != nullptr && ! isFolder();
         onB.setVisible (on ("th.onoff"));
         muteB.setVisible (on ("th.mute")); soloB.setVisible (on ("th.solo"));
         freezeB.setVisible (audio && on ("th.freeze"));
+        phaseB.setVisible (audio && on ("th.phase"));
         recB.setVisible (audio && on ("th.record")); inputB.setVisible (audio && on ("th.input"));
         autoB.setVisible (! isFolder() && on ("th.automation"));
         volume.setVisible (on ("th.volume"));
@@ -1167,13 +1176,14 @@ public:
         // (2026-11-14, review DS8, design/ds_fixes_2026-11-14.png) each button 26 x 24 px (was 21 x 18 in shared pills):
         // 3 px apart inside a group (power | M S | freeze | R I | A), 8 px between groups
         auto row = r.removeFromTop (24);
-        auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (26)); row.removeFromLeft (gap); };
+        const int bw = phaseB.isVisible() ? 23 : 26;          // (with the phase button: a little narrower, so the pan knob keeps its room)
+        auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (bw)); row.removeFromLeft (gap); };
         place (onB, 8);
-        place (muteB, soloB.isVisible() ? 3 : 8); place (soloB, 8);
+        place (muteB, soloB.isVisible() || phaseB.isVisible() ? 3 : 8); place (soloB, phaseB.isVisible() ? 3 : 8); place (phaseB, 8);
         place (freezeB, 8);
         place (recB, inputB.isVisible() || autoB.isVisible() ? 3 : 8); place (inputB, 8);
         place (autoB, 6);
-        pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 90 : 30));
+        pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 72 : 30));
         if (pan.isVisible()) { pan.setBounds (row.removeFromRight (26).withSizeKeepingCentre (24, 24).translated (-3, 0)); }
         // the volume capsule (with the live level): as long and tall as the row allows
         if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 2 : 8).withHeight (22).translated (0, -2));
@@ -1641,6 +1651,7 @@ private:
                 if (te::isOnTargetTrack (*in, *at, 0)) mon = mon || in->getInputDevice().getMonitorMode() == te::InputDevice::MonitorMode::on;
             inputB.setToggleState (mon, dontSendNotification);
             freezeB.setToggleState (at->isFrozen (te::Track::anyFreeze), dontSendNotification);
+            if (auto vp = at->getVolumePlugin()) phaseB.setToggleState (vp->polarity.get(), dontSendNotification);
         }
         onB.setToggleState (! (bool) track->state.getProperty ("maxTrackOff", false), dontSendNotification);
         repaint();
@@ -1652,7 +1663,7 @@ private:
     te::Track::Ptr track;
     Label nameLabel;
     UI::FlatButton muteB { "M" }, soloB { "S" }, recB { "R" }, autoB { "A" }, onB { String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")) },
-                   freezeB { String (juce::CharPointer_UTF8 ("\xe2\x9d\x84")) }, inputB { "I" };
+                   freezeB { String (juce::CharPointer_UTF8 ("\xe2\x9d\x84")) }, inputB { "I" }, phaseB { String (juce::CharPointer_UTF8 ("\xc3\x98")) };
     int64 configHash = 0;
     Rectangle<float> iconArea;
     ComboBox paramBox;
@@ -1838,7 +1849,56 @@ struct ClipImageCache : public CachedComponentImage
 // The waveform's shape: per screen pixel a min and a max, joined into one filled outline (anti-aliased, in physical
 // pixels - the caller has already scaled `area` and the context); silence is a hairline. Used by the clips and the
 // render window, so every waveform in Max Studio looks the same.
+// (2026-12-22, from the Mac's perf.log: ClipView::paint took 50 s in all, 30 ms a clip and up to 373 ms, nearly all of
+// it in the system's anti-aliased path fill - so a selection, and above all a zoom, waited for it.) The same shape is
+// worked out here column by column into a one-byte mask, and the mask is filled with the current colour.
 inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom)
+{
+    const int cols = jmin ((int) lo.size(), x1 - x0);
+    if (cols <= 0 || area.getHeight() < 1.0f) return;
+    const int y0 = (int) std::floor (area.getY()) - 1, rows = (int) std::ceil (area.getBottom()) + 1 - y0;
+    if (rows <= 0 || rows > 16384) return;
+    const float mid = area.getCentreY() - (float) y0, half = area.getHeight() * 0.5f, maxY = (float) rows;
+    auto yOf = [&] (float v) { return std::isfinite (v) ? jlimit (0.0f, maxY, mid - jlimit (-1.0f, 1.0f, v * zoom) * half) : mid; };
+    for (int c = 0; c < cols; ++c)
+    {
+        float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
+        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
+        hi[(size_t) c] = top; lo[(size_t) c] = bot;
+    }
+    Image mask (Image::SingleChannel, cols, rows, true, SoftwareImageType());
+    {
+        Image::BitmapData px (mask, Image::BitmapData::writeOnly);
+        constexpr int sub = 4;                                          // slices of a column: the slopes stay smooth
+        for (int c = 0; c < cols; ++c)
+        {
+            // the outline runs from column centre to column centre, as the path did
+            float ts[sub], bs[sub], tMin = maxY, tMax = 0.0f, bMin = maxY, bMax = 0.0f;
+            for (int k = 0; k < sub; ++k)
+            {
+                const float f = ((float) k + 0.5f) / (float) sub - 0.5f;
+                const int n = jlimit (0, cols - 1, f < 0 ? c - 1 : c + 1);
+                const float w = std::abs (f);
+                ts[k] = hi[(size_t) c] + (hi[(size_t) n] - hi[(size_t) c]) * w;
+                bs[k] = lo[(size_t) c] + (lo[(size_t) n] - lo[(size_t) c]) * w;
+                tMin = jmin (tMin, ts[k]); tMax = jmax (tMax, ts[k]); bMin = jmin (bMin, bs[k]); bMax = jmax (bMax, bs[k]);
+            }
+            const int first = jlimit (0, rows, (int) std::floor (tMin)), last = jlimit (0, rows, (int) std::ceil (bMax));
+            const int solidA = (int) std::ceil (tMax), solidB = (int) std::floor (bMin);   // rows inside every slice
+            for (int y = first; y < last; ++y)
+            {
+                if (y >= solidA && y < solidB) { *px.getPixelPointer (c, y) = 255; continue; }
+                float a = 0.0f;
+                for (int k = 0; k < sub; ++k) a += jmax (0.0f, jmin (bs[k], (float) y + 1.0f) - jmax (ts[k], (float) y));
+                *px.getPixelPointer (c, y) = (uint8) jlimit (0, 255, roundToInt (a * (255.0f / (float) sub)));
+            }
+        }
+    }
+    g.drawImageAt (mask, x0, y0, true);
+}
+
+// the same with the system's path fill (before 2026-12-22): kept for the timing test only (seltest)
+inline void fillWaveOutlinePath (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom)
 {
     const int cols = (int) lo.size();
     if (cols <= 0) return;
@@ -5134,19 +5194,46 @@ public:
         return nt.get();
     }
 
+    // what a dropped file is (its tempo, its key, what plays in it) is found on a background thread; only the result is
+    // applied here. (2026-12-22, perf.log: this was the commonest stop of the window - the pitch tracker ran on the
+    // interface thread after every insert.) Ids, not pointers: the project may be another one when it is done.
+    std::function<void (const String& name, std::function<void()> work, std::function<void()> done)> runInBackground;
+    std::function<void (const File&)> listenTo;          // AI::classify (it keeps what it heard)
     void afterInsert (te::WaveAudioClip* clip, te::AudioTrack* madeTrack)
     {
         if (clip == nullptr) return;
-        te::WaveAudioClip::Ptr wc = clip;
-        te::Track::Ptr newTrack (madeTrack);
-        // analysis takes a moment: let the drop finish first
-        MessageManager::callAsync ([sp = Component::SafePointer<ArrangeComponent> (this), wc, newTrack]
+        const auto clipID = clip->itemID;
+        const auto trackID = madeTrack != nullptr ? madeTrack->itemID : te::EditItemID();
+        const File file = clip->getOriginalFile();
+        auto* editAtStart = project.getEditPtr();
+        auto& engine = project.engine;
+        const bool name = madeTrack != nullptr && Settings::get().getBoolValue ("ai.nameOnDrop", true);
+        const bool follow = Warp::wouldAnalyseOnInsert (engine, file);
+        auto work = [&engine, file, name, follow, hear = listenTo]
         {
-            if (sp == nullptr) return;
-            if (auto at = dynamic_cast<te::AudioTrack*> (newTrack.get()); at != nullptr && sp->onTrackFromDrop) sp->onTrackFromDrop (*at);
-            auto msg = Warp::autoFollowOnInsert (*wc);
-            if (msg.isNotEmpty() && sp->onStatus) sp->onStatus (msg);
-        });
+            static std::mutex one;                          // ten files dropped at once: one after another
+            std::lock_guard<std::mutex> g (one);
+            if (name && hear) hear (file);                  // (both keep what they found: the calls below are quick)
+            if (follow) Warp::analyse (engine, file);
+        };
+        auto done = [sp = Component::SafePointer<ArrangeComponent> (this), clipID, trackID, editAtStart, follow]
+        {
+            if (sp == nullptr || sp->project.getEditPtr() == nullptr || sp->project.getEditPtr() != editAtStart) return;
+            auto& edit = sp->project.getEdit();
+            if (auto at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (edit, trackID)); at != nullptr && sp->onTrackFromDrop) sp->onTrackFromDrop (*at);
+            if (! follow) return;
+            if (auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, clipID)))
+            {
+                // still the insert's own undo step, unless something else was done meanwhile
+                const auto last = edit.getUndoManager().getUndoDescription();
+                if (last != "Insert media" && last != "AI: name tracks") edit.getUndoManager().beginNewTransaction ("Follow the tempo");
+                auto msg = Warp::autoFollowOnInsert (*wc);
+                if (msg.isNotEmpty() && sp->onStatus) sp->onStatus (msg);
+            }
+        };
+        if (! name && ! follow) return;
+        if (runInBackground) runInBackground ("Listening to " + file.getFileName(), std::move (work), std::move (done));
+        else { work(); MessageManager::callAsync (std::move (done)); }
     }
 
     void placeFiles (const StringArray& audio, te::Track::Ptr targetPtr, te::TimePosition t, MultiDrop mode)
