@@ -101,6 +101,12 @@ void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<v
     }).detach();
 }
 
+void maxJobDone()
+{
+    [[NSSound soundNamed: @"Glass"] play];
+    [NSApp requestUserAttention: NSInformationalRequest];
+}
+
 bool maxFrontIsUs()
 {
     NSRunningApplication* front = [[NSWorkspace sharedWorkspace] frontmostApplication];

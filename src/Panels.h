@@ -159,6 +159,13 @@ public:
         g.setColour (P().bg1); g.fillRect (top);
         g.setColour (P().text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText ("Mixer", top.reduced (14, 0), Justification::centredLeft);
+        // the names of the rows, once, on the left (they stood on every strip)
+        if (labelW > 0 && ! strips.isEmpty())
+        {
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (10.5f)));
+            for (auto& [text, y] : strips[jmin (1, strips.size() - 1)]->rowNames())
+                g.drawText (text, 4, viewport.getY() + y - 8, labelW - 10, 16, Justification::centredRight, true);
+        }
         // (2026-11-14, review DS10) the shortcuts went into the tooltips (F3: View menu; slots: their own tooltips)
     }
 
@@ -166,7 +173,10 @@ public:
     {
         auto r = getLocalBounds();
         r.removeFromTop (36);
-        r.reduce (10, 10);
+        r.reduce (0, 10);
+        labelW = r.getWidth() > 620 ? 98 : 10;
+        r.removeFromLeft (labelW); r.removeFromRight (10);
+        if (labelW < 40) labelW = 0;
         // (no master here: the main window's master stays visible next to the mixer - one master, half the work)
         viewport.setBounds (r);
         int x = 0;
@@ -176,6 +186,7 @@ public:
 
 private:
     static constexpr int stripW = 96;
+    int labelW = 0;
     Project& project;
     Viewport viewport;
     Component content;

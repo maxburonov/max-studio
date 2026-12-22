@@ -670,7 +670,7 @@ public:
         const auto L = plugin.settings().layers[(size_t) layer];
         static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const bool detected = snd != nullptr && MaxSamp::rootFromName (snd->file.getFileNameWithoutExtension()) == L.root && snd->file.getFileName().containsAnyOf ("0123456789");
-        const String chipText[] = { "Root " + String (nm[L.root % 12]) + String (L.root / 12 - 2) + (detected ? " (from name)" : ""),
+        const String chipText[] = { "Root " + String (nm[L.root % 12]) + String (L.root / 12 - 5 + Prefs::middleC()) + (detected ? " (from name)" : ""),
                                     "Loop", "Reverse", "Sync to tempo", "Glide " + String (roundToInt (plugin.glideV.get())) + " ms", "Voices " + String (plugin.voicesV.get()) };
         const bool lit[] = { false, L.loop, L.reverse, L.sync, plugin.glideV.get() > 0, false };
         cardFill (g, chips.front().getUnion (chips.back()).expanded (12.0f, 8.0f), 14.0f, card);
@@ -795,7 +795,7 @@ private:
             m.addSubMenu ("Octave " + String (oct), o);
         }
         if (plugin.lastPlayed.load() >= 0)
-            m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 2) + ")",
+            m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 5 + Prefs::middleC()) + ")",
                        [this] { plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
     }

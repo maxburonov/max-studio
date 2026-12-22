@@ -64,6 +64,8 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "DrumKit.h"
 #include "RebuildSong.h"
 #include "GridToAudio.h"
+#include "Everyday.h"
+#include "RegionTools.h"
 
 //==============================================================================
 namespace Cmd
@@ -1276,6 +1278,27 @@ public:
                     if (shot.contains ("prefsAudio")) Settings::get().setValue ("prefsWin.section", "Audio & Performance");
                     if (shot.contains ("prefsMidi")) Settings::get().setValue ("prefsWin.section", "MIDI & Controllers");
                     if (shot.contains ("prefsLook")) Settings::get().setValue ("prefsWin.section", "Appearance");
+                    // every page with its tabs, one picture each (a look at all of Settings in one run)
+                    if (shot.contains ("prefsAll"))
+                    {
+                        PrefsUI::SettingsWindow w;
+                        addAndMakeVisible (w);
+                        for (auto& p : Prefs::S().sections())
+                        {
+                            w.showSection (p);
+                            for (int i = 0; i < (int) PrefsUI::tabsOf (p).size(); ++i)
+                            {
+                                w.showTab (i);
+                                File f ("/tmp/prefs_" + PrefsUI::shortName (p).retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") + String (i) + ".png"); f.deleteFile();
+                                if (auto o = f.createOutputStream()) PNGImageFormat().writeImageToStream (w.createComponentSnapshot (w.getLocalBounds()), *o);
+                            }
+                        }
+                        BounceWindow b ("Synth bounce", false); addAndMakeVisible (b);
+                        File f ("/tmp/prefs_zBounce.png"); f.deleteFile();
+                        if (auto o = f.createOutputStream()) PNGImageFormat().writeImageToStream (b.createComponentSnapshot (b.getLocalBounds()), *o);
+                        std::cout << "PREFSALL DONE" << std::endl;
+                        return;
+                    }
                     commands.invokeDirectly (Cmd::settings, false);
                 });
                 if (shot.contains ("playtest")) Timer::callAfterDelay (1500, [this]
@@ -2862,6 +2885,31 @@ public:
                         Settings::get().setValue ("autofx.oneTrack", was);
                     }
                     // (0.1.154) a clip moved in time onto another one: the part under it is cut; one it lay over before stays
+                    // (0.1.155) select / trim / move, and the four ways of Bounce in Place
+                    if (auto tt = project.getEdit().insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (project.getEdit()), nullptr))
+                    {
+                        using namespace RegionTools;
+                        auto& ed = project.getEdit();
+                        auto mk = [&] (double a, double b, const char* n) { te::Clip::Ptr c (tt->insertMIDIClip ({ te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, nullptr).get()); c->setName (n); return c; };
+                        auto A = mk (1, 3, "A"), B = mk (2.5, 4, "B"), C = mk (6, 7, "C");
+                        A->state.setProperty (te::IDs::mute, true, nullptr);
+                        dynamic_cast<te::MidiClip*> (A.get())->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (1), 100, 0, nullptr);
+                        auto onIt = [&] (const Clips& c) { String s; for (auto& x : c) if (x->getTrack() == tt.get()) s << x->getName(); return s; };
+                        ed.getTransport().setLoopRange ({ te::TimePosition::fromSeconds (2), te::TimePosition::fromSeconds (5) });
+                        check (onIt (pick (ed, Sel::overlapped, {})) == "AB" && onIt (pick (ed, Sel::muted, {})) == "A" && onIt (pick (ed, Sel::insideLocators, {})) == "B"
+                               && onIt (pick (ed, Sel::followingOnTrack, { B })) == "BC" && onIt (pick (ed, Sel::invert, { B })) == "AC" && onIt (pick (ed, Sel::similar, { B })) == "BC"
+                               && onIt (pick (ed, Sel::equal, { B })) == "B" && onIt (pick (ed, Sel::outsideLocators, { A, B })) == "A", "select: overlapped, muted, inside, following, invert, similar, equal, outside");
+                        trim (ed, Trim::overlaps, { A }); const bool t1 = std::abs (s1 (*A) - 2.5) < 1e-6;
+                        trim (ed, Trim::endToNext, { B }); const bool t2 = std::abs (s1 (*B) - 6.0) < 1e-6;
+                        trim (ed, Trim::cropLocators, { B, C }); const bool t3 = std::abs (s1 (*B) - 5.0) < 1e-6 && C->getTrack() == nullptr;
+                        check (t1 && t2 && t3, "trim: overlaps " + String ((int) t1) + ", end to next " + String ((int) t2) + ", crop " + String ((int) t3));
+                        RegionTools::move (ed, Move::toPlayhead, { B });
+                        const double ph = ed.getTransport().getPosition().inSeconds();
+                        auto D = mk (20, 21, "D"), E2 = mk (24, 25, "E");
+                        RegionTools::move (ed, Move::shuffleLeft, { D, E2 });
+                        check (std::abs (s0 (*B) - ph) < 1e-6 && std::abs (s0 (*E2) - s1 (*D)) < 1e-6, "move to the playhead; shuffle left closes the gap");
+                        ed.deleteTrack (tt.get());
+                    }
                     project.getEdit().getUndoManager().beginNewTransaction();
                     if (auto tt = project.getEdit().insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr))
                     {
@@ -2962,7 +3010,7 @@ public:
                     for (auto tr : te::getAllTracks (e)) if (tr->state.hasProperty ("maxAutoFx")) { ++folders; if (auto ft = dynamic_cast<te::FolderTrack*> (tr)) for (auto sub : ft->getAllSubTracks (false)) if (auto a2 = dynamic_cast<te::AudioTrack*> (sub)) clipsNow += a2->getClips().size(); }
                     check (folders == 1 && clipsNow == clips, "Undo: the first Auto FX is back (" + String (clipsNow) + " clips)");
                     // (an unnamed step may lie between: this test's own changes around the undos above)
-                    if (e.getUndoManager().getUndoDescription().isEmpty()) e.getUndoManager().undo();
+                    for (int k = 0; k < 6 && e.getUndoManager().getUndoDescription().isEmpty(); ++k) e.getUndoManager().undo();
                     const auto undoing = e.getUndoManager().getUndoDescription();
                     e.getUndoManager().undo();
                     folders = 0; for (auto tr : te::getAllTracks (e)) if (tr->state.hasProperty ("maxAutoFx")) ++folders;
@@ -3469,9 +3517,9 @@ public:
                     for (auto& sec : secs) { w.showSection (sec); rows += w.numVisibleRows(); if (w.numVisibleRows() == 0) check (false, "page " + sec + " is empty"); }
                     check (rows == defsShown, "every setting is on a page: " + String (rows) + " rows, " + String (defsShown) + " settings");
                     w.showSection ("General");
-                    check (w.cardTitles().joinIntoString (",") == "Startup,Saving,New projects,Backups", "General groups: " + w.cardTitles().joinIntoString (","));
-                    check (w.numShownCards() == 2, "the Project tab shows Startup and Saving (" + String (w.numShownCards()) + " groups)");
-                    w.showGroup ("Appearance", "Track Header"); check (w.numShownCards() == 3, "Appearance > Tracks (" + String (w.numShownCards()) + " groups)");
+                    check (w.cardTitles().joinIntoString (",") == "Startup,Saving,While you work,New projects,Backups", "General groups: " + w.cardTitles().joinIntoString (","));
+                    check (w.numShownCards() == 3, "the Project tab shows Startup, Saving and While you work (" + String (w.numShownCards()) + " groups)");
+                    w.showGroup ("Appearance", "Track Header"); check (w.numShownCards() == 1, "Appearance > Tracks (" + String (w.numShownCards()) + " groups)");
                     w.setSearch ("scroll");
                     check (w.cardTitles().joinIntoString (",").contains ("Playback & Playhead"), "search 'scroll' finds Scroll in Play (" + w.cardTitles().joinIntoString (",") + ")");
                     auto& e = project.getEdit();
@@ -5259,8 +5307,56 @@ public:
     // clips that were rendered are muted - the rest of the source track keeps playing (the whole track was muted);
     // the new track goes where the source went (its output routing). A track selected with no clips selected: the
     // whole track, muted as before.
-    te::Track* bounceInPlace()
+    // (user 2026-12-22 19:39) its own window first: name, what happens to the original, tail, level, effects, volume and pan. The
+    // answers are the settings of Settings > Files > Bounce and stretch, so the next one starts with them.
+    struct BounceWindow : public Component
     {
+        std::function<void (const String&)> go;
+        BounceWindow (const String& name, bool several)
+        {
+            for (auto k : { "bounce.source", "bounce.tail", "bounce.norm", "bounce.fx", "bounce.vol" })
+                if (auto* d = Prefs::S().find (k)) addAndMakeVisible (rows.add (new PrefsUI::Row (*d)));
+            nameEd.setText (name, false); nameEd.setFont (PrefsUI::font (12.5f)); nameEd.setEnabled (! several);
+            nameEd.setJustification (Justification::centredLeft); nameEd.setIndents (8, 0);
+            if (several) nameEd.setText ("(each track's own name)", false);
+            nameEd.onReturnKey = [this] { ok.triggerClick(); };
+            for (auto* c : std::initializer_list<Component*> { &nameEd, &ok, &cancel }) addAndMakeVisible (c);
+            ok.setColour (TextButton::buttonColourId, P().accent); ok.setColour (TextButton::textColourOffId, Colours::white);
+            ok.onClick = [this, several] { auto f = go; auto n = several ? String() : nameEd.getText().trim(); close(); if (f) f (n); };
+            cancel.onClick = [this] { close(); };
+            setSize (560, 262);
+        }
+        void close() { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); }
+        void paint (Graphics& g) override
+        {
+            g.fillAll (Colour (0xff232323));
+            g.setColour (P().text); g.setFont (PrefsUI::font (12.5f));
+            g.drawText ("Name:", 12, 18, PrefsUI::Row::middle (getWidth()) - 22, 26, Justification::centredRight);
+        }
+        void resized() override
+        {
+            nameEd.setBounds (PrefsUI::Row::middle (getWidth()), 19, 312 - 30, 24);
+            int y = 50; for (auto* r : rows) { r->setBounds (0, y, getWidth(), 31); y += 31; }
+            auto b = getLocalBounds().removeFromBottom (44).reduced (16, 9);
+            ok.setBounds (b.removeFromRight (96)); b.removeFromRight (8); cancel.setBounds (b.removeFromRight (90));
+        }
+        OwnedArray<PrefsUI::Row> rows;
+        TextEditor nameEd;
+        TextButton ok { "Bounce" }, cancel { "Cancel" };
+    };
+    void bounceDialog()
+    {
+        std::set<te::Track*> from; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) from.insert (c->getTrack());
+        if (from.empty() && project.selectedTrack == nullptr) { setStatus ("Select clips (or a track with clips) to bounce"); return; }
+        auto* w = new BounceWindow ((from.empty() ? project.selectedTrack->getName() : (*from.begin())->getName()) + " bounce", from.size() > 1);
+        w->go = [this] (const String& name) { MessageManager::callAsync ([this, name] { bounceInPlace (name); }); };
+        showInWindow ("Bounce in Place", w, this);
+    }
+
+    te::Track* bounceInPlace (const String& asName = {})
+    {
+        const int source = Prefs::choice ("bounce.source"), tail = Prefs::choice ("bounce.tail"), norm = Prefs::choice ("bounce.norm");
+        const bool withFx = Prefs::flag ("bounce.fx"), withVol = Prefs::flag ("bounce.vol");
         auto& e = project.getEdit();
         std::vector<std::pair<te::ClipTrack*, te::TimeRange>> jobs;
         bool clipsChosen = false;
@@ -5288,24 +5384,52 @@ public:
         for (auto& [src, range] : jobs)
         {
             te::Renderer::Parameters p (e);
-            p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (src->getName()) + " bounce", ".wav");
+            p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (asName.isNotEmpty() ? asName : src->getName() + " bounce"), ".wav");
             p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
-            p.bitDepth = 24;
+            p.bitDepth = norm == 1 ? 32 : 24;
+            if (norm == 2) { p.shouldNormalise = true; p.normaliseToLevelDb = -0.1f; }
+            if (tail > 0) p.endAllowance = te::TimeDuration::fromSeconds (10.0);          // (ends sooner once it is silent)
             p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
             p.time = range;
             BigInteger only; only.setBit (te::getAllTracks (e).indexOf (src));
             p.tracksToDo = only;
             String err;
+            // what is left out of the file is switched off while it is made (no undo step, put back at once)
+            std::vector<std::pair<ValueTree, var>> off;
+            for (auto* pl : src->pluginList)
+            {
+                const bool isVol = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr;
+                if ((isVol && ! withVol) || (! isVol && ! withFx && ! pl->isSynth() && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr))
+                { off.push_back ({ pl->state, pl->state.getProperty (te::IDs::enabled) }); pl->state.setProperty (te::IDs::enabled, false, nullptr); }
+            }
             auto out = RenderView::render (p, err);
+            for (auto& [st, was] : off) { if (was.isVoid()) st.removeProperty (te::IDs::enabled, nullptr); else st.setProperty (te::IDs::enabled, was, nullptr); }
             if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
 
             auto& um = e.getUndoManager();
             um.beginNewTransaction ("Bounce in place");
             auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
             if (nt == nullptr) continue;
-            nt->setName (src->getName() + " (bounced)");
+            nt->setName (asName.isNotEmpty() ? asName : src->getName() + " (bounced)");
             nt->setColour (src->getColour());
-            nt->insertWaveClip (src->getName() + " bounce", out, { { range.getStart(), range.getLength() }, {} }, false);
+            auto clipLen = range.getLength();
+            if (tail == 2) clipLen = jmax (clipLen, te::TimeDuration::fromSeconds (te::AudioFile (project.engine, out).getLength()));
+            nt->insertWaveClip (asName.isNotEmpty() ? asName : src->getName() + " bounce", out, { { range.getStart(), clipLen }, {} }, false);
+            if (auto sat = dynamic_cast<te::AudioTrack*> (src))
+            {
+                if (! withVol) if (auto *a = sat->getVolumePlugin(), *b = nt->getVolumePlugin(); a != nullptr && b != nullptr) { b->setVolumeDb (a->getVolumeDb()); b->setPan (a->getPan()); }
+                if (! withFx)
+                {
+                    int at = 0;
+                    for (auto* pl : sat->pluginList)
+                        if (! pl->isSynth() && dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr)
+                        {
+                            pl->flushPluginStateToValueTree();
+                            auto st = pl->state.createCopy(); te::EditItemID::remapIDs (st, nullptr, e);
+                            if (auto np = e.getPluginCache().createNewPlugin (st)) nt->pluginList.insertPlugin (np, at++, nullptr);
+                        }
+                }
+            }
             if (auto sat = dynamic_cast<te::AudioTrack*> (src))                       // the same destination as the source
             {
                 auto& so = sat->getOutput();
@@ -5313,18 +5437,20 @@ public:
                 else if (so.outputsToNone()) nt->getOutput().setOutputToNone();
                 else if (! so.usesDefaultAudioOut()) nt->getOutput().setOutputToDeviceID (so.getOutputDeviceID());
             }
-            if (clipsChosen)
+            if (clipsChosen && source > 0)
             {
-                for (auto c : src->getClips())                                        // the clips that were rendered
-                    if (c->getPosition().time.overlaps (range)) c->state.setProperty (te::IDs::mute, true, &um);
+                Array<te::Clip::Ptr> done2;
+                for (auto c : src->getClips()) if (c->getPosition().time.overlaps (range)) done2.add (c);        // the clips that were rendered
+                for (auto& c : done2) { if (source == 2) c->removeFromParent(); else c->state.setProperty (te::IDs::mute, true, &um); }
             }
-            else src->state.setProperty (te::IDs::mute, true, &um);                   // (through Undo, unlike setMute)
+            else if (source == 2) e.deleteTrack (src);
+            else if (source == 1) src->state.setProperty (te::IDs::mute, true, &um);                   // (through Undo, unlike setMute)
             lastNew = nt.get();
             ++done;
         }
         if (lastNew == nullptr) return nullptr;
         project.selectTrack (lastNew);
-        setStatus (String (done) + (done == 1 ? " track" : " tracks") + " bounced to new tracks; " + (clipsChosen ? "the bounced clips are muted" : "the original is muted") + " (Cmd+Z undoes it)");
+        setStatus (String (done) + (done == 1 ? " track" : " tracks") + " bounced to new tracks; " + (source == 0 ? "the original plays on" : source == 2 ? "the original is deleted" : clipsChosen ? "the bounced clips are muted" : "the original is muted") + " (Cmd+Z undoes it)");
         return lastNew;
     }
 
@@ -5981,6 +6107,14 @@ public:
             return {};
         };
         c.testTone = [this] { playTestTone(); };
+        pluginWatch = std::make_unique<PluginWatch> (project.engine);
+        everyday = std::make_unique<Everyday> (project);
+        c.lookForPlugins = [this] { pluginWatch->lookNow(); };
+        pluginWatch->status = [this] (const String& m) { setStatus (m); };
+        pluginWatch->busy = [this] { return RenderView::busy() || project.getEditPtr() == nullptr || project.getEdit().getTransport().isPlaying() || project.getEdit().getTransport().isRecording(); };
+        pluginWatch->listChanged = [this] { repaint(); };
+        everyday->status = [this] (const String& m, bool error) { setStatus (m); if (error) { statusIsError = true; repaint(); } };
+        if (! Settings::isTestRun()) { pluginWatch->start(); everyday->start(); }
         // Max AI: sign in with Claude / type an API key (user 2026-11-25); the slow calls run off the screen thread
         c.claudeSignIn = [this] (const String& what)
         {
@@ -6123,6 +6257,10 @@ public:
         project.selectionChanged.removeChangeListener (this);
     }
 
+    PopupMenu selectMenu, trimMenu, moveMenu;
+    // (made in connectSettings: as plain members here they were built before `project` was set)
+    std::unique_ptr<PluginWatch> pluginWatch;
+    std::unique_ptr<Everyday> everyday;
     ApplicationCommandManager commands;
 
     const char* drawingPrev = nullptr;
@@ -6148,10 +6286,12 @@ public:
             left << String (d->getCurrentSampleRate() / 1000.0, 1) << String (juce::CharPointer_UTF8 (" kHz \xc2\xb7 buffer ")) << d->getCurrentBufferSizeSamples()
                  << String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) << String (1000.0 * d->getCurrentBufferSizeSamples() / jmax (1.0, d->getCurrentSampleRate()), 1) << " ms";
         else left << "No audio device";
-        left << "     Plugins " << project.engine.getPluginManager().knownPluginList.getNumTypes();
-        // (review DS1) no output device: said in red, it is not a detail
+        // (review DS1) no output device: said in red, it is not a detail (only those words)
         if (dm.getCurrentAudioDevice() == nullptr) g.setColour (UI::vivid (P().red));
         g.drawText (left, sb.reduced (14, 0), Justification::centredLeft);
+        g.setColour (P().text3);
+        g.drawText (String (project.engine.getPluginManager().knownPluginList.getNumTypes()) + " plug-ins",
+                    sb.reduced (14, 0).withTrimmedLeft (GlyphArrangement::getStringWidthInt (g.getCurrentFont(), left) + 18), Justification::centredLeft);
         g.setColour (P().text3);
         const String device = dm.getCurrentAudioDevice() ? String (juce::CharPointer_UTF8 ("CoreAudio \xc2\xb7 ")) + dm.getCurrentAudioDevice()->getName() : String();
         auto rr = sb.reduced (14, 0);
@@ -8311,7 +8451,7 @@ public:
             // (the test is about "By type" with the default palette, whatever this Mac's settings say)
             auto savedMode = Settings::get().getValue ("colour.newTrack"), savedPreset = Settings::get().getValue ("colour.preset"),
                  savedCustom = Settings::get().getValue ("palette.custom");
-            Settings::get().removeValue ("colour.newTrack"); Settings::get().removeValue ("colour.preset"); Settings::get().removeValue ("palette.custom");
+            Settings::get().setValue ("colour.newTrack", 0); Settings::get().removeValue ("colour.preset"); Settings::get().removeValue ("palette.custom");
             auto pal = TrackPalette::swatches();
             for (int i = 0; i < 8; ++i)
             {
@@ -8340,7 +8480,7 @@ public:
             bool undone = t->getColour() == Colour (0xff00ff00);
             t->state.getParent().removeChild (t->state, nullptr);
             for (auto [k, v] : { std::pair<const char*, String> { "colour.newTrack", savedMode }, { "colour.preset", savedPreset }, { "palette.custom", savedCustom } })
-                if (v.isNotEmpty()) Settings::get().setValue (k, v);
+                if (v.isNotEmpty()) Settings::get().setValue (k, v); else Settings::get().removeValue (k);
             check (ok && editOk && rec && undone, "track colours by type (" + got.trimEnd() + "), palette edit "
                                                   + String (editOk ? "persists" : "FAILS") + ", re-colour by type " + String (rec ? "works" : "FAILS")
                                                   + " and undoes " + String (undone ? "yes" : "NO"));
@@ -9956,8 +10096,8 @@ public:
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
             te::WaveAudioClip::Ptr c = t->insertWaveClip ("fade", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.0) }, {} }, false);
             MessageManager::getInstance()->runDispatchLoopUntil (50);
-            const bool faded = c != nullptr && std::abs (c->getFadeIn().inSeconds() - 0.005) < 1e-6 && std::abs (c->getFadeOut().inSeconds() - 0.005) < 1e-6;
-            check (faded, "new audio clip gets 5 ms fades (in " + String (c ? c->getFadeIn().inSeconds() * 1000.0 : -1.0, 1) + " ms)");
+            const bool faded = c != nullptr && std::abs (c->getFadeOut().inSeconds() - 0.005) < 1e-6;
+            check (faded, "new audio clip gets a 5 ms fade out (a one-shot has no fade in since 0.1.145; out " + String (c ? c->getFadeOut().inSeconds() * 1000.0 : -1.0, 1) + " ms)");
             e.deleteTrack (t.get());
         }
         // pre-roll trims the recorded clip to where recording was started, the audio stays in sync (hidden head)
@@ -13740,6 +13880,52 @@ public:
             });
         });
         add ("Learn my sounds: stop", "Track", [this] { if (learn != nullptr) { learn->cancel = true; if (learn->render != nullptr) learn->render.reset(); } });
+        add ("Bounce in Place at Once (last settings)", "Item", [this] { bounceInPlace(); });
+        {
+            using namespace RegionTools;
+            auto now = [this] { Clips a; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) a.add (c); return a; };
+            auto sel = [this, now, add] (const String& n, Sel w, bool needs, bool take)
+            {
+                add (n, "Edit", [this, now, w, needs, take]
+                {
+                    const auto cur = now();
+                    if (needs && cur.isEmpty()) { setStatus ("Select a clip first"); return; }
+                    const auto got = pick (project.getEdit(), w, cur);
+                    auto& s = project.getSelection();
+                    if (take) { for (auto& c : got) s.deselect (c.get()); }
+                    else { s.deselectAll(); for (auto& c : got) s.addToSelection (c.get()); }
+                    setStatus (String (project.getSelection().getItemsOfType<te::Clip>().size()) + " clip(s) selected");
+                    arrange.repaintClips();
+                });
+            };
+            sel ("Select Following on the Same Track", Sel::followingOnTrack, true, false); sel ("Select Everything on the Same Track", Sel::onTrack, true, false);
+            sel ("Select Inside Locators", Sel::insideLocators, false, false); sel ("Select Muted Clips", Sel::muted, false, false);
+            sel ("Select Overlapped Clips", Sel::overlapped, false, false); sel ("Select Same-Coloured Clips", Sel::sameColour, true, false);
+            sel ("Select Similar Clips", Sel::similar, true, false); sel ("Select Equal Clips", Sel::equal, true, false);
+            sel ("Deselect Outside Locators", Sel::outsideLocators, true, true); sel ("Invert Selection", Sel::invert, false, false);
+            add ("Deselect All", "Edit", [this] { project.getSelection().deselectAll(); arrange.repaintClips(); });
+            auto act = [this, now, add] (const String& n, std::function<int (const Clips&)> f)
+            {
+                add (n, "Edit", [this, now, n, f]
+                {
+                    const auto cur = now();
+                    if (cur.isEmpty()) { setStatus ("Select clips first"); return; }
+                    project.getEdit().getUndoManager().beginNewTransaction (n);
+                    const int k = f (cur);
+                    arrange.repaintClips();
+                    setStatus (n + ": " + String (k) + " clip(s)" + (k > 0 ? " (Cmd+Z undoes it)" : ""));
+                });
+            };
+            act ("Remove Overlaps", [this] (const Clips& c) { return trim (project.getEdit(), Trim::overlaps, c); });
+            act ("Start to the Previous Clip", [this] (const Clips& c) { return trim (project.getEdit(), Trim::startToPrevious, c); });
+            act ("End to the Next Clip", [this] (const Clips& c) { return trim (project.getEdit(), Trim::endToNext, c); });
+            act ("Fill Between Locators", [this] (const Clips& c) { return trim (project.getEdit(), Trim::fillLocators, c); });
+            act ("Crop Outside Locators", [this] (const Clips& c) { return trim (project.getEdit(), Trim::cropLocators, c); });
+            act ("Move Clips to Playhead", [this] (const Clips& c) { return RegionTools::move (project.getEdit(), Move::toPlayhead, c); });
+            act ("Move Clips to Selected Track", [this] (const Clips& c) { return RegionTools::move (project.getEdit(), Move::toTrack, c, project.selectedTrack.get()); });
+            act ("Shuffle Left (close the gaps)", [this] (const Clips& c) { return RegionTools::move (project.getEdit(), Move::shuffleLeft, c); });
+            act ("Shuffle Right (close the gaps)", [this] (const Clips& c) { return RegionTools::move (project.getEdit(), Move::shuffleRight, c); });
+        }
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
         // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height
@@ -14509,7 +14695,7 @@ public:
             case Cmd::collectMedia:     { auto n = collectMedia(); setStatus (n < 0 ? String ("Save the project first, then collect its media") : String (n) + " audio files copied into the project's Audio folder"); break; }
             case Cmd::saveTrackTemplate: saveTrackTemplate(); break;
             case Cmd::findTrack:        findTrack(); break;
-            case Cmd::bounceInPlace:    bounceInPlace(); break;
+            case Cmd::bounceInPlace:    bounceDialog(); break;
             case Cmd::audioQuantize:
             {
                 Array<te::WaveAudioClip*> sel;
@@ -14824,7 +15010,25 @@ public:
                #endif
                 break;
             }
-            case 1: add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::selectFollowing); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::cutSection); add (Cmd::insertSilence); add (Cmd::copyTime); add (Cmd::pasteTime); add (Cmd::duplicateTime); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
+            case 1:
+                {
+                    // (user 2026-12-22 19:39) select / trim / move, as submenus at the top of what they belong to
+                    auto more = [this] (const StringArray& names)
+                    {
+                        PopupMenu s;
+                        for (auto& n : names)
+                        {
+                            if (n == "-") { s.addSeparator(); continue; }
+                            for (size_t i = 0; i < extras.size(); ++i) if (extras[i].name == n) { s.addCommandItem (&commands, extraBase + (int) i); break; }     // (with its key, if one was given)
+                        }
+                        return s;
+                    };
+                    selectMenu = more ({ "Select Following on the Same Track", "Select Everything on the Same Track", "Select Inside Locators", "-", "Select Muted Clips", "Select Overlapped Clips", "Select Same-Coloured Clips",
+                                         "Select Similar Clips", "Select Equal Clips", "-", "Deselect Outside Locators", "Invert Selection", "Deselect All" });
+                    trimMenu = more ({ "Remove Overlaps", "Start to the Previous Clip", "End to the Next Clip", "-", "Fill Between Locators", "Crop Outside Locators" });
+                    moveMenu = more ({ "Move Clips to Playhead", "Move Clips to Selected Track", "-", "Shuffle Left (close the gaps)", "Shuffle Right (close the gaps)" });
+                }
+                add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::selectFollowing); m.addSubMenu ("Select", selectMenu); m.addSubMenu ("Trim", trimMenu); m.addSubMenu ("Move", moveMenu); m.addSeparator(); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::cutSection); add (Cmd::insertSilence); add (Cmd::copyTime); add (Cmd::pasteTime); add (Cmd::duplicateTime); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
                     {
                         PopupMenu rp;
                         auto cur = rippleMode();
@@ -15854,7 +16058,7 @@ public:
             {
                 AlertWindow::showOkCancelBox (MessageBoxIconType::InfoIcon, "Scan plugins?",
                     "Max Studio has not scanned your AU / VST3 plugins yet. Scan now?", "Scan", "Later", nullptr,
-                    ModalCallbackFunction::create ([this] (int r) { if (r == 1 && window && window->main) window->main->commands.invokeDirectly (Cmd::settings, true); }));
+                    ModalCallbackFunction::create ([this] (int r) { if (r == 1 && window && window->main) window->main->pluginWatch->lookNow(); }));
             });
     }
 

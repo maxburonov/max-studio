@@ -303,7 +303,7 @@ namespace DrumKit
                 const Colour col = s.key == 36 ? Colour (0xff2f7de1) : s.key == 38 ? Colour (0xffff3d7f) : s.key == 42 ? Colour (0xff00c2a8) : Colour (0xffff7a1a);
                 g.setColour (col); g.fillRoundedRectangle (14.0f, 19.0f, 26.0f, 26.0f, 7.0f);
                 g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
-                g.drawText (MidiMessage::getMidiNoteName (s.key, true, true, 4), 14, 19, 26, 26, Justification::centred);
+                g.drawText (MidiMessage::getMidiNoteName (s.key, true, true, Prefs::middleC()), 14, 19, 26, 26, Justification::centred);
             }
             void resized() override
             {

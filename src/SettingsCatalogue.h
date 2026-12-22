@@ -17,6 +17,7 @@ namespace Prefs
         std::function<String()> diagnostics;                               // text for a bug report
         std::function<void()> trackHeaderPanel;                            // the track header's own panel (track menu)
         std::function<String (const String&)> problems;                    // a page's problem badge ("1 !"), empty = none
+        std::function<void()> lookForPlugins;                              // PluginWatch, now
         std::function<void()> testTone;                                    // plays a short tone on the output
         std::function<void()> resetLayout;                                 // panel sizes back to the start
         std::function<void (const String&)> claudeSignIn;                  // Max AI: "check" | "login" | "logout" (the answer goes to the status line)
@@ -30,6 +31,7 @@ namespace Prefs
                                     te::PanLaw3dBCompensated, te::PanLaw4point5dBCompensated, te::PanLaw6dBCompensated };
         return laws[jlimit (0, 7, i)];
     }
+    inline int middleC() { return 3 + S().getInt ("midi.middleC"); }
     inline double gridBeatsFor (int i) { const double g[] = { 0.25, 0.5, 1.0, 2.0, 4.0 }; return g[jlimit (0, 4, i)]; }
     inline int undoStepsFor (int i) { const int u[] = { 30, 100, 500, 2000 }; return u[jlimit (0, 3, i)]; }
 
@@ -351,7 +353,7 @@ namespace Prefs
         }
         {
             auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
-                             "By type: instruments green, drums red, vocals pink... (not recognised: a palette colour)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
+                             "Calm: two colours for the whole song. By type: instruments green, drums red, vocals pink ... Old projects: Track > Re-colour Tracks by Type", { "By type", "Cycle palette", "Single colour", "None", "Calm: instruments green, audio blue" }, 4);
             d.keywords = { "colour", "color", "rainbow", "import", "palette" };
             add (d);
         }
@@ -484,6 +486,34 @@ namespace Prefs
         add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
         add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",
                      "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));
+        //============================================================================== small things done by hand before (user 2026-12-22 19:25)
+        add (toggle ("plugins.autoScan", "Plugins", "New plug-ins", "Find new plug-ins by themselves", "At the start and while Max Studio is open: a plug-in you install (or update) is added to the lists, no Scan needed. Not while playing or recording", true));
+        add (toggle ("plugins.forget", "Plugins", "New plug-ins", "Take uninstalled plug-ins out of the lists", "Only when their folder is there: a drive that is not plugged in changes nothing", true));
+        {
+            Def d; d.key = "plugins.extraFolder"; d.section = "Plugins"; d.group = "New plug-ins"; d.label = "One more folder to look in";
+            d.help = "Besides the usual plug-in folders of the Mac (VST3 and AU)"; d.type = T::folder; d.def = String();
+            add (d);
+        }
+        add (action ("plugins.lookNow", "Plugins", "New plug-ins", "Look for new plug-ins", "Now, also at those that gave nothing before", "Look now", [] { if (ctx().lookForPlugins) ctx().lookForPlugins(); }));
+        add (toggle ("system.awake", "General", "While you work", "Keep the Mac awake while playing, recording or rendering", "The screen does not go dark and the Mac does not sleep in the middle of a take or a render", true));
+        add (toggle ("jobs.call", "General", "While you work", "Call me when a long job is done", "A short sound and a jump of the Dock icon when a render, a stem split ... of more than 15 seconds ends while you are in another app", true));
+        add (toggle ("audio.reconnect", "Audio & Performance", "Device", "Take my interface again when it comes back", "Switched off or unplugged: the Mac's own output plays meanwhile; when the interface is back it is used again (once playback stops)", true));
+        add (toggle ("rec.diskWarn", "Recording", "Recording files", "Say when the disk is nearly full", "At the start of a recording, when less than 5 GB are free", true));
+        add (toggle ("new.click", "General", "New projects", "Metronome on", "A new project starts with the click switched on", false));
+        add (toggle ("pr.hear", "Editing", "Piano roll", "Hear a note when it is clicked or drawn", "", true));
+        { auto d = number ("pr.velocity", "Editing", "Piano roll", "Velocity of the first note drawn", "After that: as the note you touched last. From the next piano roll on", 100, 1, 127, 1, ""); add (d); }
+        add (choice ("midi.middleC", "Editing", "Piano roll", "Middle C is called", "The name of MIDI note 60: C3 in most DAWs and Yamaha, C4 in Roland and in music books", { "C3", "C4" }, 0));
+        add (choice ("view.zoomSpeed", "Editing", "Navigation", "Zoom speed", "How much one turn of the wheel / one swipe zooms", { "Slow", "Normal", "Fast" }, 1));
+        { auto d = choice ("grid.clips", "Appearance", "Grid lines", "Grid lines", "Behind: the clips stay clean. Over: faint dark lines on the clips too, to cut and move by", { "Behind the clips", "Over the clips" }, 0);
+          d.apply = [] (const var&) { if (ctx().repaintClips) ctx().repaintClips(); }; add (d); }
+        add (toggle ("autofx.oneTrack", "Editing", "Auto FX", "All effects on one track", "Off: a track for every kind of effect", false));
+
+        // Bounce in Place: what its window starts with (Ctrl/Cmd key: at once, with these)
+        add (choice ("bounce.source", "Files & Render", "Bounce in Place", "The original", "What happens to the clips (or the track) that were bounced", { "Stays as it is", "Is muted", "Is deleted" }, 1));
+        add (choice ("bounce.tail", "Files & Render", "Bounce in Place", "Reverb and delay tail", "In the file: the clip ends where the original did, pull its edge to hear the rest", { "Cut off", "In the file", "In the file and the clip" }, 1));
+        add (choice ("bounce.norm", "Files & Render", "Bounce in Place", "Level", "Protect: a 32-bit float file, nothing can clip in it", { "As it is, 24-bit", "Protect from overload", "Normalise to -0.1 dB" }, 1));
+        add (toggle ("bounce.fx", "Files & Render", "Bounce in Place", "With the track's effects", "Off: the plug-ins are left out of the file and put on the new track", true));
+        add (toggle ("bounce.vol", "Files & Render", "Bounce in Place", "With volume and pan", "Off: the new track gets the old one's fader and pan instead", true));
         //============================================================================== Max AI (MaxAI.h, user 2026-11-18)
         add (choice ("ai.brain", "Max AI", "Brain", "What Max AI thinks with",
                      "Claude - signed in: your own Claude plan through Claude Code on this Mac (press \"Sign in with Claude\" below; counts against the plan's limits). "

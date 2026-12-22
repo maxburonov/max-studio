@@ -2927,3 +2927,21 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Start-up freeze, from the Mac's logs: the "Inspector" reports of 0.1.137-0.1.152 are the build's own self-test, not his work; 0.1.152 at work: 1-5 of about 1165 frames late a minute, the longest 60-74 ms after the first minute. Real one left: about 2.5 s while Nexus loads (its own loading).
 - Tests on Linux: autofxtest failed=0, settingstest failed=0, dragtest all OK. Not checked on a Mac. Open: Auto FX "Together" recipe level and duck setting; the Render window's look; review parts 2-5.
 - 18:10 0.1.154 written to T9 (base unchanged, 5 files compared).
+- 19:22 User: "DIZAYNNI MAYDA ELEMENTLARIGACHA QILIB CHIQ, SETTINGS HAM ANCHA KAMBAG'AL" - every small element of the design, and a richer Settings.
+- 19:25 User: in Settings the smallest useful things are missed, e.g. after installing a new plug-in he has to press Scan by hand every time so the DAW sees it. Find and add such small but useful things.
+- 19:26 User: "logic 13 da item va midi itemlarda glow yo'q, senda esa hali ham turibdi" - remove every glow from clips and MIDI notes.
+- 19:26 User: "midi note emas midi item" - the glow is on the clip in the arrange, not the piano roll note.
+- 19:27 User: "logic bilan solishtirmayapsan, shunchaki bo'ldi deb o'tib ketyapsan ko'p narsalardan" - compare every element side by side with the reference on his Mac, measured, before calling it done.
+- 19:30 User: "logicda bejirim va chiroyli dizayn. bizda har xil ranglar aralashib yotibdi. ancha yuzaki ko'rinyapti" - too many mixed colours: fewer, by kind of track.
+- 19:31 User: "dizayner miqyosida tekshir logicni" - compare as a designer: colours, type scale, spacing, layers.
+- 19:39 User: study how the reference works too, not only how it looks: how it bounces, selects and so on, every function.
+- Compared (Logic menus and windows on his Mac): select has 17 ways there, ours 4; trim / move helpers and the bounce options are missing in ours. Written now: 10 selections, 5 trims, 4 moves, a Bounce in Place window.
+- 19:22-21:40 0.1.155, compared side by side with the reference on his Mac (its Tracks window, Mixer, 9 Settings pages, both bounce windows, the Edit menus):
+  - Clips: whole pixels, no lighter rim, notes on whole pixels, no light grid over them (Settings > Appearance > Grid lines puts dark ones back); a folder shows its tracks' clips in miniature.
+  - Colour: "Calm" is the default for new tracks (instruments and drums green, audio blue, buses grey); old projects keep theirs, Track > Re-colour Tracks by Type changes them. No coloured chips on plug-in slots.
+  - Strips: empty slots are not drawn (only the next free one), one count of rows for all, the fader takes the height; the rows' names once on the left of the mixer; silent = empty peak box.
+  - Settings: a framed panel, two field widths, bright names, the window as tall as its page. 24 new settings.
+  - Everyday.h: new / updated plug-ins found by themselves (start + every 20 s when the folders change, in the scan process), uninstalled ones taken out; Mac awake while playing / rendering; the interface taken again when it is back; disk nearly full; a call when a long job is done.
+  - RegionTools.h: 10 ways to select, 5 trims, 4 moves (Edit menu). Bounce in Place asks first (name, original, tail, level, effects, volume and pan); "at Once" without asking.
+  - Found by a plain start here: Everyday was built before `project` was set and crashed at the start; fixed before delivery.
+- Tests on Linux: autofxtest, settingstest, selftest failed=0, dragtest OK, plain start 30 s OK, a new VST3 bundle dropped in while running was picked up. NOT checked: on a Mac (AU, the interface coming back, the sound / Dock call, bounce with real plug-ins).

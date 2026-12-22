@@ -12,7 +12,9 @@
 namespace Prefs
 {
     class Store;
-    void registerCatalogue (Store&);       // SettingsCatalogue.h
+    void registerCatalogue (Store&);
+    int middleC();                         // the octave number written for MIDI note 60 (3 or 4)
+    //       // SettingsCatalogue.h
 
     enum class Type { toggle, choice, number, text, folder, colour, action, embed };
     enum class Scope { global, project };

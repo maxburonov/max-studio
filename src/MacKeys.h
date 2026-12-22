@@ -23,6 +23,7 @@ void maxSetGlassPane (void* nativeView, float inset, float radius);
 bool maxIsKeyDown (int keyCode);
 bool maxIsMouseDown();
 double maxUptime();          // seconds since boot (the clock of key events, the same in every process)
+void maxJobDone();           // a short system sound and one jump of the Dock icon
 bool maxFrontIsUs();         // Max Studio or one of its Intel plugin helpers is the frontmost app
 // a thread that watches Space in the window server (every 4 ms). A new press while the left mouse button is held
 // (a plugin's own mouse loop, e.g. an EQ band's "listen" button) calls onPress(when) on the main thread - inside
@@ -47,6 +48,7 @@ inline void maxSetGlassPane (void*, float, float) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
 inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
+inline void maxJobDone() {}
 inline bool maxFrontIsUs() { return true; }
 #endif
 

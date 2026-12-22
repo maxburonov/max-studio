@@ -547,7 +547,7 @@ private:
     int noteH = 14, scrollY = 60 * 14;
     double pxPerBeat = 80.0, startBeat = 0.0;
     double lastLength = 0.25;
-    int lastVelocity = 100;
+    int lastVelocity = jlimit (1, 127, (int) Prefs::number ("pr.velocity"));
     Rectangle<int> keys, grid, velArea, side, rulerArea;
     Array<juce::ValueTree> selected;
     std::optional<Rectangle<int>> lasso;
@@ -689,6 +689,7 @@ private:
 
     void preview (int note)
     {
+        if (! Prefs::flag ("pr.hear")) return;
         if (auto t = audioTrack())
             t->playGuideNote (note, te::MidiChannel (1), lastVelocity, true, true, true);
     }
@@ -847,7 +848,7 @@ private:
         static const StringArray flatKeys { "F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm", "Abm" };
         const char* sharps[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const char* flats[]  = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
-        return String ((flatKeys.contains (key) ? flats : sharps)[n % 12]) + String (n / 12 - 2);
+        return String ((flatKeys.contains (key) ? flats : sharps)[n % 12]) + String (n / 12 - 5 + Prefs::middleC());
     }
 
     static bool isBlack (int n) { auto k = n % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
@@ -948,6 +949,7 @@ private:
         g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (rulerArea.getX(), rulerArea.getBottom() - 1, rulerArea.getWidth(), 1);
         const bool beats = pxPerBeat > 46;
         g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+        const float playX = beatToX (edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats());
         for (int b = (int) std::floor (startBeat); beatToX (b) < rulerArea.getRight(); ++b)
         {
             const bool bar = b % 4 == 0;
@@ -956,10 +958,9 @@ private:
             g.fillRect (x, (float) (bar ? rulerArea.getY() : rulerArea.getBottom() - 7), 1.0f, (float) rulerArea.getHeight());
             if (! bar && ! beats) continue;
             g.setColour (bar ? c.text : c.text3);
-            g.drawText (bar ? String (b / 4 + 1) : String (b / 4 + 1) + "." + String (b % 4 + 1), (int) x + 4, rulerArea.getY(), 44, rulerArea.getHeight() - 2, Justification::centredLeft);
+            g.drawText (bar ? String (b / 4 + 1) : String (b / 4 + 1) + "." + String (b % 4 + 1), (int) x + (playX > x - 5.0f && playX < x + 9.0f ? jmax (5, (int) (playX - x) + 11) : 5), rulerArea.getY(), 44, rulerArea.getHeight() - 2, Justification::centredLeft);
         }
-        const float px = beatToX (edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats());
-        PlayheadLook::handle (g, px + 0.5f, (float) rulerArea.getBottom());
+        PlayheadLook::handle (g, playX + 0.5f, (float) rulerArea.getBottom());
     }
 
     void paintSide (Graphics& g)
@@ -1063,8 +1064,10 @@ private:
             // a line inside as long as the velocity
             if (r.getWidth() > 14 && noteH >= 9)
             {
+                // (after the note's name, in the middle: it ran through the letters)
+                const float from = r.getWidth() > 26 && noteH >= 11 ? 28.0f : 3.0f, room = r.getWidth() - from - 4.0f;
                 g.setColour (Colours::black.withAlpha (0.38f));
-                g.fillRect (r.getX() + 3.0f, r.getBottom() - 4.0f, (r.getWidth() - 6.0f) * vel, 1.5f);
+                if (room > 2.0f) g.fillRect (r.getX() + from, PlayheadLook::snap (g, r.getCentreY() - 0.5f), room * vel, 1.0f);
             }
             if (r.getWidth() > 26 && noteH >= 11)
             {
@@ -1100,7 +1103,7 @@ private:
             if (n % 12 == 0)
             {
                 g.setColour (Colour (0xff555555)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-                g.drawText ("C" + String (n / 12 - 2), r.withTrimmedRight (4), Justification::centredRight);
+                if (r.getY() >= keys.getY() - 2) g.drawText ("C" + String (n / 12 - 5 + Prefs::middleC()), r.withTrimmedRight (4), Justification::centredRight);
             }
         }
         g.setColour (P().line); g.fillRect (keys.getRight() - 1, keys.getY(), 1, keys.getHeight());

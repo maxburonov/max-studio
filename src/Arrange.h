@@ -428,13 +428,16 @@ public:
             if (labelled)
             {
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-                g.drawText (String (bar + 1), (int) x + 4, stripH + 1, 60, 13, Justification::centredLeft);
+                // (the playhead standing on this bar: its handle would cover the first digits)
+                const float ph = (float) view.secToX (edit.getTransport().getPosition().inSeconds());
+                const int tx = (int) x + (ph > x - 5.0f && ph < x + 9.0f ? jmax (5, (int) (ph - x) + 11) : 5);
+                g.drawText (String (bar + 1), tx, stripH + 1, 60, 13, Justification::centredLeft);
                 // the real time of this bar (tempo changes included): m:ss.mmm, or h:mm:ss.mmm after an hour
                 const auto ms = (juce::int64) std::llround (jmax (0.0, t) * 1000.0);
                 const auto h = ms / 3600000, mi = (ms / 60000) % 60, sc = (ms / 1000) % 60, mm = ms % 1000;
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
                 g.drawText (h > 0 ? String::formatted ("%d:%02d:%02d.%03d", (int) h, (int) mi, (int) sc, (int) mm) : String::formatted ("%d:%02d.%03d", (int) mi, (int) sc, (int) mm),
-                            (int) x + 4, stripH + 14, 72, 11, Justification::centredLeft);
+                            tx, stripH + 14, 72, 11, Justification::centredLeft);
                 g.setFont (FontOptions (UI::fs (10.0f)));
             }
         }
@@ -1974,7 +1977,7 @@ namespace ClipLook
             return muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
                          : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
         return muted ? Colour::greyLevel (selected ? 0.36f : 0.30f)
-                     : col;                  // (selected: the light name strip and the edge say it, the body stays)
+                     : col;                  // (selected: the light name strip says it; the body stays, no edge)
     }
     // the waveform: a very light tint of the track colour (dark style: a near-black of the clip's own hue)
     inline Colour ink (Colour col, bool muted)
@@ -2121,8 +2124,13 @@ public:
         bool selected = project.getSelection().isSelected (clip.get());
         shownSel = selected;
         bool muted = clip->isMuted();
-        auto r = getLocalBounds().toFloat().reduced (0.5f, 0.5f);
-        const float rad = 5.0f;
+        // (user 2026-12-22 19:26: "the clips still glow") the body fills whole pixels and has no lighter rim: half pixels at its
+        // edges and a pale line around it read as light. A 1 px gap on the right parts it from the next clip.
+        auto r = getLocalBounds().toFloat();
+        if (r.getWidth() > 6.0f) r.removeFromRight (1.0f);
+        const float rad = 4.0f;
+        const float px = jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        auto snap = [px] (float v) { return std::round (v * px) / px; };
         // regions as in Logic: the body IS the track colour, the name written straight on it (white), the
         // waveform / notes a very light tint of the colour (so they read as lit); selected = a lighter body and a
         // light name bar with dark text; muted = grey
@@ -2149,7 +2157,7 @@ public:
         g.setColour (titleInk);
         g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         auto label = clip->getName();
-        if (clip->state.hasProperty (IDs::patternId)) label = String (juce::CharPointer_UTF8 ("\xe2\x96\xa6 ")) + label;
+        const bool fromPattern = clip->state.hasProperty (IDs::patternId);
         if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()); w != nullptr && w->hasAnyTakes())
         {
             auto num = w->getNumTakes (true);
@@ -2179,6 +2187,13 @@ public:
                 g.setColour (titleInk);
                 g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             }
+        }
+        if (fromPattern && title.getWidth() > 24.0f && title.getHeight() > 9.0f)
+        {
+            // a pattern of the rack: four small pads, on whole pixels (a font's sign was a grey smudge)
+            const float x = snap (title.getX() + 5.0f), y = snap (title.getCentreY() - 3.5f);
+            for (int k = 0; k < 4; ++k) g.fillRect (x + (float) (k % 2) * 4.0f, y + (float) (k / 2) * 4.0f, 3.0f, 3.0f);
+            title.removeFromLeft (11.0f);
         }
         g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
@@ -2297,7 +2312,8 @@ public:
                     auto s = project.getEdit().tempoSequence.toTime (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inSeconds();
                     auto x = (float) ((s - clipStart0) * view.pxPerSec);
                     // small dashes on one line (they were bars from the bottom)
-                    g.fillRect (body.getX() + x, body.getCentreY() - 1.25f, jlimit (2.5f, 7.0f, (float) (view.pxPerSec * 0.07)), 2.5f);
+                    const float hx = snap (body.getX() + x);
+                    g.fillRect (hx, snap (body.getCentreY() - 1.0f), jmax (2.0f, snap (jlimit (2.0f, 7.0f, (float) (view.pxPerSec * 0.07)))), 2.0f);
                 }
                 lo = hi = -1;
             }
@@ -2312,7 +2328,9 @@ public:
                 auto x2 = (float) ((e - clipStart) * view.pxPerSec);
                 auto y = body.getY() + body.getHeight() * (1.0f - (float) (n->getNoteNumber() - lo + 0.5f) / (float) range);
                 auto h = jlimit (1.5f, 3.0f, body.getHeight() / (float) range - 1.0f);
-                g.fillRect (body.getX() + x1, y - h * 0.5f, jmax (2.0f, x2 - x1 - 1.0f), jmin (h, 3.0f));
+                // on whole pixels: a line between two rows of pixels is smeared over both (it looked lit)
+                const float nx = snap (body.getX() + x1), nh = jmax (1.0f / px, snap (jmin (h, 3.0f)));
+                g.fillRect (nx, snap (y - nh * 0.5f), jmax (2.0f, snap (body.getX() + x2 - 1.0f) - nx), nh);
             }
         }
 
@@ -2359,8 +2377,7 @@ public:
             }
         }
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
-        g.setColour (selected ? headCol.brighter (0.4f) : bodyCol.brighter (0.10f));
-        g.drawRoundedRectangle (UI::crisp (ob), rad, selected ? 1.5f : 1.0f);
+        if (selected && muted) { g.setColour (Colour (0xffb0b0b0)); g.drawRoundedRectangle (UI::crisp (ob), rad, 1.0f); }   // (a muted clip has no colour to show it with)
     }
 
     // (307) the user's mouse actions: the keys are read through the table, then the standard code runs
@@ -3962,7 +3979,8 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     // (user 2026-11-13 22:06) over the clips a little dimmer: 0.30 / 0.24 / 0.13 / 0.07 -> 0.18 / 0.14 / 0.08 / 0.04
     // (user 2026-12-22 13:14: "the grid as in Logic") light, thin lines, the same ones over the lanes and the clips: a bar
     // #363636 on the #141414 canvas, the same white a little weaker over a clip
-    auto ink = [&] (float lane, float over) { return Colours::white.withAlpha (overClips ? over : lane); };
+    // (user 2026-12-22 19:26) over a clip the lines are dark again: light ones made stripes of light on it
+    auto ink = [&] (float lane, float over) { return overClips ? Colours::black.withAlpha (over) : Colours::white.withAlpha (lane); };
     // the cycle, faintly, over the tracks
     if (! overClips)
     {
@@ -3992,13 +4010,13 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     {
         auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
         if (t > endSec) break;
-        g.setColour (ink (0.145f, 0.11f));
+        g.setColour (ink (0.145f, 0.14f));
         g.fillRect ((int) view.secToX (t), 0, 1, height);
         if (barStep == 1 && beatPx > 14)
             for (int b = 1; b < bpb; ++b)
             {
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (ink (0.075f, 0.06f));
+                g.setColour (ink (0.075f, 0.07f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
         // the grid division (1/8 ... 1/128) once it is far enough apart to read
@@ -4007,7 +4025,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
             {
                 if (std::abs (b - std::round (b)) < 1.0e-6) continue;
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (ink (0.04f, 0.035f));
+                g.setColour (ink (0.04f, 0.0f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
     }
@@ -4110,12 +4128,26 @@ public:
                 auto col = TrackHelpers::colourOf (*track);
                 for (auto& [a, b] : merged)
                 {
-                    auto x1 = (float) view.secToX (a), x2 = (float) view.secToX (b);
-                    auto rr = Rectangle<float> (x1, 6.0f, x2 - x1 - 1.0f, (float) getHeight() - 13.0f);
-                    g.setColour (col.withAlpha (0.25f));
-                    g.fillRoundedRectangle (rr, 4.0f);
-                    g.setColour (col.withAlpha (0.45f));
-                    g.drawRoundedRectangle (rr.reduced (0.5f), 4.0f, 1.0f);
+                    const float x1 = std::round ((float) view.secToX (a)), x2 = std::round ((float) view.secToX (b));
+                    g.setColour (col.interpolatedWith (c.lane, 0.72f));
+                    g.fillRoundedRectangle (x1, 2.0f, x2 - x1 - 1.0f, (float) getHeight() - 5.0f, 4.0f);
+                }
+                // (2026-12-22) what is inside: a thin row for every track of the folder, its clips in their own colours
+                std::vector<te::ClipTrack*> subs;
+                for (auto sub : f->getAllSubTracks (true)) if (auto ct = dynamic_cast<te::ClipTrack*> (sub); ct != nullptr && ! ct->getClips().isEmpty()) subs.push_back (ct);
+                const float room = (float) getHeight() - 13.0f;
+                const int n = jmin ((int) subs.size(), (int) (room / 3.0f));
+                for (int i = 0; i < n; ++i)
+                {
+                    const float y1 = 6.0f + std::floor (room * (float) i / (float) n), y2 = 6.0f + std::floor (room * (float) (i + 1) / (float) n);
+                    for (auto cl : subs[(size_t) i]->getClips())
+                    {
+                        const auto p = cl->getPosition();
+                        const float x1 = std::round ((float) view.secToX (p.getStart().inSeconds())), x2 = std::round ((float) view.secToX (p.getEnd().inSeconds()));
+                        if (x2 < 0.0f || x1 > (float) getWidth()) continue;
+                        g.setColour (ClipLook::body (TrackHelpers::clipColour (*cl), cl->isMuted(), false).interpolatedWith (c.lane, 0.42f));
+                        g.fillRect (x1 + 3.0f, y1, jmax (1.0f, x2 - x1 - 7.0f), jlimit (2.0f, 8.0f, y2 - y1 - 1.0f));
+                    }
                 }
             }
         }
@@ -4183,7 +4215,7 @@ public:
             RectangleList<int> over;
             for (auto* ch : getChildren())
                 if (ch->isVisible() && dynamic_cast<ClipView*> (ch) != nullptr) over.add (ch->getBounds().reduced (1, 1));
-            if (! over.isEmpty())
+            if (! over.isEmpty() && Prefs::choice ("grid.clips") == 1)
             {
                 Graphics::ScopedSaveState ss (g);
                 if (g.reduceClipRegion (over)) paintArrangeGrid (g, project, view, getWidth(), getHeight(), true);
@@ -4803,7 +4835,7 @@ public:
             auto mx = (double) e.getEventRelativeTo (&laneArea).x;
             auto anchor = view.xToSec (mx);
             auto d = std::abs (w.deltaY) >= std::abs (w.deltaX) ? w.deltaY : w.deltaX;
-            view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * std::exp ((double) d * 2.2));
+            view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * std::exp ((double) d * (Prefs::choice ("view.zoomSpeed") == 0 ? 1.1 : Prefs::choice ("view.zoomSpeed") == 2 ? 4.0 : 2.2)));
             view.startSec = jmax (0.0, anchor - mx / view.pxPerSec);
         }
         else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))

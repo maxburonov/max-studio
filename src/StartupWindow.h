@@ -182,7 +182,7 @@ public:
             g.setColour (c.bg2); g.fillRoundedRectangle (settingsR.toFloat(), 10.0f);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("New project", settingsR.getX() + 12, settingsR.getY() + 8, 200, 14, Justification::centredLeft);
-            for (auto [comp, label] : { std::pair<Component*, const char*> { &tempo, "Tempo" }, { &sig, "Signature" }, { &key, "KEY" }, { &startWith, "Start with" }, { &rate, "Sample rate" } })
+            for (auto [comp, label] : { std::pair<Component*, const char*> { &tempo, "Tempo" }, { &sig, "Signature" }, { &key, "Key" }, { &startWith, "Start with" }, { &rate, "Sample rate" } })
                 g.drawText (label, comp->getX(), comp->getY() - 14, comp->getWidth(), 12, Justification::centredLeft);
         }
         paintBig (g, openR, String (CharPointer_UTF8 ("\xe2\x86\x97")), String (CharPointer_UTF8 ("Open\xe2\x80\xa6")), "A project from disk", String (CharPointer_UTF8 ("\xe2\x8c\x98O")), false);

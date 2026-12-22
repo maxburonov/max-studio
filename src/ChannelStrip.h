@@ -696,15 +696,7 @@ public:
                 // the Channel EQ's curve, small, behind its name
                 if (auto* eq = dynamic_cast<ChannelEQPlugin*> (s.plugin.get()); eq != nullptr && sr.getWidth() > 40)
                     paintEqThumb (g, *eq, sr.reduced (2.0f, 1.5f), on);
-                // a coloured chip: what kind of effect it is (EQ, dynamics, space, colour...)
-                const auto kind = fxKindColour (*s.plugin);
                 auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
-                if (! s.isInstrument && on && sr.getWidth() > 36)
-                {
-                    g.setColour (kind);
-                    g.fillRoundedRectangle (sr.getX() + 2.5f, sr.getY() + 3.0f, 3.0f, sr.getHeight() - 6.0f, 1.5f);
-                    tr.removeFromLeft (3);
-                }
                 g.setColour (on ? Colours::white.withAlpha (0.95f) : Colour (0xff9a9a9a));
                 g.setFont (FontOptions (UI::fs (10.0f)));
                 if (s.plugin->getSidechainSourceID().isValid())
@@ -1553,7 +1545,7 @@ private:
         const int rowH = 17;
         auto slots = TrackHelpers::fxSlots (*list);
         int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
-        int fxRows = jmax (8, lastSlot + 1);       // 8 to start; one free slot is always added after the last plugin
+        int fxRows = jmax (4, lastSlot + 2);       // 8 to start; one free slot is always added after the last plugin
         // a short window: the fader and its meters keep at least 180 px; the LUFS block gives way first (down to
         // the numbers without the spectrum), then the FX list (to 4 rows), then the reference block hides
         // (at the smallest window size the fader had vanished and the blocks drew over each other)
@@ -1604,7 +1596,7 @@ private:
 
         // LUFS block
         lufsBox = r.removeFromTop (lufsH);
-        targetBox.setBounds (lufsBox.reduced (6).removeFromTop (16).removeFromRight (104));
+        targetBox.setBounds (lufsBox.reduced (6).removeFromTop (20).removeFromRight (118));
         r.removeFromTop (5);
 
         // phase scope under the spectrum: full goniometer when there is room, else just the correlation bar
@@ -1776,7 +1768,7 @@ private:
         auto light = ThemeManager::get().isLogicTheme();
         auto well = light ? c.bg0.withAlpha (0.55f) : c.bg0.darker (0.2f);
 
-        g.setColour (well); g.fillRoundedRectangle (listArea.toFloat(), 4.0f);
+        ignoreUnused (well);
         paintSlotsAndSends (g);
         // (291) each part only when it is in what is being drawn: the read-outs repaint 24 times a second
         auto inClip = [&g] (Rectangle<int> r) { return ! r.isEmpty() && g.clipRegionIntersects (r.expanded (4)); };
@@ -1821,7 +1813,7 @@ private:
         };
         cell (0, "Momentary", lufsText (lm.momentary), c.text);
         cell (1, "Integrated", lufsText (lm.integrated), colourFor (lm.integrated));
-        cell (2, "Range, LU", lm.lra <= -70.0f ? String ("-") : String (lm.lra, 1), c.text);
+        cell (2, "Range, LU", lm.lra <= -70.0f ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : String (lm.lra, 1), c.text);
         cell (3, "True peak", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? UI::vivid (c.red) : (lm.truePeakDb > -2.0f ? UI::vivid (c.yellow) : c.text));
         cell (4, "Correlation", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? UI::vivid (c.red) : c.text);
         auto secs = (int) lm.seconds;
@@ -1953,7 +1945,9 @@ private:
     // a slot with nothing in it: a dark row; the next free one shows "+"
     void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
     {
-        // every free row is a dark slot (the strip looks full, as in Logic); the next free one has a "+"
+        // (2026-12-22 19:30, compared side by side) a wall of empty dark slots made the strips look heavy: only what is used and
+        // the next free place are drawn; the others show under the mouse (they take a click and a drop as before)
+        if (! next && ! hover) return;
         auto sr = area.toFloat().reduced (0.5f);
         // (2026-12-22) no frame: a plain dark slot, lighter under the mouse
         g.setColour (hover ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.24f));
@@ -2058,6 +2052,23 @@ private:
         return { jlimit (3, 16, fx + 1), jlimit (2, 12, sends + 1) };
     }
     std::pair<int, int> laidRows { -1, -1 };
+    // the names of the rows for the mixer's left column: the text and the middle of its row
+public:
+    std::vector<std::pair<String, int>> rowNames() const
+    {
+        std::vector<std::pair<String, int>> v;
+        if (slotRects.isEmpty() || cLblIns.isEmpty()) return v;
+        v.push_back ({ "Instrument", cLblIns.getBottom() + 8 });
+        for (auto& s : slotRects) if (! s.isInstrument) { v.push_back ({ "Audio FX", s.area.getCentreY() }); break; }
+        if (! sendRects.isEmpty()) v.push_back ({ "Sends", sendRects.getReference (0).area.getCentreY() });
+        v.push_back ({ "Input", inputBox.getBounds().getCentreY() }); v.push_back ({ "Output", outB.getBounds().getCentreY() });
+        v.push_back ({ "Automation", autoBox.getBounds().getCentreY() }); v.push_back ({ "Group", groupBox.getBounds().getCentreY() });
+        v.push_back ({ "Pan", pan.getBounds().getCentreY() }); v.push_back ({ "dB", cLevelLcd.getCentreY() });
+        v.push_back ({ "Rec / In / Phase", recB.getBounds().getCentreY() });
+        v.push_back ({ "Mute / Solo", muteB.getBounds().getCentreY() }); v.push_back ({ "Name", cNameRow.getCentreY() });
+        return v;
+    }
+private:
 
     void layoutConsole()
     {
@@ -2090,7 +2101,10 @@ private:
         }
         r.removeFromBottom (6);
         // the fader: compact (Logic's height), the rest of the strip stays free above the controls
-        auto faderZone = r.removeFromBottom (jlimit (170, 250, r.getHeight() / 3));
+        // (2026-12-22) the slots take only the rows in use (one count for all strips), the fader gets the height that is left
+        const auto wanted = consoleRows (project.getEdit());
+        const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 4) * wanted.second, between = 6 + 16 + 5 + 42 + 6 + 4 * (ctl + 2) + 6;
+        auto faderZone = r.removeFromBottom (jlimit (170, inspectorStrip ? 300 : 520, r.getHeight() - between - topNeeds));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
@@ -2119,8 +2133,6 @@ private:
             laidRows = consoleRows (project.getEdit());
             int fxRows = laidRows.first, sendRows = laidRows.second;
             {
-                // fill the strip down to the input / output boxes with rows (as in Logic: a full column of slots),
-                // about two thirds inserts, one third sends; every strip is as tall, so the rows still line up
                 const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
                 if (inspectorStrip && rowsFit < fxRows + sendRows)
                 {
@@ -2128,13 +2140,6 @@ private:
                     // fewer send rows first (down to one), then fewer insert rows; the rest scrolls / shows in the mixer
                     sendRows = jlimit (1, sendRows, rowsFit - fxRows);
                     fxRows = jmax (1, jmin (fxRows, rowsFit - sendRows));
-                }
-                else if (rowsFit > fxRows + sendRows)
-                {
-                    const int extra = rowsFit - fxRows - sendRows;
-                    const int moreSends = jmin (extra / 3, 12 - sendRows);
-                    sendRows += jmax (0, moreSends);
-                    fxRows = jmin (16, fxRows + extra - jmax (0, moreSends));
                 }
             }
             cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
@@ -2209,8 +2214,10 @@ private:
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         {
             g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (8.5f)));
-            if (! cLblIns.isEmpty())   g.drawText (cLblInsText, cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
-            if (! cLblSends.isEmpty()) g.drawText ("Sends", cLblSends.withTrimmedLeft (2), Justification::centredLeft, true);
+            // (in the mixer the names stand once, in the column on the left: MixerView)
+            if (style == Style::mixer && ! inspectorStrip) {}
+            else if (! cLblIns.isEmpty())   g.drawText (cLblInsText, cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
+            if ((style != Style::mixer || inspectorStrip) && ! cLblSends.isEmpty()) g.drawText ("Sends", cLblSends.withTrimmedLeft (2), Justification::centredLeft, true);
         }
         paintSlotsAndSends (g);
 
@@ -2229,7 +2236,7 @@ private:
             if (volume) g.drawText (UI::dbToString (volume->getVolumeDb()), left, Justification::centred);
             auto pk = meter.getPeakDb();
             g.setColour (pk > 0.0f ? Colour (0xffff5a4e) : pk > -3.0f ? Colour (0xffff8a3d) : Colour (0xff3fc470));
-            g.drawText (pk > -99.0f ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), lr, Justification::centred);
+            if (pk > -99.0f) g.drawText (String (pk, 1), lr, Justification::centred);      // (silent: an empty box)
         }
 
         // the fader's scale: short lines only, 0 dB longer (the level itself stands in the box above)

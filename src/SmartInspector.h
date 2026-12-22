@@ -251,7 +251,8 @@ public:
     {
         layout(); if (contentH <= limit) return contentH;
         int best = 0;
-        for (auto& it : items) { const int b = it.r.getBottom() + 4; if (b <= limit) best = jmax (best, b); }
+        // (a section's name with nothing of it under it is not an end: the line before it is)
+        for (auto& it : items) { const int b = it.r.getBottom() + 4; if (b <= limit && it.type != Item::section && it.type != Item::header) best = jmax (best, b); }
         return best > limit / 2 ? best : limit;
     }
 
@@ -659,7 +660,7 @@ private:
                 row ("Notes", String (n));
                 if (n > 0)
                 {
-                    row ("Range", MidiMessage::getMidiNoteName (lo, true, true, 4) + u8 (" \xe2\x80\x93 ") + MidiMessage::getMidiNoteName (hi, true, true, 4));
+                    row ("Range", MidiMessage::getMidiNoteName (lo, true, true, Prefs::middleC()) + u8 (" \xe2\x80\x93 ") + MidiMessage::getMidiNoteName (hi, true, true, Prefs::middleC()));
                     row ("Velocity (average)", String (roundToInt (vel / n)));
                     StringArray names;
                     for (auto& c : BrowserIndex::chordsOfNotes (ns)) names.add (c.second);
@@ -922,14 +923,19 @@ private:
                 else if (it.kind == RegionInspector::Kind::choice)
                 {
                     g.setColour (c.bg3); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
-                    g.setColour (c.text); g.drawText (txt + u8 ("  \xe2\x96\xbe"), it.valueR.reduced (6, 0), Justification::centredRight, true);
+                    g.setColour (c.text); g.drawText (txt, it.valueR.reduced (7, 0).withTrimmedRight (13), Justification::centredLeft, true);
+                    Path ch; const float hx = (float) it.valueR.getRight() - 12.0f, hy = (float) it.valueR.getCentreY();
+                    ch.startNewSubPath (hx - 3.5f, hy - 1.8f); ch.lineTo (hx, hy + 1.8f); ch.lineTo (hx + 3.5f, hy - 1.8f);
+                    g.setColour (c.text2); g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
                 }
                 else if (it.slider)
                 {
                     auto tr = it.valueR.toFloat().withSizeKeepingCentre ((float) it.valueR.getWidth(), 4.0f);
                     const float t = (float) jlimit (0.0, 1.0, (it.get() - it.min) / jmax (1.0e-9, it.max - it.min));
                     g.setColour (Colour (0xff313131)); g.fillRoundedRectangle (tr, 2.0f);
-                    g.setColour (c.accent); g.fillRoundedRectangle (tr.withWidth (tr.getWidth() * t), 2.0f);
+                    // (a value with a middle - pan, gain - is filled from its zero, not from the left end)
+                    const float zero = it.min < 0.0 && std::abs (it.min + it.max) < 1.0e-6 ? 0.5f : 0.0f;
+                    g.setColour (c.accent); g.fillRoundedRectangle (tr.withX (tr.getX() + tr.getWidth() * jmin (zero, t)).withWidth (tr.getWidth() * std::abs (t - zero)), 2.0f);
                     g.setColour (P().text); g.fillEllipse (tr.getX() + tr.getWidth() * t - 6.0f, tr.getCentreY() - 6.0f, 12.0f, 12.0f);
                     g.setColour (c.text2); g.drawText (txt, r.withTrimmedLeft (r.getWidth() - 60), Justification::centredRight, true);
                 }

@@ -270,7 +270,7 @@ namespace TrackHelpers
             bool inst = false;
             if (auto at = dynamic_cast<te::AudioTrack*> (t); at != nullptr && cat != "drums" && cat != "perc")
                 for (auto* p : at->pluginList) if (p->isSynth()) inst = true;
-            if (cat.isEmpty() && ! isFolder && ! inst) continue;          // not recognised: it keeps its colour
+            if (cat.isEmpty() && ! isFolder && ! inst && TrackPalette::mode() != 4) continue;          // not recognised: it keeps its colour
             auto nc = isFolder ? TrackPalette::forFolder (cat.isEmpty() ? TrackPalette::named ("Slate") : TrackPalette::forCategory (cat))
                                : inst ? TrackPalette::instrument() : TrackPalette::forCategory (cat);
             auto old = t->getColour();

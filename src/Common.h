@@ -1606,8 +1606,12 @@ namespace TrackPalette
         if (has ({ "fx", "riser", "sweep", "impact", "noise", "whoosh" })) return "fx";
         return {};
     }
+    // Settings > Appearance > "New track colour"; 4 (the default since 2026-12-22 19:30, "different colours lie mixed in ours"):
+    // calm - what plays notes is green, audio is blue, effects and buses grey
+    inline int mode() { return Settings::get().getIntValue ("colour.newTrack", 4); }
     inline Colour forCategory (const String& cat)
     {
+        if (mode() == 4) return cat == "fx" ? named ("Slate") : cat == "drums" || cat == "perc" ? instrument() : named ("Blue");
         static const std::map<String, String> m { { "drums", "Crimson" }, { "perc", "Teal" }, { "bass", "Violet" }, { "vocals", "Pink" },
                                                   { "backing", "Magenta" }, { "keys", "Blue" }, { "synth", "Cyan" }, { "pad", "Teal" },
                                                   { "guitar", "Green" }, { "strings", "Lime" }, { "brass", "Orange" }, { "fx", "Slate" } };
@@ -1619,7 +1623,7 @@ namespace TrackPalette
     // 0 by type (unknown = Steel), 1 cycle the palette in a calm fixed order, 2 one colour, 3 none (Graphite)
     inline Colour forNewTrack (const String& kindOrName, int existingTracks, const String& icon = {})
     {
-        switch (Settings::get().getIntValue ("colour.newTrack", 0))
+        switch (mode())
         {
             case 1:
             {
@@ -1628,6 +1632,7 @@ namespace TrackPalette
             }
             case 2: return swatches()[jlimit (0, 15, Settings::get().getIntValue ("colour.single", 7))];
             case 3: return named ("Graphite");
+            case 4: return forCategory (categoryOf (kindOrName, icon));
             default:
             {
                 auto cat = categoryOf (kindOrName, icon);
@@ -1644,7 +1649,7 @@ namespace TrackPalette
     // a new track that plays an instrument: "By type" gives them all the one green, the other choices as for any track
     inline Colour forNewInstrument (const String& name, int existingTracks)
     {
-        return Settings::get().getIntValue ("colour.newTrack", 0) == 0 ? instrument() : forNewTrack (name, existingTracks);
+        return mode() == 0 || mode() == 4 ? instrument() : forNewTrack (name, existingTracks);
     }
     // a folder / group track: a darker version of its colour
     inline Colour forFolder (Colour c) { return c.withMultipliedBrightness (0.72f); }

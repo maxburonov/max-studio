@@ -223,6 +223,7 @@ public:
                 const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
                 edit->state.setProperty ("maxKey", String (names[(k - 1) % 12]) + (k > 12 ? "m" : ""), nullptr);
             }
+            if (Prefs::flag ("new.click")) edit->clickTrackEnabled = true;
             edit->clickTrackEmphasiseBars = Prefs::flag ("metronome.accent");
             const int preRolls[] = { 0, 1, 2, 4 };
             if (auto pr = preRolls[jlimit (0, 3, Prefs::choice ("rec.preRoll"))]; pr > 0) edit->state.setProperty ("maxPreRoll", pr, nullptr);

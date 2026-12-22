@@ -256,7 +256,7 @@ namespace ChordPad
                     if (n % 12 == 0)
                     {
                         g.setColour (down[(size_t) n] > 0 ? Colours::white : Colour (0xff757575)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-                        g.drawText ("C" + String (n / 12 - 1), b.removeFromBottom (18.0f), Justification::centred);
+                        g.drawText ("C" + String (n / 12 - 5 + Prefs::middleC()), b.removeFromBottom (18.0f), Justification::centred);
                     }
                 }
             for (int n = firstNote(); n < firstNote() + 48; ++n)

@@ -89,17 +89,17 @@ namespace PrefsUI
     inline const std::vector<Tab>& tabsOf (const String& page)
     {
         static const std::map<String, std::vector<Tab>> m {
-            { "General", { { "Project", { "Startup", "Saving" } }, { "New projects", { "New projects" } }, { "Backups", { "Backups" } } } },
+            { "General", { { "Project", { "Startup", "Saving", "While you work" } }, { "New projects", { "New projects" } }, { "Backups", { "Backups" } } } },
             { "Recording", { { "Recording", { "Metronome", "Count-in", "Recording files", "Low Latency" } } } },
             { "Playback & Playhead", { { "Playback", { "Play starts from", "Stop", "Playhead" } } } },
-            { "Editing", { { "Tools and grid", { "Tools", "Grid", "Navigation", "Undo" } }, { "Clips and tracks", { "Clips", "Tracks", "Automation" } },
+            { "Editing", { { "Tools and grid", { "Tools", "Grid", "Navigation", "Undo" } }, { "Clips and tracks", { "Clips", "Tracks", "Automation", "Auto FX" } },
                            { "MIDI", { "Piano roll", "Audio to MIDI" } } } },
             { "Mixing", { { "Tracks", { "New tracks", "Panning", "Sends" } }, { "Meters", { "Meters", "Loudness" } } } },
             { "Audio & Performance", { { "Device", { "Device", "Latency" } }, { "Engine", { "Engine", "Stem Splitter" } } } },
             { "MIDI & Controllers", { { "Control surfaces", { "Control surfaces" } }, { "MIDI inputs", { "MIDI inputs" } } } },
-            { "Plugins", { { "Installed", { "Plugin list", "Intel plugins" } }, { "Windows", { "Plugin windows", "Quick FX" } } } },
-            { "Files & Render", { { "Render", { "Render", "Time stretch" } }, { "Import", { "Dropping files", "Library" } } } },
-            { "Appearance", { { "Theme", { "Theme", "Text", "Display" } }, { "Tracks", { "Track Header", "Track colours", "Waveforms" } },
+            { "Plugins", { { "New plug-ins", { "New plug-ins", "Intel plugins" } }, { "Installed", { "Plugin list" } }, { "Windows", { "Plugin windows", "Quick FX" } } } },
+            { "Files & Render", { { "Render", { "Render" } }, { "Bounce and stretch", { "Bounce in Place", "Time stretch" } }, { "Import", { "Dropping files", "Library" } } } },
+            { "Appearance", { { "Theme", { "Theme", "Text", "Display" } }, { "Track headers", { "Track Header" } }, { "Colours and grid", { "Track colours", "Waveforms", "Grid lines" } },
                               { "Windows", { "Windows", "Plugin windows" } } } },
             { "Max AI", { { "Assistant", { "Brain", "Knowledge" } }, { "Account", { "Sign in", "API key" } } } },
             { "Advanced", { { "System", { "Drawing", "AI", "Storage", "Diagnostics" } }, { "Settings file", { "Settings file" } } } } };
@@ -257,7 +257,7 @@ namespace PrefsUI
         }
         ~Row() override { if (def.type != Prefs::Type::embed) removeMouseListener (this); }
 
-        static int middle (int width) { return jmax (200, (int) (width * 0.39f)); }
+        static int middle (int width) { return jmax (200, (int) (width * 0.40f)); }
         int preferredHeight (int) const
         {
             if (def.type == Prefs::Type::embed) return def.height + 30;
@@ -297,7 +297,7 @@ namespace PrefsUI
             }
             if (def.type == Prefs::Type::embed)
             {
-                g.setColour (P().text2); g.drawText (def.label, 30, 0, getWidth() - 60, 26, Justification::centredLeft, true);
+                g.setColour (P().text2); g.drawText (def.label, 22, 0, getWidth() - 44, 26, Justification::centredLeft, true);
                 return;
             }
             if (def.type == Prefs::Type::toggle)
@@ -307,8 +307,9 @@ namespace PrefsUI
             }
             else
             {
-                g.setColour (P().text2.withMultipliedAlpha (on ? 1.0f : 0.5f));
-                g.drawFittedText (def.label + ":", 12, 0, mid - 26, 31, Justification::centredRight, 1, 0.8f);
+                // (names as bright as the values, as measured beside the other app: grey names made the page look empty)
+                g.setColour (P().text.withMultipliedAlpha (on ? 1.0f : 0.45f));
+                g.drawFittedText (def.label + ":", 12, 0, mid - 22, 31, Justification::centredRight, 1, 0.8f);
             }
             if (def.restart) { g.setColour (P().text3); g.setFont (font (11.0f)); g.drawText ("after a restart", rightOf + (reset.isVisible() ? 38 : 8), 0, 90, 31, Justification::centredLeft); }
             if (auto w = noteText(); w.isNotEmpty())
@@ -323,17 +324,17 @@ namespace PrefsUI
         void resized() override
         {
             if (inGrid) { if (control != nullptr) control->setBounds (0, 4, 18, 20); return; }
-            if (def.type == Prefs::Type::embed) { if (control != nullptr) control->setBounds (getLocalBounds().reduced (30, 0).withTrimmedTop (28).withTrimmedBottom (2)); return; }
+            if (def.type == Prefs::Type::embed) { if (control != nullptr) control->setBounds (getLocalBounds().reduced (22, 0).withTrimmedTop (28).withTrimmedBottom (2)); return; }
             const int mid = middle (getWidth()), room = getWidth() - mid - 16;
             int w = 200;
             switch (def.type)
             {
                 case Prefs::Type::toggle: w = 24 + GlyphArrangement::getStringWidthInt (font (12.5f), def.label) + 4; break;
-                case Prefs::Type::choice: { int t = 0; for (auto& c : def.choices) t = jmax (t, GlyphArrangement::getStringWidthInt (font (12.5f), c)); w = jlimit (120, 300, t + 46); break; }
+                case Prefs::Type::choice: { int t = 0; for (auto& c : def.choices) t = jmax (t, GlyphArrangement::getStringWidthInt (font (12.5f), c)); w = t + 46 <= 226 ? 226 : 312; break; }           // (two widths only: the right edges stand in line)
                 case Prefs::Type::number: w = 112; break;
-                case Prefs::Type::text:   w = 260; break;
-                case Prefs::Type::folder: w = 200; break;
-                default: w = jmax (90, GlyphArrangement::getStringWidthInt (font (12.5f), def.buttonText) + 34); break;
+                case Prefs::Type::text:   w = 312; break;
+                case Prefs::Type::folder: w = 226; break;
+                default: w = jmax (108, GlyphArrangement::getStringWidthInt (font (12.5f), def.buttonText) + 34); break;
             }
             const int after = 36 + (def.scope == Prefs::Scope::project ? 62 : 0);
             w = jmin (w, jmax (80, room - after));
@@ -444,16 +445,15 @@ namespace PrefsUI
                 y += ((rows.size() + 2) / 3) * 28;
             }
             else for (auto* r : rows) { auto h = r->preferredHeight (width); r->setBounds (0, y, width, h); y += h; }
-            setSize (width, y + 10);
+            setSize (width, y + 12);
             return getHeight();
         }
         void paint (Graphics& g) override
         {
             g.setColour (P().text); g.setFont (font (12.5f, true));
-            if (embedOnly() || grid()) g.drawText (heading, 30, 10, getWidth() - 60, 22, Justification::centredLeft);
-            else g.drawText (heading, 12, 10, Row::middle (getWidth()) - 12, 22, Justification::centredRight, true);
+            g.drawText (heading, 22, 10, getWidth() - 44, 22, Justification::centredLeft);
             if (grid()) paintHeaderPreview (g, Rectangle<float> ((float) getWidth() * 0.5f - 310.0f, 38.0f, 620.0f, 70.0f).getIntersection (getLocalBounds().toFloat().reduced (30.0f, 0.0f)));
-            if (! last) { g.setColour (P().bg3); g.fillRect (60, getHeight() - 1, getWidth() - 120, 1); }
+            if (! last) { g.setColour (P().bg3); g.fillRect (22, getHeight() - 1, getWidth() - 44, 1); }
         }
         bool last = false;
     };
@@ -467,6 +467,9 @@ namespace PrefsUI
             addAndMakeVisible (search);
             search.setTextToShowWhenEmpty ("Search all settings", P().text3);
             search.setFont (font (12.5f));
+            search.setIndents (24, 0);
+            search.setJustification (Justification::centredLeft);
+            search.setColour (TextEditor::backgroundColourId, Colour (0x00000000));
             search.addListener (this);
             search.setWantsKeyboardFocus (true);
             sections = Prefs::S().sections();
@@ -484,7 +487,7 @@ namespace PrefsUI
             Prefs::S().addChangeListener (this);
             setWantsKeyboardFocus (true);
             lastHidden = Prefs::S().getBool ("prefs.showHidden");
-            setSize (Settings::get().getIntValue ("prefsWin.w3", 1000), Settings::get().getIntValue ("prefsWin.h3", 700));
+            setSize (jlimit (820, 1400, Settings::get().getIntValue ("prefsWin.w4", 880)), 560);
             build();
         }
         ~SettingsWindow() override { Prefs::S().removeChangeListener (this); }
@@ -492,15 +495,21 @@ namespace PrefsUI
         void paint (Graphics& g) override
         {
             auto& c = P();
-            g.fillAll (c.bg1);
-            g.setColour (c.bg2); g.fillRect (0, 0, getWidth(), catH);
+            g.fillAll (Colour (0xff1b1b1b));
+            g.setColour (Colour (0xff232323)); g.fillRect (0, 0, getWidth(), catH);
+            // the page stands on a panel of its own; the tabs sit on its upper edge
+            {
+                auto p = UI::crisp (panelArea().toFloat(), 1.0f);
+                g.setColour (Colour (0xff232323)); g.fillRoundedRectangle (p, 6.0f);
+                g.setColour (Colour (0xff3a3a3a)); g.drawRoundedRectangle (p, 6.0f, 1.0f);
+            }
             g.setColour (c.bg0); g.fillRect (0, catH - 1, getWidth(), 1);
             for (int i = 0; i < sections.size(); ++i)
             {
                 auto r = catRect (i);
                 const bool sel = sections[i] == current && search.isEmpty();
-                if (sel || i == hover) { g.setColour (sel ? c.headerSel : c.bg3); g.fillRoundedRectangle (r.toFloat(), 8.0f); }
-                const auto ink = sel ? Colours::white : i == hover ? c.text : c.text2;
+                if (sel || i == hover) { g.setColour (sel ? Colour (0xff3c3c3c) : c.bg3); g.fillRoundedRectangle (r.toFloat(), 7.0f); }
+                const auto ink = sel ? c.accent2 : i == hover ? c.text : c.text2;
                 drawPageIcon (g, Rectangle<float> (22.0f, 22.0f).withCentre ({ (float) r.getCentreX(), (float) r.getY() + 20.0f }), sections[i], ink);
                 g.setColour (ink); g.setFont (font (11.0f));
                 g.drawFittedText (shortName (sections[i]), r.withTrimmedTop (36).withHeight (16), Justification::centred, 1, 0.8f);
@@ -515,44 +524,42 @@ namespace PrefsUI
                 g.setFont (font (12.0f, true));
                 int total = 4; std::vector<int> ws;
                 for (auto& x : t) { ws.push_back (GlyphArrangement::getStringWidthInt (font (12.0f, true), x.name) + 32); total += ws.back(); }
-                int x = jmax (12, jmin ((getWidth() - total) / 2, getWidth() - 236 - total));
-                g.setColour (c.bg3); g.fillRoundedRectangle ((float) x, (float) catH + 11.0f, (float) total, 28.0f, 8.0f);
+                int x = jmax (12, (getWidth() - total) / 2);
+                g.setColour (Colour (0xff303030)); g.fillRoundedRectangle ((float) x, (float) catH + 11.0f, (float) total, 26.0f, 7.0f);
                 x += 2;
                 for (size_t i = 0; i < t.size(); ++i)
                 {
-                    Rectangle<int> r (x, catH + 13, ws[i], 24);
+                    Rectangle<int> r (x, catH + 13, ws[i], 22);
                     tabRects.push_back (r);
                     const bool sel = (int) i == tab;
-                    if (sel) { g.setColour (Colour (0xff5a5a5a)); g.fillRoundedRectangle (r.toFloat(), 6.0f); }
-                    g.setColour (sel ? Colours::white : c.text2); g.drawText (t[i].name, r, Justification::centred);
+                    if (sel) { g.setColour (Colour (0xff595959)); g.fillRoundedRectangle (r.toFloat(), 5.5f); }
+                    g.setColour (sel ? Colours::white : c.text); g.drawText (t[i].name, r, Justification::centred);
                     x += ws[i];
                 }
             }
             // the bottom line: what the setting under the mouse does
             auto foot = getLocalBounds().removeFromBottom (footH);
-            g.setColour (c.bg2); g.fillRect (foot);
-            g.setColour (c.bg0); g.fillRect (foot.removeFromTop (1));
             g.setColour (c.text2); g.setFont (font (12.0f));
             g.drawFittedText (help.isNotEmpty() ? help : String ("Changes apply at once. A blue dot marks what differs from the default; the arrow puts it back."),
-                              foot.withTrimmedLeft (18).withTrimmedRight (160), Justification::centredLeft, 2, 0.9f);
+                              foot.withTrimmedLeft (20).withTrimmedRight (376), Justification::centredLeft, 2, 0.85f);
+            // a lens in the search field
+            { const auto sr = search.getBounds().toFloat(); const float lx = sr.getX() + 12.0f, ly = sr.getCentreY() - 1.0f;
+              g.setColour (c.text3); g.drawEllipse (lx - 4.0f, ly - 4.0f, 8.0f, 8.0f, 1.4f); g.drawLine (lx + 3.0f, ly + 3.0f, lx + 6.5f, ly + 6.5f, 1.5f); }
             if (! search.isEmpty() && cards.isEmpty())
             {
                 g.setColour (c.text3); g.setFont (font (13.0f));
-                g.drawText ("No setting matches \"" + search.getText() + "\"", getLocalBounds().withTrimmedTop (catH + tabH).withHeight (140), Justification::centred);
+                g.drawText ("No setting matches \"" + search.getText() + "\"", panelArea().withHeight (140), Justification::centred);
             }
         }
 
         void resized() override
         {
-            search.setBounds (getWidth() - 212, catH + 12, 200, 26);
-            viewport.setBounds (getLocalBounds().withTrimmedTop (catH + tabH).withTrimmedBottom (footH));
-            resetB.setBounds (getWidth() - 146, getHeight() - footH + 9, 132, 24);
+            resetB.setBounds (getWidth() - 140, getHeight() - footH + 9, 122, 24);
+            search.setBounds (resetB.getX() - 220, getHeight() - footH + 9, 210, 24);
+            const bool tabs = search.isEmpty() && tabsOf (current).size() > 1;
+            viewport.setBounds (panelArea().reduced (2).withTrimmedTop (tabs ? 14 : 2));
             layoutContent();
-            if (getWidth() > 300 && getHeight() > 200)
-            {
-                Settings::get().setValue ("prefsWin.w3", getWidth());
-                Settings::get().setValue ("prefsWin.h3", getHeight());
-            }
+            if (getWidth() > 300 && getHeight() > 200) Settings::get().setValue ("prefsWin.w4", getWidth());
         }
 
         void mouseMove (const MouseEvent& e) override { auto h = catAt (e.getPosition()); if (h != hover) { hover = h; repaint (0, 0, getWidth(), catH); } }
@@ -596,11 +603,28 @@ namespace PrefsUI
         int numVisibleRows() const { int n = 0; for (auto* c : cards) n += c->rows.size(); return n; }
         int numShownCards() const { int n = 0; for (auto* c : cards) if (c->isVisible()) ++n; return n; }
         void setSearch (const String& t) { search.setText (t, false); build(); }
-        void showTab (int i) { tab = i; lastTab()[current] = i; help = {}; layoutContent(); viewport.setViewPosition (0, 0); repaint(); }
+        void showTab (int i) { tab = i; lastTab()[current] = i; help = {}; layoutContent(); fit(); viewport.setViewPosition (0, 0); repaint(); }
         StringArray cardTitles() const { StringArray a; for (auto* c : cards) a.add (c->heading); return a; }
 
     private:
-        static constexpr int catH = 66, tabH = 48, footH = 42;
+        static constexpr int catH = 66, footH = 42;
+        Rectangle<int> panelArea() const
+        {
+            const bool tabs = search.isEmpty() && tabsOf (current).size() > 1;
+            return getLocalBounds().withTrimmedTop (catH + (tabs ? 24 : 14)).withTrimmedBottom (footH).reduced (18, 0);
+        }
+        // the window is as tall as its page (no empty half), up to what the screen holds; then the page scrolls
+        void fit()
+        {
+            const int need = getHeight() - viewport.getHeight() + content.getHeight();
+            int most = 860;
+            if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay()) most = jmin (most, d->userArea.getHeight() - 80);
+            const int h = jlimit (330, jmax (330, most), need);
+            if (h == getHeight()) return;
+            // (the top edge stays where it is)
+            if (auto* w = findParentComponentOfClass<ResizableWindow>()) { const auto at = w->getPosition(); setSize (getWidth(), h); w->setTopLeftPosition (at); }
+            else setSize (getWidth(), h);
+        }
         TextEditor search;
         Viewport viewport;
         Component content;
@@ -669,7 +693,8 @@ namespace PrefsUI
             if (q.isEmpty())
                 std::stable_sort (cards.begin(), cards.end(), [this] (Card* x, Card* y) { return placeOf (x->groupName) < placeOf (y->groupName); });
             resetB.setVisible (q.isEmpty());
-            layoutContent();
+            resized();
+            if (q.isEmpty()) fit();
             viewport.setViewPosition (0, 0);
             repaint();
         }
@@ -690,7 +715,7 @@ namespace PrefsUI
                 lastShown = c;
             }
             if (lastShown != nullptr) lastShown->last = true;
-            content.setSize (w, y + 16);
+            content.setSize (w, y + 4);
         }
 
         bool lastHidden = false;
@@ -700,6 +725,7 @@ namespace PrefsUI
             for (auto* c : cards) { for (auto* r : c->rows) r->refresh(); c->repaint(); }
             layoutContent();
             repaint (0, 0, getWidth(), catH);
+            if (search.isEmpty()) fit();
         }
         void textEditorTextChanged (TextEditor&) override { build(); }
     };
@@ -816,23 +842,25 @@ namespace PrefsUI
                 g.drawText (names[i], head.reduced (8.0f, 0.0f), Justification::centredLeft);
                 g.setColour (i % 2 ? c.laneAlt : c.lane); g.fillRect (lane);
                 g.setColour (c.line); g.fillRect (lane.getX(), lane.getBottom() - 1.0f, lane.getWidth(), 1.0f);
-                // a clip as the arrangement draws it: deep body, full-colour header, light waveform
-                auto clip = Rectangle<float> (lane.getX() + 10.0f + 40.0f * (float) i, lane.getY() + 3.0f, lane.getWidth() * 0.5f, lh - 7.0f);
+                // a clip as the arrangement draws it: one flat body, the name on it, a light waveform; selected: a light name strip
+                auto clip = Rectangle<float> (std::round (lane.getX() + 10.0f + 40.0f * (float) i), std::round (lane.getY() + 2.0f), std::round (lane.getWidth() * 0.5f), std::round (lh - 5.0f));
                 const bool sel = i == 1;
-                g.setColour (Colour::fromHSV (col.getHue(), col.getSaturation() * 0.85f, sel ? 0.50f : 0.38f, 1.0f));
-                g.fillRoundedRectangle (clip, 4.0f);
-                auto title = clip.withHeight (jmin (11.0f, clip.getHeight() * 0.3f));
-                Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), 4.0f, 4.0f, true, true, false, false);
-                g.setColour (col); g.fillPath (tp);
-                g.setColour (Colour::fromHSL (col.getHue(), jmin (0.75f, col.getSaturation() * 0.8f + 0.1f), 0.87f, 1.0f));
-                auto body = clip.withTrimmedTop (title.getHeight() + 2.0f).reduced (3.0f, 2.0f);
-                for (float x = body.getX(); x < body.getRight(); x += 2.0f)
+                g.setColour (col); g.fillRoundedRectangle (clip, 4.0f);
+                auto title = clip.withHeight (13.0f);
+                if (sel)
+                {
+                    Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), 4.0f, 4.0f, true, true, false, false);
+                    g.setColour (Colour::fromHSV (col.getHue(), 0.28f, 1.0f, 1.0f)); g.fillPath (tp);
+                }
+                g.setColour (sel ? Colour (0xff181818) : Colours::white); g.setFont (font (9.5f, true));
+                g.drawText (names[i], title.reduced (5.0f, 0.0f), Justification::centredLeft);
+                g.setColour (Colour::fromHSV (col.getHue(), jmin (0.22f, col.getSaturation() * 0.3f), 0.98f, 1.0f));
+                auto body = clip.withTrimmedTop (14.0f).reduced (3.0f, 1.0f);
+                for (float x = body.getX(); x < body.getRight(); x += 1.0f)
                 {
                     auto a = std::abs (std::sin (x * 0.11f + (float) i) * std::sin (x * 0.023f)) * body.getHeight() * 0.48f;
-                    g.fillRect (x, body.getCentreY() - a, 1.2f, a * 2.0f);
+                    g.fillRect (x, body.getCentreY() - a, 1.0f, jmax (1.0f, a * 2.0f));
                 }
-                g.setColour (sel ? Colours::white : Colours::black.withAlpha (0.5f));
-                g.drawRoundedRectangle (clip.reduced (sel ? 1.0f : 0.5f), 4.0f, sel ? 2.0f : 1.0f);
             }
             g.setColour (c.text); g.fillRect (inner.getX() + 110.0f + inner.getWidth() * 0.32f, inner.getY(), 1.5f, inner.getHeight());   // playhead
         }
