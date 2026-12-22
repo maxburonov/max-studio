@@ -2101,10 +2101,11 @@ private:
         }
         r.removeFromBottom (6);
         // the fader: compact (Logic's height), the rest of the strip stays free above the controls
-        // (2026-12-22) the slots take only the rows in use (one count for all strips), the fader gets the height that is left
+        // (2026-12-22) the slots take only the rows in use (one count for all strips), the fader stays short
+        // (user 20:49: "aren't the faders too long?"); the height that is left stays empty over the slots, as in the reference
         const auto wanted = consoleRows (project.getEdit());
         const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 4) * wanted.second, between = 6 + 16 + 5 + 42 + 6 + 4 * (ctl + 2) + 6;
-        auto faderZone = r.removeFromBottom (jlimit (170, inspectorStrip ? 300 : 520, r.getHeight() - between - topNeeds));
+        auto faderZone = r.removeFromBottom (jlimit (150, 210, r.getHeight() - between - topNeeds));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
@@ -2128,7 +2129,8 @@ private:
         // ---- the strip under the inspector has its plug-in and send slots, as every mixer strip (user 2026-11-10 20:29;
         // 2026-11-12 23:54: back again - the inspector's own chain / sends cards are the ones taken out)
         {
-            // ---- from the top: icon, inserts, sends (row counts shared by all strips)
+            // ---- from the top: icon, inserts, sends (row counts shared by all strips), down against the controls
+            if (r.getHeight() > topNeeds + 6) r.removeFromTop (r.getHeight() - topNeeds - 6);
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
             laidRows = consoleRows (project.getEdit());
             int fxRows = laidRows.first, sendRows = laidRows.second;

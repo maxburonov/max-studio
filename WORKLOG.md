@@ -2946,3 +2946,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   - Found by a plain start here: Everyday was built before `project` was set and crashed at the start; fixed before delivery.
 - Tests on Linux: autofxtest, settingstest, selftest failed=0, dragtest OK, plain start 30 s OK, a new VST3 bundle dropped in while running was picked up. NOT checked: on a Mac (AU, the interface coming back, the sound / Dock call, bounce with real plug-ins).
 - 21:45 0.1.155 written to T9 (base unchanged, files compared).
+- 20:49 User: "Track va mixer panel faderlar bo'yi juda uzun emasmi?" - yes: short faders again (0.1.156), the free height stays empty at the top of the strip.
+- 0.1.156: strip faders 210 px at most (were up to 520), slots stand against the controls; selftest on Linux, not checked on a Mac.
