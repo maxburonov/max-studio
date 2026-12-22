@@ -2959,3 +2959,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 22:58 User: "o'zing kecha topgan xatolaringni tuzatishni boshla ... xatolar yopilmay qolgandi" - the findings from before the design work (REVIEW_1 and the log of 21-22 Dec).
 - 0.1.160: the open findings of REVIEW_1 closed (A2 net + tool windows, A3, A4, A5, B5 measured, B6 marked) and needless recovery copies stopped.
   Linux: holdertest, dragtest, settingstest, autofxtest, selftest failed=0, plain start 30 s ok. Not checked on a Mac.
+- 23:28 User: "in the design, what could set us apart from Logic?" -> answered with proposals (no code): the vocal at the centre, song sections in the arrange, Auto FX look, own hardware racks, fewer things on screen. Waiting for his choice.
+- 23:30 User: "draw it" -> PNG mockup of 1 (vocal first) + 2 (song sections in the arrange); no code yet.
+- 23:31 User (screenshot of the mixer on his Mac: a large empty area above the slots): "the mixer's empty slots should fill it, I think, or think of something else" -> second mockup: slots fill the height + a small spectrum per strip.
+- 23:40 Sent mockups (design/vocal_first_2026-12-22.png, mixer_fill_2026-12-22.png; source design/vocal_first_mixer_fill.py): lead vocal lane with pitch line / breaths / s marks / off notes, song map + sections; mixer slots fill the height + a spectrum per strip with clashes against the chosen track. Waiting for his yes, no code.

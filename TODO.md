@@ -1278,3 +1278,5 @@
 - [x] REVIEW_1: A2, A3, A4, A5, B5, B6; recovery copies only after a change (0.1.160)
 - [ ] review part 2 (windows and dialogs), part 5 (Main.cpp split into files)
 - [ ] his check on the Mac (0.1.154 - 0.1.160)
+- [ ] (23:28) design: what sets us apart from the reference - proposals given, his choice, then a PNG mockup first
+- [ ] (23:30) mockups: vocal first + song sections; (23:31) mixer: the empty height filled (slots / spectrum) - PNG first
