@@ -5295,13 +5295,44 @@ public:
         bool hitTest (int, int) override { return false; }
     } clipGhost;
 
+    // where each dragged clip lands, `delta` lanes away; empty when the move cannot be done.
+    // (2026-12-22, the user: "dragging several items at once has a bug") a group keeps its shape: every clip moves
+    // the same number of AUDIO tracks as the clicked one (clips[0]). Each clip used to look for its own landing
+    // track, so with a folder / bus lane in the way two clips of different tracks landed on one track.
+    std::vector<std::pair<te::Clip::Ptr, te::AudioTrack*>> planTracks (const Array<te::Clip::Ptr>& clips, int delta) const
+    {
+        std::vector<std::pair<te::Clip::Ptr, te::AudioTrack*>> plan;
+        if (clips.isEmpty() || delta == 0) return plan;
+        Array<te::AudioTrack*> audio;
+        for (auto* l : lanes) if (auto at = dynamic_cast<te::AudioTrack*> (l->getTrack())) audio.add (at);
+        auto audioIndex = [&] (te::Track* t) { return audio.indexOf (dynamic_cast<te::AudioTrack*> (t)); };
+        int step = 0;
+        if (clips.size() > 1)
+        {
+            auto* first = landingTrack (clips[0]->getTrack(), delta);
+            const int from = audioIndex (clips[0]->getTrack());
+            if (first == nullptr || from < 0) return plan;
+            step = audio.indexOf (first) - from;
+            int lo = INT_MAX, hi = INT_MIN;
+            for (auto& c : clips) { const int i = audioIndex (c->getTrack()); if (i < 0) return plan; lo = jmin (lo, i); hi = jmax (hi, i); }
+            step = jlimit (-lo, audio.size() - 1 - hi, step);
+            if (step == 0) return plan;
+        }
+        for (auto& c : clips)
+        {
+            auto* t = clips.size() > 1 ? audio[audioIndex (c->getTrack()) + step] : landingTrack (c->getTrack(), delta);
+            if (t == nullptr) return {};
+            plan.push_back ({ c, t });
+        }
+        return plan;
+    }
+
     void showClipGhost (const Array<te::Clip::Ptr>& clips, int delta)
     {
         clipGhost.boxes.clear();
         delta = groupDelta (clips, delta);
         if (delta != 0)
-            for (auto& c : clips)
-                if (auto* t = landingTrack (c->getTrack(), delta))
+            for (auto& [c, t] : planTracks (clips, delta))
                     if (auto li = laneIndexOf (t); li >= 0)
                     {
                         auto lb = lanes[li]->getBounds();
@@ -5332,13 +5363,8 @@ public:
         // (2026-11-14, review W10) every clip's track is found first; if one has nowhere to land, none moves
         const int delta = groupDelta (clips, deltaAsked);
         if (delta == 0) return;
-        std::vector<std::pair<te::Clip::Ptr, te::AudioTrack*>> plan;
-        for (auto& c : clips)
-        {
-            auto* t = landingTrack (c->getTrack(), delta);
-            if (t == nullptr) return;
-            plan.push_back ({ c, t });
-        }
+        const auto plan = planTracks (clips, delta);
+        if (plan.empty()) return;
         // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
         // one restores them (a reused reader drops the archive as stale)
         for (auto& [c, t] : plan)
