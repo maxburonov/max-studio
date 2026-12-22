@@ -2397,6 +2397,29 @@ public:
                     t->setName ("Idle test");
                     Timer::callAfterDelay (1500, [this, t]
                     {
+                        // (2026-12-23) asleep, awake, off and on, undo: what the track's plug-ins are told each time
+                        t->pluginList.insertPlugin (project.getEdit().getPluginCache().createNewPlugin (te::ReverbPlugin::xmlTypeName, {}), 0, nullptr);
+                        auto told = [t] { int on = 0, n = 0; for (auto* p : t->pluginList) { ++n; if (p->isProcessingEnabled()) ++on; } return on == n ? 1 : on == 0 ? 0 : -1; };
+                        int bad = 0;
+                        auto check = [&bad, told] (const char* what, int want) { const int g = told(); if (g != want) ++bad; std::cout << "IDLETEST plug-ins " << what << ": " << g << (g == want ? " ok" : " FAIL") << std::endl; };
+                        check ("of a sleeping track", 1);
+                        t->state.removeProperty ("maxIdleSleep", nullptr);  t->state.setProperty (te::IDs::process, true, nullptr);
+                        check ("awake", 1);
+                        t->state.setProperty (te::IDs::process, false, nullptr); check ("track off by the property", 0);
+                        t->state.setProperty (te::IDs::process, true, nullptr);  check ("track on by the property", 1);
+                        t->setProcessing (false); check ("track off", 0);
+                        t->setProcessing (true);  check ("track on", 1);
+                        t->state.setProperty ("maxIdleSleep", true, nullptr); t->state.setProperty (te::IDs::process, false, nullptr); check ("asleep again", 1);
+                        {
+                            // a project saved with the fault: on, its plug-ins marked off; and a track that is really off
+                            auto a = t->state.createCopy(); a.removeProperty ("maxIdleSleep", nullptr); a.setProperty (te::IDs::process, true, nullptr);
+                            for (auto c : a) if (c.hasType (te::IDs::PLUGIN)) c.setProperty (te::IDs::process, false, nullptr);
+                            auto b = a.createCopy(); b.setProperty (te::IDs::process, false, nullptr);
+                            const int na = Project::wakePlugins (a), nb = Project::wakePlugins (b);
+                            if (na < 1 || nb != 0) ++bad;
+                            std::cout << "IDLETEST healed: on " << na << ", off " << nb << (na >= 1 && nb == 0 ? " ok" : " FAIL") << std::endl;
+                        }
+                        std::cout << "IDLETEST failed=" << bad << std::endl;
                         std::cout << "IDLETEST empty: processing " << (int) t->isProcessing (false) << " sleeping tracks " << project.sleepingTracks() << std::endl;
                         auto wav = File ("/tmp/splitgap/tone.wav");
                         t->insertWaveClip ("tone", wav, { { te::TimePosition(), te::TimeDuration::fromSeconds (2.0) }, {} }, false);
@@ -5250,6 +5273,7 @@ public:
         if (xml == nullptr) { setStatus ("Not a track template: " + f.getFileName()); return nullptr; }
         auto& e = project.getEdit();
         auto v = ValueTree::fromXml (*xml);
+        Project::wakePlugins (v);
         te::EditItemID::remapIDs (v, nullptr, e);
         e.getUndoManager().beginNewTransaction ("Insert track from template");
         auto after = project.selectedTrack != nullptr ? te::TrackInsertPoint (*project.selectedTrack, false) : te::TrackInsertPoint::getEndOfTracks (e);
@@ -5268,6 +5292,7 @@ public:
         if (xml == nullptr) { setStatus ("Not a track template: " + f.getFileName()); return false; }
         auto& e = project.getEdit();
         auto v = ValueTree::fromXml (*xml);
+        Project::wakePlugins (v);
         te::EditItemID::remapIDs (v, nullptr, e);
         e.getUndoManager().beginNewTransaction ("Load template " + f.getFileNameWithoutExtension());
         Array<te::Plugin*> old;

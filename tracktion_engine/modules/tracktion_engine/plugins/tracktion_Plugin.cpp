@@ -404,7 +404,10 @@ bool Plugin::isClipEffectPlugin() const
 void Plugin::valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier& i)
 {
     if (i == IDs::process)
+    {
+        processing.forceUpdateOfCachedValue();      // Max Studio: @see Track::valueTreePropertyChanged
         processingChanged();
+    }
     else
         valueTreeChanged();
 }

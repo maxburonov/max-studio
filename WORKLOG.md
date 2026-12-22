@@ -2992,3 +2992,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   failed=0, plain start 40 s ok; not checked on a Mac.
 - 03:08 User: "the DAW somehow does not feel free / fluid. It is hard to explain." -> measured: how long after every action the screen starts to answer and when the last part has followed.
 - 0.1.164: drawing by places on the Mac (see the last part of REVIEW_1), the inspector keeps up. Linux tests failed=0; the Mac part could not be compiled or run here.
+- 04:06 User (picture: every plug-in of a strip red with "!"): "when I open projects from a TRACK TEMPLATE the plug-ins are always in this state".
+- 0.1.165: found. An empty track sleeps (leaves the engine) and wakes when a clip lands on it; on waking the engine read the OLD on/off value, so the track was on and its
+  plug-ins were told "off" and unloaded - the red "!". A template has only empty tracks, so every track hit it. His own files show it (track on, 14 plug-ins off). Fixed:
+  the value is read fresh, sleeping keeps the plug-ins loaded, projects saved with the fault are mended when opened, a template opens the same way as a project (old one
+  closed first, progress panel, second try, log). idletest failed=0 (9 checks), holdertest / selftest failed=0, plain start ok; not checked on a Mac.

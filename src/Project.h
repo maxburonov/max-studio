@@ -162,9 +162,24 @@ public:
         return id.isValid() ? id : te::ProjectItemID {};
     }
 
+    // (user 2026-12-23 04:06: every plug-in red with "!" in a project made from a template) projects saved by 0.1.164 and
+    // before can hold tracks that are on while their plug-ins are marked "not processing" (so never loaded): the mark is
+    // taken off, except on a track that is really off (or inside a folder that is)
+    static int wakePlugins (ValueTree v, bool off = false)
+    {
+        int n = 0;
+        if (te::TrackList::isTrack (v))
+            off = off || (! (bool) v.getProperty (te::IDs::process, true) && ! (bool) v.getProperty ("maxIdleSleep", false));
+        if (! off && v.hasType (te::IDs::PLUGIN) && ! (bool) v.getProperty (te::IDs::process, true)) { v.removeProperty (te::IDs::process, nullptr); ++n; }
+        for (auto c : v)
+            if (te::TrackList::isTrack (c) || c.hasType (te::IDs::PLUGIN) || c.hasType (te::IDs::MASTERPLUGINS)) n += wakePlugins (c, off);
+        return n;
+    }
+
     std::unique_ptr<te::Edit> makeEdit (const ValueTree& state, const File& f)
     {
         if (! state.isValid()) return {};
+        if (const int n = wakePlugins (state); n > 0) PerfLog::write ("OPEN " + String (n) + " plug-ins were marked off on tracks that are on: marked on again");
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
@@ -246,6 +261,13 @@ public:
     std::function<void (const String& what, const String& step)> beginWait;
     std::function<void()> endWait;
 
+    void leaveHeavyProject()
+    {
+        if (edit == nullptr) return;
+        for (auto* pl : te::getAllPlugins (*edit, true))
+            if (dynamic_cast<te::ExternalPlugin*> (pl) != nullptr) { newProject (false); return; }
+    }
+
     bool openProject (const File& f)
     {
         if (edit != nullptr && edit->isRendering()) return false;     // (2026-11-14: never replace the project under a render)
@@ -281,12 +303,7 @@ public:
         // (2026-11-14, review W11) the project being left goes first when it hosts third-party plug-ins: both projects'
         // plug-ins were loaded at once for a moment (memory and CPU peak, the open waited for both). The caller has
         // already asked about unsaved changes; if the new one does not open, an empty project is left.
-        if (edit != nullptr && f != file)
-        {
-            bool heavy = false;
-            for (auto* pl : te::getAllPlugins (*edit, true)) if (dynamic_cast<te::ExternalPlugin*> (pl) != nullptr) { heavy = true; break; }
-            if (heavy) newProject (false);
-        }
+        if (f != file) leaveHeavyProject();
         auto newEdit = loadLive (f);
         if (newEdit == nullptr) return false;
         openLog.loaded = Time::getMillisecondCounterHiRes();
@@ -309,7 +326,7 @@ public:
         if (e == nullptr) return;
         StringArray failed;
         for (auto* pl : te::getAllPlugins (*e, true))
-            if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isMissing() && ! ext->isInitialisingAsync())
+            if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isProcessingEnabled() && ext->isMissing() && ! ext->isInitialisingAsync())
                 failed.add (ext->getName() + (ext->getLoadError().isNotEmpty() ? " (" + ext->getLoadError() + ")" : String()));
         if (failed.isEmpty()) return;
         PerfLog::write ("OPEN not loaded at first: " + String (failed.size()) + " - " + failed.joinIntoString (", "));
@@ -319,7 +336,7 @@ public:
             if (edit.get() != want) return;      // another project meanwhile
             int back = 0; StringArray still;
             for (auto* pl : te::getAllPlugins (*want, true))
-                if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isMissing() && ! ext->isInitialisingAsync())
+                if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isProcessingEnabled() && ext->isMissing() && ! ext->isInitialisingAsync())
                 {
                     ext->forceFullReinitialise();
                     if (ext->isMissing()) still.add (ext->getName() + (ext->getLoadError().isNotEmpty() ? " (" + ext->getLoadError() + ")" : String()));
@@ -392,6 +409,7 @@ public:
         auto state = te::loadEditFromFile (engine, f, storedID (f));
         if (! state.isValid()) return -1;
         auto removed = stripExternalPlugins (state);
+        wakePlugins (state);
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID{}); state.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         // (a recovery copy or a backup: its audio paths are relative to the project it came from)
@@ -707,10 +725,23 @@ public:
 
     bool newFromTemplate (const File& tmpl)
     {
+        if (edit != nullptr && edit->isRendering()) return false;
+        if (! tmpl.existsAsFile()) return false;
+        // (2026-12-23) the same way as openProject: the progress panel, the old project's plug-ins go first, the load is
+        // written to the log, and what did not load gets its second try
+        PerfLog::Activity act ("new from template");
+        const auto t0 = Time::getMillisecondCounterHiRes();
+        PerfLog::PluginLoads::get().begin();
+        struct Loads { const File& f; double t0; ~Loads() { if (auto pl = PerfLog::PluginLoads::get().end(); pl.isNotEmpty()) PerfLog::write ("OPEN " + pl);
+                                                            PerfLog::write ("OPEN template " + f.getFileName() + ": " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms"); } } loads { tmpl, t0 };
+        if (beginWait) beginWait ("New from " + tmpl.getFileNameWithoutExtension(), "Reading the template, loading its plugins");
+        struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
+        leaveHeavyProject();
         auto newEdit = loadLive (tmpl);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), {});
         markSaved();
+        retryUnloadedPlugins();
         return true;
     }
 

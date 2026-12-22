@@ -710,7 +710,7 @@ public:
                     g.drawText ("SC", tr.withX (tr.getRight()).withWidth (18), Justification::centred);
                     g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f)));
                 }
-                if (s.plugin->isMissing())
+                if (s.plugin->isMissing() && s.plugin->isProcessingEnabled())      // (a track switched off has its plug-ins unloaded on purpose: no alarm)
                 {
                     // not loaded (missing, failed or crashed on load): red name, right-click > Reload
                     g.setColour (Colour (0xffff5a5a));
@@ -2517,7 +2517,8 @@ private:
         if (ext != nullptr && ext->isMissing())
         {
             auto err = ext->getLoadError();
-            m.addSectionHeader (err.isNotEmpty() ? err.substring (0, 60) : String ("Plugin not loaded"));
+            m.addSectionHeader (! ext->isProcessingEnabled() ? String ("The track is off: its plugins are not loaded")
+                                                             : err.isNotEmpty() ? err.substring (0, 60) : String ("Plugin not loaded"));
         }
         m.addItem ("Open", [plugin] { TrackHelpers::openWhenReady (plugin, 0); });
         if (ext != nullptr)
