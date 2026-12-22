@@ -1021,7 +1021,7 @@ public:
 
     te::Track* getTrack() const { return track.get(); }
     std::function<void()> onLayoutChanged;
-    static constexpr int numberW = 20;       // the numbered colour column on the left
+    static constexpr int numberW = 26;       // the numbered colour column on the left
 
     bool isFolder() const       { return dynamic_cast<te::FolderTrack*> (track.get()) != nullptr; }
 
@@ -1049,13 +1049,14 @@ public:
         {
             // a thin edge in the track's colour, the number in grey beside it
             g.setColour (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header)); g.fillRect (indent, 0, numberW, getHeight() - 1);
-            g.setColour (col); g.fillRect (indent, 0, 4, getHeight() - 1);
+            g.setColour (col); g.fillRect (indent, 0, 6, getHeight() - 1);
+            g.setColour (Colours::black.withAlpha (0.22f)); g.fillRect (indent + numberW, 0, 1, getHeight() - 1);      // (the number has a column of its own)
         }
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && getHeight() >= 22 && numbers)
         {
-            g.setColour (! colourBar ? c.text2 : col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
+            g.setColour (! colourBar ? (sel ? c.text : c.text2) : col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
             g.setFont (FontOptions (UI::fs (numberW >= 20 ? 11.5f : 10.0f)));
-            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 4), 0, numberW - (colourBar ? 0 : 2), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1), Justification::centred);
+            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 6), 0, numberW - (colourBar ? 0 : 6), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1), Justification::centred);
         }
         // M S and R A sit in two pill groups (Logic Pro 13: #404040 capsules on the #262626 header)
         auto pill = [&] (Component& a, Component& b)
@@ -1082,8 +1083,7 @@ public:
         if (HeaderConfig::on ("th.icons"))
         {
             auto ink = col.withMultipliedBrightness (sel ? 1.15f : 1.0f).withMultipliedSaturation (0.95f);
-            if (iconArea.getWidth() >= 28) TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (iconArea.getWidth() * 0.08f), ink);
-            else TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (1.0f), ink);
+            TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea, ink);
         }
         if (auto grp = Groups::groupOf (*track); grp > 0)
         {
@@ -1097,9 +1097,10 @@ public:
         {
             bool open = view.collapsed.count (track->itemID) == 0;
             Path tri;
-            const float tx = (float) (indent + numberW + 4);
-            if (open) tri.addTriangle (tx, 14.0f, tx + 8.0f, 14.0f, tx + 4.0f, 19.0f);
-            else      tri.addTriangle (tx + 1.0f, 12.0f, tx + 1.0f, 20.0f, tx + 6.0f, 16.0f);
+            // (in the number's column, so a folder's icon and name stand in line with the tracks')
+            const float tx = (float) indent + 12.0f, ty = (float) (getHeight() - ArrangeView::automationHeight (*track)) * 0.5f;
+            if (open) tri.addTriangle (tx, ty - 2.5f, tx + 8.0f, ty - 2.5f, tx + 4.0f, ty + 2.5f);
+            else      tri.addTriangle (tx + 1.5f, ty - 4.0f, tx + 1.5f, ty + 4.0f, tx + 6.5f, ty);
             g.setColour (c.text2); g.fillPath (tri);
             g.setColour (c.text3);
             g.setFont (FontOptions (UI::fs (10.0f)));
@@ -1171,16 +1172,18 @@ public:
             paramBox.setBounds (row);
         }
         autoB.setToggleState (autoH > 0, dontSendNotification);
-        auto r = full.withTrimmedLeft (indent + numberW + (isFolder() ? 18 : 8)).reduced (0, 6);
+        // (measured beside the reference, 2026-12-22 21:39, a 61 point track: icon 28, name and buttons on one left edge at 77,
+        // buttons 21 x 20 close under the name, slider 19 high, knob 25)
+        auto r = full.withTrimmedLeft (indent + numberW + 10).reduced (0, 6);
         auto small = full.getHeight() < 50;
         // the icon: its own column, centred on the track, growing with the track height
         iconArea = {};
         if (HeaderConfig::on ("th.icons"))
         {
-            auto sz = jlimit (16, 72, full.getHeight() - (small ? 8 : 16));
+            auto sz = small ? jlimit (14, 28, full.getHeight() - 10) : jlimit (28, 64, roundToInt (full.getHeight() * 0.49f));
             auto col = r.removeFromLeft (sz);
             iconArea = Rectangle<int> (col.getX(), full.getCentreY() - sz / 2, sz, sz).toFloat();
-            r.removeFromLeft (sz >= 30 ? 10 : 6);
+            r.removeFromLeft (small ? 7 : 9);
         }
         if (small) r = r.withSizeKeepingCentre (r.getWidth(), 18);
         nameLabel.setFont (FontOptions (UI::fs (small ? 12.5f : 14.0f)));      // Logic Pro 13: track names in the regular weight
@@ -1193,11 +1196,12 @@ public:
             GlyphArrangement ga;
             ga.addLineOfText (nameLabel.getFont(), nameLabel.getText(), 0.0f, 0.0f);
             const int availW = r.getWidth() - 60 - 4;
-            if (ga.getBoundingBox (0, -1, true).getWidth() > (float) availW && r.getHeight() >= 18 + 6 + 24 + 6 + 17 + 4) nameH = 34;
-            const int blockH = nameH + 6 + 24 + 4;
-            if (r.getHeight() > blockH + 12) r.removeFromTop ((r.getHeight() - blockH) / 2);
+            if (ga.getBoundingBox (0, -1, true).getWidth() > (float) availW && r.getHeight() >= 18 + 4 + 20 + 6 + 17 + 4) nameH = 34;
+            const int blockH = nameH + 4 + 20;
+            if (r.getHeight() > blockH + 2) r.removeFromTop ((r.getHeight() - blockH) / 2);
         }
         auto nameRow = r.removeFromTop (nameH);
+        nameLabel.setBorderSize (BorderSize<int> (0, 1, 0, 2));
         nameLabel.setBounds (nameRow.withTrimmedRight (60));
         if (small) { for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB, &phaseB }) b->setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
         using HeaderConfig::on;
@@ -1209,21 +1213,21 @@ public:
         recB.setVisible (audio && on ("th.record")); inputB.setVisible (audio && on ("th.input"));
         autoB.setVisible (! isFolder() && on ("th.automation"));
         volume.setVisible (on ("th.volume"));
-        r.removeFromTop (6);
+        r.removeFromTop (4);
         // (2026-11-14, review DS8, design/ds_fixes_2026-11-14.png) each button 26 x 24 px (was 21 x 18 in shared pills):
         // 3 px apart inside a group (power | M S | freeze | R I | A), 8 px between groups
-        auto row = r.removeFromTop (24);
-        const int bw = phaseB.isVisible() ? 23 : 26;          // (with the phase button: a little narrower, so the pan knob keeps its room)
+        auto row = r.removeFromTop (20);
+        const int bw = 21, sep = 6;
         auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (bw)); row.removeFromLeft (gap); };
-        place (onB, 8);
-        place (muteB, soloB.isVisible() || phaseB.isVisible() ? 0 : 8); place (soloB, phaseB.isVisible() ? 0 : 8); place (phaseB, 8);
-        place (freezeB, 8);
-        place (recB, inputB.isVisible() || autoB.isVisible() ? 0 : 8); place (inputB, autoB.isVisible() ? 0 : 8);
-        place (autoB, 8);
+        place (onB, sep);
+        place (muteB, soloB.isVisible() || phaseB.isVisible() ? 0 : sep); place (soloB, phaseB.isVisible() ? 0 : sep); place (phaseB, sep);
+        place (freezeB, sep);
+        place (recB, inputB.isVisible() || autoB.isVisible() ? 0 : sep); place (inputB, autoB.isVisible() ? 0 : sep);
+        place (autoB, sep);
         pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 72 : 30));
-        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (32).withSizeKeepingCentre (26, 26).translated (-1, -1)); }
+        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (32).withSizeKeepingCentre (26, 26)); }
         // the volume capsule (with the live level): as long and tall as the row allows
-        if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 2 : 8).withHeight (22).translated (0, -2));
+        if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 3 : 8).withSizeKeepingCentre (jmax (10, row.getWidth() - (pan.isVisible() ? 3 : 8)), 19));
     }
 
     // (307) the user's mouse actions for the track header
@@ -1245,7 +1249,7 @@ public:
             if (TrackHelpers::findInstrument (at) != nullptr)
                 project.routeMidiTo (at);
 
-        if (isFolder() && e.x < depthOf (*track) * 14 + numberW + 18 && e.y < 28)
+        if (isFolder() && e.x >= depthOf (*track) * 14 + 7 && e.x < depthOf (*track) * 14 + numberW + 2 && std::abs (e.y - (getHeight() - ArrangeView::automationHeight (*track)) / 2) < 14)
         {
             if (view.collapsed.count (track->itemID)) view.collapsed.erase (track->itemID);
             else view.collapsed.insert (track->itemID);

@@ -396,8 +396,8 @@ namespace PrefsUI
         float x = head.getX() + 30.0f;
         if (Prefs::flag ("th.icons"))
         {
-            Path k = Drawable::parseSVGPath ("M2 5h20v11h-20zM8 10v6M12 10v6M16 10v6");
-            g.setColour (col.brighter (0.25f)); g.strokePath (k, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (x, head.getCentreY() - 10.0f));
+            TrackIcons::draw (g, "keys", { x, head.getCentreY() - 15.0f, 30.0f, 30.0f }, col);
+            x += 5.0f;
             x += 34.0f;
         }
         g.setColour (c.text); g.setFont (font (12.5f, true)); g.drawText ("E-Piano", Rectangle<float> (x, head.getY() + 10.0f, 120.0f, 16.0f), Justification::centredLeft);

@@ -620,7 +620,6 @@ public:
                 // (green, yellow near the top, red at the end); the fader position is the glass thumb
                 auto cap = Rectangle<float> ((float) x - 8.0f, cy - 9.0f, (float) w + 16.0f, 18.0f);
                 g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (cap, 9.0f);
-                g.setColour (Colours::white.withAlpha (0.06f)); g.drawLine (cap.getX() + 6, cap.getBottom() - 0.5f, cap.getRight() - 6, cap.getBottom() - 0.5f, 1.0f);
                 auto lv = jlimit (0.0f, 1.0f, (float) s.getProperties()["level"]);
                 if (lv > 0.0f)
                 {
@@ -630,11 +629,6 @@ public:
                     g.setGradientFill (lg);
                     g.fillRoundedRectangle ((float) x, cy - 2.5f, lw, 1.6f, 0.8f);
                     g.fillRoundedRectangle ((float) x, cy + 0.9f, lw * 0.96f, 1.6f, 0.8f);
-                }
-                else
-                {
-                    g.setColour (Colours::white.withAlpha (0.07f));
-                    g.fillRoundedRectangle ((float) x, cy - 0.75f, (float) w, 1.5f, 0.75f);
                 }
             }
             else
