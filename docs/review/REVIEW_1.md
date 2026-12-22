@@ -66,3 +66,11 @@ Still open: A3, A4, A5, B5 (zoom drawing - needs paint times from the Mac), B6 (
 - B6: solved in 0.1.154 (one rule, `cutUnder`; only with Layer off).
 - New: recovery copies / backups were written again every 2 / 5 minutes with nothing changed (Mac log: up to 219 ms of a held screen each); now only after a change.
 - Part 4 (audio thread), a text scan of all process functions for allocations, locks, strings: nothing found; what they call was not followed.
+
+## Part 2, windows and dialogs (0.1.161, 2026-12-23)
+- FIXED: tool windows (Settings, Routing, Track Manager ...) come back at the place and size they had, only on a screen that is there.
+- FIXED: dialogs not opened through showInWindow (a plug-in's plain controls, Grid to Audio ...) were not closed at a project change.
+- FIXED: Quick FX came back off-screen after a screen was unplugged, and never on a screen to the left (negative places).
+- CORRECTION to 0.1.160: MIDI Controller Mappings was already closed at a project change (closeAllDialogs took every tool window, Settings too). Now
+  only Settings and the shortcut windows stay open.
+- Selection drawing: a partly drawn clip counted as fully drawn in its new state (user 23:35, clips left unmarked) - fixed, `holdertest`.

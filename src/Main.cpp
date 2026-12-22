@@ -514,7 +514,7 @@ public:
             autoFxMutedFolder = nullptr;
             autoFxJobs.clear();
             aiNewTrack = nullptr;               // (2026-12-22: a Max AI plan's new track - the same kind of holder)
-            closeProjectToolWindows ({ "Settings", "Keyboard Shortcuts", "Key Shortcuts", "Mouse Actions", "Big Clock", "Performance", "Rebuild Song", "Render", "Render Queue" });
+            closeProjectToolWindows ({ "Settings", "Keyboard Shortcuts", "Key Shortcuts", "Mouse Actions" });
         };
 
         buildExtras();
@@ -1723,8 +1723,8 @@ public:
                                     {
                                         const bool onScreen = ch->isShowing() && getScreenBounds().contains (ch->getScreenBounds().getCentre())
                                                               && ch->getParentComponent() != nullptr && ch->getParentComponent()->getScreenBounds().contains (ch->getScreenBounds().getCentre());
-                                        if (auto* cvw = dynamic_cast<ClipView*> (ch)) { if (onScreen) { if (cvw->shownSel != cvw->wantSel()) { ++wrong; std::cout << "SELPERF   clip " << cvw->getClipRef().getName() << " on " << (cvw->getClipRef().getTrack() ? cvw->getClipRef().getTrack()->getName() : String()) << " shown " << (int) cvw->shownSel << " cached " << (int) (cvw->getCachedComponentImage() != nullptr) << std::endl; } if (cvw->shownSel) ++lit; } }
-                                        else if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (onScreen) { if (h->shownSel != h->wantSel()) { ++wrong; std::cout << "SELPERF   header " << h->getTrack()->getName() << " shown " << (int) h->shownSel << std::endl; } if (h->shownSel) ++lit; } }
+                                        if (auto* cvw = dynamic_cast<ClipView*> (ch)) { if (onScreen) { if (cvw->lit.told != cvw->wantSel()) { ++wrong; std::cout << "SELPERF   clip " << cvw->getClipRef().getName() << " on " << (cvw->getClipRef().getTrack() ? cvw->getClipRef().getTrack()->getName() : String()) << " shown " << (int) cvw->lit.told << " cached " << (int) (cvw->getCachedComponentImage() != nullptr) << std::endl; } if (cvw->lit.told) ++lit; } }
+                                        else if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (onScreen) { if (h->lit.told != h->wantSel()) { ++wrong; std::cout << "SELPERF   header " << h->getTrack()->getName() << " shown " << (int) h->lit.told << std::endl; } if (h->lit.told) ++lit; } }
                                         chk (*ch);
                                     }
                                 };
@@ -1738,8 +1738,8 @@ public:
                                     {
                                         for (auto* ch : c.getChildren())
                                         {
-                                            if (auto* cvw = dynamic_cast<ClipView*> (ch)) { if (ch->isShowing() && cvw->shownSel != cvw->wantSel() && getScreenBounds().contains (ch->getScreenBounds().getCentre())) ++w2; }
-                                            else if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (ch->isShowing() && h->shownSel != h->wantSel() && getScreenBounds().contains (ch->getScreenBounds().getCentre())) ++w2; }
+                                            if (auto* cvw = dynamic_cast<ClipView*> (ch)) { if (ch->isShowing() && cvw->lit.told != cvw->wantSel() && getScreenBounds().contains (ch->getScreenBounds().getCentre())) ++w2; }
+                                            else if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (ch->isShowing() && h->lit.told != h->wantSel() && getScreenBounds().contains (ch->getScreenBounds().getCentre())) ++w2; }
                                             c2 (*ch);
                                         }
                                     };
@@ -2482,6 +2482,45 @@ public:
                         check ("the next change: due again", due());
                         project.markSaved();
                         check ("saved again", ! project.hasChanged() && ! due());
+                    }
+                    {
+                        // 24 small clips; a strip along their lower edge is drawn while the selection message is still on its way
+                        project.newProject (false); pump (200);
+                        auto t = project.getEdit().insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (project.getEdit()), nullptr);
+                        for (int i = 0; i < 24; ++i)
+                            t->insertMIDIClip ({ te::TimePosition::fromSeconds (i * 0.25), te::TimePosition::fromSeconds (i * 0.25 + 0.24) }, nullptr);
+                        pump (600);
+                        Array<ClipView*> views;
+                        std::function<void (Component&)> collect = [&] (Component& c) { for (auto* ch : c.getChildren()) { if (auto* v = dynamic_cast<ClipView*> (ch)) views.add (v); collect (*ch); } };
+                        collect (arrange);
+                        for (bool on : { true, false })
+                        {
+                            int stale = 0;
+                            for (auto* v : views) if (on) project.getSelection().addToSelection (&v->getClipRef());
+                            if (! on) project.getSelection().deselectAll();
+                            for (int i = 0; i < views.size(); i += 2)       // every second one: only its lower half is drawn, with the new state
+                            {
+                                Image im (Image::ARGB, jmax (1, views[i]->getWidth()), jmax (1, views[i]->getHeight()), true);
+                                Graphics g (im); g.reduceClipRegion (0, views[i]->getHeight() / 2, views[i]->getWidth(), views[i]->getHeight() / 2);
+                                views[i]->paint (g);
+                            }
+                            for (auto* v : views) if (! v->lit.changed (v->wantSel())) ++stale;       // (what the selection message asks)
+                            check (on ? "selected small clips are all drawn again" : "deselected ones too", stale == 0 && views.size() == 24, String (stale) + " of " + String (views.size()) + " left");
+                            pump (200);
+                        }
+                    }
+                    {
+                        // left on screen for a picture: the same small and long clips in four colours, the first row of each colour selected
+                        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_hold.wav");
+                        auto& e = project.getEdit(); project.getSelection().deselectAll();
+                        for (int k = 0; k < 4; ++k)
+                            if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                            {
+                                t->setName (String ("Colour ") + String (k + 1)); t->setColour (TrackPalette::wide (std::array<int, 4> { 0, 0, 15, 19 }[(size_t) k], k == 0 ? 0 : 1));
+                                for (int i = 0; i < 12; ++i)
+                                    if (auto c = t->insertWaveClip ("Snare", f, { { te::TimePosition::fromSeconds (i < 8 ? i * 0.25 : 2.0 + (i - 8) * 1.5), te::TimeDuration::fromSeconds (i < 8 ? 0.25 : 1.5) }, {} }, false))
+                                        if (i % 2 == 0) project.getSelection().addToSelection (c.get());
+                            }
                     }
                     std::cout << "HOLD DONE failed=" << failed << std::endl;
                 });
@@ -8536,8 +8575,8 @@ public:
             {
                 auto c = TrackPalette::forNewTrack (files[i].file, i);
                 // (not recognised: any vivid palette colour, never a grey)
-                // (not recognised: a deep colour from the colour panel's bottom row: saturation 0.8, brightness 0.6)
-                bool good = String (files[i].colour).isEmpty() ? (std::abs (c.getSaturation() - 0.8f) < 0.02f && std::abs (c.getBrightness() - 0.6f) < 0.02f)
+                // (not recognised: one of the palette's third, deep row)
+                bool good = String (files[i].colour).isEmpty() ? [&] { for (int h = 0; h < TrackPalette::wideHues; ++h) if (c == TrackPalette::wide (h, 2)) return true; return false; }()
                                                                : c == TrackPalette::named (files[i].colour);
                 ok = ok && good;
                 got << files[i].file << "=" << (pal.contains (c) ? TrackPalette::names()[pal.indexOf (c)] : c.toDisplayString (false)) << " ";

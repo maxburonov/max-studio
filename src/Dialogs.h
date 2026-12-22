@@ -47,6 +47,12 @@ inline void showToolWindow (const String& title, Component* content, Component* 
             if (k == KeyPress::escapeKey) { closeButtonPressed(); return true; }
             return DocumentWindow::keyPressed (k);
         }
+        // the place and size it had last time
+        void moved() override   { DocumentWindow::moved();   keep(); }
+        void resized() override { DocumentWindow::resized(); keep(); }
+        void keep() { if (placed && isVisible() && ! isMinimised()) Settings::get().setValue (key(), getBounds().toString()); }
+        String key() const { return "toolWin." + getName().retainCharacters ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"); }
+        bool placed = false;
         KeyListener* keys = nullptr;
     };
     auto* w = new ToolWindow (title, keys);
@@ -56,7 +62,14 @@ inline void showToolWindow (const String& title, Component* content, Component* 
     w->getProperties().set ("maxDialog", true);
     w->getProperties().set ("maxTool", title);
     if (parent != nullptr) w->centreAroundComponent (parent, w->getWidth(), w->getHeight());
+    if (auto saved = Settings::get().getValue (w->key()); saved.isNotEmpty())
+    {
+        auto r = Rectangle<int>::fromString (saved);
+        if (! resizable || title == "Settings") r = r.withSize (w->getWidth(), w->getHeight());
+        if (r.getWidth() > 60 && r.getHeight() > 40 && placeOnScreen (r)) w->setBounds (r);
+    }
     w->setVisible (true);
+    w->placed = true;
     w->toFront (true);
 }
 
@@ -84,7 +97,9 @@ inline void closeProjectToolWindows (const StringArray& keep)
 inline void closeAllDialogs()
 {
     for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
-        if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && w->getProperties().contains ("maxDialog"))
+        if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && ! w->getProperties().contains ("maxTool")
+              && (w->getProperties().contains ("maxDialog") || dynamic_cast<DialogWindow*> (w) != nullptr))      // (also those not opened by
+                                                      // showInWindow: a plug-in's plain controls and Grid to Audio hold the project's objects)
             delete w;
 }
 

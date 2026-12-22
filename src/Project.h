@@ -1074,6 +1074,11 @@ private:
             for (auto t : te::getAllTracks (*edit))
                 if (auto c = t->getColour(); ! c.isTransparent())
                     if (auto nc = TrackPalette::updatedColour (c); nc != c) t->setColour (nc);
+            for (auto t : te::getAudioTracks (*edit))                   // (clips given a colour of their own)
+                for (auto cl : t->getClips())
+                    if (cl->state.hasProperty (te::IDs::colour))
+                        if (auto c = cl->getColour(); ! c.isTransparent())
+                            if (auto nc = TrackPalette::updatedColour (c); nc != c) cl->setColour (nc);
             if (wasClean) edit->resetChangedStatus();
         }
 

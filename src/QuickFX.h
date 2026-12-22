@@ -957,8 +957,9 @@ public:
         setUsingNativeTitleBar (true);
         setContentOwned (palette, true);
         setResizable (true, false);
-        auto x = Settings::get().getIntValue ("quickFxWinX", -1), y = Settings::get().getIntValue ("quickFxWinY", -1);
-        if (x >= 0 && y >= 0) setTopLeftPosition (x, y); else centreWithSize (getWidth(), getHeight());
+        // (a screen to the left has negative places; one unplugged since: the middle)
+        auto place = getLocalBounds().withPosition (Settings::get().getIntValue ("quickFxWinX", -100000), Settings::get().getIntValue ("quickFxWinY", -100000));
+        if (placeOnScreen (place)) setTopLeftPosition (place.getPosition()); else centreWithSize (getWidth(), getHeight());
         startTimer (250);
     }
     ~QuickFxWindow() override { stopTimer(); }

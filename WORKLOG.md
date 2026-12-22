@@ -2964,3 +2964,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 23:31 User (screenshot of the mixer on his Mac: a large empty area above the slots): "the mixer's empty slots should fill it, I think, or think of something else" -> second mockup: slots fill the height + a small spectrum per strip.
 - 23:40 Sent mockups (design/vocal_first_2026-12-22.png, mixer_fill_2026-12-22.png; source design/vocal_first_mixer_fill.py): lead vocal lane with pitch line / breaths / s marks / off notes, song map + sections; mixer slots fill the height + a spectrum per strip with clashes against the chosen track. Waiting for his yes, no code.
 - 23:34 User: "no, I do not like these" -> both mockups (vocal first + sections, mixer filled) rejected; nothing goes into code, the design stays as in 0.1.160.
+- 23:34 User: "none of them" -> design ideas stopped; back to the faults: review part 2 (windows and dialogs).
+- 23:35 User: "give variants for the mixer and the track again" -> three different variants of each (PNG only). Paused: review part 2; found so far: tool windows do not keep their place / size; dialogs not opened through showInWindow are not closed at a project change; Quick FX window can come back off-screen; QuickFX x/y < 0 (screen on the left) is not restored.
+- 23:35 User (screenshot): a plain drag selection leaves some of the small clips in between unselected; the red is not as rich as in the reference -> to fix.
+- 23:38 User: "of the track colours only the red is not liked, take the reference's palette in full; the mixer: our present design is good, only the plug-in slots have to be there". -> track / mixer variants A B C dropped; full palette measured + empty slots drawn up to the top.
+- 23:39 User: "there are small animations / effects in Logic; go in and learn them if you can" -> study the small motions (behaviour only), then our own.
+- 23:45 User: "see too how the colours are applied on the tracks" -> study in Logic (header strip, icon, clip body, name, wave, selected).
+- 0.1.161: drag selection (partly drawn clips marked as done) fixed; the reference's palette in full (24 x 4), old reds and greens of a project turn into the new
+  ones on opening; clip / icon / selection colours as measured; empty plug-in slots fill the mixer strip; tool windows keep their place; dialogs closed at a
+  project change; no "..." on tiny clips; a colourless track's clips grey. Small animations: open, a screen recording needed. Linux: holdertest,
+  dragtest, settingstest, autofxtest, selftest failed=0, plain start 25 s ok. Not checked on a Mac.

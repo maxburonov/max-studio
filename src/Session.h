@@ -686,7 +686,8 @@ namespace TrackHelpers
         auto* t = c.getTrack();
         if (t == nullptr) return col;
         const auto tc = colourOf (*t);
-        const bool automatic = col.getSaturation() > 0.99f && col.getBrightness() > 0.99f && std::abs (col.getHue() - tc.getHue()) < 0.02f;
+        const bool automatic = col.getSaturation() > 0.99f && col.getBrightness() > 0.99f 
+                                && (t->getColour().isTransparent() || std::abs (col.getHue() - tc.getHue()) < 0.02f);   // (a track with no colour: grey, not the engine's neon)
         return col.isTransparent() || col == Colours::black || col == c.getDefaultColour() || automatic ? tc : col;
     }
 

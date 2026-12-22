@@ -650,9 +650,7 @@ public:
 
     static Colour swatch (int col, int row)
     {
-        auto hue = (float) col / (float) cols;
-        const float sat[] = { 0.62f, 0.76f, 0.80f, 0.74f }, bri[] = { 0.90f, 0.78f, 0.60f, 0.40f };
-        return Colour::fromHSV (hue, sat[row], bri[row], 1.0f);
+        return TrackPalette::wide (col, row);
     }
 
     ColourPalette()
@@ -865,6 +863,16 @@ namespace HeaderConfig
     }
 }
 
+// (user 2026-12-22 23:35: "a drag selection leaves some clips unmarked") what a clip / header / lane shows as selected. paint() used to
+// note it by itself, also when only a strip of it was drawn (the edge of the selection box, the playhead): the change then looked
+// done and the rest kept the old look. Now a part drawn in another state means one full repaint at the next selection message.
+struct LitState
+{
+    bool told = false, known = false, mixed = false;
+    void painted (bool now)  { if (! known) { known = true; told = now; } else if (now != told) mixed = true; }
+    bool changed (bool want) { const bool c = known && (want != told || mixed); if (known) told = want; mixed = false; return c; }
+};
+
 class TrackHeader : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private Timer
 {
 public:
@@ -1026,13 +1034,13 @@ public:
 
     // lit: the selected track, and every track in a multi-selection (Shift / Cmd + click, Shift + Up / Down)
     bool wantSel() const { return project.selectedTrack.get() == track.get() || (project.hasEdit() && project.getSelection().isSelected (track.get())); }
-    bool shownSel = false;                      // (290) what the last paint showed: a selection change repaints only the headers that differ
+    LitState lit;                               // (290) a selection change repaints only the headers that differ
 
     void paint (Graphics& g) override
     {
         auto& c = P();
         bool sel = wantSel();
-        shownSel = sel;
+        lit.painted (sel);
         auto col = TrackHelpers::colourOf (*track);
         volume.getProperties().set ("trackColour", (int64) col.getARGB());
         pan.getProperties().set ("trackColour", (int64) col.getARGB());
@@ -1081,7 +1089,10 @@ public:
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
         if (HeaderConfig::on ("th.icons"))
         {
-            auto ink = col.withMultipliedBrightness (sel ? 1.15f : 1.0f).withMultipliedSaturation (0.95f);
+            // (2026-12-23, measured: a track colour of brightness 0.68 / saturation 0.85 gives an icon of 0.98 / 0.65) the icon is a
+            // clear, lighter tint of the track colour, the clip body is the colour itself
+            const float grey = col.getSaturation() < 0.35f ? 1.25f : 1.45f;
+            auto ink = Colour::fromHSV (col.getHue(), col.getSaturation() * 0.77f, jmin (sel ? 1.0f : 0.96f, col.getBrightness() * grey), 1.0f);
             TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea, ink);
         }
         if (auto grp = Groups::groupOf (*track); grp > 0)
@@ -1987,7 +1998,7 @@ namespace ClipLook
     {
         const auto hue = col.getHue(), sat = col.getSaturation();
         if (darkWave()) return muted ? Colours::black.withAlpha (0.45f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.9f + 0.1f), 0.16f, 0.82f);
-        return muted ? Colour::greyLevel (0.72f) : Colour::fromHSV (hue, jmin (0.22f, sat * 0.30f), 0.98f, 1.0f);
+        return muted ? Colour::greyLevel (0.72f) : Colour::fromHSV (hue, jmin (0.30f, sat * 0.33f), 1.0f, 1.0f);      // (measured 0.25 - 0.31, 1.0)
     }
 }
 
@@ -2117,7 +2128,7 @@ public:
     File peaksFileNow;
     std::shared_ptr<const Peaks::Data> peaksNow;
     uint32 peaksGen = 0;
-    bool shownSel = false;                      // (290) what the last paint showed (a selection change repaints only the clips that differ)
+    LitState lit;                               // (290) a selection change repaints only the clips that differ
     bool wantSel() const { return project.getSelection().isSelected (clip.get()); }
 
     void paint (Graphics& g) override
@@ -2125,7 +2136,7 @@ public:
         auto& c = P();
         auto col = TrackHelpers::clipColour (*clip);
         bool selected = project.getSelection().isSelected (clip.get());
-        shownSel = selected;
+        lit.painted (selected);
         bool muted = clip->isMuted();
         // (user 2026-12-22 19:26: "the clips still glow") the body fills whole pixels and has no lighter rim: half pixels at its
         // edges and a pale line around it read as light. A 1 px gap on the right parts it from the next clip.
@@ -2198,7 +2209,8 @@ public:
             for (int k = 0; k < 4; ++k) g.fillRect (x + (float) (k % 2) * 4.0f, y + (float) (k / 2) * 4.0f, 3.0f, 3.0f);
             title.removeFromLeft (11.0f);
         }
-        g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
+        if (title.getWidth() >= 26.0f)          // (a narrower clip had only three dots for a name)
+            g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
         auto body = r.reduced (2, 2);
         // the waveform / notes: a very light tint of the track colour (Logic Pro 13: body #4544d7 -> wave #c5c4fb)
@@ -2380,6 +2392,13 @@ public:
             }
         }
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
+        // (2026-12-23, measured) a selected clip: the light name strip and one light line around, in the clip's own hue; the body stays
+        if (selected && ! muted)
+        {
+            auto line = getLocalBounds().toFloat(); if (line.getWidth() > 6.0f) line.removeFromRight (1.0f);
+            const float w1 = 1.0f / px * jmax (1.0f, std::floor (px));
+            g.setColour (headCol.interpolatedWith (bodyCol, 0.12f)); g.drawRoundedRectangle (line.reduced (w1 * 0.5f), rad - w1 * 0.5f, w1);
+        }
         if (selected && muted) { g.setColour (Colour (0xffb0b0b0)); g.drawRoundedRectangle (UI::crisp (ob), rad, 1.0f); }   // (a muted clip has no colour to show it with)
     }
 
@@ -4088,7 +4107,7 @@ namespace ClipRows
 class TrackLane : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private Timer
 {
 public:
-    bool shownSel = false;
+    LitState lit;
     TrackLane (Project& p, ArrangeView& v, te::Track::Ptr t) : project (p), view (v), track (t)
     {
         track->state.addListener (this);
@@ -4105,8 +4124,9 @@ public:
         auto& c = P();
         bool folder = dynamic_cast<te::FolderTrack*> (track.get()) != nullptr;
         // the selected track's lane a shade lighter, as its header is
-        shownSel = project.selectedTrack.get() == track.get();
-        g.fillAll (shownSel ? c.lane.brighter (0.045f) : folder ? c.lane.brighter (0.03f) : c.lane);
+        const bool isSel = project.selectedTrack.get() == track.get();
+        lit.painted (isSel);
+        g.fillAll (isSel ? c.lane.brighter (0.045f) : folder ? c.lane.brighter (0.03f) : c.lane);
 
         paintArrangeGrid (g, project, view, getWidth(), getHeight());
         g.setColour (Colours::white.withAlpha (0.06f));
@@ -5998,10 +6018,10 @@ public:
         // every header, every lane and the whole arrange: 12-24 ms a click at 1600 x 1000)
         if (src == &project.selectionChanged)
         {
-            for (auto* h : headers) if (h->wantSel() != h->shownSel) h->repaint();
-            for (auto* l : lanes) if ((project.selectedTrack.get() == l->getTrack()) != l->shownSel) l->repaint();
+            for (auto* h : headers) if (h->lit.changed (h->wantSel())) h->repaint();
+            for (auto* l : lanes) if (l->lit.changed (project.selectedTrack.get() == l->getTrack())) l->repaint();
             for (auto* l : lanes)
-                for (auto* cv : l->getClipViews()) if (cv->wantSel() != cv->shownSel) cv->repaint();
+                for (auto* cv : l->getClipViews()) if (cv->lit.changed (cv->wantSel())) cv->repaint();
             return;
         }
         for (auto* h : headers) h->repaint();

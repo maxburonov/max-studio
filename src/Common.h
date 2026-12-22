@@ -212,6 +212,22 @@ namespace TrackPalette
                                      "Indigo", "Violet", "Magenta", "Pink", "Brown", "Slate", "Steel", "Graphite" };
         return n;
     }
+    // the palette: 24 hues in 4 strengths (user 2026-12-22 23:38: "take the reference's palette in full"). The second row was measured on
+    // his screen and turned to sRGB with that screen's own profile; the other rows follow the steps measured on the green
+    inline constexpr int wideHues = 24, wideRows = 4;
+    inline Colour wide (int hue, int row)
+    {
+        static const uint32 t[wideRows][wideHues] = {
+            { 0xffdc2100, 0xffda5000, 0xffd47a00, 0xffd1a600, 0xffcbca00, 0xffa2cb00, 0xff71cd00, 0xff32cc00, 0xff00cd00, 0xff00ce48, 0xff00cd79, 0xff00cea5,
+              0xff00cdce, 0xff00accb, 0xff0097d3, 0xff0081d9, 0xff2c66dc, 0xff4542e3, 0xff623edd, 0xff7f2fdc, 0xff9f21da, 0xffb500d3, 0xffde00d2, 0xffde00ac },
+            { 0xffb12f05, 0xffaf4c00, 0xffab6700, 0xffa98600, 0xffa3a300, 0xff82a500, 0xff59a500, 0xff27a500, 0xff00a516, 0xff00a645, 0xff00a565, 0xff00a685,
+              0xff00a6a6, 0xff008aa4, 0xff007eaa, 0xff1a6faf, 0xff325cb2, 0xff4342b7, 0xff593fb2, 0xff6e35b2, 0xff852cb0, 0xff9500ab, 0xffb300aa, 0xffb3008e },
+            { 0xff882e15, 0xff85410f, 0xff845303, 0xff816a00, 0xff7d7e00, 0xff677f00, 0xff4b7f00, 0xff2b7f00, 0xff007e21, 0xff00803c, 0xff007f53, 0xff008068,
+              0xff007f7f, 0xff006d7e, 0xff006483, 0xff235986, 0xff314d89, 0xff3c3c8d, 0xff4a3989, 0xff593288, 0xff6a2c87, 0xff751683, 0xff8a1182, 0xff89106f },
+            { 0xff5e2718, 0xff5d3215, 0xff5a3d12, 0xff5a4a07, 0xff575800, 0xff495701, 0xff375802, 0xff275802, 0xff005720, 0xff00592f, 0xff00583c, 0xff00594a,
+              0xff005959, 0xff004d57, 0xff12485a, 0xff20415d, 0xff283a5f, 0xff302f63, 0xff382e5f, 0xff42295e, 0xff4c265d, 0xff53185b, 0xff5f185a, 0xff5f174f } };
+        return Colour (t[jlimit (0, wideRows - 1, row)][((hue % wideHues) + wideHues) % wideHues]);
+    }
     // presets: 0 Max Deep, 1 Classic, 2 Muted, 3 Mono, 4 Logic (default: Logic Pro's bright, clean track colours)
     inline Array<Colour> preset (int which);
     // the Max Deep colours before 2026-11-05: tracks still in one of them get the new one when a project opens
@@ -224,9 +240,18 @@ namespace TrackPalette
                                             0xff616fe6, 0xff9d6ae4, 0xffd45bcf, 0xffee6aa0, 0xffbf8656, 0xff7f8ca3, 0xffa8b2c0, 0xff6c7078 };
         for (int i = 0; i < 16; ++i)
         {
-            if (c.getARGB() == old[i]) return preset (0)[i];
+            if (c.getARGB() == old[i]) return i == 0 ? wide (0, 0) : preset (0)[i];
             if (c.getARGB() == oldStudio[i]) return preset (4)[i];
         }
+        // the colours before 0.1.161: the "Studio" 16, the instrument green, every red of ours, the panel's 24 x 4
+        static const uint32 studio2[] = { 0xffcc2b3b, 0xffd36d1c, 0xffcba212, 0xff84b521, 0xff2bb250, 0xff11c9a4, 0xff0997cc, 0xff1671b7,
+                                          0xff4643d7, 0xff7638d3, 0xffc728c9, 0xffd12f7c, 0xffa6692e };
+        for (int i = 0; i < 13; ++i) if (c.getARGB() == studio2[i]) return preset (4)[i];
+        if (c.getARGB() == 0xff22a834) return wide (8, 1);
+        if (c.getARGB() == 0xffc62f3b) return wide (0, 0);
+        const float sat[] = { 0.62f, 0.76f, 0.80f, 0.74f }, bri[] = { 0.90f, 0.78f, 0.60f, 0.40f };
+        for (int r = 0; r < 4; ++r) for (int h = 0; h < 24; ++h)
+            if (c == Colour::fromHSV ((float) h / 24.0f, sat[r], bri[r], 1.0f)) return h == 0 && r == 1 ? wide (0, 0) : wide (h, r);
         return c;
     }
 
@@ -234,12 +259,11 @@ namespace TrackPalette
     {
         if (which == 4)
         {
-            // Logic Pro 13's track colours, measured from Apple's 2026 screenshots (amber, green, teal, cyan, blue, indigo,
-            // violet, magenta, brown); crimson, orange, lime and pink made in the same way (no reds in those pictures)
-            const uint32 logic[] = { 0xffcc2b3b, 0xffd36d1c, 0xffcba212, 0xff84b521, 0xff2bb250, 0xff11c9a4, 0xff0997cc, 0xff1671b7,
-                                     0xff4643d7, 0xff7638d3, 0xffc728c9, 0xffd12f7c, 0xffa6692e, 0xff5e6f8c, 0xff7b8796, 0xff4e545e };
+            // from the wide palette above; its fullest red (the greys are ours)
+            const Colour logic[] = { wide (0, 0), wide (1, 1), wide (3, 1), wide (6, 1), wide (8, 1), wide (11, 1), wide (13, 1), wide (15, 1),
+                                     wide (17, 1), wide (19, 1), wide (22, 1), wide (23, 1), wide (1, 2), Colour (0xff5e6f8c), Colour (0xff7b8796), Colour (0xff4e545e) };
             Array<Colour> a;
-            for (auto c : logic) a.add (Colour (c));
+            for (auto c : logic) a.add (c);
             return a;
         }
         // measured from Logic's own regions (green 1BA231, yellow C9A510, purple 5F40D6, blue 376EAB, magenta 983CB9),
@@ -1572,7 +1596,7 @@ namespace TrackPalette
     }
     inline Colour named (const String& n) { return swatches()[jmax (0, names().indexOf (n))]; }
     // every instrument track (e-piano, synth, 808 ...) is the same green (user 2026-12-22 13:14)
-    inline Colour instrument() { return Colour (0xff22a834); }   // (shown on his Mac as Logic's green: the screen's own colours shift ours)
+    inline Colour instrument() { return wide (8, 1); }
 
     // the category of a sound (the AI classifier's kinds, track icons, or words in a track's name)
     inline String categoryOf (const String& kindOrName, const String& icon = {})
@@ -1640,7 +1664,7 @@ namespace TrackPalette
                 int i;
                 do i = Random::getSystemRandom().nextInt (16); while (i == last);
                 last = i;
-                return Colour::fromHSV ((float) i / 16.0f, 0.80f, 0.60f, 1.0f);
+                return wide (i * 3 / 2, 2);
             }
         }
     }
@@ -1688,6 +1712,21 @@ private:
         void timerCallback() override { if (owner != nullptr && owner->isVisible()) Glass::attachPane (*owner, (float) MaxLookAndFeel::tipMargin, 8.0f); }
     } poll;
 };
+
+// (review part 2, 2026-12-22) a window's saved place, used only while enough of it is on a screen that is there now (a second screen
+// unplugged, a smaller one): its title bar can be caught; never larger than that screen
+inline bool placeOnScreen (juce::Rectangle<int>& r)
+{
+    for (auto& d : juce::Desktop::getInstance().getDisplays().displays)
+    {
+        const auto area = d.userBounds.toNearestInt();
+        const auto top = r.withHeight (30).getIntersection (area);
+        if (top.getWidth() < 80 || top.getHeight() < 20) continue;
+        r = r.withSize (juce::jmin (r.getWidth(), area.getWidth()), juce::jmin (r.getHeight(), area.getHeight())).constrainedWithin (area);
+        return true;
+    }
+    return false;
+}
 
 // the external audio editors chosen in the settings (1 = primary, 2 = second): their names for buttons and menus
 namespace ExternalEditors

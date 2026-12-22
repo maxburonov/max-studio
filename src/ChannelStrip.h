@@ -1946,12 +1946,9 @@ private:
     // a slot with nothing in it: a dark row; the next free one shows "+"
     void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
     {
-        // (2026-12-22 19:30, compared side by side) a wall of empty dark slots made the strips look heavy: only what is used and
-        // the next free place are drawn; the others show under the mouse (they take a click and a drop as before)
-        if (! next && ! hover) return;
         auto sr = area.toFloat().reduced (0.5f);
         // (2026-12-22) no frame: a plain dark slot, lighter under the mouse
-        g.setColour (hover ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.24f));
+        g.setColour (hover ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (next ? 0.24f : 0.17f));        // (the unused ones quieter)
         g.fillRoundedRectangle (sr, 4.0f);
         if (next || hover)
         {
@@ -2103,7 +2100,7 @@ private:
         r.removeFromBottom (6);
         // the fader: compact (Logic's height), the rest of the strip stays free above the controls
         // (2026-12-22) the slots take only the rows in use (one count for all strips), the fader stays short
-        // (user 20:49: "aren't the faders too long?"); the height that is left stays empty over the slots, as in the reference
+        // (user 20:49: "aren't the faders too long?"); the height that is left goes to the slots
         const auto wanted = consoleRows (project.getEdit());
         const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 4) * wanted.second, between = 6 + 16 + 5 + 42 + 6 + 4 * (ctl + 2) + 6;
         auto faderZone = r.removeFromBottom (jlimit (150, 210, r.getHeight() - between - topNeeds));
@@ -2131,10 +2128,13 @@ private:
         // 2026-11-12 23:54: back again - the inspector's own chain / sends cards are the ones taken out)
         {
             // ---- from the top: icon, inserts, sends (row counts shared by all strips), down against the controls
-            if (r.getHeight() > topNeeds + 6) r.removeFromTop (r.getHeight() - topNeeds - 6);
+            // (user 2026-12-22 23:38: "our mixer is good, only the plug-in slots have to be there") the free height is filled with
+            // empty insert slots, the same number on every strip; what is left under one row stays at the top
+            const int moreRows = jmax (0, (r.getHeight() - topNeeds - 6) / (rowH + 2));
+            if (const int over = r.getHeight() - topNeeds - 6 - moreRows * (rowH + 2); over > 0) r.removeFromTop (over);
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
             laidRows = consoleRows (project.getEdit());
-            int fxRows = laidRows.first, sendRows = laidRows.second;
+            int fxRows = laidRows.first + moreRows, sendRows = laidRows.second;
             {
                 const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
                 if (inspectorStrip && rowsFit < fxRows + sendRows)
