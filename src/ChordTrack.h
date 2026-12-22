@@ -410,7 +410,8 @@ namespace Players
 class ChordLane : public Component, private Timer
 {
 public:
-    ChordLane (Project& p, ArrangeView& v) : project (p), view (v) {}
+    ChordLane (Project& p, ArrangeView& v) : project (p), view (v) { setRepaintsOnMouseActivity (true); }
+    void addMenu() { showMenu (-1); }          // the + beside the lane's name
 
     void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }
     void timerCallback() override
@@ -429,13 +430,11 @@ public:
         auto& c = P();
         auto& edit = project.getEdit();
         auto& ts = edit.tempoSequence;
-        g.fillAll (Colour (0xff17171a));
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        GlobalLook::lane (g, *this, project, view);
         auto l = Chords::list (edit, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
-            g.setColour (c.text3.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (10.5f)));     // (review DS10: quiet empty state)
-            g.drawText (String (CharPointer_UTF8 ("Right-click to detect chords \xc2\xb7 double-click to type one")), getLocalBounds().reduced (8, 0), Justification::centredLeft);
+            GlobalLook::hint (g, *this, String (CharPointer_UTF8 ("Right-click to detect chords \xc2\xb7 double-click to type one")));
             return;
         }
         int i = 0;

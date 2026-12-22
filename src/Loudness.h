@@ -545,7 +545,7 @@ inline void drawSpectrumFrom (Graphics& g, Rectangle<int> area, bool large, Spec
 
     g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 7.0f)));
     for (int b = 0; b < n; b += (labelEvery > 0 ? labelEvery : (large ? 1 : 3)))
-        g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 6.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 12.0f, large ? 14.0f : 10.0f), Justification::centred);
+        g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 14.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 28.0f, large ? 14.0f : 10.0f), Justification::centred, false);
 }
 
 inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large) { drawSpectrumFrom (g, area, large, SpectrumAnalyzer::get()); }

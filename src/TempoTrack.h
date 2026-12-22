@@ -16,13 +16,14 @@ public:
     // the time signatures have their own lane in the global tracks now (GlobalTracks.h): no strip here
     int sigH = 0;
 
+    std::pair<double, double> shownRange() { updateRange(); return { lo, hi }; }        // the scale beside the lane's name
+
     void paint (Graphics& g) override
     {
         auto& c = P();
         auto& ts = project.getEdit().tempoSequence;
-        const Colour col (0xffff4d8d);       // the tempo lane's colour (GlobalLanes::tempo)
-        g.fillAll (Colour (0xff17171a));
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        const Colour col = c.accent2;
+        GlobalLook::lane (g, *this, project, view);
         if (sigH > 0) { g.setColour (c.line); g.fillRect (0, sigH, getWidth(), 1); }
 
         // time signatures
@@ -52,25 +53,26 @@ public:
             // a soft fill under the line
             Path fill (p);
             fill.lineTo ((float) getWidth(), (float) getHeight()); fill.lineTo (0.0f, (float) getHeight()); fill.closeSubPath();
-            g.setGradientFill (ColourGradient (col.withAlpha (0.32f), 0, (float) a.getY(), col.withAlpha (0.02f), 0, (float) getHeight(), false));
+            ignoreUnused (a);
+            g.setColour (col.withAlpha (0.20f));
             g.fillPath (fill);
         }
         g.setColour (col);
-        g.strokePath (p, PathStrokeType (1.8f));
+        g.strokePath (p, PathStrokeType (1.2f));
 
         g.setFont (FontOptions (UI::fs (10.0f)));
         for (int i = 0; i < ts.getNumTempos(); ++i)
         {
             auto pt = pointPos (i);
             bool hot = i == dragIndex || i == hoverIndex;
-            g.setColour (Colour (0xff17171a)); g.fillEllipse (pt.x - 4.0f, pt.y - 4.0f, 8.0f, 8.0f);
-            g.setColour (hot ? Colours::white : col);
-            g.drawEllipse (pt.x - 3.5f, pt.y - 3.5f, 7.0f, 7.0f, 1.8f);
+            const float rad = hot ? 4.0f : 2.8f;
+            g.setColour (hot ? Colours::white : col.brighter (0.25f)); g.fillEllipse (pt.x - rad, pt.y - rad, rad * 2.0f, rad * 2.0f);
             // the value next to a point: when the lane is tall enough, or on the point under the mouse
             if (pt.x < getWidth() - 40 && (getHeight() >= 56 || hot))
             {
-                g.setColour (c.text2);
-                g.drawText (String (ts.getTempo (i)->getBpm(), 1), Rectangle<float> (pt.x + 5.0f, pt.y - 13.0f, 50.0f, 12.0f), Justification::centredLeft);
+                g.setColour (hot ? c.text : col.brighter (0.25f));
+                const auto v = ts.getTempo (i)->getBpm();
+                g.drawText (String (v, std::abs (v - std::round (v)) < 0.005 ? 0 : 2), Rectangle<float> (pt.x + 5.0f, pt.y + 3.0f, 50.0f, 12.0f), Justification::centredLeft);
             }
         }
     }

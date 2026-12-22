@@ -75,6 +75,8 @@ public:
         gridBox.setSelectedId (3, dontSendNotification);
         gridBox.onChange = [this] { repaint(); };
 
+        // several of these are on nearly always: lit in light grey, not four blue boxes in a row
+        for (auto* b : { &snapBtn, &scaleBtn, &ghostBtn, &arpBtn, &velBtn }) b->onColour = Colour (0xff5a5a5a);
         snapBtn.setClickingTogglesState (true); snapBtn.setToggleState (true, dontSendNotification);
         scaleBtn.setClickingTogglesState (true); scaleBtn.setToggleState (true, dontSendNotification);
         scaleBtn.onClick = [this] { repaint(); };
@@ -995,7 +997,7 @@ private:
     // (user 2026-12-22 08:04 / 13:11 "as in Logic": measured there from notes of velocity 16, 32 ... 112, 127)
     static Colour velocityColour (int v)
     {
-        static const std::pair<int, uint32> stops[] = { { 16, 0xff3b52a0 }, { 32, 0xff3d52a3 }, { 48, 0xff4a8aa8 }, { 64, 0xff5aa68e }, { 80, 0xff73a84c }, { 96, 0xffa5953e }, { 112, 0xffa2603d }, { 127, 0xffef3f32 } };
+        static const std::pair<int, uint32> stops[] = { { 16, 0xff3a57a6 }, { 32, 0xff3c57a9 }, { 48, 0xff3c95ad }, { 64, 0xff43b290 }, { 80, 0xff67b242 }, { 96, 0xffa89226 }, { 112, 0xffab5832 }, { 127, 0xffff2e24 } };
         for (int i = 1; i < 8; ++i)
             if (v <= stops[i].first)
                 return Colour (stops[i - 1].second).interpolatedWith (Colour (stops[i].second), jlimit (0.0f, 1.0f, (float) (v - stops[i - 1].first) / (float) (stops[i].first - stops[i - 1].first)));
@@ -1110,7 +1112,7 @@ private:
         g.setColour (c.bg0); g.fillRect (velArea);
         g.setColour (c.line); g.fillRect (velArea.getX(), velArea.getY(), velArea.getWidth(), 1);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-        g.drawText ("VELOCITY", velArea.withX (keys.getX() + 6).withWidth (keyW - 8).withHeight (16), Justification::centredLeft);
+        g.drawText ("Velocity", velArea.withX (keys.getX() + 6).withWidth (keyW - 8).withHeight (16), Justification::centredLeft);
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (velArea.withLeft (grid.getX()));
         auto col = clip->getTrack() ? clip->getTrack()->getColour() : c.accent;

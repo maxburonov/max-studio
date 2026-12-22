@@ -51,6 +51,25 @@ struct ArrangeView : public ChangeBroadcaster
 };
 
 #include "Automation.h"
+// the grid of the lanes (below); the global lanes draw the same one, so the bar lines run from the ruler to the last track
+inline void paintArrangeGrid (Graphics&, Project&, const ArrangeView&, int width, int height, bool overClips = false);
+namespace GlobalLook
+{
+    // (user 2026-12-22 14:13: "bring this place closer") a lane is the canvas with the grid on it and a dark line under it
+    inline void lane (Graphics& g, Component& c, Project& p, const ArrangeView& v)
+    {
+        g.fillAll (P().lane);
+        paintArrangeGrid (g, p, v, c.getWidth(), c.getHeight());
+        g.setColour (P().bg0); g.fillRect (0, c.getHeight() - 1, c.getWidth(), 1);
+    }
+    // what a click does in an empty lane: only while the mouse is on it
+    inline void hint (Graphics& g, Component& c, const String& t)
+    {
+        if (! c.isMouseOver (true)) return;
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
+        g.drawText (t, c.getLocalBounds().reduced (8, 0), Justification::centredLeft, true);
+    }
+}
 #include "TempoTrack.h"
 #include "ChordTrack.h"
 #include "Arranger.h"
@@ -363,7 +382,7 @@ public:
             if (on)
             {
                 
-                g.setGradientFill (ColourGradient (col.brighter (0.15f), 0, band.getY(), col.darker (0.15f), 0, band.getBottom(), false));
+                g.setColour (col);
             }
             else g.setColour (c.bg4);
             g.fillRoundedRectangle (band, 4.0f);
@@ -378,7 +397,7 @@ public:
                 g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
                 auto& ts2 = edit.tempoSequence;
                 auto bars = (ts2.toBeats (loop.getEnd()).inBeats() - ts2.toBeats (loop.getStart()).inBeats()) / 4.0;
-                g.drawText (on ? "CYCLE  " + String (bars, bars == std::floor (bars) ? 0 : 2) + " bars" : String ("cycle off"), band.reduced (10, 0), Justification::centred);
+                g.drawText (on ? "Cycle, " + String (bars, bars == std::floor (bars) ? 0 : 2) + " bars" : String ("Cycle off"), band.reduced (10, 0), Justification::centred);
             }
         }
 
@@ -715,7 +734,7 @@ namespace HeaderConfig
             { "th.onoff", "On / Off", false, 0 }, { "th.mute", "Mute", true, 0 }, { "th.solo", "Solo", true, 0 }, { "th.phase", "Phase Invert", true, 0 }, { "th.freeze", "Freeze", false, 0 },
             { "th.record", "Record", true, 0 }, { "th.input", "Input Monitoring", false, 0 }, { "th.automation", "Automation", true, 0 },
             { "th.volume", "Volume", true, 1 }, { "th.pan", "Pan", true, 1 },
-            { "th.numbers", "Track Numbers", true, 2 }, { "th.colourBar", "Colour Column", true, 2 }, { "th.icons", "Track Icons", true, 2 },
+            { "th.numbers", "Track Numbers", true, 2 }, { "th.colourBar", "Colour Column", false, 2 }, { "th.icons", "Track Icons", true, 2 },
             { "th.instrument", "Instrument Name", true, 2 } };
         return v;
     }
@@ -749,7 +768,7 @@ namespace HeaderConfig
             r.removeFromLeft (10);
             // the check box
             auto box = r.removeFromLeft (16).withSizeKeepingCentre (16, 16);
-            if (v) { g.setColour (Colour (0xff2f86f0)); g.fillRoundedRectangle (box, 4.0f);
+            if (v) { g.setColour (P().accent); g.fillRoundedRectangle (box, 4.0f);
                      Path tick; tick.startNewSubPath (box.getX() + 3.8f, box.getCentreY()); tick.lineTo (box.getX() + 6.8f, box.getBottom() - 4.2f); tick.lineTo (box.getRight() - 3.5f, box.getY() + 4.0f);
                      g.setColour (Colours::white); g.strokePath (tick, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded)); }
             else   { g.setColour (Colours::white.withAlpha (0.06f)); g.fillRoundedRectangle (box, 4.0f); g.setColour (Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (box.reduced (0.5f), 4.0f, 1.0f); }
@@ -767,7 +786,7 @@ namespace HeaderConfig
                 g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (letter, b, Justification::centred);
             };
             const auto grey = Colour (0xff3a3a3e);
-            if (key == "th.onoff")      { g.setColour (Colour (0xff2f86f0)); g.fillRoundedRectangle (b, 5.0f);
+            if (key == "th.onoff")      { g.setColour (P().accent); g.fillRoundedRectangle (b, 5.0f);
                                           Path p; p.addCentredArc (b.getCentreX(), b.getCentreY() + 0.8f, 5.2f, 5.2f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
                                           p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
                                           g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
@@ -858,6 +877,7 @@ public:
             addAndMakeVisible (b);
             b->setClickingTogglesState (false);
         }
+        onB.dimWhenOff = true;
         onB.setTooltip ("Track On / Off (off: it does no work at all)");
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo  (Option-click: solo safe - other solos never silence this track)"); recB.setTooltip ("Record-arm this track  (Cmd-click: record safe - it cannot be armed)");
         freezeB.setTooltip ("Freeze: render the track to audio (frees the CPU)");
@@ -1022,12 +1042,17 @@ public:
         const bool colourBar = HeaderConfig::on ("th.colourBar"), numbers = HeaderConfig::on ("th.numbers");
         g.setColour (colourBar ? col : (sel ? c.headerSel : c.header).brighter (0.04f));
         g.fillRect (indent, 0, numberW, getHeight() - 1);
-        if (! colourBar) { g.setColour (col); g.fillRect (indent + numberW - 3, 0, 3, getHeight() - 1); }
+        if (! colourBar)
+        {
+            // a thin edge in the track's colour, the number in grey beside it
+            g.setColour (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header)); g.fillRect (indent, 0, numberW, getHeight() - 1);
+            g.setColour (col); g.fillRect (indent, 0, 4, getHeight() - 1);
+        }
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && getHeight() >= 22 && numbers)
         {
             g.setColour (! colourBar ? c.text2 : col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
             g.setFont (FontOptions (UI::fs (numberW >= 20 ? 11.5f : 10.0f)));
-            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent, 0, numberW, jmin (getHeight() - 1, 40)), Justification::centred);
+            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 4), 0, numberW - (colourBar ? 0 : 2), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1), Justification::centred);
         }
         // M S and R A sit in two pill groups (Logic Pro 13: #404040 capsules on the #262626 header)
         auto pill = [&] (Component& a, Component& b)
@@ -1035,7 +1060,7 @@ public:
             if (! a.isVisible()) return;
             auto r = a.getBounds().getUnion (b.isVisible() ? b.getBounds() : a.getBounds()).toFloat();
             if (ThemeManager::get().isLogicTheme()) g.setColour (Colours::black.withAlpha (0.22f));
-            else g.setColour (Colour (0xff353538));
+            else g.setColour (Colour (0xff323232));
             g.fillRoundedRectangle (r, 6.0f);
         };
         // (design/main_window_2026-12-22.png) M S phase and R I A sit in joined groups with a hairline between
@@ -1073,7 +1098,7 @@ public:
             if (open) tri.addTriangle (tx, 14.0f, tx + 8.0f, 14.0f, tx + 4.0f, 19.0f);
             else      tri.addTriangle (tx + 1.0f, 12.0f, tx + 1.0f, 20.0f, tx + 6.0f, 16.0f);
             g.setColour (c.text2); g.fillPath (tri);
-            g.setColour (c.accent2);
+            g.setColour (c.text3);
             g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (juce::CharPointer_UTF8 ("Folder \xc2\xb7 bus")), getLocalBounds().withTrimmedRight (8).withHeight (28), Justification::centredRight);
         }
@@ -1155,7 +1180,7 @@ public:
             r.removeFromLeft (sz >= 30 ? 10 : 6);
         }
         if (small) r = r.withSizeKeepingCentre (r.getWidth(), 18);
-        nameLabel.setFont (FontOptions (UI::fs (small ? 11.5f : 13.0f)));      // Logic Pro 13: track names in the regular weight
+        nameLabel.setFont (FontOptions (UI::fs (small ? 12.5f : 14.0f)));      // Logic Pro 13: track names in the regular weight
         // (2026-11-26, user) a long name does not get cut at the edge any more: on a tall track it breaks into two lines (the
         // name block grows by one line), and the whole block (name, buttons, volume) sits in the middle of the free height
         // instead of hugging the top with an empty space under it
@@ -1193,7 +1218,7 @@ public:
         place (recB, inputB.isVisible() || autoB.isVisible() ? 0 : 8); place (inputB, autoB.isVisible() ? 0 : 8);
         place (autoB, 8);
         pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 72 : 30));
-        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (26).withSizeKeepingCentre (24, 24).translated (-3, 0)); }
+        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (32).withSizeKeepingCentre (26, 26).translated (-1, -1)); }
         // the volume capsule (with the live level): as long and tall as the row allows
         if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 2 : 8).withHeight (22).translated (0, -2));
     }
@@ -2092,9 +2117,7 @@ public:
     void paint (Graphics& g) override
     {
         auto& c = P();
-        auto col = clip->getColour();
-        if (col.isTransparent() || col == Colours::black)
-            if (auto t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
+        auto col = TrackHelpers::clipColour (*clip);
         bool selected = project.getSelection().isSelected (clip.get());
         shownSel = selected;
         bool muted = clip->isMuted();
@@ -3909,7 +3932,7 @@ private:
 //==============================================================================
 // The arrange grid: bars, beats and (zoomed in) the chosen grid division. Drawn behind
 // every lane and in the empty space under the last track.
-inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& view, int width, int height, bool overClips = false)
+inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& view, int width, int height, bool overClips)
 {
     auto& c = P();
     // (user 2026-11-12 23:50) over the clips too: the same lines in a dark ink, so they read on any clip colour
@@ -4021,6 +4044,7 @@ namespace ClipRows
 class TrackLane : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private Timer
 {
 public:
+    bool shownSel = false;
     TrackLane (Project& p, ArrangeView& v, te::Track::Ptr t) : project (p), view (v), track (t)
     {
         track->state.addListener (this);
@@ -4036,10 +4060,12 @@ public:
     {
         auto& c = P();
         bool folder = dynamic_cast<te::FolderTrack*> (track.get()) != nullptr;
-        g.fillAll (folder ? c.lane.brighter (0.03f) : c.lane);
+        // the selected track's lane a shade lighter, as its header is
+        shownSel = project.selectedTrack.get() == track.get();
+        g.fillAll (shownSel ? c.lane.brighter (0.045f) : folder ? c.lane.brighter (0.03f) : c.lane);
 
         paintArrangeGrid (g, project, view, getWidth(), getHeight());
-        g.setColour (c.line.withAlpha (0.8f));
+        g.setColour (Colours::white.withAlpha (0.06f));
         g.fillRect (0, getHeight() - 1, getWidth(), 1);
 
         if (folder)
@@ -4524,6 +4550,15 @@ public:
         addChildComponent (sigLane);
         globalBar.onChanged = [this] { globalChanged(); };
         globalHeads.onChanged = [this] { globalChanged(); };
+        globalHeads.tempoRange = [this] { return tempoTrack.shownRange(); };
+        globalHeads.onAdd = [this] (int lane)
+        {
+            const double t = project.getEdit().getTransport().getPosition().inSeconds();
+            if (lane == GlobalLanes::arrange) arrangerLane.addAt (t);
+            else if (lane == GlobalLanes::markers) markerLane.addAt (t);
+            else if (lane == GlobalLanes::signature) sigLane.addAt (t);
+            else if (lane == GlobalLanes::chords) chordLane.addMenu();
+        };
         // a clip dragged over a global lane: the lane under it, lit
         GlobalDrop::laneAt = [this] (Point<int> sp)
         {
@@ -4540,7 +4575,9 @@ public:
         addAndMakeVisible (ruler);
         addAndMakeVisible (zoomSliders);
         // Word Stretch on / off (⌘F): stretch markers right on the waveform
-        addAndMakeVisible (flexB);
+        addAndMakeVisible (bar);
+        zoomSliders.toFront (false);                     // (it stands on the bar)
+        addChildComponent (flexB);                       // (its place is in the bar now)
         flexB.setButtonText ("Stretch");
         flexB.setClickingTogglesState (true);
         flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification);
@@ -4549,7 +4586,7 @@ public:
         flexB.setColour (TextButton::buttonOnColourId, P().accent);
         flexB.setColour (TextButton::textColourOnId, Colours::white);
         flexB.onClick = [this] { Prefs::S().set ("flexView", flexB.getToggleState()); repaintClips(); };
-        addAndMakeVisible (scrollPlayB);
+        addChildComponent (scrollPlayB);
         scrollPlayB.setToggleState (view.scrollInPlay, dontSendNotification);
         scrollPlayB.onClick = [this] { setScrollInPlay (scrollPlayB.getToggleState()); };
         // a click in the empty space under the tracks: nothing selected any more, the playhead goes there
@@ -4580,8 +4617,12 @@ public:
         addAndMakeVisible (laneArea);
         laneArea.painter = [this] (Graphics& g)
         {
-            g.fillAll (P().lane.darker (0.08f));
+            g.fillAll (P().lane);
             paintArrangeGrid (g, project, view, laneArea.getWidth(), laneArea.getHeight());
+            // (user 2026-12-22 14:17: "the grid looks like cells there") the rows go on under the last track, a track's height each
+            g.setColour (Colours::white.withAlpha (0.06f));
+            for (int y = totalHeight - view.scrollY + jmax (28, view.defaultTrackH); y < laneArea.getHeight(); y += jmax (28, view.defaultTrackH))
+                if (y > 0) g.fillRect (0, y - 1, laneArea.getWidth(), 1);
         };
         addAndMakeVisible (playhead);
         addAndMakeVisible (hScroll);
@@ -4657,7 +4698,7 @@ public:
     {
         g.fillAll (P().lane);
         g.setColour (P().ruler);
-        g.fillRect (0, 0, headerW, rulerH);
+        g.fillRect (0, Bar::H, headerW, rulerH);
         if (globalBottom > 0) { g.setColour (Colour (0xff0a0a0a)); g.fillRect (0, globalBottom - 3, getWidth(), 3); }
         g.setColour (P().line);
         g.fillRect (headerW - 1, 0, 1, getHeight());
@@ -4666,11 +4707,12 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        auto barR = r.removeFromTop (Bar::H);
+        bar.right = barR.getWidth() - 184;
+        bar.setBounds (barR);
+        zoomSliders.setBounds (barR.removeFromRight (184).withTrimmedRight (10).reduced (0, 5));
         auto top = r.removeFromTop (rulerH);
         top.removeFromLeft (headerW);
-        zoomSliders.setBounds (top.removeFromRight (170).reduced (2, 4));
-        flexB.setBounds (top.removeFromRight (62).reduced (2, 5));
-        scrollPlayB.setBounds (top.removeFromRight (30).reduced (2, 5));
         ruler.setBounds (top.withTrimmedRight (2));
         // the global tracks, above the first track, in a fixed order (design/global_tracks_B.png)
         {
@@ -4687,7 +4729,7 @@ public:
                 if (! on) continue;
                 auto lr = r.removeFromTop (GlobalLanes::height (i));
                 globalHeads.rows.push_back ({ i, lr.getY() - top, lr.getHeight() });
-                laneComps[i]->setBounds (lr.withTrimmedLeft (headerW).withTrimmedRight (12));
+                laneComps[i]->setBounds (lr.withTrimmedLeft (headerW));
             }
             globalHeads.setVisible (! globalHeads.rows.empty());
             globalHeads.setBounds (0, top, headerW, r.getY() - top);
@@ -4858,6 +4900,120 @@ private:
     Project& project;
     Ruler ruler;
 
+    //==============================================================================
+    // The arrange's own bar (user 2026-12-22 14:21): its menus, the views of the tracks, the tool, snap and zoom. What a button
+    // does is the main window's business (run / ticked / menu are set there), so every one is also a normal command.
+    class Bar : public Component, public SettableTooltipClient, private Timer
+    {
+    public:
+        std::function<void (const String&)> run;
+        std::function<bool (const String&)> ticked;
+        std::function<PopupMenu (const String&)> menu;
+        std::function<String()> gridText;
+        static constexpr int H = 34;
+        Bar() { setRepaintsOnMouseActivity (true); }
+        void visibilityChanged() override { if (isVisible()) startTimerHz (6); else stopTimer(); }
+        int right = 0;                      // where the zoom sliders begin
+
+        void resized() override { layout(); }
+        void paint (Graphics& g) override
+        {
+            auto& c = P();
+            g.fillAll (c.bg1);
+            g.setColour (c.bg0); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+            const auto mouse = getMouseXYRelative();
+            for (auto& gr : groups) { g.setColour (c.bg3); g.fillRoundedRectangle (gr.toFloat(), 6.0f); }
+            for (auto& it : items)
+            {
+                const bool on = ticked && ! it.isMenu && ticked (it.id);
+                const bool hot = isMouseOver() && it.r.contains (mouse);
+                if (on) { g.setColour (c.accent); g.fillRoundedRectangle (it.r.toFloat(), 6.0f); }
+                else if (hot) { g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (it.r.toFloat(), 6.0f); }
+                if (it.line && ! on) { g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (it.r.getX(), it.r.getY() + 5, 1, it.r.getHeight() - 10); }
+                g.setColour (on ? Colours::white : hot ? Colours::white : c.text);
+                auto r = it.r;
+                if (it.isMenu)
+                {
+                    const auto a = r.removeFromRight (20).toFloat();
+                    Path p; p.startNewSubPath (a.getX() + 4.0f, a.getCentreY() - 1.5f); p.lineTo (a.getX() + 7.5f, a.getCentreY() + 2.0f); p.lineTo (a.getX() + 11.0f, a.getCentreY() - 1.5f);
+                    g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+                    g.setFont (FontOptions (UI::fs (12.0f)));
+                    g.drawText (it.id == "grid" && gridText ? gridText() : it.text, r.withTrimmedLeft (10), Justification::centredLeft, false);
+                }
+                else g.strokePath (icon (it.id), PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded),
+                                   AffineTransform::translation ((float) r.getCentreX() - 9.0f, (float) r.getCentreY() - 9.0f));
+            }
+            if (snapLabel > 0) { g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f))); g.drawText ("Snap:", snapLabel, 0, 40, getHeight() - 1, Justification::centredRight); }
+        }
+        void mouseDown (const MouseEvent& e) override
+        {
+            for (auto& it : items)
+                if (it.r.contains (e.getPosition()))
+                {
+                    if (it.isMenu) { if (menu) menu (it.id).showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (it.r))); }
+                    else if (run) run (it.id);
+                    repaint();
+                    return;
+                }
+        }
+        void mouseMove (const MouseEvent& e) override
+        {
+            for (auto& it : items) if (it.r.contains (e.getPosition())) { setTooltip (it.tip); return; }
+            setTooltip ({});
+        }
+
+    private:
+        struct Item { String id, text, tip; bool isMenu, line; Rectangle<int> r; };
+        std::vector<Item> items;
+        std::vector<Rectangle<int>> groups;
+        int snapLabel = 0;
+        String last;
+        void timerCallback() override
+        {
+            String k; if (ticked) for (auto& it : items) if (! it.isMenu) k << (ticked (it.id) ? "1" : "0");
+            if (gridText) k << gridText();
+            if (k != last) { last = k; repaint(); }
+        }
+        void layout()
+        {
+            items.clear(); groups.clear(); snapLabel = 0;
+            const int y = 5, h = getHeight() - 11;
+            auto group = [&] (int x, std::vector<Item> list)
+            {
+                const int x0 = x;
+                for (size_t i = 0; i < list.size(); ++i)
+                {
+                    auto it = list[i];
+                    const int w = it.isMenu ? GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), it.text) + 34 : 32;
+                    it.r = { x, y, w, h }; it.line = i > 0; x += w;
+                    items.push_back (it);
+                }
+                groups.push_back ({ x0, y, x - x0, h });
+                return x + 8;
+            };
+            int x = group (8, { { "edit", "Edit", "", true, false, {} }, { "functions", "Functions", "", true, false, {} }, { "view", "View", "", true, false, {} } });
+            x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
+            x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it", false, false, {} } });
+            const int end = right > 0 ? right : getWidth();
+            if (end - x > 96) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } });
+            // from the right: the zoom sliders' place, the two fits, snap with the grid
+            if (end - x > 80) { const int w = 64; const int gx = end - w - 8; group (gx, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
+                if (gx - x > 200) { const int gw = 32 + GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), "1/16 bars") + 34; snapLabel = gx - gw - 8 - 46;
+                                    group (gx - gw - 8, { { "snap", "", "Snap to the grid on / off", false, false, {} }, { "grid", "1/16 bars", "The grid", true, false, {} } }); } }
+        }
+        static Path icon (const String& id)
+        {
+            const char* d = id == "automation" ? "M2 13h3l6-8h5M5 13m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0"
+                          : id == "stretch"    ? "M3 4v10l5-5zM15 4v10l-5-5z"
+                          : id == "follow"     ? "M9 3v12M3 9h3M4.5 7L6.500 9l-2 2M15 9h-3M13.500 7l-2 2 2 2"
+                          : id == "scroll"     ? "M9 3v12M6 9H2M4 7L2 9l2 2M16 9h-4"
+                          : id == "snap"       ? "M9 3v5M5.600 5.200a5 5 0 1 0 6.800 0"
+                          : id == "fitsel"     ? "M4 3h10M4 15h10M9 5.500v7M7 7.500l2-2 2 2M7 10.500l2 2 2-2"
+                                               : "M3 4v10M15 4v10M5.500 9h7M7.500 7l-2 2 2 2M10.500 7l2 2-2 2";
+            return Drawable::parseSVGPath (d);
+        }
+    };
+
     // top right, like Logic: waveform zoom. Drag up / down = bigger / smaller, click = on / off, double-click = reset
     // Logic-style zoom: a horizontal (time) and a vertical (track height) slider at the top right
     struct ZoomSliders : public Component, public SettableTooltipClient, private ChangeListener
@@ -4943,6 +5099,9 @@ private:
         int active = 0;
     };
     ZoomSliders zoomSliders { view };
+public:
+    Bar bar;
+private:
     TextButton flexB;
     // Scroll in Play on / off (the icon: the playhead with the song moving under it)
     struct ScrollPlayButton : public Button
@@ -4952,7 +5111,7 @@ private:
         {
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             const bool on = getToggleState();
-            g.setColour (on ? Colour (0xffffa53c) : P().bg3.withAlpha (over ? 1.0f : 0.8f)); g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (on ? P().accent : P().bg3.withAlpha (over ? 1.0f : 0.8f)); g.fillRoundedRectangle (r, 5.0f);
             auto ink = on ? Colour (0xff1a1a1a) : P().text2;
             if (down) ink = ink.withAlpha (0.7f);
             g.setColour (ink);
@@ -5034,7 +5193,7 @@ private:
     OwnedArray<TrackLane> lanes;
     ValueTree watched;
     int totalHeight = 0, vScrollExtra = 0;
-    static constexpr int headerW = 340, rulerH = 46;
+    static constexpr int headerW = 340, rulerH = 42;
 
     void attach()
     {
@@ -5760,6 +5919,7 @@ public:
         if (src == &project.selectionChanged)
         {
             for (auto* h : headers) if (h->wantSel() != h->shownSel) h->repaint();
+            for (auto* l : lanes) if ((project.selectedTrack.get() == l->getTrack()) != l->shownSel) l->repaint();
             for (auto* l : lanes)
                 for (auto* cv : l->getClipViews()) if (cv->wantSel() != cv->shownSel) cv->repaint();
             return;

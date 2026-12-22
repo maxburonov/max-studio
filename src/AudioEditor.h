@@ -114,7 +114,7 @@ public:
         // the clip
         auto pos = clip->getPosition();
         auto cs = pos.getStart().inSeconds(), ce = pos.getEnd().inSeconds();
-        auto col = clip->getColour();
+        auto col = TrackHelpers::clipColour (*clip);
         if (col.isTransparent()) if (auto t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
         auto clipRect = Rectangle<float> ((float) timeToX (cs), (float) view.getY() + 2.0f, (float) (timeToX (ce) - timeToX (cs)), (float) view.getHeight() - 4.0f);
         // the clip as it looks in the arrange: its body in the track colour, the waveform in the same ink

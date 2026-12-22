@@ -5,15 +5,16 @@
 // Global tracks above the first track (design: design/global_tracks_B.png, "compact", user's choice 2026-11-08):
 // a GLOBAL bar (caret to fold, Shift+G; one chip per lane to show / hide it), then the lanes in a fixed order:
 //   Arrange (song sections)  Markers  Signature (time signatures + the key)  Tempo  Chords
-// Each lane has its own vivid colour, shown as a bar on the left of its header and in the lane itself.
+// (user 2026-12-22 14:13) quiet as the rest of the window: grey names with a + each, no colour bars, chips or standing
+// hints; the only colour is what is in the lanes.
 
 namespace GlobalLanes
 {
     enum Id { arrange, markers, signature, tempo, chords, numLanes };
 
     inline const char* name (int i)   { const char* n[] = { "Arrange", "Markers", "Signature", "Tempo", "Chords" }; return n[jlimit (0, numLanes - 1, i)]; }
-    inline Colour colour (int i)      { const uint32 c[] = { 0xff9b6bff, 0xff22d3ee, 0xff34d399, 0xffff4d8d, 0xff4f8dff }; return Colour (c[jlimit (0, numLanes - 1, i)]); }
-    inline int height (int i)         { const int h[] = { 24, 20, 20, 40, 24 }; return h[jlimit (0, numLanes - 1, i)]; }
+    inline Colour colour (int i)      { const uint32 c[] = { 0xff4a6fa5, 0xff3f6ea8, 0xff8a8a8a, 0xff2f7de1, 0xff2f7de1 }; return Colour (c[jlimit (0, numLanes - 1, i)]); }
+    inline int height (int i)         { const int h[] = { 24, 24, 24, 62, 24 }; return h[jlimit (0, numLanes - 1, i)]; }
     inline String key (int i)         { return "global." + String (name (i)).toLowerCase(); }
 
     inline bool isOpen()              { return Settings::get().getBoolValue ("global.open", true); }
@@ -22,7 +23,18 @@ namespace GlobalLanes
     inline bool shown (int i)         { return Settings::get().getBoolValue (key (i), true); }
     inline void setShown (int i, bool b) { Settings::get().setValue (key (i), b); }
 
-    constexpr int barH = 26;
+    constexpr int barH = 24;
+
+    // which lanes are shown (the bar's button and a right-click on the names)
+    inline void menu (std::function<void()> changed)
+    {
+        PopupMenu m;
+        m.addSectionHeader ("Global tracks");
+        for (int i = 0; i < numLanes; ++i) m.addItem (name (i), true, shown (i), [i, changed] { setShown (i, ! shown (i)); if (shown (i)) setOpen (true); if (changed) changed(); });
+        m.addSeparator();
+        m.addItem (isOpen() ? "Hide global tracks" : "Show global tracks", [changed] { setOpen (! isOpen()); if (changed) changed(); });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
 
     inline String keyOf (te::Edit& e)  { return e.state.getProperty ("maxKey", "Cm").toString(); }
 }
@@ -33,7 +45,8 @@ namespace GlobalLanes
 class MarkerLane : public Component, private Timer
 {
 public:
-    MarkerLane (Project& p, ArrangeView& v) : project (p), view (v) {}
+    MarkerLane (Project& p, ArrangeView& v) : project (p), view (v) { setRepaintsOnMouseActivity (true); }
+    void addAt (double sec) { add (sec); }
 
     void visibilityChanged() override { if (isVisible()) startTimerHz (10); else stopTimer(); }
     void timerCallback() override
@@ -46,13 +59,11 @@ public:
     void paint (Graphics& g) override
     {
         const auto col = GlobalLanes::colour (GlobalLanes::markers);
-        g.fillAll (Colour (0xff17171a));
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        GlobalLook::lane (g, *this, project, view);
         auto markers = sorted();
         if (markers.isEmpty())
         {
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawText ("Double-click: add a marker (or Option+M at the playhead)", getLocalBounds().reduced (8, 0), Justification::centredLeft);
+            GlobalLook::hint (g, *this, "Double-click: add a marker (or Option+M at the playhead)");
             return;
         }
         g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
@@ -61,17 +72,13 @@ public:
             const float x = (float) view.secToX (m->getPosition().getStart().inSeconds());
             if (x > getWidth() + 2) continue;
             const auto text = m->getName();
-            const float w = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 18.0f, h = (float) getHeight() - 6.0f, y = 3.0f;
+            const float w = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 14.0f;
             if (x + w < 0) continue;
             const bool hot = m == dragging || m == hover;
-            g.setColour (col); g.fillRect (x, 2.0f, 2.0f, (float) getHeight() - 4.0f);
-            Path flag;
-            flag.startNewSubPath (x + 2.0f, y); flag.lineTo (x + 2.0f + w, y); flag.lineTo (x + w - 3.0f, y + h * 0.5f);
-            flag.lineTo (x + 2.0f + w, y + h); flag.lineTo (x + 2.0f, y + h); flag.closeSubPath();
-            g.setColour (col.withAlpha (hot ? 0.38f : 0.22f)); g.fillPath (flag);
-            g.setColour (col); g.strokePath (flag, PathStrokeType (1.0f));
-            g.setColour (Colour (0xffd2f8ff));
-            g.drawText (text, Rectangle<float> (x + 7.0f, 0.0f, w, (float) getHeight()), Justification::centredLeft, false);
+            Rectangle<float> tag (x, 2.0f, w, (float) getHeight() - 5.0f);
+            g.setColour (hot ? col.brighter (0.15f) : col); g.fillRoundedRectangle (tag, 3.0f);
+            g.setColour (Colours::white); g.fillRect (x, 2.0f, 1.0f, (float) getHeight() - 3.0f);
+            g.drawText (text, tag.withTrimmedLeft (6.0f), Justification::centredLeft, false);
         }
     }
 
@@ -199,7 +206,8 @@ private:
 class SignatureLane : public Component, private Timer
 {
 public:
-    SignatureLane (Project& p, ArrangeView& v) : project (p), view (v) {}
+    SignatureLane (Project& p, ArrangeView& v) : project (p), view (v) { setRepaintsOnMouseActivity (true); }
+    void addAt (double sec) { showSigMenu (-1, barStartAt ((int) view.secToX (sec))); }
 
     void visibilityChanged() override { if (isVisible()) startTimerHz (10); else stopTimer(); }
     void timerCallback() override
@@ -212,18 +220,18 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff17171a));
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        GlobalLook::lane (g, *this, project, view);
         chips.clear();
+        g.setColour (P().bg3.withAlpha (0.75f)); g.fillRect (0, 0, getWidth(), getHeight() - 1);
         auto& ts = project.getEdit().tempoSequence;
-        g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+        g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         for (int i = 0; i < ts.getNumTimeSigs(); ++i)
         {
             auto* s = ts.getTimeSig (i);
             const float x = (float) view.secToX (ts.toTime (s->getStartBeat()).inSeconds()) + 3.0f;
             auto r = chip (g, x, String (s->numerator.get()) + "/" + String (s->denominator.get()));
             chips.push_back ({ r, i });
-            if (i == 0) chips.push_back ({ chip (g, r.getRight() + 5.0f, GlobalLanes::keyOf (project.getEdit())), -1 });
+            if (i == 0) chips.push_back ({ chip (g, r.getRight() + 2.0f, GlobalLanes::keyOf (project.getEdit())), -1 });
         }
     }
 
@@ -249,12 +257,10 @@ private:
 
     Rectangle<float> chip (Graphics& g, float x, const String& text)
     {
-        const auto col = GlobalLanes::colour (GlobalLanes::signature);
-        const float w = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 14.0f, h = (float) getHeight() - 6.0f;
-        Rectangle<float> r (x, 3.0f, w, h);
-        g.setColour (col.withAlpha (0.16f)); g.fillRoundedRectangle (r, h * 0.5f);
-        g.setColour (col); g.drawRoundedRectangle (r.reduced (0.5f), h * 0.5f, 1.0f);
-        g.setColour (Colour (0xffbaf5dd)); g.drawText (text, r, Justification::centred, false);
+        const float w = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 8.0f;
+        Rectangle<float> r (x, 0.0f, w, (float) getHeight());
+        if (r.contains (getMouseXYRelative().toFloat())) { g.setColour (Colours::white.withAlpha (0.10f)); g.fillRoundedRectangle (r.reduced (0.0f, 3.0f), 4.0f); }
+        g.setColour (P().text); g.drawText (text, r, Justification::centred, false);
         return r;
     }
     te::BeatPosition barStartAt (int x) const
@@ -318,75 +324,46 @@ private:
 };
 
 //==============================================================================
-// The GLOBAL bar: the caret folds the lanes away (Shift+G), each chip shows / hides its lane
+// The bar of the global tracks: a click folds the lanes away (Shift+G), the dots choose which lanes are shown
 class GlobalBar : public Component
 {
 public:
     std::function<void()> onChanged;      // the arrange lays itself out again
 
+    GlobalBar() { setRepaintsOnMouseActivity (true); }
+
     void paint (Graphics& g) override
     {
+        auto& c = P();
         const bool open = GlobalLanes::isOpen();
-        // folded (user, 21:09): the bar stops where the track headers end; the lanes' side is plain lane (it opens
-        // to the right edge only when the global tracks are shown)
-        if (open) g.fillAll (P().bg1);
-        else { g.fillAll (P().lane); g.setColour (P().bg1); g.fillRect (0, 0, headerW, getHeight()); }
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, open ? getWidth() : headerW, 1);
-        // caret + title (inside the header column)
+        g.fillAll (c.lane);
+        g.setColour (c.bg1); g.fillRect (0, 0, headerW, getHeight());
+        g.setColour (c.bg0); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        const auto mouse = getMouseXYRelative();
+        const bool over = isMouseOver() && mouse.x < headerW;
         Path caret;
-        const float cx = 18.0f, cy = getHeight() * 0.5f;
-        if (open) { caret.startNewSubPath (cx - 5, cy - 3); caret.lineTo (cx, cy + 3); caret.lineTo (cx + 5, cy - 3); }
-        else      { caret.startNewSubPath (cx - 3, cy - 5); caret.lineTo (cx + 3, cy); caret.lineTo (cx - 3, cy + 5); }
-        g.setColour (P().text); g.strokePath (caret, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
-        g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-        g.drawText ("GLOBAL", 32, 0, 60, getHeight(), Justification::centredLeft);
-        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
-        g.drawText (String (CharPointer_UTF8 ("\xe2\x87\xa7" "G")), 82, 0, 30, getHeight(), Justification::centredLeft);
-        // chips: only while the lanes are open (folded = just the bar)
-        chipRects.clear();
-        if (! open) return;
-        float x = (float) headerW + 10.0f;
-        g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-        for (int i = 0; i < GlobalLanes::numLanes; ++i)
-        {
-            const bool on = GlobalLanes::shown (i);
-            const auto col = GlobalLanes::colour (i);
-            const auto text = String (GlobalLanes::name (i));
-            const float w = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 30.0f, h = (float) getHeight() - 8.0f;
-            Rectangle<float> r (x, 4.0f, w, h);
-            chipRects.add (r);
-            // (neutral chips, the lane's colour only in its dot: the colour of the window belongs to the clips)
-            g.setColour (on ? P().bg3 : P().bg2); g.fillRoundedRectangle (r, 5.0f);
-            g.setColour (on ? col : Colour (0xff55555e)); g.fillEllipse (r.getX() + 8.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
-            g.setColour (on ? P().text : P().text3);
-            g.drawText (text, r.withTrimmedLeft (20.0f), Justification::centredLeft, false);
-            x += w + 8.0f;
-        }
-        if (getWidth() > (int) x + 280)
-        {
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawText (String (CharPointer_UTF8 ("click a chip: show / hide that lane \xc2\xb7 right-click a lane name for the menu")),
-                        getLocalBounds().withTrimmedRight (14), Justification::centredRight);
-        }
+        const float cx = 15.0f, cy = (float) getHeight() * 0.5f - 0.5f;
+        if (open) { caret.startNewSubPath (cx - 3.5f, cy - 2.0f); caret.lineTo (cx, cy + 2.0f); caret.lineTo (cx + 3.5f, cy - 2.0f); }
+        else      { caret.startNewSubPath (cx - 2.0f, cy - 3.5f); caret.lineTo (cx + 2.0f, cy); caret.lineTo (cx - 2.0f, cy + 3.5f); }
+        g.setColour (over ? c.text : c.text2); g.strokePath (caret, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setFont (FontOptions (UI::fs (11.5f)));
+        g.drawText ("Global tracks", 26, 0, 140, getHeight() - 1, Justification::centredLeft);
+        // which lanes: three dots
+        g.setColour (menuArea().contains (mouse) && over ? c.text : c.text3);
+        for (int i = 0; i < 3; ++i) g.fillEllipse ((float) headerW - 24.0f + 5.0f * (float) i, cy - 1.2f, 2.6f, 2.6f);
     }
 
     void mouseDown (const MouseEvent& e) override
     {
-        for (int i = 0; i < chipRects.size(); ++i)
-            if (chipRects[i].contains (e.position))
-            {
-                GlobalLanes::setShown (i, ! GlobalLanes::shown (i));
-                if (GlobalLanes::shown (i)) GlobalLanes::setOpen (true);
-                changed();
-                return;
-            }
-        if (e.x < headerW) { GlobalLanes::setOpen (! GlobalLanes::isOpen()); changed(); }
+        if (e.x >= headerW) return;
+        if (e.mods.isPopupMenu() || menuArea().contains (e.getPosition())) { GlobalLanes::menu ([sp = SafePointer<GlobalBar> (this)] { if (sp != nullptr) sp->changed(); }); return; }
+        GlobalLanes::setOpen (! GlobalLanes::isOpen()); changed();
     }
 
     int headerW = 250;
 
 private:
-    Array<Rectangle<float>> chipRects;
+    Rectangle<int> menuArea() const { return { headerW - 32, 0, 32, getHeight() }; }
     void changed() { repaint(); if (onChanged) onChanged(); }
 };
 
@@ -395,54 +372,57 @@ private:
 class GlobalHeads : public Component, private Timer
 {
 public:
-    GlobalHeads (Project& p) : project (p) { startTimerHz (8); }
+    GlobalHeads (Project& p) : project (p) { startTimerHz (8); setRepaintsOnMouseActivity (true); }
     std::function<void()> onChanged;
+    std::function<void (int lane)> onAdd;                 // the + of a lane: a new one at the playhead
+    std::function<std::pair<double, double>()> tempoRange;  // the tempo lane's scale
 
     struct Row { int lane; int y, h; };
     std::vector<Row> rows;
 
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff1d1d21));
-        auto& e = project.getEdit();
-        auto& ts = e.tempoSequence;
-        const auto now = e.getTransport().getPosition();
+        auto& c = P();
+        g.fillAll (c.bg1);
+        auto& ts = project.getEdit().tempoSequence;
+        const auto now = project.getEdit().getTransport().getPosition();
+        const auto mouse = getMouseXYRelative();
         for (auto& r : rows)
         {
-            const auto col = GlobalLanes::colour (r.lane);
             Rectangle<int> a (0, r.y, getWidth(), r.h);
-            g.setColour (col); g.fillRect (a.removeFromLeft (3));
-            g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, r.y + r.h - 1, getWidth(), 1);
-            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
-            g.drawText (GlobalLanes::name (r.lane), a.withTrimmedLeft (13), Justification::centredLeft);
-            String v;
-            if (r.lane == GlobalLanes::tempo) v = String (ts.getBpmAt (now), 2);
-            if (r.lane == GlobalLanes::signature)
+            g.setColour (c.bg0); g.fillRect (0, r.y + r.h - 1, getWidth(), 1);
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f)));
+            g.drawText (GlobalLanes::name (r.lane), a.withTrimmedLeft (26).withHeight (23), Justification::centredLeft);
+            if (r.lane == GlobalLanes::tempo)
             {
-                auto& sig = ts.getTimeSigAt (now);
-                v = String (sig.numerator.get()) + "/" + String (sig.denominator.get()) + String (CharPointer_UTF8 (" \xc2\xb7 ")) + GlobalLanes::keyOf (e);
+                // the tempo now, and the lane's scale at its right edge
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
+                if (r.h >= 44) g.drawText (String (ts.getBpmAt (now), 2) + " BPM", a.withTrimmedLeft (26).withTrimmedTop (20).withHeight (16), Justification::centredLeft);
+                if (tempoRange && r.h >= 44)
+                {
+                    const auto [lo, hi] = tempoRange();
+                    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
+                    const float top = (float) r.y + 6.0f, h = (float) r.h - 12.0f;
+                    for (int k = 0; k < 3; ++k)
+                        g.drawText (String (roundToInt (hi - (hi - lo) * 0.5 * k)), Rectangle<float> (0.0f, top + h * 0.5f * (float) k - 6.0f, (float) getWidth() - 6.0f, 12.0f), Justification::centredRight);
+                }
+                continue;
             }
-            if (v.isNotEmpty())
-            {
-                g.setColour (col.interpolatedWith (Colours::white, 0.35f)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-                g.drawText (v, a.withTrimmedRight (14), Justification::centredRight);
-            }
+            const auto p = plus (r).toFloat();
+            const bool hot = isMouseOver() && plus (r).expanded (4).contains (mouse);
+            g.setColour (hot ? Colours::white : c.text2); g.fillEllipse (p);
+            g.setColour (c.bg1); g.fillRect (p.getCentreX() - 3.5f, p.getCentreY() - 0.75f, 7.0f, 1.5f); g.fillRect (p.getCentreX() - 0.75f, p.getCentreY() - 3.5f, 1.5f, 7.0f);
         }
     }
 
     void mouseDown (const MouseEvent& e) override
     {
-        if (! e.mods.isPopupMenu()) return;
-        PopupMenu m;
-        m.addSectionHeader ("Global tracks");
-        for (int i = 0; i < GlobalLanes::numLanes; ++i)
-            m.addItem (GlobalLanes::name (i), true, GlobalLanes::shown (i), [this, i] { GlobalLanes::setShown (i, ! GlobalLanes::shown (i)); if (onChanged) onChanged(); });
-        m.addSeparator();
-        m.addItem ("Hide global tracks", [this] { GlobalLanes::setOpen (false); if (onChanged) onChanged(); });
-        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+        if (e.mods.isPopupMenu()) { GlobalLanes::menu (onChanged); return; }
+        for (auto& r : rows) if (r.lane != GlobalLanes::tempo && plus (r).expanded (4).contains (e.getPosition()) && onAdd) { onAdd (r.lane); return; }
     }
 
 private:
+    Rectangle<int> plus (const Row& r) const { return { getWidth() - 23, r.y + (r.h - 1 - 13) / 2, 13, 13 }; }
     Project& project;
     String last;
     void timerCallback() override

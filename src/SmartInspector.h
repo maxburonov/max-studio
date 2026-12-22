@@ -34,6 +34,16 @@ public:
         layout();
         g.saveState();
         g.setOrigin (0, -scroll);
+        // (2026-12-22, measured beside another app) each section's rows stand on one dark card
+        for (size_t i = 0; i < items.size(); ++i)
+        {
+            if (items[i].type != Item::section) continue;
+            size_t k = i + 1;
+            while (k < items.size() && items[k].type != Item::section && items[k].type != Item::header && items[k].type != Item::button && items[k].type != Item::link) ++k;
+            if (k == i + 1) continue;
+            const float top = (float) items[i + 1].r.getY() - 2.0f, bottom = (float) items[k - 1].r.getBottom() + 3.0f;
+            g.setColour (Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (4.0f, top, (float) getWidth() - 8.0f, bottom - top, 8.0f);
+        }
         for (auto& it : items) paintItem (g, it);
         if (dragPlugin != nullptr && dragMoved)
         {
@@ -579,7 +589,7 @@ private:
             {
                 Item h; h.type = Item::header;
                 h.text = numClips > 1 ? String (numClips) + " clips" : clip->getName();
-                h.colour = clip->getColour().isTransparent() && tr != nullptr ? TrackHelpers::colourOf (*tr) : clip->getColour();
+                h.colour = TrackHelpers::clipColour (*clip);
                 h.value = mc != nullptr ? "MIDI clip" : "Audio clip";
                 add (h, 24);
                 auto pos = clip->getPosition();
@@ -836,7 +846,7 @@ private:
             const int bw = (W - 2 * pad - 6) / 2;
             for (size_t i = 0; i < b.size(); ++i)
             {
-                Item it; it.type = Item::button; it.action = b[i].first; it.text = b[i].second; it.colour = i == 0 ? P().accent : P().bg3;
+                Item it; it.type = Item::button; it.action = b[i].first; it.text = b[i].second; it.colour = P().bg3;
                 it.r = { pad + (int) (i % 2) * (bw + 6), y, bw, 26 };
                 items.push_back (it);
                 if (i % 2 == 1 || i + 1 == b.size()) y += 32;
@@ -864,8 +874,9 @@ private:
                 break;
             }
             case Item::section:
-                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-                g.drawText (it.text.upToFirstOccurrenceOf ("|", false, false), r, Justification::centredLeft, true);
+                // a quiet heading in normal letters (small bold capitals looked cheap)
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                g.drawText (it.text.substring (0, 1) + it.text.substring (1).upToFirstOccurrenceOf ("|", false, false).toLowerCase(), r, Justification::centredLeft, true);
                 if (it.text.containsChar ('|')) g.drawText (it.text.fromFirstOccurrenceOf ("|", false, false), r, Justification::centredRight, true);
                 break;
             case Item::sub:
@@ -884,10 +895,10 @@ private:
                 break;
             case Item::ctl:
             {
-                g.setColour (it.enabled ? c.text2 : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
+                g.setColour (it.enabled ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (it.text, r, Justification::centredLeft, true);
                 const String txt = it.textOf ? it.textOf() : String (it.get ? it.get() : 0.0, 1);
-                g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+                g.setFont (FontOptions (UI::fs (11.0f)));
                 if (! it.enabled || ! it.set) { g.setColour (c.text3); g.drawText (txt, r, Justification::centredRight, true); break; }
                 if (it.kind == RegionInspector::Kind::toggle)
                 {
@@ -900,7 +911,7 @@ private:
                 else if (! it.segR.empty())
                 {
                     const int cur = (int) std::round (it.get());
-                    g.setColour (Colour (0xff121214)); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
+                    g.setColour (c.bg3); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
                     for (size_t k = 0; k < it.segR.size(); ++k)
                     {
                         if ((int) k == cur) { g.setColour (c.accent); g.fillRoundedRectangle (it.segR[k].toFloat().reduced (1.0f), 4.0f); }
@@ -910,8 +921,7 @@ private:
                 }
                 else if (it.kind == RegionInspector::Kind::choice)
                 {
-                    g.setColour (Colour (0xff121214)); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
-                    g.setColour (c.line2); g.drawRoundedRectangle (it.valueR.toFloat().reduced (0.5f), 5.0f, 1.0f);
+                    g.setColour (c.bg3); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
                     g.setColour (c.text); g.drawText (txt + u8 ("  \xe2\x96\xbe"), it.valueR.reduced (6, 0), Justification::centredRight, true);
                 }
                 else if (it.slider)
@@ -921,11 +931,11 @@ private:
                     g.setColour (Colour (0xff303036)); g.fillRoundedRectangle (tr, 2.0f);
                     g.setColour (c.accent); g.fillRoundedRectangle (tr.withWidth (tr.getWidth() * t), 2.0f);
                     g.setColour (P().text); g.fillEllipse (tr.getX() + tr.getWidth() * t - 6.0f, tr.getCentreY() - 6.0f, 12.0f, 12.0f);
-                    g.setColour (c.text); g.drawText (txt, r.withTrimmedLeft (r.getWidth() - 60), Justification::centredRight, true);
+                    g.setColour (c.text2); g.drawText (txt, r.withTrimmedLeft (r.getWidth() - 60), Justification::centredRight, true);
                 }
                 else
                 {
-                    g.setColour (Colour (0xff121214)); g.fillRoundedRectangle (it.minusR.getUnion (it.plusR).toFloat(), 5.0f);
+                    g.setColour (c.bg3); g.fillRoundedRectangle (it.minusR.getUnion (it.plusR).toFloat(), 5.0f);
                     for (auto* b : { &it.minusR, &it.plusR }) { g.setColour (c.bg3); g.fillRoundedRectangle (b->toFloat(), 4.0f); }
                     g.setColour (c.text2);
                     g.drawText (u8 ("\xe2\x88\x92"), it.minusR, Justification::centred); g.drawText ("+", it.plusR, Justification::centred);
@@ -934,9 +944,9 @@ private:
                 break;
             }
             case Item::row:
-                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (it.text, r, Justification::centredLeft, true);
-                g.setColour (c.text); g.drawText (it.value, r, Justification::centredRight, true);
+                g.setColour (c.text2); g.drawText (it.value, r, Justification::centredRight, true);
                 break;
             case Item::meter:
             {

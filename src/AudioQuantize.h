@@ -322,7 +322,7 @@ namespace AudioQuantize
             auto xOf = [&] (double t) { return inner.getX() + (float) ((t - t0) / (t1 - t0)) * inner.getWidth(); };
 
             // the clip as in the arrange: body, then its waveform in the same ink
-            auto col = clip->getColour();
+            auto col = TrackHelpers::clipColour (*clip);
             if (col.isTransparent()) if (auto* t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
             g.setColour (ClipLook::body (col, clip->isMuted(), false)); g.fillRoundedRectangle (inner, 5.0f);
             auto file = clip->getOriginalFile();

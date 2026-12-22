@@ -71,11 +71,17 @@ public:
             static const int ticksFull[] = { 0, -6, -12, -18, -24, -30, -36, -42, -48, -54 };
             static const int ticksShort[] = { 0, -3, -6, -12, -18, -24, -40 };
             if (fullScale)
+            {
+                // plain numbers, never closer than their own height (the low ones ran into each other), the first one whole
+                float lastY = -100.0f;
                 for (auto db : ticksFull)
                 {
-                    auto y = dbToY ((float) db, r);
-                    g.drawText (String (db), sc.withY (y - 5).withHeight (10), Justification::centredRight);
+                    const float y = jmax (6.0f, dbToY ((float) db, r));
+                    if (y - lastY < 11.0f) continue;
+                    lastY = y;
+                    g.drawText (String (-db), sc.withTrimmedRight (3.0f).withY (y - 5).withHeight (10), Justification::centredRight, false);
                 }
+            }
             else
             for (auto db : ticksShort)
             {
@@ -218,12 +224,10 @@ struct ConsoleFaderLook : public LookAndFeel_V4
     }
     void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) override
     {
-        // a quiet pill: dark glass, a hairline of light at the bottom, a small chevron
+        // a plain grey field and a small chevron
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-        g.setColour (Colours::black.withAlpha (box.isMouseOver (true) ? 0.30f : 0.40f));
+        g.setColour (P().bg3.withMultipliedAlpha (0.8f).brighter (box.isMouseOver (true) ? 0.10f : 0.0f));
         g.fillRoundedRectangle (r, 4.0f);
-        g.setColour (Colours::white.withAlpha (0.07f));
-        g.drawLine (r.getX() + 4, r.getBottom() - 0.5f, r.getRight() - 4, r.getBottom() - 0.5f, 1.0f);
         Path p; auto ax = (float) w - 8.0f, ay = h * 0.5f;
         p.startNewSubPath (ax - 2.5f, ay - 1.2f); p.lineTo (ax, ay + 1.3f); p.lineTo (ax + 2.5f, ay - 1.2f);
         g.setColour (Colours::white.withAlpha (0.5f)); g.strokePath (p, PathStrokeType (1.2f, PathStrokeType::curved, PathStrokeType::rounded));
@@ -235,18 +239,11 @@ struct ConsoleFaderLook : public LookAndFeel_V4
     {
         auto cx = x + w * 0.5f;
         g.setColour (Colour (0xff0d0d0f));
-        g.fillRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f);
+        g.fillRoundedRectangle (cx - 2.0f, (float) y, 4.0f, (float) h, 2.0f);
         
-        g.setColour (Colours::white.withAlpha (0.06f));
-        g.drawRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f, 1.0f);
         auto cap = Rectangle<float> (cx - 12.0f, sliderPos - 17.0f, 24.0f, 34.0f);
         // Logic Pro 13 console fader: a Liquid Glass cap — the slot shows through it
         UI::glassCap (g, cap, UI::trackColourOf (s, P().accent), s.isMouseButtonDown());
-        if (s.isMouseOverOrDragging())
-        {
-            g.setColour (Colours::white.withAlpha (0.35f));
-            g.drawRoundedRectangle (cap.expanded (1.5f), 7.0f, 1.0f);
-        }
     }
 };
 
@@ -693,7 +690,7 @@ public:
                 // Logic Pro: an effect is a blue slot, an instrument a green one, white names; switched off = grey
                 const bool on = s.plugin->isEnabled();
                 // muted Logic colours, no light rim, a soft off-white name (bright white on saturated blue glares)
-                auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff1a7431) : Colour (0xff31599f));
+                auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff0b7a2b) : Colour (0xff17539c));
                 g.setColour (slotCol);
                 g.fillRoundedRectangle (sr, 3.5f);
                 // the Channel EQ's curve, small, behind its name
@@ -708,7 +705,7 @@ public:
                     g.fillRoundedRectangle (sr.getX() + 2.5f, sr.getY() + 3.0f, 3.0f, sr.getHeight() - 6.0f, 1.5f);
                     tr.removeFromLeft (3);
                 }
-                g.setColour (on ? P().text : Colour (0xff9a9a9a));
+                g.setColour (on ? Colours::white.withAlpha (0.95f) : Colour (0xff9a9a9a));
                 g.setFont (FontOptions (UI::fs (10.0f)));
                 if (s.plugin->getSidechainSourceID().isValid())
                 {
@@ -767,7 +764,7 @@ public:
             auto kr = sendKnobArea (sr.area);
             auto rowArea = kr.isEmpty() ? sr.area : sr.area.withRight (kr.getX() - 3);
             const bool hot = draggingSend == sr.plugin, hover = kr.contains (getMouseXYRelative()) && isMouseOver (true);
-            g.setColour (sr.plugin->isEnabled() ? Colour (0xff31599f) : Colour (0xff545454));      // a Logic send slot
+            g.setColour (sr.plugin->isEnabled() ? Colour (0xff17539c) : Colour (0xff545454));      // a Logic send slot
             g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
             auto rr = rowArea.reduced (4, 0);
             {   // tap: post-fader plain, pre-fader orange, pre-FX vivid cyan
@@ -994,11 +991,11 @@ public:
         }
         if (! outputRow.isEmpty())
         {
-            g.setColour (c.accent.withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
-            g.setColour (c.accent); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+            g.setColour (c.bg3); g.fillRoundedRectangle (outputRow.toFloat(), 4.0f);
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("1 / 2", outputRow.reduced (5, 0), Justification::centredLeft);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f)));
-            g.drawText ("OUT", outputRow.reduced (5, 0), Justification::centredRight);
+            g.drawText ("Out", outputRow.reduced (5, 0), Justification::centredRight);
         }
 
         // pan box
@@ -1032,7 +1029,7 @@ public:
         if (isMaster)
         {
             g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-            g.drawText ("MASTER", bottomBox, Justification::centred);
+            g.drawText ("Master", bottomBox, Justification::centred);
         }
         else
         {
@@ -1057,7 +1054,7 @@ public:
     String peakText (int) const
     {
         auto pk = meter.getPeakDb();
-        return pk > -99 ? String (pk, 1) : "-inf";
+        return pk > -99 ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e"));
     }
 
     //==============================================================================
@@ -1443,7 +1440,7 @@ private:
     LevelMeter meter;
     Label dbLabel;
     UI::FlatButton muteB { "M" }, soloB { "S" }, recB { "R" };
-    UI::FlatButton monoB { "MONO" }, phaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, dimB { "DIM" }, streamB { "STREAM" };
+    UI::FlatButton monoB { "Mono" }, phaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, dimB { "Dim" }, streamB { "Stream" };
 public:
     // the master's STREAM button: the mix / the analyzer to phones on the network (set by the main window)
     static inline std::function<void()> onStream;
@@ -1490,7 +1487,7 @@ private:
     Array<te::InputDeviceInstance*> inputChoices;
     Rectangle<int> listArea, greyBox, panLabelArea, dbArea, peakArea, bottomBox, outputRow, topSpace;
     // master: loudness + reference
-    UI::FlatButton abA { juce::CharPointer_UTF8 ("A \xc2\xb7 MIX") }, abB { juce::CharPointer_UTF8 ("B \xc2\xb7 REF") }, matchB { "LEVEL MATCH" }, refB { "Ref" }, abCol { "AB" };
+    UI::FlatButton abA { juce::CharPointer_UTF8 ("Mix") }, abB { juce::CharPointer_UTF8 ("Reference") }, matchB { "Level match" }, refB { "Ref" }, abCol { "AB" };
     ComboBox targetBox;
     int loudListen = 0;     // (Settings > Mixing > Loudness target changes the box too)
     Rectangle<int> lufsBox, refBox, lufsBarArea, specArea, phaseBox;
@@ -1534,7 +1531,7 @@ private:
         return -14.0f;
     }
 
-    static String lufsText (float v) { return v <= -70.0f ? String ("-inf") : String (v, 1); }
+    static String lufsText (float v) { return v <= -70.0f ? String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")) : String (v, 1); }
 
     //==============================================================================
     void layoutMaster()
@@ -1668,7 +1665,7 @@ private:
         if (phaseBox.isEmpty()) return;
         auto& c = P();
         auto& ps = PhaseScope::get();
-        g.setColour (UI::vivid (Colour (0xff1d1d1d))); g.fillRoundedRectangle (phaseBox.toFloat(), 6.0f);
+        g.setColour (Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (phaseBox.toFloat(), 6.0f);
         auto in = phaseBox.reduced (8, 6);
         auto corrColour = [&] (float v) { return v < 0.0f ? UI::vivid (c.red) : (v < 0.3f ? UI::vivid (c.yellow) : UI::vivid (c.green)); };
 
@@ -1676,9 +1673,14 @@ private:
         auto drawBar = [&] (Rectangle<int> br)
         {
             auto bar = br.toFloat().withSizeKeepingCentre ((float) br.getWidth(), 6.0f);
-            ColourGradient grad (UI::vivid (c.red).withAlpha (0.55f), bar.getX(), 0, UI::vivid (c.green).withAlpha (0.55f), bar.getRight(), 0, false);
-            grad.addColour (0.5, UI::vivid (c.yellow).withAlpha (0.45f));
-            g.setGradientFill (grad); g.fillRoundedRectangle (bar, 3.0f);
+            // a plain track; the part from the middle to the value is lit in the value's colour (red = out of phase)
+            g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (bar, 3.0f);
+            if (! ps.isIdle())
+            {
+                const float vx = bar.getX() + (jlimit (-1.0f, 1.0f, ps.correlation) + 1.0f) * 0.5f * bar.getWidth();
+                g.setColour (corrColour (ps.correlation).withAlpha (0.8f));
+                g.fillRect (jmin (vx, bar.getCentreX()), bar.getY(), std::abs (vx - bar.getCentreX()), bar.getHeight());
+            }
             g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (bar.getCentreX() - 0.5f, bar.getY() - 2.0f, 1.0f, bar.getHeight() + 4.0f);
             auto x = bar.getX() + (jlimit (-1.0f, 1.0f, ps.correlation) + 1.0f) * 0.5f * bar.getWidth();
             g.setColour (Colours::white);
@@ -1686,8 +1688,8 @@ private:
         };
 
         auto top = in.removeFromTop (14);
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-        g.drawText (String (juce::CharPointer_UTF8 ("PHASE \xc2\xb7 STEREO")), top, Justification::centredLeft);
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+        g.drawText (String (juce::CharPointer_UTF8 ("Phase")), top, Justification::centredLeft);
         // (2026-11-14, review DS5) no signal: a grey dash, not an orange "+0.00" that reads as a warning
         g.setColour (ps.isIdle() ? c.text3 : corrColour (ps.correlation)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         g.drawText (ps.isIdle() ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : (ps.correlation >= 0 ? "+" : "") + String (ps.correlation, 2), top, Justification::centredRight);
@@ -1701,7 +1703,7 @@ private:
 
         auto barRow = in.removeFromBottom (20);
         auto scale = barRow.removeFromBottom (8);
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText ("-1", scale, Justification::centredLeft);
         g.drawText ("0", scale, Justification::centred);
         g.drawText ("+1", scale, Justification::centredRight);
@@ -1723,7 +1725,7 @@ private:
         auto d = rad * 0.7071f;
         g.drawLine (ctr.x - d, ctr.y - d, ctr.x + d, ctr.y + d, 0.6f);
         g.drawLine (ctr.x + d, ctr.y - d, ctr.x - d, ctr.y + d, 0.6f);
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText ("M", Rectangle<float> (ctr.x - 6, scope.getY() + 3, 12, 9), Justification::centred);
         g.drawText ("L", Rectangle<float> (ctr.x - d - 2, ctr.y - d - 2, 9, 9), Justification::centred);
         g.drawText ("R", Rectangle<float> (ctr.x + d - 7, ctr.y - d - 2, 9, 9), Justification::centred);
@@ -1745,19 +1747,19 @@ private:
         auto num = [&] (const String& label, const String& v, Colour vc)
         {
             auto rr = in.removeFromTop (30);
-            g.setColour (vc); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.setColour (vc); g.setFont (FontOptions (UI::fs (13.5f)));
             g.drawText (v, rr.removeFromTop (16), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (label, rr, Justification::topLeft);
         };
-        num ("CORRELATION", ps.isIdle() ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : String (ps.correlation, 2), ps.isIdle() ? c.text3 : corrColour (ps.correlation));
-        num ("WIDTH", String (roundToInt (ps.width * 100.0f)) + "%", c.text);
+        num ("Correlation", ps.isIdle() ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : String (ps.correlation, 2), ps.isIdle() ? c.text3 : corrColour (ps.correlation));
+        num ("Width", String (roundToInt (ps.width * 100.0f)) + "%", c.text);
         auto b = ps.balance;
-        num ("BALANCE", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? UI::vivid (c.yellow) : c.text);
+        num ("Balance", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? UI::vivid (c.yellow) : c.text);
         if (ps.correlation < -0.05f && ! ps.isIdle())
         {
-            g.setColour (UI::vivid (c.red)); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-            g.drawText ("OUT OF PHASE", in.removeFromTop (12), Justification::centredLeft);
+            g.setColour (UI::vivid (c.red)); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText ("Out of phase", in.removeFromTop (12), Justification::centredLeft);
         }
     }
 
@@ -1778,11 +1780,11 @@ private:
         paintSlotsAndSends (g);
         // (291) each part only when it is in what is being drawn: the read-outs repaint 24 times a second
         auto inClip = [&g] (Rectangle<int> r) { return ! r.isEmpty() && g.clipRegionIntersects (r.expanded (4)); };
-        g.setColour (UI::vivid (c.accent).withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
-        g.setColour (UI::vivid (c.accent)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+        g.setColour (c.bg3); g.fillRoundedRectangle (outputRow.toFloat(), 4.0f);
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("1 / 2", outputRow.reduced (6, 0), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
-        g.drawText ("OUT", outputRow.reduced (6, 0), Justification::centredRight);
+        g.drawText ("Out", outputRow.reduced (6, 0), Justification::centredRight);
 
         g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
         g.fillRoundedRectangle (greyBox.toFloat(), 4.0f);
@@ -1800,30 +1802,30 @@ private:
         };
         auto lb = lufsBox.toFloat();
         const bool lufsShown = inClip (lufsBox);
-        if (lufsShown) { g.setColour (UI::vivid (Colour (0xff1d1d1d))); g.fillRoundedRectangle (lb, 6.0f); }
+        if (lufsShown) { g.setColour (Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (lb, 6.0f); }
         auto in = lufsBox.reduced (8, 6);
         if (lufsShown) {
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-        g.drawText (String (juce::CharPointer_UTF8 ("LUFS \xc2\xb7 SHORT-TERM")), in.removeFromTop (16), Justification::centredLeft);
-        g.setColour (colourFor (lm.shortTerm)); g.setFont (FontOptions (UI::fs (30.0f), Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+        g.drawText (String (juce::CharPointer_UTF8 ("Short-term LUFS")), in.removeFromTop (16), Justification::centredLeft);
+        g.setColour (colourFor (lm.shortTerm)); g.setFont (FontOptions (UI::fs (28.0f)));
         g.drawText (lufsText (lm.shortTerm), in.removeFromTop (32), Justification::centredLeft);
         auto grid = in.removeFromTop (60);
         auto cellW = grid.getWidth() / 3;
         auto cell = [&] (int i, const String& label, const String& v, Colour vc)
         {
             auto cr = Rectangle<int> (grid.getX() + (i % 3) * cellW, grid.getY() + (i / 3) * 30, cellW, 30);
-            g.setColour (vc); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.setColour (vc); g.setFont (FontOptions (UI::fs (13.5f)));
             g.drawText (v, cr.removeFromTop (16), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (label, cr, Justification::topLeft);
         };
-        cell (0, "MOMENTARY", lufsText (lm.momentary), c.text);
-        cell (1, "INTEGRATED", lufsText (lm.integrated), colourFor (lm.integrated));
-        cell (2, "LRA (LU)", lm.lra <= -70.0f ? String ("-") : String (lm.lra, 1), c.text);
-        cell (3, "TRUE PEAK", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? UI::vivid (c.red) : (lm.truePeakDb > -2.0f ? UI::vivid (c.yellow) : c.text));
-        cell (4, "CORREL.", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? UI::vivid (c.red) : c.text);
+        cell (0, "Momentary", lufsText (lm.momentary), c.text);
+        cell (1, "Integrated", lufsText (lm.integrated), colourFor (lm.integrated));
+        cell (2, "Range, LU", lm.lra <= -70.0f ? String ("-") : String (lm.lra, 1), c.text);
+        cell (3, "True peak", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? UI::vivid (c.red) : (lm.truePeakDb > -2.0f ? UI::vivid (c.yellow) : c.text));
+        cell (4, "Correlation", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? UI::vivid (c.red) : c.text);
         auto secs = (int) lm.seconds;
-        cell (5, "TIME", String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), c.text);
+        cell (5, "Time", String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), c.text);
         } else in.removeFromTop (16 + 32 + 60);
 
         // 1/3-octave spectrum analyzer (replaces the loudness history)
@@ -1837,8 +1839,8 @@ private:
         {
             g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
             g.fillRoundedRectangle (refBox.toFloat(), 5.0f);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-            g.drawText ("REFERENCE", refBox.reduced (6).removeFromTop (16), Justification::centredLeft);
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText ("Compare with", refBox.reduced (6).removeFromTop (16), Justification::centredLeft);
         }
 
         // ---- dB + peaks
@@ -1853,11 +1855,11 @@ private:
             const float pk = meter.getPeakDb(), tp = lm.truePeakDb, st = lm.shortTerm, in = lm.integrated;
             struct Cell { const char* label; String value; Colour col; };
             const Cell cells[] = {
-                { "PEAK", pk > -99.0f ? String (pk, 1) : String ("-inf"), pk > -0.1f ? UI::vivid (c.red) : (pk > -1.0f ? UI::vivid (c.yellow) : c.text) },
-                { "TRUE PK", txt (tp), tp > -1.0f ? UI::vivid (c.red) : c.text },
-                { "SHORT", txt (st), c.text },
-                { "INTEGR.", txt (in), UI::vivid (Colour (0xff5aa0ff)) },
-                { "MAX M", txt (lm.maxMomentary), c.text },
+                { "Peak", pk > -99.0f ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), pk > -0.1f ? UI::vivid (c.red) : (pk > -1.0f ? UI::vivid (c.yellow) : c.text) },
+                { "True pk", txt (tp), tp > -1.0f ? UI::vivid (c.red) : c.text },
+                { "Short", txt (st), c.text },
+                { "Integr.", txt (in), UI::vivid (Colour (0xff5aa0ff)) },
+                { "Max M", txt (lm.maxMomentary), c.text },
                 { "LRA", lm.lra > -69.9f ? String (lm.lra, 1) : String ("-"), c.text },
                 { "PLR", (tp > -69.9f && in > -69.9f) ? String (tp - in, 1) : String ("-"), c.text },
             };
@@ -1868,7 +1870,7 @@ private:
                 ra.removeFromTop (4);
                 g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (cr, 4.0f);
                 auto lr = cr.reduced (2.0f, 3.0f);
-                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
                 g.drawText (cl.label, lr.removeFromTop (9.0f), Justification::centred, false);
                 g.setColour (cl.col); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
                 g.drawText (cl.value, lr, Justification::centred, false);
@@ -1913,9 +1915,8 @@ private:
         // name
         auto nb = bottomBox.toFloat();
         g.setColour (c.bg2); g.fillRoundedRectangle (nb, 3.0f);
-        g.setColour (UI::vivid (c.accent)); g.fillRect (nb.removeFromTop (2.0f));
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-        g.drawText ("MASTER", bottomBox, Justification::centred);
+        g.drawText ("Master", bottomBox, Justification::centred);
     }
     te::AuxSendPlugin* draggingSend = nullptr;
     te::Plugin::Ptr pressedPlugin;
@@ -1935,8 +1936,6 @@ private:
         auto light = ThemeManager::get().isLogicTheme();
         g.setColour (hover ? c.accent.withAlpha (0.18f) : (light ? c.bg0.withAlpha (0.55f) : c.bg0.darker (0.25f)));
         g.fillRoundedRectangle (sr, 4.0f);
-        g.setColour (hover ? c.accent.withAlpha (0.8f) : c.line2.withAlpha (light ? 0.9f : 0.6f));
-        g.drawRoundedRectangle (sr.reduced (0.5f), 4.0f, 1.0f);
         g.setFont (FontOptions (UI::fs (8.5f)));
         g.setColour (c.text3.withAlpha (0.8f));
         if (label.isNotEmpty()) g.drawText (label, area.withTrimmedLeft (5), Justification::centredLeft);
@@ -1956,10 +1955,9 @@ private:
     {
         // every free row is a dark slot (the strip looks full, as in Logic); the next free one has a "+"
         auto sr = area.toFloat().reduced (0.5f);
-        g.setColour (Colours::black.withAlpha (hover ? 0.34f : 0.24f));
-        g.fillRoundedRectangle (sr, 3.5f);
-        g.setColour (Colours::white.withAlpha (hover ? 0.32f : 0.07f));
-        g.drawRoundedRectangle (sr, 3.5f, 0.8f);
+        // (2026-12-22) no frame: a plain dark slot, lighter under the mouse
+        g.setColour (hover ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.24f));
+        g.fillRoundedRectangle (sr, 4.0f);
         if (next || hover)
         {
             g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.45f)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
@@ -2077,7 +2075,7 @@ private:
         if (roomy) { commentEd.setVisible (true); commentEd.setBounds (r.removeFromBottom (30)); r.removeFromBottom (5); }
         else commentEd.setVisible (false);
         {
-            auto row = r.removeFromBottom (18); auto w = row.getWidth() / 2;
+            auto row = r.removeFromBottom (19); row = row.withSizeKeepingCentre (jmin (row.getWidth(), 112), 19); auto w = row.getWidth() / 2;
             muteB.setBounds (row.removeFromLeft (w).reduced (2, 0)); soloB.setBounds (row.reduced (2, 0));
         }
         r.removeFromBottom (3);
@@ -2085,7 +2083,7 @@ private:
             // (user 2026-12-22) with the polarity button: record, input, phase
             const bool phase = style != Style::master && volume != nullptr;
             trkPhaseB.setVisible (phase);
-            auto row = r.removeFromBottom (16).reduced (phase ? 2 : 8, 0); auto w = row.getWidth() / (phase ? 3 : 2);
+            auto row = r.removeFromBottom (18); row = row.withSizeKeepingCentre (jmin (row.getWidth() - (phase ? 2 : 14), 112), 18); auto w = row.getWidth() / (phase ? 3 : 2);
             recB.setBounds (row.removeFromLeft (w).reduced (phase ? 1 : 2, 0));
             if (phase) { inB.setBounds (row.removeFromLeft (w).reduced (1, 0)); trkPhaseB.setBounds (row.reduced (1, 0)); }
             else inB.setBounds (row.reduced (2, 0));
@@ -2173,17 +2171,17 @@ private:
 
         }
 
-        // fader zone: dB scale | fader | meter | meter scale
+        // fader zone: lines | fader | the meter's numbers | meter
         auto z = faderZone;
-        auto groupW = 18 + 26 + 6 + 10 + 16;
+        auto groupW = 8 + 26 + 20 + 14;
         z = z.withSizeKeepingCentre (jmin (z.getWidth(), groupW), z.getHeight());
-        cFaderScale = z.removeFromLeft (18);
+        cFaderScale = z.removeFromLeft (8);
         fader.setBounds (z.removeFromLeft (26));
-        z.removeFromLeft (6);
-        cMeterBox = z.removeFromLeft (10).reduced (0, 16);
+        auto scale = z.removeFromLeft (20);
+        cMeterBox = z.removeFromLeft (14).reduced (0, 16);
         meter.showScale = false;
         meter.setBounds (cMeterBox);
-        cMeterScale = z.removeFromLeft (16).withY (cMeterBox.getY()).withHeight (cMeterBox.getHeight());
+        cMeterScale = scale.withY (cMeterBox.getY()).withHeight (cMeterBox.getHeight());
         repaint();
     }
 
@@ -2198,7 +2196,7 @@ private:
             // hairline separators; the selected strip is a shade lighter with a light edge
             auto top = greyTheme ? Colour (0xff525252) : Colour (0xff202020);          // (dark: one flat tone, no gradient)
             auto bot = greyTheme ? Colour (0xff474747) : Colour (0xff202020);
-            if (selected) { top = greyTheme ? top.brighter (0.10f) : Colour (0xff303030); bot = greyTheme ? bot.brighter (0.10f) : Colour (0xff303030); }
+            if (selected) { top = greyTheme ? top.brighter (0.10f) : Colour (0xff292929); bot = greyTheme ? bot.brighter (0.10f) : Colour (0xff292929); }
             g.setGradientFill (ColourGradient (top, 0, 0, bot, 0, b.getBottom(), false));
             g.fillRect (b);
             g.setColour (Colours::black.withAlpha (greyTheme ? 0.35f : 0.6f)); g.fillRect (b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
@@ -2219,7 +2217,6 @@ private:
         auto box = [&] (Rectangle<float> r)
         {
             g.setColour (Colours::black.withAlpha (greyTheme ? 0.42f : 0.55f)); g.fillRoundedRectangle (r, 4.0f);
-            g.setColour (Colours::white.withAlpha (0.06f)); g.drawLine (r.getX() + 3, r.getBottom() - 0.5f, r.getRight() - 3, r.getBottom() - 0.5f, 1.0f);
         };
         // dB boxes under the pan: fader level | peak (green, yellow near 0, red over)
         if (inClip (cLevelLcd))
@@ -2231,38 +2228,34 @@ private:
             g.setColour (c.text);
             if (volume) g.drawText (UI::dbToString (volume->getVolumeDb()), left, Justification::centred);
             auto pk = meter.getPeakDb();
-            g.setColour (pk > 0.0f ? Colour (0xffff5a4e) : pk > -3.0f ? Colour (0xfff0c94d) : Colour (0xff5fd47a));
-            g.drawText (pk > -99.0f ? String (pk, 1) : String ("-inf"), lr, Justification::centred);
+            g.setColour (pk > 0.0f ? Colour (0xffff5a4e) : pk > -3.0f ? Colour (0xffff8a3d) : Colour (0xff3fc470));
+            g.drawText (pk > -99.0f ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), lr, Justification::centred);
         }
 
-        // fader dB scale: ticks and numbers, 0 stronger
-        g.setFont (FontOptions (UI::fs (8.0f)));
-        const float marks[] = { 6, 0, -6, -12, -18, -24, -30, -40, -60 };
-        float lastY = -100.0f;
+        // the fader's scale: short lines only, 0 dB longer (the level itself stands in the box above)
         if (inClip (cFaderScale.getUnion (fader.getBounds().withWidth (1)), 8, 8))
-        for (auto db : marks)
-        {
-            auto y = (float) fader.getY() + (float) fader.getPositionOfValue (te::decibelsToVolumeFaderPosition (db));
-            if (y - lastY < 11.0f) continue;
-            lastY = y;
-            const bool unity = db == 0;
-            g.setColour (Colours::white.withAlpha (unity ? 0.9f : 0.45f));
-            g.setFont (FontOptions (UI::fs (unity ? 8.5f : 8.0f), unity ? Font::bold : Font::plain));
-            g.drawText (unity ? String ("0") : String ((int) db), Rectangle<float> ((float) cFaderScale.getX() - 4, y - 5, (float) cFaderScale.getWidth() - 2, 10), Justification::centredRight);
-            g.setColour (Colours::white.withAlpha (unity ? 0.8f : 0.25f));
-            g.fillRect ((float) cFaderScale.getRight() - (unity ? 5.0f : 3.0f), y - (unity ? 0.75f : 0.5f), unity ? 6.0f : 4.0f, unity ? 1.5f : 1.0f);
-        }
-        // meter scale on the right
-        g.setFont (FontOptions (UI::fs (7.5f)));
-        const int mticks[] = { 0, 6, 12, 18, 24, 30, 36, 48, 60 };
+            for (float db : { 6.0f, 3.0f, 0.0f, -3.0f, -6.0f, -9.0f, -12.0f, -15.0f, -20.0f, -30.0f, -40.0f, -60.0f })
+            {
+                const float y = std::round ((float) fader.getY() + (float) fader.getPositionOfValue (te::decibelsToVolumeFaderPosition (db)));
+                const bool unity = db == 0.0f;
+                const float w = unity ? 9.0f : 6.0f;
+                g.setColour (Colours::white.withAlpha (unity ? 0.8f : 0.28f));
+                g.fillRect ((float) cFaderScale.getRight() + 2.0f - w, y - 0.5f, w, 1.0f);
+            }
+        // the meter's numbers, between the fader and the meter
+        g.setFont (FontOptions (UI::fs (8.5f)));
+        const int mticks[] = { 0, 3, 6, 9, 12, 15, 18, 24, 30, 36, 42, 48, 60 };
         auto mb = cMeterBox.toFloat();
+        float lastM = -100.0f;
         if (inClip (cMeterScale, 6, 8))
-        for (auto d : mticks)
-        {
-            auto y = LevelMeter::dbToY ((float) -d, mb);
-            g.setColour (Colours::white.withAlpha (d == 0 ? 0.75f : 0.4f));
-            g.drawText (d == 0 ? String ("0") : String (CharPointer_UTF8 ("\xe2\x88\x92")) + String (d), Rectangle<float> ((float) cMeterScale.getX() + 2, y - 5, (float) cMeterScale.getWidth() + 6, 10), Justification::centredLeft);
-        }
+            for (auto d : mticks)
+            {
+                const float y = LevelMeter::dbToY ((float) -d, mb);
+                if (y - lastM < 10.5f) continue;
+                lastM = y;
+                g.setColour (c.text2.withAlpha (d == 0 ? 1.0f : 0.75f));
+                g.drawText (String (d), Rectangle<float> ((float) cMeterScale.getX(), y - 5.0f, (float) cMeterScale.getWidth() - 3.0f, 10.0f), Justification::centredRight);
+            }
 
         // name block in the track colour across the strip's foot
         if (inClip (cNameRow))
@@ -2270,16 +2263,12 @@ private:
             auto nr = cNameRow.toFloat();
             if (inspectorStrip)
             {
-                // the track inspector: the name on the strip's own grey, a thin line in the track colour above it
-                g.setColour (Colours::black.withAlpha (0.25f)); g.fillRect (nr);
-                g.setColour (col); g.fillRect (nr.withHeight (2.0f));
+                // the track inspector: just the name on the strip's own grey
                 g.setColour (P().text);
             }
             else
             {
-                g.setGradientFill (ColourGradient (col.brighter (0.12f), 0, nr.getY(), col, 0, nr.getBottom(), false));
-                g.fillRect (nr);
-                g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (nr.withHeight (1.0f));
+                g.setColour (col); g.fillRect (nr);
                 g.setColour (col.getPerceivedBrightness() > 0.68f ? Colour (0xff141414) : Colours::white);
             }
             g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
@@ -2582,27 +2571,8 @@ private:
         auto norm = db <= -60.0f ? 0.0f : jlimit (0.0f, 1.0f, std::pow ((db + 60.0f) / 66.0f, 2.2f));
         auto ang = a0 + (a1 - a0) * norm;
         auto ctr = r.getCentre();
-        auto rad = r.getWidth() * 0.5f;
-        auto arcCol = active ? c.accent2.brighter (0.35f) : (hover ? c.accent2.brighter (0.15f) : c.accent2);
-        // ring: the full range dim, the level bright
-        Path track; track.addCentredArc (ctr.x, ctr.y, rad - 1.5f, rad - 1.5f, 0.0f, a0, a1, true);
-        // (the whole range shows: the dark ring was invisible on the dark strip, so a low level read as half a knob)
-        g.setColour (Colours::white.withAlpha (0.16f)); g.strokePath (track, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
-        if (norm > 0.001f)
-        {
-            Path val; val.addCentredArc (ctr.x, ctr.y, rad - 1.5f, rad - 1.5f, 0.0f, a0, ang, true);
-            g.setColour (arcCol); g.strokePath (val, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        // the cap: a small raised disc with a light top
-        auto cap = r.reduced (r.getWidth() * 0.24f);
-        g.setGradientFill (ColourGradient (c.bg4.brighter (0.25f), cap.getCentreX(), cap.getY(), c.bg2.darker (0.2f), cap.getCentreX(), cap.getBottom(), false));
-        g.fillEllipse (cap);
-        g.setColour (Colours::black.withAlpha (0.5f)); g.drawEllipse (cap, 0.8f);
-        // the pointer: a short line from the cap's edge
-        auto pr = cap.getWidth() * 0.5f;
-        Point<float> p1 (ctr.x + std::sin (ang) * pr * 0.25f, ctr.y - std::cos (ang) * pr * 0.25f);
-        Point<float> p2 (ctr.x + std::sin (ang) * (pr - 1.0f), ctr.y - std::cos (ang) * (pr - 1.0f));
-        g.setColour (Colours::white.withAlpha (0.95f)); g.drawLine ({ p1, p2 }, 1.6f);
+        ignoreUnused (ctr);
+        UI::flatKnob (g, r, a0, a1, ang, false, active ? c.accent2.brighter (0.2f) : c.accent2, hover || active);
     }
 
     // (302) where a send taps the channel: after the fader (and pan - the fader plugin pans too), before the fader
@@ -2747,7 +2717,7 @@ private:
     {
         PerfLog::Activity act ("laying out a channel strip");
         ++layoutCount;
-        String name = isMaster ? String ("MASTER") : (currentTrack ? currentTrack->getName() : String());
+        String name = isMaster ? String ("Master") : (currentTrack ? currentTrack->getName() : String());
         setName (name);
         layout();
         refreshButtons();

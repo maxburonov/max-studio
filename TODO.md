@@ -1266,3 +1266,5 @@
 - [ ] New design into code (approved 2026-12-22 08:15, design/main_window_v2_mix.png / _midi.png): done in 0.1.151 - Dark default, header groups, 24 x 4 palette, MIDI editor (side panel, velocity colours, ruler), clip name strip. Left: top bar flat (pills, Quick FX glow), mixer row names, arrange menu row, level inside the volume pill, inspector cards, Settings window.
 - [ ] Piano roll: a grid / quantize choice was in the toolbar, now in the side panel (wide windows) - check on the Mac.
 - [~] Settings window built again, inspired by Logic (user 2026-12-22 13:29): faults list, mockup, then code
+- [~] Global tracks closer to Logic + find and fix the places that look cheap next to it (user 2026-12-22 14:13)
+- [~] Settings v2 into code (mockup approved 2026-12-22 14:13)

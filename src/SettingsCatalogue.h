@@ -218,7 +218,7 @@ namespace Prefs
         add (toggle ("th.volume", "Appearance", "Track Header", "Volume", "", true));
         add (toggle ("th.pan", "Appearance", "Track Header", "Pan", "", true));
         add (toggle ("th.numbers", "Appearance", "Track Header", "Track numbers", "", true));
-        add (toggle ("th.colourBar", "Appearance", "Track Header", "Colour column", "Off: a thin colour edge only", true));
+        add (toggle ("th.colourBar", "Appearance", "Track Header", "Colour column", "A wide column in the track's colour; off: a thin colour edge", false));
         add (toggle ("th.icons", "Appearance", "Track Header", "Track icons", "They grow with the track height", true));
         add (toggle ("th.instrument", "Appearance", "Track Header", "Instrument name", "", true));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));

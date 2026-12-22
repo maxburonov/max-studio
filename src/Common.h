@@ -82,7 +82,9 @@ namespace UI
             return false;
         }();
         size *= textScale;
-        return lowDensity && size < 11.0f ? 11.0f - (11.0f - size) * 0.4f : size;
+        // (2026-12-22, measured beside another app) a JUCE size is the whole height of the font, about 1.19 x its point size: our
+        // small texts stood at 8 - 10 pt, thin and widely spaced; the smallest ones come up to about 10 pt, the big ones stay
+        return lowDensity && size < 12.6f ? 12.6f - (12.6f - size) * 0.45f : size;
     }
 }
 
@@ -117,13 +119,14 @@ namespace Themes
         p.line = Colour (0xff2a2a2a); p.line2 = Colour (0xff3a3a3a);
         // (user 2026-12-22 13:22) three text greys and no others: values and names, labels, hints / off
         p.text = Colour (0xffe6e6e6); p.text2 = Colour (0xffa4a4a4); p.text3 = Colour (0xff7a7a7a);
-        p.accent = Colour (0xff2f7de1); p.accent2 = Colour (0xff5aa2f0);
+        // (user 2026-12-22 14:19: "the blue places glow") a deep, matt blue: lit, not shining
+        p.accent = Colour (0xff0b63b5); p.accent2 = Colour (0xff3d93e6);
         p.topBar = Colour (0xff282828); p.topText = p.text;
         p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
         p.lane = Colour (0xff141414); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff181818);
         p.header = Colour (0xff202020); p.headerSel = Colour (0xff3a3a3a); p.sidePanel = Colour (0xff202020);   // design/main_window_2026-12-22.png
         p.green = Colour (0xff1fc25e); p.red = Colour (0xffe0423b);  p.yellow = Colour (0xffff7329);   // (review DS3: the green was a muddy 367745; the yellow stood behind this comment and was never set)
-        p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffff7329); p.rec = Colour (0xffe0423b);
+        p.mute = Colour (0xff0b63b5); p.solo = Colour (0xffff7329); p.rec = Colour (0xffe0423b);
         p.clipsFullColour = true;
         return p;
     }
@@ -415,45 +418,49 @@ namespace UI
 
     // Liquid Glass fader cap (Logic Pro 13): clear — what is under it shows through — a light lens across the top,
     // light rims, a white line across its middle and the track colour at its foot
-    inline void glassCap (Graphics& g, Rectangle<float> cap, Colour track, bool pressed)
+    // (user 2026-12-22 14:21: "our tracks look ugly") a plain grey cap with a white line across: no glass, no glow, no colour mark
+    inline void glassCap (Graphics& g, Rectangle<float> cap, Colour, bool pressed)
     {
-        const float rad = jmin (cap.getWidth(), cap.getHeight()) * 0.26f;
-        g.setColour (Colours::black.withAlpha (0.32f));
-        g.fillRoundedRectangle (cap.translated (0.0f, 2.0f).expanded (0.5f), rad);
-        ColourGradient body (Colours::white.withAlpha (pressed ? 0.20f : 0.30f), 0.0f, cap.getY(), Colours::white.withAlpha (0.16f), 0.0f, cap.getBottom(), false);
-        body.addColour (0.38, Colours::white.withAlpha (0.10f));
-        body.addColour (0.62, Colours::white.withAlpha (0.06f));
-        g.setGradientFill (body); g.fillRoundedRectangle (cap, rad);
-        auto lens = cap.reduced (cap.getWidth() * 0.09f, 0.0f).withTrimmedTop (1.5f).withHeight (cap.getHeight() * 0.38f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (pressed ? 0.30f : 0.50f), 0.0f, lens.getY(), Colours::white.withAlpha (0.0f), 0.0f, lens.getBottom(), false));
-        g.fillRoundedRectangle (lens, rad * 0.8f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.75f), 0.0f, cap.getY(), Colours::white.withAlpha (0.22f), 0.0f, cap.getBottom(), false));
-        g.drawRoundedRectangle (cap.reduced (0.5f), rad, 1.0f);
-        g.setColour (Colours::black.withAlpha (0.45f)); g.drawRoundedRectangle (cap.expanded (0.5f), rad + 0.5f, 0.6f);
-        // the unity line (white, a faint halo) and the track colour at the foot
-        auto cy = cap.getCentreY();
-        g.setColour (Colours::white.withAlpha (0.95f)); g.fillRoundedRectangle (cap.getX() + 4.0f, cy - 0.9f, cap.getWidth() - 8.0f, 1.8f, 0.9f);
-        g.setColour (track.withAlpha (0.95f));
-        g.fillRoundedRectangle (cap.getCentreX() - cap.getWidth() * 0.22f, cap.getBottom() - 4.5f, cap.getWidth() * 0.44f, 1.6f, 0.8f);
+        cap = cap.withSizeKeepingCentre (std::round (cap.getWidth() * 0.80f), std::round (cap.getHeight() * 0.92f));
+        const float rad = 3.0f, cy = cap.getCentreY();
+        g.setColour (Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (cap.expanded (1.0f).translated (0.0f, 0.5f), rad + 1.0f);
+        const float k = pressed ? 0.10f : 0.0f;
+        g.setColour (Colour (0xff8a8a8a).brighter (k)); g.fillRoundedRectangle (cap, rad);
+        // the lower half in the shade, the two grips
+        { Graphics::ScopedSaveState ss (g); g.reduceClipRegion (cap.withTop (cy).getSmallestIntegerContainer()); g.setColour (Colour (0xff757575).brighter (k)); g.fillRoundedRectangle (cap, rad); }
+        g.setColour (Colours::black.withAlpha (0.22f));
+        for (float d : { 0.30f, 0.39f }) { g.fillRect (cap.getX() + 2.0f, cy - cap.getHeight() * d, cap.getWidth() - 4.0f, 1.0f); g.fillRect (cap.getX() + 2.0f, cy + cap.getHeight() * d - 1.0f, cap.getWidth() - 4.0f, 1.0f); }
+        g.setColour (Colours::white); g.fillRect (cap.getX(), cy - 0.75f, cap.getWidth(), 1.5f);
     }
 
     // a clear glass bead (knobs, slider thumbs)
     inline void glassBead (Graphics& g, Rectangle<float> b, bool pressed)
     {
-        g.setColour (Colours::black.withAlpha (0.45f)); g.fillEllipse (b.translated (0.0f, 1.5f));
-        ColourGradient body (Colours::white.withAlpha (pressed ? 0.30f : 0.45f), b.getCentreX(), b.getY() + b.getHeight() * 0.18f,
-                             Colours::white.withAlpha (0.08f), b.getCentreX(), b.getY() + b.getHeight() * 0.75f, true);
-        g.setGradientFill (body); g.fillEllipse (b);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.0f), 0.0f, b.getCentreY(), Colours::white.withAlpha (0.18f), 0.0f, b.getBottom(), false));
-        g.fillEllipse (b);
-        auto lens = b.reduced (b.getWidth() * 0.18f, 0.0f).withTrimmedTop (b.getHeight() * 0.06f).withHeight (b.getHeight() * 0.40f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.55f), 0.0f, lens.getY(), Colours::white.withAlpha (0.0f), 0.0f, lens.getBottom(), false));
-        g.fillEllipse (lens);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.80f), 0.0f, b.getY(), Colours::white.withAlpha (0.25f), 0.0f, b.getBottom(), false));
-        g.drawEllipse (b.reduced (0.5f), 1.0f);
-        g.setColour (Colours::black.withAlpha (0.5f)); g.drawEllipse (b.expanded (0.5f), 0.6f);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillEllipse (b.expanded (0.75f));
+        g.setColour (Colour (pressed ? 0xffffffff : 0xffdcdcdc)); g.fillEllipse (b);
     }
 
+}
+
+namespace UI
+{
+    inline void flatKnob (Graphics& g, Rectangle<float> r, float startA, float endA, float a, bool bipolar, Colour value, bool hot, bool enabled = true)
+    {
+        const auto c = r.getCentre();
+        const float size = r.getWidth(), ring = jmax (2.2f, size * 0.10f);
+        g.setColour (Colour (0xff0a0a0a)); g.fillEllipse (r);
+        const float from = bipolar ? (startA + endA) * 0.5f : startA;
+        if (std::abs (a - from) > 0.03f)
+        {
+            Path v; v.addCentredArc (c.x, c.y, (size - ring) * 0.5f, (size - ring) * 0.5f, 0, from, a, true);
+            g.setColour (value.withMultipliedAlpha (enabled ? 1.0f : 0.4f)); g.strokePath (v, PathStrokeType (ring * 0.8f));
+        }
+        const auto disc = r.reduced (ring);
+        g.setColour (Colour (hot ? 0xff767676 : 0xff646464).withMultipliedAlpha (enabled ? 1.0f : 0.5f)); g.fillEllipse (disc);
+        const float R = disc.getWidth() * 0.5f;
+        g.setColour (Colours::white.withAlpha (enabled ? 1.0f : 0.5f));
+        g.drawLine (c.x + R * 0.30f * std::sin (a), c.y - R * 0.30f * std::cos (a), c.x + (R - 0.5f) * std::sin (a), c.y - (R - 0.5f) * std::cos (a), jmax (1.8f, size * 0.075f));
+    }
 }
 
 //==============================================================================
@@ -495,7 +502,7 @@ public:
         setColour (TextButton::buttonOnColourId, c.accent);
         setColour (TextButton::textColourOffId, c.text);
         setColour (TextButton::textColourOnId, ThemeManager::get().isLogicTheme() ? Colours::white : Colour (0xff111111));
-        setColour (ComboBox::backgroundColourId, c.bg0);
+        setColour (ComboBox::backgroundColourId, c.bg3);
         setColour (ComboBox::textColourId, c.text);
         setColour (ComboBox::outlineColourId, c.line2);
         setColour (ComboBox::arrowColourId, c.text2);
@@ -579,43 +586,13 @@ public:
     void drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
                            float startA, float endA, Slider& s) override
     {
-        auto r = Rectangle<int> (x, y, w, h).toFloat().reduced (3.0f);
-        auto size = jmin (r.getWidth(), r.getHeight());
+        // (user 2026-12-22 14:17: "our pan knob is faint") a flat grey disc in a black ring, as big as its place allows, and a
+        // white pointer; the ring lights in the track's colour from the middle / start to the value
+        auto r = Rectangle<int> (x, y, w, h).toFloat().reduced (1.0f);
+        const float size = jmin (r.getWidth(), r.getHeight());
         r = r.withSizeKeepingCentre (size, size);
-        auto c = r.getCentre();
-        auto rad = size * 0.5f - 1.5f;
-
-        
-
-        // a dark well, its range ring, the value arc (the track colour when the knob carries one), a clear glass bead
-        auto fill = UI::trackColourOf (s, s.findColour (Slider::rotarySliderFillColourId));
-        g.setGradientFill (ColourGradient (Colour (0xff3a3a3a), c.x, c.y + rad, Colour (0xff141414), c.x, c.y - rad, false));
-        g.fillEllipse (r.reduced (1.0f));
-        const float ring = jmax (2.0f, size * 0.09f);
-        Path track;  track.addCentredArc (c.x, c.y, rad - ring * 0.5f, rad - ring * 0.5f, 0, startA, endA, true);
-        g.setColour (Colours::white.withAlpha (0.08f)); g.strokePath (track, PathStrokeType (ring, PathStrokeType::curved, PathStrokeType::rounded));
-
-        auto bipolar = s.getMinimum() < 0 && s.getMaximum() > 0;
-        auto mid = startA + (endA - startA) * 0.5f;
-        auto a = startA + pos * (endA - startA);
-        g.setColour (fill);
-        if (bipolar && std::abs (a - mid) < 0.02f)
-            g.fillEllipse (c.x - ring * 0.5f, c.y - rad + ring * 0.0f, ring, ring);   // centred: a dot at the top
-        else
-        {
-            Path val; val.addCentredArc (c.x, c.y, rad - ring * 0.5f, rad - ring * 0.5f, 0, bipolar ? mid : startA, a, true);
-            g.strokePath (val, PathStrokeType (ring, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        auto bead = r.reduced (ring + size * 0.08f);
-        if (s.getProperties().contains ("plain"))
-        {
-            g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (bead.translated (0.0f, 1.0f));
-            g.setColour (Colour (s.isMouseButtonDown() ? 0xffbdbdbd : 0xffa3a3a3)); g.fillEllipse (bead);
-        }
-        else UI::glassBead (g, bead, s.isMouseButtonDown());
-        g.setColour (Colours::white);
-        auto br = bead.getWidth() * 0.5f;
-        g.drawLine (c.x + br * 0.25f * std::sin (a), c.y - br * 0.25f * std::cos (a), c.x + br * 0.8f * std::sin (a), c.y - br * 0.8f * std::cos (a), jmax (1.5f, size * 0.06f));
+        UI::flatKnob (g, r, startA, endA, startA + pos * (endA - startA), s.getMinimum() < 0 && s.getMaximum() > 0,
+                      UI::trackColourOf (s, s.findColour (Slider::rotarySliderFillColourId)), s.isMouseOverOrDragging(), s.isEnabled());
     }
 
     void drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float,
@@ -664,8 +641,8 @@ public:
             {
                 g.setColour (P().bg0.darker (0.2f));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
-                // the level in green (review DS3: vivid, not the dull 4f9f60); a slider may ask for its own ("trackColour")
-                g.setColour (UI::trackColourOf (s, UI::vivid (Colour (0xff00c853))));
+                // the value in the accent; a slider may ask for its own ("trackColour")
+                g.setColour (UI::trackColourOf (s, P().accent));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
             }
             auto d = s.getProperties().contains ("level") ? jlimit (12.0f, 19.0f, (float) h) : jlimit (10.0f, 16.0f, (float) h - 2.0f);
@@ -673,14 +650,13 @@ public:
             if (s.getProperties().contains ("plain"))
             {
                 // Logic's track header thumb: a plain light-grey ball, a soft shadow
-                g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (th.translated (0.0f, 1.0f));
-                g.setColour (Colour (s.isMouseButtonDown() ? 0xffd0d0d0 : 0xffb9b9b9)); g.fillEllipse (th);
+                g.setColour (Colour (0xff0f0f0f)); g.fillEllipse (th.expanded (1.0f));
+                g.setColour (Colour (0xff949494)); g.fillEllipse (th);
+                g.setColour (Colour (s.isMouseButtonDown() ? 0xff9a9a9a : 0xff767676)); g.fillEllipse (th.reduced (1.0f));
             }
             else
             {
                 UI::glassBead (g, th, s.isMouseButtonDown());
-                g.setColour (Colours::white.withAlpha (0.95f));
-                g.fillRoundedRectangle (pos - 0.75f, cy - d * 0.28f, 1.5f, d * 0.56f, 0.75f);
             }
             return;
         }
@@ -1074,11 +1050,12 @@ public:
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
         const bool over = box.isMouseOver (true);
         g.setColour (box.findColour (ComboBox::backgroundColourId).brighter (over || down ? 0.08f : 0.0f)); g.fillRoundedRectangle (r, jmin (7.0f, h * 0.3f));
-        g.setColour (Colours::white.withAlpha (box.hasKeyboardFocus (true) ? 0.25f : 0.12f)); g.drawRoundedRectangle (r, jmin (7.0f, h * 0.3f), 1.0f);
-        auto c = Point<float> ((float) w - 13.0f, h * 0.5f);
-        Path ch; ch.startNewSubPath (c.x - 4.0f, c.y - 2.0f); ch.lineTo (c.x, c.y + 2.0f); ch.lineTo (c.x + 4.0f, c.y - 2.0f);
+        // (2026-12-22) no frame; the small up / down arrows of a value to choose
+        auto c = Point<float> ((float) w - 11.0f, h * 0.5f);
+        Path ch; ch.startNewSubPath (c.x - 3.0f, c.y - 2.0f); ch.lineTo (c.x, c.y - 5.0f); ch.lineTo (c.x + 3.0f, c.y - 2.0f);
+        ch.startNewSubPath (c.x - 3.0f, c.y + 2.0f); ch.lineTo (c.x, c.y + 5.0f); ch.lineTo (c.x + 3.0f, c.y + 2.0f);
         g.setColour (box.findColour (ComboBox::arrowColourId).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.4f));
-        g.strokePath (ch, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
     void drawProgressBar (Graphics& g, ProgressBar& bar, int w, int h, double progress, const String& text) override
@@ -1312,6 +1289,7 @@ namespace UI
         using TextButton::TextButton;
         Colour onColour;
         bool useAccentWhenOn = true;
+        bool dimWhenOff = false; // Power: no lit box when on (that is the normal state), a faint sign when off
         bool quiet = false;      // off: no box of its own (it sits in a group the parent paints)
         bool blinkWhenOn = false;   // Solo: while on it pulses (bright / dim, every button in step), so a forgotten solo is seen
 
@@ -1324,7 +1302,8 @@ namespace UI
         {
             blink.check();
             auto r = getLocalBounds().toFloat().reduced (0.5f);
-            auto on = getToggleState();
+            const bool dim = dimWhenOff && ! getToggleState();
+            auto on = getToggleState() && ! dimWhenOff;
             Colour bg = on ? (onColour.isTransparent() ? P().accent : onColour) : P().bg3;
             if (on && blinkWhenOn && ! blinkBright()) bg = bg.interpolatedWith (P().bg3, 0.6f);
             if (quiet && ! on)
@@ -1338,8 +1317,8 @@ namespace UI
                 g.setColour (bg);
                 g.fillRoundedRectangle (r, 4.0f);
             }
-            g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : (quiet ? P().text.withAlpha (0.85f) : P().text));
-            auto size = jmin (12.0f, (float) getHeight() * 0.6f);
+            g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : dim ? P().text3.withAlpha (0.6f) : (quiet ? P().text.withAlpha (0.85f) : P().text));
+            auto size = jmin (13.0f, (float) getHeight() * 0.62f);
             auto avail = (float) getWidth() - 2.0f;
             while (size > 6.5f && GlyphArrangement::getStringWidth (font (size, true), getButtonText()) > avail) size -= 0.5f;
             g.setFont (font (size, true));
@@ -1595,7 +1574,7 @@ namespace TrackPalette
     }
     inline Colour named (const String& n) { return swatches()[jmax (0, names().indexOf (n))]; }
     // every instrument track (e-piano, synth, 808 ...) is the same green (user 2026-12-22 13:14)
-    inline Colour instrument() { return Colour (0xff41973a); }
+    inline Colour instrument() { return Colour (0xff22a834); }   // (shown on his Mac as Logic's green: the screen's own colours shift ours)
 
     // the category of a sound (the AI classifier's kinds, track icons, or words in a track's name)
     inline String categoryOf (const String& kindOrName, const String& icon = {})

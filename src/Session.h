@@ -678,6 +678,18 @@ namespace TrackHelpers
         return c.isTransparent() ? Colour (0xff6b6f7a) : c;
     }
 
+    // the colour a clip is drawn in: its own; none, the engine's default, or the engine's automatic one (the track's hue at full
+    // strength, e.g. a pure #00ff00): the track's
+    inline Colour clipColour (te::Clip& c)
+    {
+        const auto col = c.getColour();
+        auto* t = c.getTrack();
+        if (t == nullptr) return col;
+        const auto tc = colourOf (*t);
+        const bool automatic = col.getSaturation() > 0.99f && col.getBrightness() > 0.99f && std::abs (col.getHue() - tc.getHue()) < 0.02f;
+        return col.isTransparent() || col == Colours::black || col == c.getDefaultColour() || automatic ? tc : col;
+    }
+
     // A folder's level: a bus (summing) folder has its own Volume & Pan, a plain folder its VCA (it scales the
     // tracks inside). Empty when it has neither.
     inline bool hasFolderLevel (te::FolderTrack& f)    { return f.getVolumePlugin() != nullptr || f.getVCAPlugin() != nullptr; }

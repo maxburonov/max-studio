@@ -260,15 +260,13 @@ public:
     {
         auto& c = P();
         auto& ed = project.getEdit();
-        g.fillAll (Colour (0xff17171a));
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        GlobalLook::lane (g, *this, project, view);
         auto l = Arranger::list (ed, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
             // (2026-11-14, review DS10) a short, quiet empty-state hint (it goes with the first section); the rest is in
             // the lane's tooltip
-            g.setColour (c.text3.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (10.5f)));
-            g.drawText ("Right-click to add a section", getLocalBounds().reduced (8, 0), Justification::centredLeft, true);
+            GlobalLook::hint (g, *this, "Right-click to add a section");
             return;
         }
         for (auto s : l)
@@ -328,6 +326,8 @@ public:
         dragging = false; dropBeat = -1;
         repaint();
     }
+
+    void addAt (double sec) { selected = {}; showMenu ((int) view.secToX (sec)); }     // the + beside the lane's name
 
     void mouseDoubleClick (const MouseEvent& e) override
     {

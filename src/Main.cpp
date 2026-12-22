@@ -384,6 +384,40 @@ public:
         };
         top.lcd.setGrid = [this] (double b) { arrange.view.gridBeats = b; arrange.repaint(); setStatus ("Grid " + LCDDisplay::gridName (b)); };
         arrange.onAddTrack = [this] (Component* c) { showAddTrack (c); };
+        // the arrange's own bar (user 2026-12-22 14:21)
+        arrange.bar.gridText = [this] { return LCDDisplay::gridName (arrange.view.gridBeats); };
+        arrange.bar.ticked = [this] (const String& id)
+        {
+            if (id == "automation") return project.getEditPtr() != nullptr && commandTicked (Cmd::toggleAutomation);
+            if (id == "stretch") return Settings::get().getBoolValue ("flexView", false);
+            if (id == "follow")  return Prefs::flag ("view.follow");
+            if (id == "scroll")  return arrange.view.scrollInPlay;
+            if (id == "snap")    return arrange.view.snap;
+            return false;
+        };
+        arrange.bar.run = [this] (const String& id)
+        {
+            const int c = id == "automation" ? (int) Cmd::toggleAutomation : id == "stretch" ? (int) Cmd::toggleFlex : id == "follow" ? (int) Cmd::toggleAutoScroll
+                        : id == "scroll" ? (int) Cmd::scrollInPlay : id == "snap" ? (int) Cmd::toggleSnap : id == "fitsel" ? (int) Cmd::zoomSelection : (int) Cmd::zoomFit;
+            commands.invokeDirectly (c, false);
+        };
+        arrange.bar.menu = [this] (const String& id)
+        {
+            if (id == "edit") return legacyMenu (1);
+            if (id == "functions") return legacyMenu (4);
+            if (id == "view") return legacyMenu (2);
+            PopupMenu m;
+            if (id == "tool")
+            {
+                const bool smart = Settings::get().getBoolValue ("smartTool", true);
+                m.addItem ("Smart: the place on a clip picks the job", true, smart, [this, smart] { if (! smart) commands.invokeDirectly (Cmd::toggleSmartTool, false); });
+                m.addItem ("Pointer: select and move only", true, ! smart, [this, smart] { if (smart) commands.invokeDirectly (Cmd::toggleSmartTool, false); });
+                return m;
+            }
+            for (double b : { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125 })
+                m.addItem (LCDDisplay::gridName (b), true, std::abs (arrange.view.gridBeats - b) < 1.0e-6, [this, b] { top.lcd.setGrid (b); });
+            return m;
+        };
         arrange.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onNewInstrumentTrack = [this] (const String& n) { return addTrack (true, n, true); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
@@ -3339,8 +3373,9 @@ public:
                     for (auto& sec : secs) { w.showSection (sec); rows += w.numVisibleRows(); if (w.numVisibleRows() == 0) check (false, "page " + sec + " is empty"); }
                     check (rows == defsShown, "every setting is on a page: " + String (rows) + " rows, " + String (defsShown) + " settings");
                     w.showSection ("General");
-                    check (w.cardTitles().joinIntoString (",") == "Startup,New projects,Saving,Backups", "General groups: " + w.cardTitles().joinIntoString (","));
-                    check (w.numSideBySide() >= 2, "Saving and Backups side by side (" + String (w.numSideBySide()) + " half-width cards)");
+                    check (w.cardTitles().joinIntoString (",") == "Startup,Saving,New projects,Backups", "General groups: " + w.cardTitles().joinIntoString (","));
+                    check (w.numShownCards() == 2, "the Project tab shows Startup and Saving (" + String (w.numShownCards()) + " groups)");
+                    w.showGroup ("Appearance", "Track Header"); check (w.numShownCards() == 3, "Appearance > Tracks (" + String (w.numShownCards()) + " groups)");
                     w.setSearch ("scroll");
                     check (w.cardTitles().joinIntoString (",").contains ("Playback & Playhead"), "search 'scroll' finds Scroll in Play (" + w.cardTitles().joinIntoString (",") + ")");
                     auto& e = project.getEdit();
@@ -3369,7 +3404,7 @@ public:
                     st.set ("rec.preRoll", 2);
                     Timer::callAfterDelay (300, [this, clip, check, &st] () mutable
                     {
-                        check (std::abs (clip->getFadeIn().inSeconds() - 0.012) < 1.0e-4, "short fade 12 ms (" + String (clip->getFadeIn().inSeconds() * 1000.0, 2) + " ms)");
+                        check (std::abs (clip->getFadeOut().inSeconds() - 0.012) < 1.0e-4, "short fade out 12 ms (a one-shot has no fade in since 0.1.145) (" + String (clip->getFadeOut().inSeconds() * 1000.0, 2) + " ms)");
                         st.reset ("edit.fadeMs");
                         auto list = PluginChoice::all (project.engine);
                         st.set ("plugins.prefer", 1);
@@ -3862,7 +3897,8 @@ public:
                             peer->handleKeyPress (KeyPress (KeyPress::rightKey));
                         }
                 });
-                if (shot.contains ("settings")) commands.invokeDirectly (Cmd::settings, true);
+                if (shot.contains ("settingstracks")) { if (Prefs::ctx().trackHeaderPanel) Prefs::ctx().trackHeaderPanel(); }
+                else if (shot.contains ("settings")) commands.invokeDirectly (Cmd::settings, true);
                 if (shot.contains ("piano")) openFirstMidiClip();
                 if (shot.contains ("newproj")) { project.newProject (true); Timer::callAfterDelay (800, [this] { project.newProject (true); }); }
                 // several audio files, each on a track of its own in a new project (MAXSTUDIO_DROP = a|b|c)
@@ -14421,6 +14457,8 @@ public:
 
     // the menus, in Logic's order; their content comes from the earlier menus (legacyMenu) plus the commands
     // Logic keeps under Navigate / Record / Mix
+    bool commandTicked (int id) { ApplicationCommandInfo info (id); getCommandInfo (id, info); return (info.flags & ApplicationCommandInfo::isTicked) != 0; }
+
     PopupMenu getMenuForIndex (int index, const String&) override
     {
         PopupMenu m;

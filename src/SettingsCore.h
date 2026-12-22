@@ -76,7 +76,7 @@ namespace Prefs
         {
             static const StringArray o { "General", "Recording", "Playback & Playhead", "Editing", "Mixing",
                                          "Audio & Performance", "MIDI & Controllers", "Plugins", "Files & Render",
-                                         "Appearance", "Keyboard Shortcuts", "Advanced" };
+                                         "Appearance", "Keyboard Shortcuts", "Max AI", "Advanced" };
             return o;
         }
         static String pageGroup (const String& section)

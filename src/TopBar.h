@@ -332,16 +332,14 @@ public:
     {
         auto& c = P();
         auto r = getLocalBounds().toFloat();
-        ColourGradient bg (c.lcd.brighter (0.06f), 0, 0, c.lcd.darker (0.12f), 0, r.getBottom(), false);
-        
-        g.setGradientFill (bg); g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (c.lcd); g.fillRoundedRectangle (r, 10.0f);             // (2026-12-22) flat: no glow, no glass rim
+        if (ThemeManager::get().isLogicTheme())
         {
             g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
             // a glass rim: light along the top edge, fading down (Logic Pro 13)
             ColourGradient rim (Colours::white.withAlpha (0.20f), 0.0f, r.getY(), Colours::white.withAlpha (0.02f), 0.0f, r.getY() + r.getHeight() * 0.6f, false);
             g.setGradientFill (rim); g.drawRoundedRectangle (r.reduced (1.5f), 9.0f, 1.0f);
         }
-        g.setColour (Colours::white.withAlpha (0.05f)); g.drawLine (10, 1.5f, r.getWidth() - 10, 1.5f, 1.0f);
 
         auto cells = getCells();
         auto& e = project.getEdit();
@@ -439,20 +437,20 @@ public:
         {
             // whole tempos without decimals (140, not 140.00); 92.5 stays 92.5
             auto bpmText = [] (double b) { return std::abs (b - std::round (b)) < 0.005 ? String ((int) std::round (b)) : String (b, 2).trimCharactersAtEnd ("0"); };
-            if (pendingBpm) drawCell (g, cells[1], bpmText (*pendingBpm), "TAP", c.accent);
-            else drawCell (g, cells[1], bpmText (tempo), tapVisible ? "" : "BPM");
+            if (pendingBpm) drawCell (g, cells[1], bpmText (*pendingBpm), "Tap", c.accent2);
+            else drawCell (g, cells[1], bpmText (tempo), tapVisible ? "" : "Tempo");
         }
         // signature + groove
         if (! cells[2].isEmpty() && g.clipRegionIntersects (cells[2]))
         {
             auto groove = Groove::current (e);
-            auto gridTxt = getGrid ? "GRID " + gridName (getGrid()) : String ("/16");
+            auto gridTxt = getGrid ? "Grid " + gridName (getGrid()) : String ("/16");
             drawCell (g, cells[2], String (sig.numerator.get()) + "/" + String (sig.denominator.get()),
                       groove.isEmpty() ? gridTxt : gridTxt + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + groove.fromFirstOccurrenceOf ("MPC ", false, false).upToFirstOccurrenceOf (" ", false, false).substring (0, 8));
         }
         // key
         keyName = project.getEdit().state.getProperty ("maxKey", keyName).toString();   // follows key detection / clip menus
-        if (! cells[3].isEmpty() && g.clipRegionIntersects (cells[3])) drawCell (g, cells[3], keyName, "KEY");
+        if (! cells[3].isEmpty() && g.clipRegionIntersects (cells[3])) drawCell (g, cells[3], keyName, "Key");
         // cycle locators (click toggles the cycle)
         if (! cells[4].isEmpty() && g.clipRegionIntersects (cells[4]))
         {
@@ -464,7 +462,7 @@ public:
             {
                 g.setColour (dim); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
                 g.drawText (l, rr.removeFromLeft (12), Justification::centredLeft);
-                g.setColour (on ? c.accent : text.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
+                g.setColour (on ? text : text.withAlpha (0.35f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
                 g.drawText (v, rr, Justification::centredLeft);
             };
             row (cr.removeFromTop (cr.getHeight() / 2), "L", fmt (lr.getStart()));
@@ -475,17 +473,16 @@ public:
         {
             auto cr = cells[5].reduced (6, 6);
             struct Light { const char* t; bool on; Colour col; };
-            Light lights[] = { { "REC", tr.isRecording(), c.red }, { "CYCLE", tr.looping.get(), c.accent },
-                               { "CLICK", e.clickTrackEnabled.get(), c.green }, { "COUNT", e.getCountInMode() != te::Edit::CountIn::none, c.accent },
-                               { "PUNCH", e.recordingPunchInOut.get(), c.red }, { "SWING", Groove::current (e).isNotEmpty(), c.accent2 } };
+            Light lights[] = { { "Rec", tr.isRecording(), c.red }, { "Cycle", tr.looping.get(), c.accent },
+                               { "Click", e.clickTrackEnabled.get(), c.green }, { "Count", e.getCountInMode() != te::Edit::CountIn::none, c.accent },
+                               { "Punch", e.recordingPunchInOut.get(), c.red }, { "Swing", Groove::current (e).isNotEmpty(), c.accent2 } };
             auto h = cr.getHeight() / 3, w = cr.getWidth() / 2;
             for (int i = 0; i < 6; ++i)
             {
                 auto lr = Rectangle<int> (cr.getX() + (i % 2) * w, cr.getY() + (i / 2) * h, w, h).reduced (2, 1).toFloat();
-                g.setColour (lights[i].on ? lights[i].col.withAlpha (0.9f) : Colours::white.withAlpha (0.06f));
-                g.fillRoundedRectangle (lr, 2.5f);
-                g.setColour (lights[i].on ? Colour (0xff111111) : dim);
-                g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+                // no boxes: the word is lit when its mode is on, faint when it is not
+                g.setColour (lights[i].on ? (lights[i].col == c.accent ? c.accent2 : lights[i].col) : dim.withAlpha (0.75f));
+                g.setFont (FontOptions (UI::fs (10.0f)));
                 g.drawText (lights[i].t, lr, Justification::centred);
             }
         }
@@ -682,10 +679,10 @@ private:
     {
         auto& c = P();
         g.setColour (col.isTransparent() ? c.lcdText : col);
-        g.setFont (FontOptions (UI::fs (22.0f), Font::bold));
+        g.setFont (FontOptions (UI::fs (20.0f)));
         g.drawText (big, r.withTrimmedBottom (16), Justification::centredBottom);
         g.setColour (c.lcdDim);
-        g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         g.drawText (small, r.withTrimmedTop (r.getHeight() - 18), Justification::centredTop);
     }
 
@@ -1208,9 +1205,10 @@ public:
         // the capsules the button groups sit on (Logic Pro 13: #444444 on the #272727 bar, fully round)
         for (auto& gr : groups)
         {
-            g.setColour (grey ? Colour (0xffb4b4b4) : Colour (0xff444444));
+            g.setColour (grey ? Colour (0xffb4b4b4) : Colour (0xff3a3a3a));
             g.fillRoundedRectangle (gr, gr.getHeight() * 0.5f);
-            g.setColour (Colours::white.withAlpha (grey ? 0.25f : 0.06f));
+            if (! grey) continue;                        // (dark: flat, no rim)
+            g.setColour (Colours::white.withAlpha (0.25f));
             g.drawRoundedRectangle (gr.reduced (0.5f), gr.getHeight() * 0.5f - 0.5f, 1.0f);
         }
     }
@@ -1382,11 +1380,9 @@ private:
             const auto& p = P();
             auto r = getLocalBounds().toFloat().reduced (1.0f);
             const bool lit = open || working;
-            if (lit) { g.setColour (p.accent.withAlpha (0.18f)); g.fillRoundedRectangle (r.expanded (1.0f), 8.0f); }
-            g.setColour (lit ? p.accent.interpolatedWith (p.bg0, 0.62f) : p.bg2.brighter (over ? 0.06f : 0.0f).darker (down ? 0.15f : 0.0f));
-            g.fillRoundedRectangle (r, 7.0f);
-            g.setColour (lit ? p.accent : p.line2.brighter (over ? 0.2f : 0.0f));
-            g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+            // flat: a grey button, the accent while the panel is open or it works (no rim, no glow)
+            g.setColour ((lit ? p.accent : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
+            g.fillRoundedRectangle (r, 8.0f);
             auto ic = r.withWidth (r.getHeight()).reduced (6.0f).translated (4.0f, 0.0f);
             MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? Colour (0xff9cc6ff) : p.accent2, lit ? Colours::white : Colour (0xff9cc6ff), false);
             if (r.getWidth() < 80.0f) return;
