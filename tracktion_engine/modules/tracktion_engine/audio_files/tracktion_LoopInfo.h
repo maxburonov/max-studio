@@ -174,6 +174,11 @@ private:
     template<typename Type>
     void setProp (const juce::Identifier& i, Type v)
     {
+        // (Max Studio, 2026-12-22) never a NaN / infinite number into the clip's loop info: a file read as 0 samples
+        // gave bpm = 0 * 60 / 0 = NaN, which then lived in the project
+        if constexpr (std::is_floating_point_v<Type>)
+            if (! std::isfinite (v))
+                v = Type (0);
         duplicateIfShared();
         const juce::ScopedLock sl (lock);
         state.setProperty (i, v, um);

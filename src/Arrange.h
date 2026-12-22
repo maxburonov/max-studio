@@ -38,7 +38,16 @@ struct ArrangeView : public ChangeBroadcaster
     }
     static int automationHeight (te::Track& t) { return (bool) t.state.getProperty ("maxAutoShown", false) ? 74 : 0; }
     int heightOf (te::Track& t) const { return baseHeightOf (t) + automationHeight (t); }
-    void changed()                          { sendChangeMessage(); }
+    // (review B1, 2026-12-22) the one place the view's numbers are made sane, whoever wrote them: the zoom never 0,
+    // negative or not a number (that hung the app), the start never before 0
+    void sanitise()
+    {
+        if (! std::isfinite (pxPerSec)) pxPerSec = 40.0;
+        pxPerSec = jlimit (0.05, 20000.0, pxPerSec);
+        if (! std::isfinite (startSec) || startSec < 0.0) startSec = 0.0;
+        if (! (gridBeats > 0.0) || ! std::isfinite (gridBeats)) gridBeats = 1.0;
+    }
+    void changed()                          { sanitise(); sendChangeMessage(); }
 };
 
 #include "Automation.h"
@@ -2301,6 +2310,7 @@ public:
 
     void mouseDownStd (const MouseEvent& e)
     {
+        editStepOpen = false;
         auto& sel = project.getSelection();
         if (! fxChip.isEmpty() && fxChip.contains (e.position) && ! e.mods.isPopupMenu())
         {
@@ -2438,6 +2448,14 @@ public:
             return ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds();
         };
 
+        // (review B4, 2026-12-22) a trim, fade or crossfade drag is its own undo step (move, slip, stretch and split
+        // already were): Undo right after it takes back only this
+        if (! editStepOpen && (mode == Mode::fadeIn || mode == Mode::fadeOut || mode == Mode::crossfade || mode == Mode::trimEnd || mode == Mode::trimStart)
+            && std::abs (e.getDistanceFromDragStartX()) >= 2)
+        {
+            editStepOpen = true;
+            project.getEdit().getUndoManager().beginNewTransaction (mode == Mode::trimEnd || mode == Mode::trimStart ? "Trim clip" : mode == Mode::crossfade ? "Crossfade" : "Fade");
+        }
         switch (mode)
         {
             case Mode::warp:
@@ -2806,6 +2824,7 @@ private:
     te::ClipPosition startPos;
     std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> group;     // the other selected clips, moved along
     int trackDelta = 0;
+    bool editStepOpen = false;          // this drag began its undo step (trim / fade / crossfade)
     int globalHover = -1;           // the global lane under a dragged clip
     bool moved = false, wasSelectedAtDown = false;
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;

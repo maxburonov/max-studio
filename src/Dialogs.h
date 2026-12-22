@@ -62,6 +62,15 @@ inline void showToolWindow (const String& title, Component* content, Component* 
 
 // a project is closing / another one opens: the dialogs showing its clips and tracks close first
 // (they hold its clips; released after the project is gone, they crash)
+// a tool window that shows this project's tracks / clips is closed before the project goes (review A2, 2026-12-22:
+// Track Manager, Chord Pads and Routing kept the old project's tracks alive - the same kind of crash as aiNewTrack)
+inline void closeToolWindow (const String& title)
+{
+    for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+        if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && w->getProperties()["maxTool"].toString() == title)
+            delete w;
+}
+
 inline void closeAllDialogs()
 {
     for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)

@@ -41,3 +41,12 @@ B6 Overlaps: a clip dropped over another by a TRACK move cuts the other; a TIME-
 ## Next parts
 2: windows and dialogs (open / close / focus, Inspector freezes 2-26 s in his reports) - 3: drawing and zoom -
 4: audio thread (allocations, locks) - 5: Main.cpp split into files by area.
+
+## Fixed after "fix all" (0.1.149, 2026-12-22)
+- A2 (part): Track Manager, Chord Pads and Routing windows are closed before the project changes (they kept its tracks).
+  The general registry is still open; tool windows left open on purpose: Rebuild Song, Render, Settings, shortcuts.
+- B1: `ArrangeView::changed()` now makes the view sane in one place (zoom finite and 0.05..20000, start >= 0, grid > 0).
+- B3: source found in the engine - LoopInfo wrote bpm = 0 * 60 / 0 = NaN for a file read as 0 samples; `LoopInfo::setProp`
+  never stores a non-finite number now (tracktion_LoopInfo.h, our change in the vendored engine).
+- B4: trim / fade / crossfade drags open their own undo step ("Trim clip", "Fade", "Crossfade").
+Still open: A3, A4, A5, B5 (zoom drawing - needs paint times from the Mac), B6 (overlap rule - the user's choice).
