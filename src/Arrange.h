@@ -2607,6 +2607,10 @@ public:
 
         // (review B4, 2026-12-22) a trim, fade or crossfade drag is its own undo step (move, slip, stretch and split
         // already were): Undo right after it takes back only this
+        // (2026-12-23, found by tools/screencheck) nothing is changed before the step is open: the first pixel went into the step before, so
+        // one Undo left a hair of the trim or crossfade behind (and the two clips stayed on two rows)
+        if (! editStepOpen && (mode == Mode::fadeIn || mode == Mode::fadeOut || mode == Mode::crossfade || mode == Mode::trimEnd || mode == Mode::trimStart)
+            && std::abs (e.getDistanceFromDragStartX()) < 2) return;
         if (! editStepOpen && (mode == Mode::fadeIn || mode == Mode::fadeOut || mode == Mode::crossfade || mode == Mode::trimEnd || mode == Mode::trimStart)
             && std::abs (e.getDistanceFromDragStartX()) >= 2)
         {
@@ -4097,6 +4101,15 @@ namespace ClipRows
     inline bool layer() { return Prefs::flag ("clips.layer"); }
     // each clip's row and the number of rows of its overlap group
     struct Row { int row = 0, rows = 1; };
+    // two clips joined by a crossfade are one line, not two layers: they overlap just as far as the one fades out and the other in
+    inline bool crossfaded (te::Clip& a, te::Clip& b)
+    {
+        auto* l = dynamic_cast<te::AudioClipBase*> (&a); auto* r = dynamic_cast<te::AudioClipBase*> (&b);
+        if (l == nullptr || r == nullptr) return false;
+        const double over = a.getPosition().getEnd().inSeconds() - b.getPosition().getStart().inSeconds();
+        return over > 0.0 && b.getPosition().getEnd() > a.getPosition().getEnd()
+            && l->getFadeOut().inSeconds() > over - 0.002 && r->getFadeIn().inSeconds() > over - 0.002;
+    }
     inline std::map<const te::Clip*, Row> assign (const Array<te::Clip*>& in)
     {
         std::map<const te::Clip*, Row> out;
@@ -4111,7 +4124,7 @@ namespace ClipRows
         {
             double groupEnd = v[i]->getPosition().getEnd().inSeconds();
             int j = i + 1;
-            while (j < v.size() && v[j]->getPosition().getStart().inSeconds() < groupEnd - eps) { groupEnd = jmax (groupEnd, v[j]->getPosition().getEnd().inSeconds()); ++j; }
+            while (j < v.size() && v[j]->getPosition().getStart().inSeconds() < groupEnd - eps && ! crossfaded (*v[j - 1], *v[j])) { groupEnd = jmax (groupEnd, v[j]->getPosition().getEnd().inSeconds()); ++j; }
             std::vector<double> rowEnd;
             for (int k = i; k < j; ++k)
             {

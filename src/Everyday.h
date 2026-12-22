@@ -59,13 +59,11 @@ private:
     void say (const String& s) { if (status) status (s); }
 
     // cheap: the times of the plug-in folders and of the vendors' folders in them (an installer changes one of them)
-    int64 folderPrint()
+    static int64 folderPrint (const std::vector<FileSearchPath>& all)
     {
         int64 h = 17;
-        auto& fm = engine.getPluginManager().pluginFormatManager;
-        for (auto* f : fm.getFormats())
+        for (auto& dirs : all)
         {
-            const auto dirs = foldersOf (*f);
             for (int i = 0; i < dirs.getNumPaths(); ++i)
             {
                 h = h * 31 + dirs[i].getLastModificationTime().toMilliseconds();
@@ -86,7 +84,20 @@ private:
         }
         startTimer (20000);
         if (hung || ! Prefs::flag ("plugins.autoScan") || (busy && busy())) return;
-        const auto now = folderPrint();
+        // (2026-12-23, his Mac's log: the screen stood still 150 - 170 ms again and again, about 2 900 plug-ins) the folders are read in the
+        // background, only the answer comes back here
+        std::vector<FileSearchPath> all;
+        for (auto* f : engine.getPluginManager().pluginFormatManager.getFormats()) all.push_back (foldersOf (*f));
+        pool.addJob ([w = WeakReference<PluginWatch> (this), all = std::move (all)]() -> void
+        {
+            const auto print = folderPrint (all);
+            MessageManager::callAsync ([w, print] { if (w != nullptr) w->foldersRead (print); });
+        });
+    }
+
+    void foldersRead (int64 now)
+    {
+        if (hung || (busy && busy())) return;
         if (now == donePrint) { lastPrint = now; return; }
         // changed: not while an installer is still writing - the same twice in a row (at the start: at once)
         if (donePrint != 0 && now != lastPrint) { lastPrint = now; startTimer (5000); return; }

@@ -2985,3 +2985,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   rule-based search after each (docs/review/REVIEW_1.md, last part). JUCE question answered: the faults are in our code, stay on JUCE. Linux: screencheck
   4 of 106 differ, all timed-out texts; holdertest, dragtest, settingstest, autofxtest, selftest failed=0, plain start ok. Not checked on a Mac; his
   project "Samarqand" not found on the connected folders, the MIDI fault was made again here with a test clip.
+- 02:34 User: "check now" -> the parts not checked yet (automation, comping, audio editor, fades, warp, browser drag, windows after Settings), and his Mac log.
+- 02:36 User: "I am building now" (0.1.162) -> nothing written to T9 until he says it is done; 0.1.163 waits here.
+- 02:41 User sent a picture without words: four mixer strips, the Input box of the last one reads "MIDI: KOMPLETE ..." in squeezed letters -> read as: that text looks different from the others.
+- 0.1.163: see the last part of REVIEW_1. His log at 02:37: SAMARKAND BPM 124 opened in 27.6 s, 22.9 s of it one plug-in (Master Match X reading its own folder). Linux tests all
+  failed=0, plain start 40 s ok; not checked on a Mac.

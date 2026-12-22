@@ -1287,3 +1287,6 @@
 - [x] (00:56) a MIDI clip with its start trimmed shows its notes as before the trim (sound right); see his project "Samarqand"
 - [x] (00:55) drawing engines on GitHub compared with JUCE - answer
 - [ ] screencheck: more actions (automation, comping, audio editor, fades, warp, browser drag); windows after Settings in the long run
+- [ ] (Mac log 22 Dec 23:40) 944 ms stop when the playback graph is built with stretched clips (the stretchers fill up on the screen's thread)
+- (02:43, for the 944 ms item) his song SAMARKAND BPM 124: 77 stretched one-shots; each stretcher is filled when the graph is made from nothing (about 12 ms each, on the screen's
+  thread; seen when audio settings change and on opening). Not to be moved to the audio thread (a buffer is 10.7 ms): fill them in parallel, before the graph is swapped.

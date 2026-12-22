@@ -82,3 +82,11 @@ Still open: A3, A4, A5, B5 (zoom drawing - needs paint times from the Mac), B6 (
 4 FIXED: Settings, Routing, Chord Pads, Render, shortcuts did not close with Esc; nor any window whose search box had the keyboard.
 5 Rule "hidden notes do not count", other places FIXED: a chord pattern made from a clip, chords from a clip, the notes Max AI reads, the inspector's note
   count; stretching a trimmed MIDI clip moved its notes (mouse and Max AI); Max AI quantized to the clip's start, not the song's grid.
+
+## 0.1.163 (2026-12-23), from his Mac's log and tools/screencheck actions_edit.py (42 editing actions, 0 drawing faults)
+1 FIXED (ours, since 0.1.155): the watch for new plug-ins read the plug-in folders on the screen's thread: 150 - 170 ms stops again and again.
+2 FIXED: Undo after a trim, fade or crossfade left the first pixel of the drag behind.
+3 FIXED: two clips joined by a crossfade were shown as two half-high layers; now one line.
+4 FIXED (his picture 02:41): a long MIDI input name in the mixer was squeezed; "MIDI" is a heading in the menu now.
+5 Confirmed on the Mac: recovery copies stop when nothing changes; no "HELD" line.
+OPEN: 1 s stop when the playback graph is made from nothing (77 stretched clips); comping, warp, browser drag not checked by the tool yet.

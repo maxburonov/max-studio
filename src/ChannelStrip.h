@@ -221,6 +221,7 @@ struct ConsoleFaderLook : public LookAndFeel_V4
     {
         l.setBounds (3, 0, box.getWidth() - 14, box.getHeight());
         l.setFont (getComboBoxFont (box));
+        l.setMinimumHorizontalScale (1.0f);          // (a long name ends in dots, its letters are not squeezed)
     }
     void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) override
     {
@@ -1074,6 +1075,7 @@ public:
         inputChoices.clear();
         if (project.getEditPtr() == nullptr || currentTrack == nullptr) return;
         inputBox.addItem ("No input", 1);
+        bool midiHead = false;
         int sel = 1, id = 2;
         for (auto in : project.getEdit().getAllInputDevices())
         {
@@ -1081,7 +1083,8 @@ public:
             auto isMidi = dev.getDeviceType() == te::InputDevice::physicalMidiDevice;
             if (! isMidi && dev.getDeviceType() != te::InputDevice::waveDevice) continue;
             inputChoices.add (in);
-            inputBox.addItem ((isMidi ? "MIDI: " : "") + dev.getName(), id);
+            if (isMidi && ! midiHead) { midiHead = true; inputBox.addSectionHeading ("MIDI"); }       // (the box shows the name alone: "MIDI: KOMPLETE ..." was squeezed)
+            inputBox.addItem (dev.getName(), id);
             if (te::isOnTargetTrack (*in, *currentTrack, 0)) sel = id;
             ++id;
         }
