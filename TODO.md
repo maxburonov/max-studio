@@ -1282,3 +1282,4 @@
 - [x] (23:30, 23:31) mockups vocal first / sections / mixer filled: REJECTED by the user (23:34), not to be coded; the empty height in the mixer is still open
 - [ ] (23:39) small animations as in the reference: needs a 10-15 s screen recording from him, then ours
 - [x] 0.1.161: (23:38) full palette + empty plug-in slots in the mixer; (23:35) drag selection leaves clips unmarked (cause found, 0.1.161), richer red
+- [ ] (00:39) selection: draw only the name strip + edge line of a changed clip, not its waveform; measure first with several hundred clips

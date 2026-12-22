@@ -2974,3 +2974,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   ones on opening; clip / icon / selection colours as measured; empty plug-in slots fill the mixer strip; tool windows keep their place; dialogs closed at a
   project change; no "..." on tiny clips; a colourless track's clips grey. Small animations: open, a screen recording needed. Linux: holdertest,
   dragtest, settingstest, autofxtest, selftest failed=0, plain start 25 s ok. Not checked on a Mac.
+- 2026-12-23 00:39 User asks: does everything have to be drawn again on a selection? -> no: only clips whose state changed are (since 290), but each of them whole, with its waveform; only the name strip and the edge line really change.
