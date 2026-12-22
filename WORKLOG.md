@@ -2940,8 +2940,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   - Clips: whole pixels, no lighter rim, notes on whole pixels, no light grid over them (Settings > Appearance > Grid lines puts dark ones back); a folder shows its tracks' clips in miniature.
   - Colour: "Calm" is the default for new tracks (instruments and drums green, audio blue, buses grey); old projects keep theirs, Track > Re-colour Tracks by Type changes them. No coloured chips on plug-in slots.
   - Strips: empty slots are not drawn (only the next free one), one count of rows for all, the fader takes the height; the rows' names once on the left of the mixer; silent = empty peak box.
-  - Settings: a framed panel, two field widths, bright names, the window as tall as its page. 24 new settings.
+  - Settings: a framed panel, two field widths, bright names, the window as tall as its page. 20 new settings.
   - Everyday.h: new / updated plug-ins found by themselves (start + every 20 s when the folders change, in the scan process), uninstalled ones taken out; Mac awake while playing / rendering; the interface taken again when it is back; disk nearly full; a call when a long job is done.
   - RegionTools.h: 10 ways to select, 5 trims, 4 moves (Edit menu). Bounce in Place asks first (name, original, tail, level, effects, volume and pan); "at Once" without asking.
   - Found by a plain start here: Everyday was built before `project` was set and crashed at the start; fixed before delivery.
 - Tests on Linux: autofxtest, settingstest, selftest failed=0, dragtest OK, plain start 30 s OK, a new VST3 bundle dropped in while running was picked up. NOT checked: on a Mac (AU, the interface coming back, the sound / Dock call, bounce with real plug-ins).
+- 21:45 0.1.155 written to T9 (base unchanged, files compared).
