@@ -2948,3 +2948,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 21:45 0.1.155 written to T9 (base unchanged, files compared).
 - 20:49 User: "Track va mixer panel faderlar bo'yi juda uzun emasmi?" - yes: short faders again (0.1.156), the free height stays empty at the top of the strip.
 - 0.1.156: strip faders 210 px at most (were up to 520), slots stand against the controls; selftest on Linux, not checked on a Mac.
+- 21:12 User: "Track iconlarimizni ham logicnikiday qil" - track icons in that style (our own drawings, no copied artwork).
+- 0.1.157: 35 track icons drawn again as solid glyphs with cut-out details (TrackIcons.h; own drawings, one tone in the track colour, rendered at the screen pixels); new: tom, doira, dutar, amplifier, singer; each drum of the rack and named track gets its own icon (word starts, Uzbek names too). Selftest failed=0 on Linux, not checked on a Mac.
