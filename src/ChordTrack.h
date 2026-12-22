@@ -356,7 +356,7 @@ namespace Players
         String styleName = pattern != nullptr ? String ("my pattern") : String (ChordPlay::styles (role)[(size_t) style].name);
         t->setName (String (ChordPlay::roleName (role)) + " (chords)");
         auto cat = role == ChordPlay::Role::bass ? "bass" : role == ChordPlay::Role::piano ? "keys" : "synth";
-        t->setColour (TrackPalette::forCategory (cat));
+        t->setColour (TrackPalette::forNewInstrument (t->getName(), 0));
         t->state.setProperty (IDs::trackIcon, cat, nullptr);
         if (auto p = e.getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
         {

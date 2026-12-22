@@ -1512,7 +1512,7 @@ private:
         // 808 instrument track
         auto bass = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
         bass->setName ("808");
-        bass->setColour (TrackPalette::forCategory ("bass"));
+        bass->setColour (TrackPalette::instrument());
         bass->state.setProperty (IDs::trackIcon, "bass", nullptr);
         if (auto s = dynamic_cast<te::SamplerPlugin*> (e.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}).get()))
         {
@@ -1524,7 +1524,7 @@ private:
         // Synth track
         auto synth = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
         synth->setName ("Synth");
-        synth->setColour (TrackPalette::forCategory ("synth"));
+        synth->setColour (TrackPalette::instrument());
         if (auto p = e.getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
             synth->pluginList.insertPlugin (p, 0, nullptr);
 

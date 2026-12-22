@@ -693,7 +693,7 @@ public:
                 // Logic Pro: an effect is a blue slot, an instrument a green one, white names; switched off = grey
                 const bool on = s.plugin->isEnabled();
                 // muted Logic colours, no light rim, a soft off-white name (bright white on saturated blue glares)
-                auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff478f57) : Colour (0xff31599f));
+                auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff1a7431) : Colour (0xff31599f));
                 g.setColour (slotCol);
                 g.fillRoundedRectangle (sr, 3.5f);
                 // the Channel EQ's curve, small, behind its name
@@ -708,7 +708,7 @@ public:
                     g.fillRoundedRectangle (sr.getX() + 2.5f, sr.getY() + 3.0f, 3.0f, sr.getHeight() - 6.0f, 1.5f);
                     tr.removeFromLeft (3);
                 }
-                g.setColour (on ? Colour (0xffd6dbe3) : Colour (0xff9a9a9a));
+                g.setColour (on ? P().text : Colour (0xff9a9a9a));
                 g.setFont (FontOptions (UI::fs (10.0f)));
                 if (s.plugin->getSidechainSourceID().isValid())
                 {
@@ -772,7 +772,7 @@ public:
             auto rr = rowArea.reduced (4, 0);
             {   // tap: post-fader plain, pre-fader orange, pre-FX vivid cyan
                 const int tap = sendTap (*sr.plugin);
-                g.setColour (tap == tapPreFX ? UI::vivid (Colour (0xff1fc8f0)) : tap == tapPreFader ? c.yellow : Colour (0xffd6dbe3).withAlpha (0.75f));
+                g.setColour (tap == tapPreFX ? UI::vivid (Colour (0xff1fc8f0)) : tap == tapPreFader ? c.yellow : P().text.withAlpha (0.75f));
             }
             g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
@@ -784,7 +784,7 @@ public:
             }
             else
             {
-                g.setColour (Colour (0xffd6dbe3)); g.setFont (FontOptions (UI::fs (10.0f)));
+                g.setColour (P().text); g.setFont (FontOptions (UI::fs (10.0f)));
                 g.drawText (sr.name, rr, Justification::centredLeft, true);
             }
         }
@@ -2196,14 +2196,14 @@ private:
         {
             // the strip: Logic's greys (#4b4b4b on the #535353 mixer / #1d1d1d on #171717), a little light at the top,
             // hairline separators; the selected strip is a shade lighter with a light edge
-            auto top = greyTheme ? Colour (0xff525252) : Colour (0xff222222);
-            auto bot = greyTheme ? Colour (0xff474747) : Colour (0xff1a1a1a);
-            if (selected) { top = top.brighter (0.10f); bot = bot.brighter (0.10f); }
+            auto top = greyTheme ? Colour (0xff525252) : Colour (0xff202020);          // (dark: one flat tone, no gradient)
+            auto bot = greyTheme ? Colour (0xff474747) : Colour (0xff202020);
+            if (selected) { top = greyTheme ? top.brighter (0.10f) : Colour (0xff303030); bot = greyTheme ? bot.brighter (0.10f) : Colour (0xff303030); }
             g.setGradientFill (ColourGradient (top, 0, 0, bot, 0, b.getBottom(), false));
             g.fillRect (b);
             g.setColour (Colours::black.withAlpha (greyTheme ? 0.35f : 0.6f)); g.fillRect (b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
             g.setColour (Colours::white.withAlpha (greyTheme ? 0.07f : 0.04f)); g.fillRect (b.getX(), 0.0f, 1.0f, b.getHeight());
-            if (selected) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (UI::crisp (b, 1.0f), 1.0f); }
+            if (selected && greyTheme) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (UI::crisp (b, 1.0f), 1.0f); }
         }
         if (! inspectorStrip) { g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth())); }
         auto inClip = [&g] (Rectangle<int> r, int mx = 4, int my = 4) { return ! r.isEmpty() && g.clipRegionIntersects (r.expanded (mx, my)); };

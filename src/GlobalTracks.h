@@ -329,18 +329,18 @@ public:
         const bool open = GlobalLanes::isOpen();
         // folded (user, 21:09): the bar stops where the track headers end; the lanes' side is plain lane (it opens
         // to the right edge only when the global tracks are shown)
-        if (open) g.fillAll (Colour (0xff202024));
-        else { g.fillAll (P().lane); g.setColour (Colour (0xff202024)); g.fillRect (0, 0, headerW, getHeight()); }
+        if (open) g.fillAll (P().bg1);
+        else { g.fillAll (P().lane); g.setColour (P().bg1); g.fillRect (0, 0, headerW, getHeight()); }
         g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, open ? getWidth() : headerW, 1);
         // caret + title (inside the header column)
         Path caret;
         const float cx = 18.0f, cy = getHeight() * 0.5f;
         if (open) { caret.startNewSubPath (cx - 5, cy - 3); caret.lineTo (cx, cy + 3); caret.lineTo (cx + 5, cy - 3); }
         else      { caret.startNewSubPath (cx - 3, cy - 5); caret.lineTo (cx + 3, cy); caret.lineTo (cx - 3, cy + 5); }
-        g.setColour (Colour (0xffcfcfd6)); g.strokePath (caret, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (P().text); g.strokePath (caret, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
         g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("GLOBAL", 32, 0, 60, getHeight(), Justification::centredLeft);
-        g.setColour (Colour (0xff6c6c74)); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
         g.drawText (String (CharPointer_UTF8 ("\xe2\x87\xa7" "G")), 82, 0, 30, getHeight(), Justification::centredLeft);
         // chips: only while the lanes are open (folded = just the bar)
         chipRects.clear();
@@ -355,16 +355,16 @@ public:
             const float w = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 30.0f, h = (float) getHeight() - 8.0f;
             Rectangle<float> r (x, 4.0f, w, h);
             chipRects.add (r);
-            g.setColour (on ? col.withAlpha (0.18f) : Colour (0xff2a2a30)); g.fillRoundedRectangle (r, h * 0.5f);
-            g.setColour (on ? col : Colour (0xff3a3a42)); g.drawRoundedRectangle (r.reduced (0.5f), h * 0.5f, 1.0f);
+            // (neutral chips, the lane's colour only in its dot: the colour of the window belongs to the clips)
+            g.setColour (on ? P().bg3 : P().bg2); g.fillRoundedRectangle (r, 5.0f);
             g.setColour (on ? col : Colour (0xff55555e)); g.fillEllipse (r.getX() + 8.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
-            g.setColour (on ? Colour (0xfff2f2f5) : Colour (0xff7a7a84));
+            g.setColour (on ? P().text : P().text3);
             g.drawText (text, r.withTrimmedLeft (20.0f), Justification::centredLeft, false);
             x += w + 8.0f;
         }
         if (getWidth() > (int) x + 280)
         {
-            g.setColour (Colour (0xff5f5f68)); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (CharPointer_UTF8 ("click a chip: show / hide that lane \xc2\xb7 right-click a lane name for the menu")),
                         getLocalBounds().withTrimmedRight (14), Justification::centredRight);
         }
@@ -413,7 +413,7 @@ public:
             Rectangle<int> a (0, r.y, getWidth(), r.h);
             g.setColour (col); g.fillRect (a.removeFromLeft (3));
             g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, r.y + r.h - 1, getWidth(), 1);
-            g.setColour (Colour (0xffd8d8de)); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
             g.drawText (GlobalLanes::name (r.lane), a.withTrimmedLeft (13), Justification::centredLeft);
             String v;
             if (r.lane == GlobalLanes::tempo) v = String (ts.getBpmAt (now), 2);

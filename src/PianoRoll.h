@@ -874,10 +874,10 @@ private:
         {
             auto y = noteToY (n);
             if (y > grid.getBottom() || y + noteH < grid.getY()) continue;
-            auto row = light ? (isBlack (n) ? Colour (0xff1d1d1f) : Colour (0xff262628)) : (isBlack (n) ? Colour (0xff0e0e0f) : Colour (0xff171718));
+            auto row = light ? (isBlack (n) ? Colour (0xff1d1d1f) : Colour (0xff262628)) : (isBlack (n) ? Colour (0xff0f0f0f) : Colour (0xff202020));
             if (scaleBtn.getToggleState() && ! inScale (n)) row = row.darker (light ? 0.12f : 0.25f);
             g.setColour (row); g.fillRect (grid.getX(), y, grid.getWidth(), noteH);
-            g.setColour (Colours::white.withAlpha (n % 12 == 0 ? 0.13f : 0.035f));
+            g.setColour (Colours::white.withAlpha (n % 12 == 0 ? 0.13f : 0.02f));
             g.fillRect (grid.getX(), y + noteH - 1, grid.getWidth(), 1);
         }
 
@@ -891,10 +891,10 @@ private:
         auto b0 = std::floor (startBeat / gb) * gb;
         for (double b = b0; beatToX (b) < grid.getRight(); b += gb)
         {
-            auto x = beatToX (b);
+            auto x = PlayheadLook::snap (g, beatToX (b));
             auto isBar = std::fmod (b + 1e-6, 4.0) < 1e-4;
             auto isBeat = std::fmod (b + 1e-6, 1.0) < 1e-4;
-            g.setColour (Colours::white.withAlpha (isBar ? 0.22f : isBeat ? 0.10f : 0.045f));
+            g.setColour (Colours::white.withAlpha (isBar ? 0.18f : isBeat ? 0.12f : 0.07f));
             g.fillRect (x, (float) grid.getY(), 1.0f, (float) grid.getHeight());
         }
 
@@ -933,8 +933,7 @@ private:
         auto& tc = edit().getTransport();
         auto pb = edit().tempoSequence.toBeats (tc.getPosition()).inBeats();
         auto px = beatToX (pb);
-        g.setColour (c.text.withAlpha (0.9f));
-        g.fillRect (px, (float) grid.getY(), 1.0f, (float) grid.getHeight());
+        PlayheadLook::line (g, px, (float) grid.getY(), (float) grid.getHeight());
     }
 
     // the bars and beats above the grid
@@ -950,7 +949,7 @@ private:
         for (int b = (int) std::floor (startBeat); beatToX (b) < rulerArea.getRight(); ++b)
         {
             const bool bar = b % 4 == 0;
-            const float x = beatToX (b);
+            const float x = PlayheadLook::snap (g, beatToX (b));
             g.setColour (Colours::white.withAlpha (bar ? 0.35f : 0.15f));
             g.fillRect (x, (float) (bar ? rulerArea.getY() : rulerArea.getBottom() - 7), 1.0f, (float) rulerArea.getHeight());
             if (! bar && ! beats) continue;
@@ -958,8 +957,7 @@ private:
             g.drawText (bar ? String (b / 4 + 1) : String (b / 4 + 1) + "." + String (b % 4 + 1), (int) x + 4, rulerArea.getY(), 44, rulerArea.getHeight() - 2, Justification::centredLeft);
         }
         const float px = beatToX (edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats());
-        Path p; p.addTriangle (px - 5.0f, (float) rulerArea.getBottom() - 8.0f, px + 6.0f, (float) rulerArea.getBottom() - 8.0f, px + 0.5f, (float) rulerArea.getBottom());
-        g.setColour (Colours::white); g.fillPath (p);
+        PlayheadLook::handle (g, px + 0.5f, (float) rulerArea.getBottom());
     }
 
     void paintSide (Graphics& g)
@@ -993,10 +991,11 @@ private:
         }
     }
 
-    // a note's colour by how hard it is played: quiet = violet, then blue, green, yellow, orange, the loudest red
+    // a note's colour by how hard it is played: quiet = blue, then teal, green, olive, brown, the loudest red
+    // (user 2026-12-22 08:04 / 13:11 "as in Logic": measured there from notes of velocity 16, 32 ... 112, 127)
     static Colour velocityColour (int v)
     {
-        static const std::pair<int, uint32> stops[] = { { 1, 0xff6a45d9 }, { 26, 0xff3e68e6 }, { 48, 0xff1ca4d4 }, { 66, 0xff25b46c }, { 82, 0xff86c22f }, { 97, 0xffe3b81f }, { 112, 0xffee7a22 }, { 127, 0xffe5372c } };
+        static const std::pair<int, uint32> stops[] = { { 16, 0xff3b52a0 }, { 32, 0xff3d52a3 }, { 48, 0xff4a8aa8 }, { 64, 0xff5aa68e }, { 80, 0xff73a84c }, { 96, 0xffa5953e }, { 112, 0xffa2603d }, { 127, 0xffef3f32 } };
         for (int i = 1; i < 8; ++i)
             if (v <= stops[i].first)
                 return Colour (stops[i - 1].second).interpolatedWith (Colour (stops[i].second), jlimit (0.0f, 1.0f, (float) (v - stops[i - 1].first) / (float) (stops[i].first - stops[i - 1].first)));

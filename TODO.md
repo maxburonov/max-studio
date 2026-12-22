@@ -1261,5 +1261,8 @@
 - [ ] (user 2026-12-22 07:07) use Logic Pro 13 on his Mac, study it well, say which changes we need; also its track / MIDI colours. (07:15) then keep fixing the errors.
 - [ ] (user 2026-12-22 07:42) "our design is a little behind - do it inspired by Logic": PNG mockup of the main window first (design/), then code. (07:43) look at Logic's Settings and Edit too.
 - [ ] (user 2026-12-22 08:04) MIDI colours and the MIDI editor as in Logic too (with the new design): velocity colours, dark key rows, side panel (quantize, scale, velocity).
+- [~] MIDI clips on the timeline coloured as in Logic (user 2026-12-22 13:11)
+- [x] Mixer opens full, not as a bottom half (user 2026-12-22 13:11; code already so, mockup corrected)
 - [ ] New design into code (approved 2026-12-22 08:15, design/main_window_v2_mix.png / _midi.png): done in 0.1.151 - Dark default, header groups, 24 x 4 palette, MIDI editor (side panel, velocity colours, ruler), clip name strip. Left: top bar flat (pills, Quick FX glow), mixer row names, arrange menu row, level inside the volume pill, inspector cards, Settings window.
 - [ ] Piano roll: a grid / quantize choice was in the toolbar, now in the side panel (wide windows) - check on the Mac.
+- [~] Settings window built again, inspired by Logic (user 2026-12-22 13:29): faults list, mockup, then code

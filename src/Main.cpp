@@ -10925,7 +10925,7 @@ public:
         auto n = te::getAudioTracks (e).size();
         t->setName (name.isNotEmpty() ? name : (instrument ? "Instrument " + String (n) : "Audio " + String (n)));
         t->state.setProperty ("maxKind", instrument ? "instrument" : "audio", nullptr);
-        t->setColour (TrackPalette::forNewTrack (t->getName(), n - 1));
+        t->setColour (instrument ? TrackPalette::forNewInstrument (t->getName(), n - 1) : TrackPalette::forNewTrack (t->getName(), n - 1));
         TrackHelpers::addDefaultEq (e, t.get());
         project.selectTrack (t.get());
         if (instrument)

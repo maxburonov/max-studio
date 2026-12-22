@@ -110,16 +110,19 @@ namespace Themes
         // Logic Pro 13 dark (measured from Apple's screenshots): neutral near-black greys, no tint;
         // tracks #141414, track headers #1d1d1d, bars #262626 / #282828, mixer #171717, LCD #0f1110
         Palette p;
-        p.bg0 = Colour (0xff131314); p.bg1 = Colour (0xff1f1f21); p.bg2 = Colour (0xff262628);
-        p.bg3 = Colour (0xff323235); p.bg4 = Colour (0xff474747);
+        // (2026-12-22, measured on screen: two pure neutral tones carry the window - the canvas #141414 and every panel
+        // #202020 - so the only colour left is the music; ours were nine close, bluish tones)
+        p.bg0 = Colour (0xff101010); p.bg1 = Colour (0xff202020); p.bg2 = Colour (0xff262626);
+        p.bg3 = Colour (0xff303030); p.bg4 = Colour (0xff474747);
         p.line = Colour (0xff2a2a2a); p.line2 = Colour (0xff3a3a3a);
-        p.text = Colour (0xffeaeaea); p.text2 = Colour (0xffb6b6b6); p.text3 = Colour (0xff868686);
+        // (user 2026-12-22 13:22) three text greys and no others: values and names, labels, hints / off
+        p.text = Colour (0xffe6e6e6); p.text2 = Colour (0xffa4a4a4); p.text3 = Colour (0xff7a7a7a);
         p.accent = Colour (0xff2f7de1); p.accent2 = Colour (0xff5aa2f0);
         p.topBar = Colour (0xff282828); p.topText = p.text;
         p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
-        p.lane = Colour (0xff151516); p.laneAlt = Colour (0xff131314); p.ruler = Colour (0xff161616);
-        p.header = Colour (0xff222224); p.headerSel = Colour (0xff38383b); p.sidePanel = Colour (0xff222224);   // design/main_window_2026-12-22.png
-        p.green = Colour (0xff1fc25e); p.red = Colour (0xffe0423b);   // (review DS3: the green was a muddy 367745) p.yellow = Colour (0xffff7329);
+        p.lane = Colour (0xff141414); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff181818);
+        p.header = Colour (0xff202020); p.headerSel = Colour (0xff3a3a3a); p.sidePanel = Colour (0xff202020);   // design/main_window_2026-12-22.png
+        p.green = Colour (0xff1fc25e); p.red = Colour (0xffe0423b);  p.yellow = Colour (0xffff7329);   // (review DS3: the green was a muddy 367745; the yellow stood behind this comment and was never set)
         p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffff7329); p.rec = Colour (0xffe0423b);
         p.clipsFullColour = true;
         return p;
@@ -1505,6 +1508,36 @@ struct Settings
     }
 };
 
+// The playhead (user 2026-12-22 13:14): a white hairline with a dark edge on both sides, so it reads on any clip, and a
+// grey handle in the ruler that points at it. The arrange, its ruler and the piano roll draw the same one.
+namespace PlayheadLook
+{
+    // a 1 px line stands on whole screen pixels: between two of them it is smeared over both, wider and paler
+    inline float snap (Graphics& g, float x)
+    {
+        const float s = jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        return std::round (x * s) / s;
+    }
+    inline void line (Graphics& g, float x, float top, float height)
+    {
+        x = snap (g, x);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (x - 1.0f, top, 3.0f, height);
+        g.setColour (Colours::white); g.fillRect (x, top, 1.0f, height);
+    }
+    // the point of the handle at (x, bottom)
+    inline void handle (Graphics& g, float x, float bottom)
+    {
+        const float w = 6.5f, h = 14.0f, shoulder = 6.0f;
+        Path p;
+        p.startNewSubPath (x - w, bottom - h); p.lineTo (x + w, bottom - h); p.lineTo (x + w, bottom - shoulder);
+        p.lineTo (x, bottom); p.lineTo (x - w, bottom - shoulder); p.closeSubPath();
+        p = p.createPathWithRoundedCorners (2.0f);
+        g.setColour (Colours::black.withAlpha (0.65f)); g.strokePath (p, PathStrokeType (2.5f));
+        g.setColour (Colour (0xff727272)); g.fillPath (p);
+        g.setColour (Colour (0xff9a9a9a)); g.strokePath (p, PathStrokeType (1.0f));
+    }
+}
+
 // Settings > Playback helpers used by the transport, the ruler and the playhead
 namespace Playback
 {
@@ -1561,6 +1594,8 @@ namespace TrackPalette
         Settings::get().setValue ("palette.custom", any ? custom.joinIntoString (" ") : String());
     }
     inline Colour named (const String& n) { return swatches()[jmax (0, names().indexOf (n))]; }
+    // every instrument track (e-piano, synth, 808 ...) is the same green (user 2026-12-22 13:14)
+    inline Colour instrument() { return Colour (0xff41973a); }
 
     // the category of a sound (the AI classifier's kinds, track icons, or words in a track's name)
     inline String categoryOf (const String& kindOrName, const String& icon = {})
@@ -1626,6 +1661,11 @@ namespace TrackPalette
                 return Colour::fromHSV ((float) i / 16.0f, 0.80f, 0.60f, 1.0f);
             }
         }
+    }
+    // a new track that plays an instrument: "By type" gives them all the one green, the other choices as for any track
+    inline Colour forNewInstrument (const String& name, int existingTracks)
+    {
+        return Settings::get().getIntValue ("colour.newTrack", 0) == 0 ? instrument() : forNewTrack (name, existingTracks);
     }
     // a folder / group track: a darker version of its colour
     inline Colour forFolder (Colour c) { return c.withMultipliedBrightness (0.72f); }

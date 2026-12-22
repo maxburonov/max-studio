@@ -397,14 +397,19 @@ public:
         {
             auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
             if (t > endSec) break;
-            auto x = (float) view.secToX (t);
+            auto x = PlayheadLook::snap (g, (float) view.secToX (t));
             bool labelled = bar % stepBars == 0;
             g.setColour (c.line2);
-            g.fillRect (x, (float) getHeight() - (labelled ? 12.0f : 6.0f), 1.0f, labelled ? 12.0f : 6.0f);
+            g.fillRect (x, labelled ? (float) stripH : (float) getHeight() - 7.0f, 1.0f, (float) getHeight());
+            // the beats, short
+            if (tickBars == 1)
+                if (const int bpb = jmax (1, ts.getTimeSigAt (te::TimePosition::fromSeconds (t)).numerator.get()); barPx / bpb >= 7.0)
+                    for (int b = 1; b < bpb; ++b)
+                        g.fillRect (PlayheadLook::snap (g, (float) view.secToX (ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds())), (float) getHeight() - 4.0f, 1.0f, 4.0f);
             if (labelled)
             {
-                g.setColour (c.text2);
-                g.drawText (String (bar + 1) + ".1", (int) x + 4, stripH + 2, 60, 12, Justification::centredLeft);
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+                g.drawText (String (bar + 1), (int) x + 4, stripH + 1, 60, 13, Justification::centredLeft);
                 // the real time of this bar (tempo changes included): m:ss.mmm, or h:mm:ss.mmm after an hour
                 const auto ms = (juce::int64) std::llround (jmax (0.0, t) * 1000.0);
                 const auto h = ms / 3600000, mi = (ms / 60000) % 60, sc = (ms / 1000) % 60, mm = ms % 1000;
@@ -428,11 +433,7 @@ public:
             g.drawText (m->getName(), (int) x + 6, 13, 120, 12, Justification::centredLeft);
         }
 
-        // playhead triangle
-        auto px = (float) view.secToX (tr.getPosition().inSeconds());
-        Path p; p.addTriangle (px - 5, (float) getHeight() - 8, px + 5, (float) getHeight() - 8, px, (float) getHeight());
-        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xffe9e9e9) : c.accent);
-        g.fillPath (p);
+        PlayheadLook::handle (g, (float) view.secToX (tr.getPosition().inSeconds()) + 0.5f, (float) getHeight());
     }
 
     static constexpr int stripH = 14;
@@ -1948,7 +1949,7 @@ namespace ClipLook
             return muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
                          : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
         return muted ? Colour::greyLevel (selected ? 0.36f : 0.30f)
-                     : (selected ? col.withBrightness (jmin (1.0f, bright * 1.12f + 0.04f)) : col);
+                     : col;                  // (selected: the light name strip and the edge say it, the body stays)
     }
     // the waveform: a very light tint of the track colour (dark style: a near-black of the clip's own hue)
     inline Colour ink (Colour col, bool muted)
@@ -2107,8 +2108,8 @@ public:
         // Settings > Appearance > Waveforms: 0 light on the track colour, 1 dark ink on a bright clip (name bar on top)
         const bool darkWave = Settings::get().getIntValue ("clips.waveStyle", 0) == 1;
         auto bodyCol = ClipLook::body (col, muted, selected);
-        // (design/main_window_v2_mix.png) the name strip a shade deeper than the body
-        auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol.withMultipliedBrightness (0.84f));
+        // not selected: the name straight on the body; selected: a light strip of the same hue
+        auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol);
         if (darkWave)
             headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
         g.setColour (bodyCol);
@@ -2121,7 +2122,7 @@ public:
             Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), rad, rad, true, true, false, false);
             g.fillPath (tp);
         }
-        Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colour (0xfff4f5f8);
+        Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colours::white.withAlpha (0.92f);
         g.setColour (titleInk);
         g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         auto label = clip->getName();
@@ -2259,7 +2260,10 @@ public:
             int lo = 127, hi = 0;
             for (auto n : seq.getNotes()) { lo = jmin (lo, n->getNoteNumber()); hi = jmax (hi, n->getNoteNumber()); }
             if (hi < lo) { lo = 60; hi = 60; }
-            auto range = jmax (6, hi - lo + 1);
+            auto range = jmax (12, hi - lo + 1);
+            if (hi > lo) lo -= (range - (hi - lo + 1)) / 2;                    // few notes: in the middle of the clip
+            // the notes: thin dashes in one light tint of the clip's own hue
+            if (! muted && ! darkWave) ink = Colour::fromHSV (hue, jmin (0.34f, sat * 0.52f), 0.97f, 1.0f);
             if (hi == lo)
             {
                 // drum / rack clip: draw each hit as a vertical bar (step-style)
@@ -2269,9 +2273,8 @@ public:
                 {
                     auto s = project.getEdit().tempoSequence.toTime (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inSeconds();
                     auto x = (float) ((s - clipStart0) * view.pxPerSec);
-                    // small blocks on one line, brighter the harder the hit (they were bars from the bottom)
-                    g.setColour (ink.withMultipliedAlpha (0.45f + 0.55f * n->getVelocity() / 127.0f));
-                    g.fillRoundedRectangle (body.getX() + x, body.getCentreY() - 2.0f, jlimit (2.5f, 7.0f, (float) (view.pxPerSec * 0.07)), 4.0f, 1.0f);
+                    // small dashes on one line (they were bars from the bottom)
+                    g.fillRect (body.getX() + x, body.getCentreY() - 1.25f, jlimit (2.5f, 7.0f, (float) (view.pxPerSec * 0.07)), 2.5f);
                 }
                 lo = hi = -1;
             }
@@ -2285,8 +2288,8 @@ public:
                 auto x1 = (float) ((s - clipStart) * view.pxPerSec);
                 auto x2 = (float) ((e - clipStart) * view.pxPerSec);
                 auto y = body.getY() + body.getHeight() * (1.0f - (float) (n->getNoteNumber() - lo + 0.5f) / (float) range);
-                auto h = jmax (2.0f, body.getHeight() / (float) range - 1.0f);
-                g.fillRect (body.getX() + x1, y - h * 0.5f, jmax (2.0f, x2 - x1 - 1.0f), jmin (h, 9.0f));
+                auto h = jlimit (1.5f, 3.0f, body.getHeight() / (float) range - 1.0f);
+                g.fillRect (body.getX() + x1, y - h * 0.5f, jmax (2.0f, x2 - x1 - 1.0f), jmin (h, 3.0f));
             }
         }
 
@@ -2333,8 +2336,8 @@ public:
             }
         }
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
-        g.setColour (selected ? Colours::white : bodyCol.darker (0.5f));
-        g.drawRoundedRectangle (UI::crisp (ob), rad, selected ? 2.0f : 1.0f);
+        g.setColour (selected ? headCol.brighter (0.4f) : bodyCol.brighter (0.10f));
+        g.drawRoundedRectangle (UI::crisp (ob), rad, selected ? 1.5f : 1.0f);
     }
 
     // (307) the user's mouse actions: the keys are read through the table, then the standard code runs
@@ -3911,7 +3914,9 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     auto& c = P();
     // (user 2026-11-12 23:50) over the clips too: the same lines in a dark ink, so they read on any clip colour
     // (user 2026-11-13 22:06) over the clips a little dimmer: 0.30 / 0.24 / 0.13 / 0.07 -> 0.18 / 0.14 / 0.08 / 0.04
-    auto ink = [&] (Colour normal, float overAlpha) { return overClips ? Colours::black.withAlpha (overAlpha) : normal; };
+    // (user 2026-12-22 13:14: "the grid as in Logic") light, thin lines, the same ones over the lanes and the clips: a bar
+    // #363636 on the #141414 canvas, the same white a little weaker over a clip
+    auto ink = [&] (float lane, float over) { return Colours::white.withAlpha (overClips ? over : lane); };
     // the cycle, faintly, over the tracks
     if (! overClips)
     {
@@ -3941,13 +3946,13 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     {
         auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
         if (t > endSec) break;
-        g.setColour (bar % (barStep * 4) == 0 ? ink (c.line2.withAlpha (0.55f), 0.18f) : ink (c.line.withAlpha (0.6f), 0.14f));
+        g.setColour (ink (0.145f, 0.11f));
         g.fillRect ((int) view.secToX (t), 0, 1, height);
         if (barStep == 1 && beatPx > 14)
             for (int b = 1; b < bpb; ++b)
             {
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (ink (c.line.withAlpha (0.3f), 0.08f));
+                g.setColour (ink (0.075f, 0.06f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
         // the grid division (1/8 ... 1/128) once it is far enough apart to read
@@ -3956,7 +3961,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
             {
                 if (std::abs (b - std::round (b)) < 1.0e-6) continue;
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (ink (c.line.withAlpha (0.14f), 0.04f));
+                g.setColour (ink (0.04f, 0.035f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
     }
@@ -4451,14 +4456,7 @@ public:
     {
         auto x = (float) view.secToX (shownPos);
         if (x < 0 || x > getWidth()) return;
-        auto col = ThemeManager::get().isLogicTheme() ? Colour (0xffe9e9e9) : P().accent;
-        g.setColour (col.withAlpha (0.35f));
-        g.fillRect (x - 1.5f, 0.0f, 4.0f, (float) getHeight());
-        // stopped: the line blinks like an insertion point, so you always see where play will start
-        auto& tr = project.getEdit().getTransport();
-        auto blinkOff = ! tr.isPlaying() && (int) (Time::getMillisecondCounter() / 530) % 2 == 1;
-        g.setColour (blinkOff ? col.withAlpha (0.12f) : col);
-        g.fillRect (x, 0.0f, 1.0f, (float) getHeight());
+        PlayheadLook::line (g, x, 0.0f, (float) getHeight());        // (steady: it blinked while stopped)
     }
 
     std::function<void (double)> onFollow;
@@ -4466,7 +4464,6 @@ public:
 private:
     Project& project;
     ArrangeView& view;
-    int lastBlink = 0;
     float lastX = -1;
     double est = 0.0, estTime = 0.0, shownPos = 0.0;
     // every frame of the screen (not a timer): the line and Scroll in Play move with the display
@@ -4497,11 +4494,6 @@ private:
         {
             repaint ((int) jmin (x, lastX) - 4, 0, (int) std::abs (x - lastX) + 10, getHeight());
             lastX = x;
-        }
-        else if (! tr.isPlaying())
-        {
-            auto phase = (int) (Time::getMillisecondCounter() / 530) % 2;
-            if (phase != lastBlink) { lastBlink = phase; repaint ((int) x - 4, 0, 10, getHeight()); }
         }
     }
     // Follow Playhead (without Scroll in Play): a page further when the playhead gets near the right edge

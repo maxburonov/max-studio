@@ -337,7 +337,7 @@ namespace SamplerTracks
         if (nt == nullptr) return nullptr;
         nt->setName (name);
         nt->state.setProperty ("maxKind", "instrument", nullptr);
-        nt->setColour (TrackPalette::forNewTrack (name, te::getAudioTracks (edit).size() - 1));
+        nt->setColour (TrackPalette::forNewInstrument (name, te::getAudioTracks (edit).size() - 1));
         return nt.get();
     }
 

@@ -351,7 +351,7 @@ namespace Prefs
         }
         {
             auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
-                             "By type: drums red, vocals pink, bass violet... (not recognised: a palette colour)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
+                             "By type: instruments green, drums red, vocals pink... (not recognised: a palette colour)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
             d.keywords = { "colour", "color", "rainbow", "import", "palette" };
             add (d);
         }

@@ -27,7 +27,7 @@ namespace Arranger
         if (n.contains ("bridge")) return Colour (0xff9d6be8);
         if (n.contains ("break"))  return Colour (0xff22d3ee);
         if (n.contains ("outro"))  return Colour (0xffff7a45);
-        return Colour (0xff8a8f99);
+        return P().text3;
     }
 
     inline void add (te::Edit& e, double startBeat, double lenBeats, const String& name)
