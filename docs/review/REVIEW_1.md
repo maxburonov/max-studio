@@ -50,3 +50,19 @@ B6 Overlaps: a clip dropped over another by a TRACK move cuts the other; a TIME-
   never stores a non-finite number now (tracktion_LoopInfo.h, our change in the vendored engine).
 - B4: trim / fade / crossfade drags open their own undo step ("Trim clip", "Fade", "Crossfade").
 Still open: A3, A4, A5, B5 (zoom drawing - needs paint times from the Mac), B6 (overlap rule - the user's choice).
+
+## Closed in 0.1.160 (2026-12-22 evening) - part 1 has nothing open
+- A2: (a) every tool window is closed at a project change except a short keep-list (Settings, shortcuts, Mouse Actions, Big Clock, Performance,
+  Rebuild Song, Render, Render Queue), so a new window cannot be forgotten; MIDI Controller Mappings had been left out until now.
+  (b) `Project::guardHolders()`: right before the old project goes, every track and clip still held by something is named in perf.log ("HELD
+  after the project was closed") and never freed - some memory lost instead of a crash. App test `holdertest`: nothing held in 3 rounds
+  (with the tool windows, the mixer, playback); a track held on purpose is found and lets go without a crash.
+- A3: the drag pointers are counted ones now (GlobalTracks, SmartInspector, Routing, ChannelStrip).
+- A4: the calls outside Main.cpp read one by one: all safe.
+- A5: fixed in the vendored JUCE (juce_Timer.cpp, LambdaInvoker): a delayed call runs once, also with a message loop inside (tested).
+- B5: `bigperf` (60 tracks, Linux server, software drawing): an arrange frame 4.5-6.6 ms at 2 / 20 / 200 / 2000 px/s, scroll step 6.3 ms, mixer frame
+  23.3 ms. On the Mac the slow part was the waveform outline (up to 373 ms a clip), replaced in 0.1.150; the Mac's log has no
+  slow paint since, but he has not worked on a real project in it yet.
+- B6: solved in 0.1.154 (one rule, `cutUnder`; only with Layer off).
+- New: recovery copies / backups were written again every 2 / 5 minutes with nothing changed (Mac log: up to 219 ms of a held screen each); now only after a change.
+- Part 4 (audio thread), a text scan of all process functions for allocations, locks, strings: nothing found; what they call was not followed.

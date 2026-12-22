@@ -71,6 +71,16 @@ inline void closeToolWindow (const String& title)
             delete w;
 }
 
+// (review A2) at a project change every tool window goes, except the ones that hold nothing of a project: a new window is
+// closed on its own, nobody has to remember to add it to a list
+inline void closeProjectToolWindows (const StringArray& keep)
+{
+    for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+        if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && w->getProperties().contains ("maxTool")
+              && ! keep.contains (w->getProperties()["maxTool"].toString()))
+            delete w;
+}
+
 inline void closeAllDialogs()
 {
     for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)

@@ -514,7 +514,7 @@ public:
             autoFxMutedFolder = nullptr;
             autoFxJobs.clear();
             aiNewTrack = nullptr;               // (2026-12-22: a Max AI plan's new track - the same kind of holder)
-            for (auto* t : { "Track Manager", "Chord Pads", "Routing" }) closeToolWindow (t);
+            closeProjectToolWindows ({ "Settings", "Keyboard Shortcuts", "Key Shortcuts", "Mouse Actions", "Big Clock", "Performance", "Rebuild Song", "Render", "Render Queue" });
         };
 
         buildExtras();
@@ -2405,6 +2405,85 @@ public:
                             std::cout << "IDLETEST DONE" << std::endl;
                         });
                     });
+                });
+                // holdertest: nothing of a project is held after it is closed; a held track is kept (not freed); a delayed call runs
+                // once even with a message loop inside; a recovery copy only after a change (review A2, A3, A5)
+                static bool holdDone = false; if (shot.contains ("holdertest") && ! holdDone && (holdDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    int failed = 0;
+                    auto check = [&failed] (const String& what, bool ok, const String& more = {})
+                    { if (! ok) ++failed; std::cout << "HOLD " << (ok ? "OK     " : "FAILED ") << what << (more.isEmpty() ? String() : "  [" + more + "]") << std::endl; };
+                    auto pump = [] (int ms) { MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+                    auto fill = [this]
+                    {
+                        auto& e = project.getEdit();
+                        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_hold.wav");
+                        if (! f.existsAsFile())
+                        {
+                            WavAudioFormat wav;
+                            std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                            AudioBuffer<float> b (1, 44100 * 4);
+                            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.3f * (float) std::sin (i * 0.05));
+                            if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                        }
+                        te::Clip::Ptr last;
+                        for (int i = 0; i < 6; ++i)
+                            if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                            {
+                                t->setName ("Hold " + String (i + 1));
+                                if (i % 2 == 0) { if (auto c = t->insertWaveClip ("wave", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (4.0) }, {} }, false)) last = c.get(); }
+                                else if (auto mc = t->insertMIDIClip ({ te::TimePosition(), te::TimePosition::fromSeconds (4.0) }, nullptr))
+                                    mc->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+                                if (auto p = e.getPluginCache().createNewPlugin (te::ReverbPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (p, 0, nullptr);
+                                if (auto p = e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (p, 1, nullptr);
+                                project.selectTrack (t.get());
+                            }
+                        e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, false);
+                        if (last != nullptr) project.getSelection().selectOnly (last.get());
+                    };
+                    for (int round = 0; round < 3; ++round)
+                    {
+                        fill(); pump (300);
+                        if (round > 0)
+                        {
+                            for (auto c : { (int) Cmd::trackManager, (int) Cmd::showRouting, (int) Cmd::chordPads, (int) Cmd::bigClock, (int) Cmd::performanceWin, (int) Cmd::showMixer })
+                                commands.invokeDirectly (c, false);
+                            showToolWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this, true, commands.getKeyMappings());
+                            pump (400);
+                        }
+                        if (round == 2) { project.getEdit().getTransport().play (false); pump (1200); }
+                        project.newProject();
+                        check ("nothing held after New Project, round " + String (round + 1), project.lastHeld.isEmpty(), project.lastHeld.joinIntoString (", "));
+                        pump (300);
+                    }
+                    {
+                        fill(); pump (200);
+                        te::Track::Ptr kept = te::getAudioTracks (project.getEdit()).getLast();
+                        project.newProject (false);
+                        check ("a held track is found", project.lastHeld.size() == 1, project.lastHeld.joinIntoString (", "));
+                        kept = nullptr; pump (300);
+                        check ("letting it go afterwards does not crash", true);
+                    }
+                    {
+                        static int runs = 0; runs = 0;
+                        Timer::callAfterDelay (20, [] { ++runs; MessageManager::getInstance()->runDispatchLoopUntil (300); });
+                        pump (900);
+                        check ("a delayed call runs once", runs == 1, String (runs));
+                    }
+                    {
+                        auto due = [this] { project.noteChanges(); return project.changed.sinceRecovery; };
+                        project.markSaved(); pump (100);
+                        check ("saved: not changed, no copy due", ! project.hasChanged() && ! due());
+                        fill(); pump (200);
+                        check ("a change: a copy is due", due() && project.hasChanged());
+                        project.writeRecoveryNow(); project.waitForWrites(); pump (3000);
+                        check ("after the copy: nothing due, still not saved", ! due() && project.hasChanged());
+                        te::getAudioTracks (project.getEdit()).getFirst()->setName ("Again"); pump (100);
+                        check ("the next change: due again", due());
+                        project.markSaved();
+                        check ("saved again", ! project.hasChanged() && ! due());
+                    }
+                    std::cout << "HOLD DONE failed=" << failed << std::endl;
                 });
                 static bool dragDone = false; if (shot.contains ("dragtest") && ! dragDone && (dragDone = true)) Timer::callAfterDelay (1500, [this]
                 {

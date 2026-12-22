@@ -173,7 +173,7 @@ public:
     void mouseUp (const MouseEvent& e) override
     {
         if (dragParam != nullptr) dragParam->parameterChangeGestureEnd();
-        dragParam = nullptr; dragCtl = -1; dragSend = nullptr;
+        dragParam = nullptr; dragParamOwner = nullptr; dragCtl = -1; dragSend = nullptr;
         if (dragPlugin != nullptr)
         {
             auto pl = dragPlugin; dragPlugin = nullptr;
@@ -241,7 +241,7 @@ public:
     }
 
     // the project is about to close: nothing of it may stay held here (the controls hold its tracks and clips)
-    void releaseEdit() { items.clear(); shownClip = nullptr; dragPlugin = nullptr; dragParam = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
+    void releaseEdit() { items.clear(); shownClip = nullptr; dragPlugin = nullptr; dragParam = nullptr; dragParamOwner = nullptr; dragSend = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
 
     // how tall its content is now (the channel strip goes under it)
     int idealHeight() { layout(); return contentH; }
@@ -322,11 +322,13 @@ private:
     int contentH = 0, scroll = 0;
     RegionInspector model { project };          // the clip / track rows (not shown itself)
     int dragCtl = -1; double dragCtlStart = 0;  // a value being dragged (index into items)
-    te::AutomatableParameter* dragParam = nullptr;
+    // (review A3) what the mouse holds is kept alive with its plug-in: Undo by key or a remote surface can delete it meanwhile
+    te::Plugin::Ptr dragParamOwner;
+    te::AutomatableParameter::Ptr dragParam;
     float dragStart = 0;
     te::Clip::Ptr shownClip;
     te::Plugin::Ptr dragPlugin;                 // a chain row being dragged (or pressed: opens on release)
-    te::AuxSendPlugin* dragSend = nullptr;      // a send's level being dragged
+    ReferenceCountedObjectPtr<te::AuxSendPlugin> dragSend;      // a send's level being dragged
     float dragSendStart = 0.0f;
     int dragFromY = 0, dropY = 0;
     bool dragMoved = false;

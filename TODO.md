@@ -1273,3 +1273,8 @@
 242. [~] (2026-12-22 19:22; 0.1.155 da birinchi katta qismi) Dizayn mayda elementlarigacha; Settings kambag'al - boyitish.
 243. [x] (2026-12-22 19:25) Yangi plaginlar o'zi topilsin va shunga o'xshash mayda qulayliklar - 0.1.155, Mac'da tekshirilmagan.
 244. [~] (2026-12-22 19:39) Logic'ning ishlash mantig'i: tanlash, qirqish, surish, bounce - 0.1.155. Qolgani: yozish (takelar), avtomatsiya, piano roll buyruqlari, loyiha bounce oynasi.
+
+## 2026-12-22 22:58 - close the findings from before the design work
+- [x] REVIEW_1: A2, A3, A4, A5, B5, B6; recovery copies only after a change (0.1.160)
+- [ ] review part 2 (windows and dialogs), part 5 (Main.cpp split into files)
+- [ ] his check on the Mac (0.1.154 - 0.1.160)

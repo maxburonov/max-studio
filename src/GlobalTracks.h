@@ -119,8 +119,7 @@ public:
 private:
     Project& project;
     ArrangeView& view;
-    te::Clip* dragging = nullptr;
-    te::Clip* hover = nullptr;
+    te::Clip::Ptr dragging, hover;             // (review A3: kept alive while the mouse holds it - Undo by key can delete it)
     String lastKey;
 
     Array<te::Clip*> sorted() const

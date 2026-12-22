@@ -178,7 +178,7 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
-        if (dragSend != nullptr && ! moved) dragSend->deleteFromParent();   // plain click on an active send = remove
+        if (dragSend != nullptr && ! moved && dragSend->getOwnerTrack() != nullptr) dragSend->deleteFromParent();   // plain click on an active send = remove
         dragSend = nullptr;
         repaint();
     }
@@ -188,7 +188,7 @@ private:
     Array<te::AudioTrack*> tracks;
     Array<int> buses;
     static constexpr int nameW = 200, outW = 120, colW = 92, rowH = 26;
-    te::AuxSendPlugin* dragSend = nullptr;
+    ReferenceCountedObjectPtr<te::AuxSendPlugin> dragSend;      // (review A3)
     float dragStartDb = 0;
     bool moved = false;
 

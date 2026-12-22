@@ -716,7 +716,7 @@ public:
 
     bool hasChanged() const
     {
-        return edit != nullptr && edit->hasChangedSinceSaved();
+        return edit != nullptr && (changed.sinceSave || edit->hasChangedSinceSaved());
     }
 
     StringArray getRecent() const
@@ -780,7 +780,23 @@ public:
         return true;
     }
 
-    void writeRecoveryNow() { writeInBackground (recoveryFile(), false, {}, {}, "recovery copy"); lastRecovery = Time::getCurrentTime(); }
+    // (2026-12-22) what changed since the last save / recovery copy / backup, each on its own: the engine has one mark, taken off only
+    // by a save, so an untouched project was written again every 2 minutes, every plug-in asked for its state each time
+    struct Changed { bool sinceSave = false, sinceRecovery = false, sinceBackup = false; } changed;
+    void noteChanges()
+    {
+        if (edit == nullptr || ! edit->hasChangedSinceSaved()) return;
+        edit->resetChangedStatus();
+        changed = { true, true, true };
+    }
+    void writeRecoveryNow()
+    {
+        noteChanges();
+        writeInBackground (recoveryFile(), false, {}, {}, "recovery copy");
+        if (edit != nullptr) edit->resetChangedStatus();        // (collecting the plug-ins' states is not a change)
+        changed.sinceRecovery = false;
+        lastRecovery = Time::getCurrentTime();
+    }
 
     // the plug-ins' states into the edit (what a save asks every plug-in for); the first time in a run each plug-in is
     // timed on its own, so the log shows which one holds the screen
@@ -979,6 +995,34 @@ private:
     } deviceListener { *this };
 
     String setEditSplit;       // (291) where setEdit's time went, for perf.log's OPEN line
+    // (review A2) tracks and clips of the project that is going which some window or job still holds: when that let go later, the
+    // object died after its project (the crash of 0.1.138 - 0.1.143). They are named in perf.log and never freed: a few kB
+    // lost instead of a crash, and the holder is known. Everything that holds one lets go in onEditAboutToChange.
+public:
+    StringArray lastHeld;
+private:
+    void guardHolders()
+    {
+        lastHeld.clear();
+        if (edit == nullptr) return;
+        edit->getTransport().freePlaybackContext();         // (the playback graph holds clips and tracks too: it goes first)
+        auto& names = lastHeld;
+        auto check = [&] (auto* o, int own, const String& what)
+        {
+            if (o->getReferenceCount() <= own) return;
+            names.add (what + " (" + String (o->getReferenceCount() - own) + ")");
+            o->incReferenceCount();
+        };
+        for (auto t : te::getAllTracks (*edit))
+        {
+            if (auto ct = dynamic_cast<te::ClipTrack*> (t)) for (auto c : ct->getClips()) check (c, clipOwn, "clip " + c->getName());
+            check (t, trackOwn, "track " + t->getName());
+        }
+        if (! names.isEmpty())
+            PerfLog::write ("HELD after the project was closed (" + String (names.size()) + "): " + names.joinIntoString (", ", 0, 12));
+    }
+    static constexpr int trackOwn = 1, clipOwn = 1;       // (the edit's own list; measured by the test "holders")
+
     void setEdit (std::unique_ptr<te::Edit> newEdit, const File& f)
     {
         SplitHold::end();
@@ -1009,6 +1053,8 @@ private:
         selection = nullptr;
         MaxUIBehaviour::focusedEdit = nullptr; LiveEdit::current = nullptr;
         const auto tClose = Time::getMillisecondCounterHiRes();
+        guardHolders();
+        changed = {};
         edit = std::move (newEdit);                       // (the old project, its plug-ins, go here)
         setEditSplit = "closing the old project " + String (roundToInt (Time::getMillisecondCounterHiRes() - tClose)) + " ms";
         ++editSerial;
@@ -1388,11 +1434,14 @@ private:
     }
 
 
+public:
     void markSaved()
     {
+        changed.sinceSave = changed.sinceRecovery = false;      // (the next backup still has something new)
         if (edit != nullptr) edit->resetChangedStatus();
         sendChangeMessage();
     }
+private:
 
     void addRecent (const File& f)
     {
@@ -1451,15 +1500,18 @@ private:
         // or recording (they wait for the stop), unless the copy is 3 minutes old
         auto& tr = edit->getTransport();
         const bool busy = tr.isPlaying() || tr.isRecording();
+        noteChanges();
         if (Time::getCurrentTime() - lastBackup >= RelativeTime::minutes (backupMinutes()))
         {
             if (busy && Time::getCurrentTime() - lastRecovery < RelativeTime::minutes (3)) return;
             lastBackup = Time::getCurrentTime();
             // (review D7) also when the project was saved since the last backup: who saves often got no backups at all
-            if (edit->hasChangedSinceSaved() || savedSinceBackup)
+            if (changed.sinceBackup || savedSinceBackup)
             {
                 savedSinceBackup = false;
                 backupNow();
+                edit->resetChangedStatus();
+                changed.sinceBackup = false;
             }
         }
         else
@@ -1467,7 +1519,7 @@ private:
             // (user 2026-11-13 23:39) the recovery copy every 2 minutes (it was every 30 s - every plug-in asked for its
             // state each time); still waits for a stop while playing unless it is 3 minutes old
             const auto sinceCopy = Time::getCurrentTime() - lastRecovery;
-            if (edit->hasChangedSinceSaved() && sinceCopy >= RelativeTime::minutes (2)
+            if (changed.sinceRecovery && sinceCopy >= RelativeTime::minutes (2)
                  && (! busy || sinceCopy >= RelativeTime::minutes (3)))
                 writeRecoveryNow();
         }

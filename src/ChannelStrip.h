@@ -1292,7 +1292,7 @@ public:
             if (sr.area.contains (e.getPosition()))
             {
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
-                if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin); return; }
+                if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin.get()); return; }
                 // the knob: drag up / down to turn it, Option-click = 0 dB, double-click = type the level
                 if (sendKnobArea (sr.area).expanded (2).contains (e.getPosition()))
                 {
@@ -1315,7 +1315,7 @@ public:
                 if (e.x > sr.area.getX() + sr.area.getWidth() * 0.55f && e.getNumberOfClicks() == 1)
                 {
                     te::Plugin::Ptr keep (sr.plugin);
-                    auto* send = sr.plugin;
+                    auto* send = sr.plugin.get();
                     UI::askValue (localAreaToGlobal (sr.area), "Send level (dB)", UI::dbToString (send->getGainDb()), "+3 / -3 = change   -6 = set   -inf = off",
                                   [this, keep, send] (const String& t)
                     {
@@ -1441,7 +1441,7 @@ public:
 private:
 
     struct Slot { Rectangle<int> area; te::Plugin::Ptr plugin; int slot = 0; bool isAdd = false, isInstrument = false; };
-    struct Send { Rectangle<int> area; te::AuxSendPlugin* plugin = nullptr; int index = 0; String name, level; };
+    struct Send { Rectangle<int> area; ReferenceCountedObjectPtr<te::AuxSendPlugin> plugin;      /* (review A3) */ int index = 0; String name, level; };
     Array<Slot> slotRects;
     Array<Send> sendRects;
     Rectangle<int> labelInst, labelFx, labelSends, lufsArea, gapArea;
@@ -1911,7 +1911,7 @@ private:
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         g.drawText ("Master", bottomBox, Justification::centred);
     }
-    te::AuxSendPlugin* draggingSend = nullptr;
+    ReferenceCountedObjectPtr<te::AuxSendPlugin> draggingSend;
     te::Plugin::Ptr pressedPlugin;
     int dropHover = -1;
     float dragStartDb = 0;

@@ -423,8 +423,12 @@ struct LambdaInvoker final : private Timer,
 
     void timerCallback() final
     {
-        NullCheckedInvocation::invoke (function);
+        // Max Studio (review A5): once and only once - a function that runs its own message loop (a render's progress window)
+        // got this timer again while it was still inside, and the object was deleted twice
+        stopTimer();
+        const auto f = std::move (function);
         delete this;
+        NullCheckedInvocation::invoke (f);
     }
 
     std::function<void()> function;
