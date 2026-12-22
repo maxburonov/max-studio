@@ -19,7 +19,7 @@ class SmartInspector : public Component, private Timer
 {
     static String u8 (const char* t) { return String (CharPointer_UTF8 (t)); }
 public:
-    explicit SmartInspector (Project& p) : project (p) { startTimerHz (5); setRepaintsOnMouseActivity (true); }
+    explicit SmartInspector (Project& p) : project (p) { startTimerHz (15); setRepaintsOnMouseActivity (true); }
 
     // an action button: "autofx", "stems", "chords", "tempo", "bounce", "comp", "piano", "props", "addfx", "openautofx";
     // the clip it is about (or nullptr: the track)

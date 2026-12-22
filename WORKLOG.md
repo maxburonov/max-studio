@@ -2990,3 +2990,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 02:41 User sent a picture without words: four mixer strips, the Input box of the last one reads "MIDI: KOMPLETE ..." in squeezed letters -> read as: that text looks different from the others.
 - 0.1.163: see the last part of REVIEW_1. His log at 02:37: SAMARKAND BPM 124 opened in 27.6 s, 22.9 s of it one plug-in (Master Match X reading its own folder). Linux tests all
   failed=0, plain start 40 s ok; not checked on a Mac.
+- 03:08 User: "the DAW somehow does not feel free / fluid. It is hard to explain." -> measured: how long after every action the screen starts to answer and when the last part has followed.
+- 0.1.164: drawing by places on the Mac (see the last part of REVIEW_1), the inspector keeps up. Linux tests failed=0; the Mac part could not be compiled or run here.

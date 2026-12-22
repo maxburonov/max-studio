@@ -90,3 +90,11 @@ Still open: A3, A4, A5, B5 (zoom drawing - needs paint times from the Mac), B6 (
 4 FIXED (his picture 02:41): a long MIDI input name in the mixer was squeezed; "MIDI" is a heading in the menu now.
 5 Confirmed on the Mac: recovery copies stop when nothing changes; no "HELD" line.
 OPEN: 1 s stop when the playback graph is made from nothing (77 stretched clips); comping, warp, browser drag not checked by the tool yet.
+
+## 0.1.164 (2026-12-23 03:08: "the DAW does not feel free")
+Measured: his Mac's log of 02:38-02:42, a song playing: 60 - 146 of about 1 150 screen ticks a minute later than 60 ms (standing still: 3 - 8). Cause, read in JUCE's own source: macOS joins
+all changed places of a window into one rectangle, so playhead + meters + clock = the whole window (3440 x 1345) drawn for each frame. Not visible on Linux.
+- CHANGED: the main window is drawn by places (JUCE's own Metal way, JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS; only this window). Ours in the vendored JUCE: a time limit
+  instead of waiting for ever, a full redraw after a picture that could not be shown, sRGB colours. Switch: Settings > Appearance, "Draw only what changed"; Option at the start.
+  Known from the JUCE forum: drawing stopped after changing desktops (Tahoe 26.1, not always repeatable). NOT TESTED ON A MAC; compare "frames late" in perf.log.
+- FIXED: the inspector followed up to 230 ms behind (looked 5 times a second); now 0 - 25 ms behind the rest (tools/screencheck/lag.py).

@@ -333,6 +333,7 @@ namespace Prefs
             d.apply = [] (const var& v) { if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}).isEmpty() && ThemeManager::get().getMode() != (ThemeManager::Mode) (int) v) ThemeManager::get().setMode ((ThemeManager::Mode) jlimit (0, 2, (int) v)); };
             add (d);
         }
+        add (toggle ("ui.fastDraw", "Appearance", "Theme", "Draw only what changed", "The playhead and the meters do not make the whole window be drawn again. Off: the older way (from the next start; or hold Option at the start)", true));
         {
             auto d = choice ("ui.scale", "Appearance", "Theme", "Interface size", "Makes everything bigger or smaller", { "90%", "100%", "110%", "125%", "150%" }, 1);
             d.apply = [] (const var& v)

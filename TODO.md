@@ -1290,3 +1290,4 @@
 - [ ] (Mac log 22 Dec 23:40) 944 ms stop when the playback graph is built with stretched clips (the stretchers fill up on the screen's thread)
 - (02:43, for the 944 ms item) his song SAMARKAND BPM 124: 77 stretched one-shots; each stretcher is filled when the graph is made from nothing (about 12 ms each, on the screen's
   thread; seen when audio settings change and on opening). Not to be moved to the audio thread (a buffer is 10.7 ms): fill them in parallel, before the graph is swapped.
+- [ ] (03:08) the DAW does not feel free / fluid: measure the answer times (first change, last change), then fix what lags

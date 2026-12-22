@@ -15942,6 +15942,11 @@ public:
     // startHidden: the Startup window comes first (user 2026-11-09 18:50); the main window appears with the chosen project
     MainWindow (Project& p, bool startHidden = false) : DocumentWindow ("Max Studio", Colours::black, DocumentWindow::allButtons), project (p)
     {
+        // (user 2026-12-23 03:08: "it does not feel free") macOS joins all the changed places of a window into one rectangle: the playhead,
+        // the meters and the clock moving meant the WHOLE window drawn again for every frame. With this each place is drawn on its own
+        // (Option held at the start: off for this run)
+        if (Prefs::flag ("ui.fastDraw") && ! ModifierKeys::getCurrentModifiersRealtime().isAltDown()) getProperties().set ("maxFastDraw", true);
+        PerfLog::write (String ("DRAW only what changed: ") + (getProperties().contains ("maxFastDraw") ? "on" : "off"));
         setUsingNativeTitleBar (true);
         getProperties().set ("mainWindow", true);
         auto* mc = new MainComponent (p);
