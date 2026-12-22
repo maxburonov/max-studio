@@ -1279,4 +1279,4 @@
 - [ ] review part 2 (windows and dialogs), part 5 (Main.cpp split into files)
 - [ ] his check on the Mac (0.1.154 - 0.1.160)
 - [ ] (23:28) design: what sets us apart from the reference - proposals given, his choice, then a PNG mockup first
-- [ ] (23:30) mockups: vocal first + song sections; (23:31) mixer: the empty height filled (slots / spectrum) - PNG first
+- [x] (23:30, 23:31) mockups vocal first / sections / mixer filled: REJECTED by the user (23:34), not to be coded; the empty height in the mixer is still open

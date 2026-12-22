@@ -2963,3 +2963,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 23:30 User: "draw it" -> PNG mockup of 1 (vocal first) + 2 (song sections in the arrange); no code yet.
 - 23:31 User (screenshot of the mixer on his Mac: a large empty area above the slots): "the mixer's empty slots should fill it, I think, or think of something else" -> second mockup: slots fill the height + a small spectrum per strip.
 - 23:40 Sent mockups (design/vocal_first_2026-12-22.png, mixer_fill_2026-12-22.png; source design/vocal_first_mixer_fill.py): lead vocal lane with pitch line / breaths / s marks / off notes, song map + sections; mixer slots fill the height + a spectrum per strip with clashes against the chosen track. Waiting for his yes, no code.
+- 23:34 User: "no, I do not like these" -> both mockups (vocal first + sections, mixer filled) rejected; nothing goes into code, the design stays as in 0.1.160.
