@@ -618,18 +618,18 @@ private:
 
 //==============================================================================
 //==============================================================================
-// Track colour palette: 16 hues x 3 shades, Other colour, Random, Remove.
+// Track colour palette: 24 hues x 4 shades (user 2026-12-22, was 16 x 3), Other colour, Random, Remove.
 class ColourPalette : public Component
 {
 public:
-    static constexpr int cols = 16, rows = 3, cell = 18, gap = 3;
+    static constexpr int cols = 24, rows = 4, cell = 18, gap = 3;
 
     std::function<void (std::optional<Colour>)> onPick;   // nullopt = remove colour
 
     static Colour swatch (int col, int row)
     {
         auto hue = (float) col / (float) cols;
-        const float sat[] = { 0.45f, 0.70f, 0.80f }, bri[] = { 0.95f, 0.85f, 0.60f };
+        const float sat[] = { 0.62f, 0.76f, 0.80f, 0.74f }, bri[] = { 0.90f, 0.78f, 0.60f, 0.40f };
         return Colour::fromHSV (hue, sat[row], bri[row], 1.0f);
     }
 
@@ -637,7 +637,7 @@ public:
     {
         for (auto* b : { &otherB, &randomB, &removeB }) addAndMakeVisible (b);
         otherB.onClick = [this] { pickOther(); };
-        randomB.onClick = [this] { pick (swatch (Random::getSystemRandom().nextInt (cols), rows - 1)); };     // a deep one (bottom row)
+        randomB.onClick = [this] { pick (swatch (Random::getSystemRandom().nextInt (cols), 1)); };     // a strong one (second row)
         removeB.onClick = [this] { if (onPick) onPick (std::nullopt); close(); };
         setSize (cols * (cell + gap) + gap + 16, rows * (cell + gap) + gap + 16 + 34);
     }
@@ -1034,12 +1034,20 @@ public:
             if (! a.isVisible()) return;
             auto r = a.getBounds().getUnion (b.isVisible() ? b.getBounds() : a.getBounds()).toFloat();
             if (ThemeManager::get().isLogicTheme()) g.setColour (Colours::black.withAlpha (0.22f));
-            else g.setColour (Colour (0xff404040));
+            else g.setColour (Colour (0xff353538));
             g.fillRoundedRectangle (r, 6.0f);
         };
-        // (review DS8) one rounded key per button
-        for (auto* b : { (Component*) &onB, (Component*) &muteB, (Component*) &soloB, (Component*) &phaseB, (Component*) &freezeB, (Component*) &recB, (Component*) &inputB, (Component*) &autoB })
-            pill (*b, *b);
+        // (design/main_window_2026-12-22.png) M S phase and R I A sit in joined groups with a hairline between
+        auto group = [&] (std::initializer_list<Component*> bs)
+        {
+            Component* first = nullptr; Component* last = nullptr;
+            for (auto* b : bs) if (b->isVisible()) { if (first == nullptr) first = b; last = b; }
+            if (first == nullptr) return;
+            pill (*first, *last);
+            g.setColour (Colours::black.withAlpha (0.35f));
+            for (auto* b : bs) if (b->isVisible() && b != first) g.fillRect ((float) b->getX() - 0.5f, (float) b->getY() + 4.0f, 1.0f, (float) b->getHeight() - 8.0f);
+        };
+        group ({ &onB }); group ({ &muteB, &soloB, &phaseB }); group ({ &freezeB }); group ({ &recB, &inputB, &autoB });
 
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
         if (HeaderConfig::on ("th.icons"))
@@ -1179,10 +1187,10 @@ public:
         const int bw = phaseB.isVisible() ? 23 : 26;          // (with the phase button: a little narrower, so the pan knob keeps its room)
         auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (bw)); row.removeFromLeft (gap); };
         place (onB, 8);
-        place (muteB, soloB.isVisible() || phaseB.isVisible() ? 3 : 8); place (soloB, phaseB.isVisible() ? 3 : 8); place (phaseB, 8);
+        place (muteB, soloB.isVisible() || phaseB.isVisible() ? 0 : 8); place (soloB, phaseB.isVisible() ? 0 : 8); place (phaseB, 8);
         place (freezeB, 8);
-        place (recB, inputB.isVisible() || autoB.isVisible() ? 3 : 8); place (inputB, 8);
-        place (autoB, 6);
+        place (recB, inputB.isVisible() || autoB.isVisible() ? 0 : 8); place (inputB, autoB.isVisible() ? 0 : 8);
+        place (autoB, 8);
         pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 72 : 30));
         if (pan.isVisible()) { pan.setBounds (row.removeFromRight (26).withSizeKeepingCentre (24, 24).translated (-3, 0)); }
         // the volume capsule (with the live level): as long and tall as the row allows
@@ -2099,7 +2107,8 @@ public:
         // Settings > Appearance > Waveforms: 0 light on the track colour, 1 dark ink on a bright clip (name bar on top)
         const bool darkWave = Settings::get().getIntValue ("clips.waveStyle", 0) == 1;
         auto bodyCol = ClipLook::body (col, muted, selected);
-        auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol);
+        // (design/main_window_v2_mix.png) the name strip a shade deeper than the body
+        auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol.withMultipliedBrightness (0.84f));
         if (darkWave)
             headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
         g.setColour (bodyCol);
@@ -2260,8 +2269,9 @@ public:
                 {
                     auto s = project.getEdit().tempoSequence.toTime (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inSeconds();
                     auto x = (float) ((s - clipStart0) * view.pxPerSec);
-                    auto h = body.getHeight() * (0.35f + 0.65f * n->getVelocity() / 127.0f);
-                    g.fillRoundedRectangle (body.getX() + x, body.getBottom() - h, jmax (2.0f, (float) (view.pxPerSec * 0.04)), h, 1.0f);
+                    // small blocks on one line, brighter the harder the hit (they were bars from the bottom)
+                    g.setColour (ink.withMultipliedAlpha (0.45f + 0.55f * n->getVelocity() / 127.0f));
+                    g.fillRoundedRectangle (body.getX() + x, body.getCentreY() - 2.0f, jlimit (2.5f, 7.0f, (float) (view.pxPerSec * 0.07)), 4.0f, 1.0f);
                 }
                 lo = hi = -1;
             }

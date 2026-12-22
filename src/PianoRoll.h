@@ -24,8 +24,41 @@ public:
     PianoRoll (Project& p) : project (p)
     {
         setWantsKeyboardFocus (true);
-        for (auto* c : std::initializer_list<Component*> { &title, &gridBox, &snapBtn, &quantBtn, &chordBox, &scaleBtn, &velBtn, &closeBtn, &ghostBtn, &lockBtn, &arpBtn })
+        for (auto* c : std::initializer_list<Component*> { &title, &gridBox, &snapBtn, &quantBtn, &chordBox, &scaleBtn, &velBtn, &closeBtn, &ghostBtn, &lockBtn, &arpBtn,
+                                                                 &scaleQBtn, &strength, &swing, &velSlider })
             addAndMakeVisible (c);
+        // the side panel (user 2026-12-22: "the MIDI editor as in Logic too"): quantize with strength and swing, scale, velocity
+        for (auto* s : { &strength, &swing, &velSlider })
+        {
+            s->setSliderStyle (Slider::LinearHorizontal); s->setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+            s->onValueChange = [this] { repaint (side); };
+        }
+        strength.setRange (0, 100, 1); strength.setValue (100, dontSendNotification); strength.setDoubleClickReturnValue (true, 100);
+        strength.setTooltip ("How far Q moves the notes to the grid (100 %: all the way)");
+        swing.setRange (50, 75, 1); swing.setValue (50, dontSendNotification); swing.setDoubleClickReturnValue (true, 50);
+        swing.setTooltip ("Swing: every second grid step comes later (50 %: straight, 66 %: triplet feel)");
+        velSlider.setRange (1, 127, 1); velSlider.setValue (lastVelocity, dontSendNotification);
+        velSlider.setTooltip ("The selected notes' velocity (they keep their differences); nothing selected: of the next note");
+        velSlider.onDragStart = [this]
+        {
+            velFrom.clear(); velStart = velSlider.getValue(); velHeld = true;
+            if (clip == nullptr || selected.isEmpty()) return;
+            edit().getUndoManager().beginNewTransaction ("Velocity");
+            for (auto& v : selected) if (auto* n = noteFor (v)) velFrom.push_back ({ v, n->getVelocity() });
+        };
+        velSlider.onDragEnd = [this] { velHeld = false; };
+        velSlider.onValueChange = [this]
+        {
+            const int v = (int) velSlider.getValue();
+            if (velHeld && clip != nullptr)
+                for (auto& [state, from] : velFrom)
+                    if (auto* n = noteFor (state)) n->setVelocity (jlimit (1, 127, from + v - (int) velStart), &edit().getUndoManager());
+            lastVelocity = v;
+            repaint();
+        };
+        scaleQBtn.setTooltip ("Moves the selected notes (or all) onto the project key's scale");
+        scaleQBtn.onClick = [this] { quantizeToScale(); };
+        quantBtn.setTooltip ("Quantizes the selected notes (or all) to the grid");
         arpBtn.setTooltip ("Arpeggiator: turn chords into runs (up, down, up/down, random)");
         arpBtn.onClick = [this] { showArpMenu(); };
         ghostBtn.setClickingTogglesState (true); ghostBtn.setToggleState (Settings::get().getBoolValue ("prGhost", true), dontSendNotification);
@@ -96,11 +129,28 @@ public:
         title.setBounds (bar.removeFromLeft (220));
         for (auto* c : std::initializer_list<Component*> { &gridBox, &snapBtn, &quantBtn, &chordBox, &scaleBtn, &lockBtn, &ghostBtn, &arpBtn, &velBtn })
         {
+            if (getWidth() > 760 && getHeight() > 250 && (c == &gridBox || c == &quantBtn || c == &lockBtn)) continue;      // (in the side panel)
             auto w = c == &chordBox ? 120 : c == &gridBox ? 76 : 70;
             c->setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (6);
         }
-        r.removeFromLeft (0);
-        keys = r.removeFromLeft (keyW);
+        // the side panel, when there is room for it
+        side = getWidth() > 760 && getHeight() > 250 ? r.removeFromLeft (sideW) : Rectangle<int>();
+        for (auto* c : std::initializer_list<Component*> { &scaleQBtn, &strength, &swing, &velSlider }) c->setVisible (! side.isEmpty());
+        quantBtn.setButtonText (side.isEmpty() ? "Quantize" : "Q");
+        lockBtn.setButtonText (side.isEmpty() ? "Lock" : "Snap to scale");
+        if (! side.isEmpty())
+        {
+            auto s = side.reduced (12, 0); s.removeFromTop (30);
+            auto row = s.removeFromTop (24); quantBtn.setBounds (row.removeFromRight (34)); row.removeFromRight (6); gridBox.setBounds (row);
+            s.removeFromTop (22); strength.setBounds (s.removeFromTop (18));
+            s.removeFromTop (18); swing.setBounds (s.removeFromTop (18));
+            s.removeFromTop (34);
+            row = s.removeFromTop (24); scaleQBtn.setBounds (row.removeFromRight (34)); row.removeFromRight (6); lockBtn.setBounds (row);
+            s.removeFromTop (34); velSlider.setBounds (s.removeFromTop (18));
+            for (auto* c : std::initializer_list<Component*> { &strength, &swing, &velSlider }) c->setVisible (c->getBottom() < side.getBottom());
+        }
+        rulerArea = r.removeFromTop (rulerH);
+        keys = r.removeFromLeft (keyW); rulerArea.removeFromLeft (keyW);
         if (velBtn.getToggleState()) { velArea = r.removeFromBottom (velH); keys.removeFromBottom (velH); }
         else velArea = {};
         grid = r;
@@ -120,6 +170,8 @@ public:
             return;
         }
 
+        if (! side.isEmpty()) paintSide (g);
+        paintRuler (g);
         paintGrid (g);
         paintGhosts (g);
         paintNotes (g);
@@ -138,6 +190,13 @@ public:
     void mouseDown (const MouseEvent& e0) override
     {
         maSpecial = 0;
+        if (clip != nullptr && rulerArea.contains (e0.getPosition()))         // a click on the bar numbers: the playhead goes there
+        {
+            grabKeyboardFocus(); drag = {}; dragStart = e0.getPosition();
+            edit().getTransport().setPosition (edit().tempoSequence.toTime (BeatPosition::fromBeats (jmax (0.0, snap (xToBeat (e0.x), false)))));
+            repaint();
+            return;
+        }
         if (clip != nullptr && grid.contains (e0.getPosition()) && ! keys.contains (e0.getPosition()) && ! velArea.contains (e0.getPosition()))
         {
             maPlace = noteAt (e0.position) != nullptr ? "note" : "grid";
@@ -477,14 +536,17 @@ private:
     Label title;
     ComboBox gridBox, chordBox;
     UI::FlatButton ghostBtn { "Ghost" }, lockBtn { "Lock" }, arpBtn { "Arp" };
+    UI::FlatButton scaleQBtn { "Q" };
+    Slider strength, swing, velSlider;
+    std::vector<std::pair<juce::ValueTree, int>> velFrom; double velStart = 0; bool velHeld = false;
     UI::FlatButton snapBtn { "Snap" }, quantBtn { "Quantize" }, scaleBtn { "Scale" }, velBtn { "Velocity" }, closeBtn { String (juce::CharPointer_UTF8 ("\xc3\x97")) };
 
-    static constexpr int toolbarH = 36, keyW = 64, velH = 80;
+    static constexpr int toolbarH = 36, keyW = 64, velH = 80, sideW = 196, rulerH = 22;
     int noteH = 14, scrollY = 60 * 14;
     double pxPerBeat = 80.0, startBeat = 0.0;
     double lastLength = 0.25;
     int lastVelocity = 100;
-    Rectangle<int> keys, grid, velArea;
+    Rectangle<int> keys, grid, velArea, side, rulerArea;
     Array<juce::ValueTree> selected;
     std::optional<Rectangle<int>> lasso;
     Point<int> dragStart;
@@ -639,9 +701,35 @@ private:
         for (auto& s : selectionOrAll())
             if (auto* n = noteFor (s))
             {
-                auto start = std::round ((n->getStartBeat().inBeats() + off) / gb) * gb - off;
+                const double at = n->getStartBeat().inBeats() + off;
+                double to;
+                if (swing.getValue() <= 50.0) to = std::round (at / gb) * gb;
+                else
+                {
+                    // pairs of steps: the second one comes at the swing's share of the pair
+                    const double pair = 2.0 * gb, base = std::floor (at / pair) * pair;
+                    to = base;
+                    for (double c : { base + pair * swing.getValue() / 100.0, base + pair }) if (std::abs (c - at) < std::abs (to - at)) to = c;
+                }
+                auto start = at + (to - at) * strength.getValue() / 100.0 - off;
                 n->setStartAndLength (BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um);
             }
+        repaint();
+    }
+
+    // every note onto the nearest one of the project key's scale
+    void quantizeToScale()
+    {
+        if (clip == nullptr) return;
+        auto& um = edit().getUndoManager();
+        um.beginNewTransaction ("Scale quantize");
+        for (auto& s : selectionOrAll())
+            if (auto* n = noteFor (s); n != nullptr && ! inScale (n->getNoteNumber()))
+                for (int d = 1; d < 7; ++d)
+                {
+                    if (n->getNoteNumber() - d >= 0 && inScale (n->getNoteNumber() - d)) { n->setNoteNumber (n->getNoteNumber() - d, &um); break; }
+                    if (n->getNoteNumber() + d < 128 && inScale (n->getNoteNumber() + d)) { n->setNoteNumber (n->getNoteNumber() + d, &um); break; }
+                }
         repaint();
     }
 
@@ -786,10 +874,10 @@ private:
         {
             auto y = noteToY (n);
             if (y > grid.getBottom() || y + noteH < grid.getY()) continue;
-            auto row = isBlack (n) ? c.bg0 : c.lane;
+            auto row = light ? (isBlack (n) ? Colour (0xff1d1d1f) : Colour (0xff262628)) : (isBlack (n) ? Colour (0xff0e0e0f) : Colour (0xff171718));
             if (scaleBtn.getToggleState() && ! inScale (n)) row = row.darker (light ? 0.12f : 0.25f);
             g.setColour (row); g.fillRect (grid.getX(), y, grid.getWidth(), noteH);
-            g.setColour (c.line.withAlpha (n % 12 == 0 ? 0.9f : 0.35f));
+            g.setColour (Colours::white.withAlpha (n % 12 == 0 ? 0.13f : 0.035f));
             g.fillRect (grid.getX(), y + noteH - 1, grid.getWidth(), 1);
         }
 
@@ -806,8 +894,8 @@ private:
             auto x = beatToX (b);
             auto isBar = std::fmod (b + 1e-6, 4.0) < 1e-4;
             auto isBeat = std::fmod (b + 1e-6, 1.0) < 1e-4;
-            g.setColour (c.line.withAlpha (isBar ? 1.0f : isBeat ? 0.55f : 0.22f));
-            g.fillRect (x, (float) grid.getY(), isBar ? 1.5f : 1.0f, (float) grid.getHeight());
+            g.setColour (Colours::white.withAlpha (isBar ? 0.22f : isBeat ? 0.10f : 0.045f));
+            g.fillRect (x, (float) grid.getY(), 1.0f, (float) grid.getHeight());
         }
 
         // chord track guide: chord tones tinted under each chord, its name along the top
@@ -832,7 +920,7 @@ private:
                     g.setColour (col.withAlpha (root ? 0.16f : 0.09f));
                     g.fillRect (Rectangle<float> (x1, (float) y, x2 - x1, (float) noteH - 1.0f));
                 }
-                auto label = Rectangle<float> (x1 + 2.0f, (float) grid.getY() + 14.0f, jmin (x2 - x1 - 4.0f, 70.0f), 15.0f);
+                auto label = Rectangle<float> (x1 + 2.0f, (float) grid.getY() + 2.0f, jmin (x2 - x1 - 4.0f, 70.0f), 15.0f);
                 if (label.getWidth() > 14.0f)
                 {
                     g.setColour (col.withAlpha (0.85f)); g.fillRoundedRectangle (label, 3.0f);
@@ -847,14 +935,72 @@ private:
         auto px = beatToX (pb);
         g.setColour (c.text.withAlpha (0.9f));
         g.fillRect (px, (float) grid.getY(), 1.0f, (float) grid.getHeight());
+    }
 
-        // bar numbers along the top of the grid
-        g.setFont (FontOptions (UI::fs (10.0f)));
-        for (int bar = (int) std::floor (startBeat / 4.0); beatToX (bar * 4.0) < grid.getRight(); ++bar)
+    // the bars and beats above the grid
+    void paintRuler (Graphics& g)
+    {
+        auto& c = P();
+        Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (rulerArea);
+        g.setColour (c.bg2); g.fillRect (rulerArea);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (rulerArea.getX(), rulerArea.getBottom() - 1, rulerArea.getWidth(), 1);
+        const bool beats = pxPerBeat > 46;
+        g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+        for (int b = (int) std::floor (startBeat); beatToX (b) < rulerArea.getRight(); ++b)
         {
-            g.setColour (c.text3);
-            g.drawText (String (bar + 1), (int) beatToX (bar * 4.0) + 3, grid.getY() + 1, 30, 12, Justification::left);
+            const bool bar = b % 4 == 0;
+            const float x = beatToX (b);
+            g.setColour (Colours::white.withAlpha (bar ? 0.35f : 0.15f));
+            g.fillRect (x, (float) (bar ? rulerArea.getY() : rulerArea.getBottom() - 7), 1.0f, (float) rulerArea.getHeight());
+            if (! bar && ! beats) continue;
+            g.setColour (bar ? c.text : c.text3);
+            g.drawText (bar ? String (b / 4 + 1) : String (b / 4 + 1) + "." + String (b % 4 + 1), (int) x + 4, rulerArea.getY(), 44, rulerArea.getHeight() - 2, Justification::centredLeft);
         }
+        const float px = beatToX (edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats());
+        Path p; p.addTriangle (px - 5.0f, (float) rulerArea.getBottom() - 8.0f, px + 6.0f, (float) rulerArea.getBottom() - 8.0f, px + 0.5f, (float) rulerArea.getBottom());
+        g.setColour (Colours::white); g.fillPath (p);
+    }
+
+    void paintSide (Graphics& g)
+    {
+        auto& c = P();
+        g.setColour (c.sidePanel); g.fillRect (side);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (side.getRight() - 1, side.getY(), 1, side.getHeight());
+        auto label = [&] (const String& t, const String& v, int y, bool head)
+        {
+            if (y + 16 > side.getBottom()) return;
+            auto r = Rectangle<int> (side.getX() + 14, y, side.getWidth() - 28, 16);
+            g.setColour (head ? c.text : c.text2); g.setFont (FontOptions (UI::fs (head ? 12.0f : 11.0f), head ? Font::bold : Font::plain));
+            g.drawText (t, r, Justification::centredLeft);
+            g.setColour (c.text); g.drawText (v, r, Justification::centredRight);
+        };
+        auto rule = [&] (int y) { if (y < side.getBottom()) { g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (side.getX() + 12, y, side.getWidth() - 24, 1); } };
+        label ("Time quantize", {}, side.getY() + 9, true);
+        label ("Strength", String ((int) strength.getValue()) + " %", strength.getY() - 17, false);
+        label ("Swing", String ((int) swing.getValue()) + " %", swing.getY() - 17, false);
+        rule (lockBtn.getY() - 27);
+        label ("Scale", project.getEdit().state.getProperty ("maxKey", "Cm").toString(), lockBtn.getY() - 20, true);
+        rule (velSlider.getY() - 28);
+        label ("Velocity", String ((int) velSlider.getValue()), velSlider.getY() - 20, true);
+        if (const int y = velSlider.getBottom() + 8; Prefs::flag ("prVelColours") && y + 24 < side.getBottom())
+        {
+            // what the colours mean
+            const float x0 = (float) side.getX() + 14.0f, w = (float) side.getWidth() - 28.0f;
+            for (int i = 0; i < (int) w; ++i) { g.setColour (velocityColour (1 + (int) (126.0f * (float) i / w))); g.fillRect (x0 + (float) i, (float) y, 1.0f, 5.0f); }
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
+            g.drawText ("quiet", (int) x0, y + 8, 60, 12, Justification::centredLeft); g.drawText ("loud", (int) (x0 + w) - 60, y + 8, 60, 12, Justification::centredRight);
+        }
+    }
+
+    // a note's colour by how hard it is played: quiet = violet, then blue, green, yellow, orange, the loudest red
+    static Colour velocityColour (int v)
+    {
+        static const std::pair<int, uint32> stops[] = { { 1, 0xff6a45d9 }, { 26, 0xff3e68e6 }, { 48, 0xff1ca4d4 }, { 66, 0xff25b46c }, { 82, 0xff86c22f }, { 97, 0xffe3b81f }, { 112, 0xffee7a22 }, { 127, 0xffe5372c } };
+        for (int i = 1; i < 8; ++i)
+            if (v <= stops[i].first)
+                return Colour (stops[i - 1].second).interpolatedWith (Colour (stops[i].second), jlimit (0.0f, 1.0f, (float) (v - stops[i - 1].first) / (float) (stops[i].first - stops[i - 1].first)));
+        return Colour (stops[7].second);
     }
 
     // the other MIDI clips' notes in the visible range, greyed (FL-style ghost notes)
@@ -897,6 +1043,7 @@ private:
         if (col.isTransparent()) col = P().accent;
         auto& tc = edit().getTransport();
         auto playBeat = edit().tempoSequence.toBeats (tc.getPosition()).inBeats();
+        const bool velColours = Prefs::flag ("prVelColours");
         for (auto n : clip->getSequence().getNotes())
         {
             auto r = noteRect (*n).reduced (0.0f, 1.0f);
@@ -905,12 +1052,19 @@ private:
             auto vel = n->getVelocity() / 127.0f;
             auto s = fromContent (n->getStartBeat().inBeats()), e = s + n->getLengthBeats().inBeats();
             auto playing = tc.isPlaying() && playBeat >= s && playBeat < e;
-            auto body = col.withMultipliedSaturation (0.55f + 0.45f * vel).withMultipliedBrightness (0.7f + 0.3f * vel);
+            auto body = velColours ? velocityColour (n->getVelocity()) : col.withMultipliedSaturation (0.55f + 0.45f * vel).withMultipliedBrightness (0.7f + 0.3f * vel);
+            if (sel) body = body.brighter (0.35f);
             if (playing) body = body.brighter (0.5f);
             g.setColour (body);
             g.fillRoundedRectangle (r, 3.0f);
             g.setColour (sel ? Colours::white : body.darker (0.5f));
             g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, sel ? 1.6f : 1.0f);
+            // a line inside as long as the velocity
+            if (r.getWidth() > 14 && noteH >= 9)
+            {
+                g.setColour (Colours::black.withAlpha (0.38f));
+                g.fillRect (r.getX() + 3.0f, r.getBottom() - 4.0f, (r.getWidth() - 6.0f) * vel, 1.5f);
+            }
             if (r.getWidth() > 26 && noteH >= 11)
             {
                 g.setColour (body.getPerceivedBrightness() > 0.55f ? Colour (0xcc000000) : Colour (0xddffffff));
@@ -924,7 +1078,7 @@ private:
     {
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (keys);
-        g.fillAll (Colour (0xffe9e9ec));
+        g.fillAll (Colour (0xffd4d4d6));
         for (int n = 0; n < 128; ++n)
         {
             auto y = noteToY (n);
@@ -938,9 +1092,9 @@ private:
             }
             else
             {
-                g.setColour (held ? P().accent.withAlpha (0.6f) : Colour (0xfff4f4f6));
+                g.setColour (held ? P().accent.withAlpha (0.6f) : Colour (0xffd8d8da));
                 g.fillRect (r.withTrimmedRight (1));
-                g.setColour (Colour (0xffbbbbbb)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+                g.setColour (Colour (0xff9c9ca0)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
             }
             if (n % 12 == 0)
             {
@@ -957,16 +1111,17 @@ private:
         g.setColour (c.bg0); g.fillRect (velArea);
         g.setColour (c.line); g.fillRect (velArea.getX(), velArea.getY(), velArea.getWidth(), 1);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-        g.drawText ("VELOCITY", velArea.withX (6).withWidth (keyW - 8).withHeight (16), Justification::centredLeft);
+        g.drawText ("VELOCITY", velArea.withX (keys.getX() + 6).withWidth (keyW - 8).withHeight (16), Justification::centredLeft);
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (velArea.withLeft (grid.getX()));
         auto col = clip->getTrack() ? clip->getTrack()->getColour() : c.accent;
+        const bool velColours = Prefs::flag ("prVelColours");
         for (auto n : clip->getSequence().getNotes())
         {
             auto x = noteRect (*n).getX();
             auto h = (velArea.getHeight() - 10) * n->getVelocity() / 127.0f;
             auto sel = selected.contains (n->state);
-            g.setColour (sel ? Colours::white : col);
+            g.setColour (sel ? Colours::white : velColours ? velocityColour (n->getVelocity()) : col);
             g.fillRect (x, velArea.getBottom() - 4 - h, 2.0f, h);
             g.fillEllipse (x - 3.0f, velArea.getBottom() - 4 - h - 3.0f, 7.0f, 7.0f);
         }
@@ -976,6 +1131,13 @@ private:
     void timerCallback() override
     {
         if (clip == nullptr || ! isShowing()) return;
+        if (! velHeld)
+        {
+            // the slider shows the selection's velocity (its mean)
+            int sum = 0, n = 0; for (auto& v : selected) { sum += (int) v[te::IDs::v]; ++n; }
+            const int shown = n > 0 ? roundToInt ((double) sum / n) : lastVelocity;
+            if (shown != (int) velSlider.getValue()) { velSlider.setValue (jlimit (1, 127, shown), dontSendNotification); repaint (side); }
+        }
         auto& tc = edit().getTransport();
         if (tc.isPlaying())
         {
@@ -983,7 +1145,7 @@ private:
             // follow playhead page-wise
             if (beatToX (pb) > grid.getRight() - 20 || beatToX (pb) < grid.getX())
                 startBeat = jmax (0.0, pb - 0.5);
-            repaint (grid.withTrimmedLeft (-1));
+            repaint (grid.withTrimmedLeft (-1)); repaint (rulerArea);
             lastPlayBeat = pb;
         }
         else if (lastPlayBeat >= 0) { lastPlayBeat = -1; repaint(); }

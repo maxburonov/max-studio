@@ -110,15 +110,15 @@ namespace Themes
         // Logic Pro 13 dark (measured from Apple's screenshots): neutral near-black greys, no tint;
         // tracks #141414, track headers #1d1d1d, bars #262626 / #282828, mixer #171717, LCD #0f1110
         Palette p;
-        p.bg0 = Colour (0xff141414); p.bg1 = Colour (0xff1d1d1d); p.bg2 = Colour (0xff262626);
-        p.bg3 = Colour (0xff313131); p.bg4 = Colour (0xff474747);
+        p.bg0 = Colour (0xff131314); p.bg1 = Colour (0xff1f1f21); p.bg2 = Colour (0xff262628);
+        p.bg3 = Colour (0xff323235); p.bg4 = Colour (0xff474747);
         p.line = Colour (0xff2a2a2a); p.line2 = Colour (0xff3a3a3a);
         p.text = Colour (0xffeaeaea); p.text2 = Colour (0xffb6b6b6); p.text3 = Colour (0xff868686);
         p.accent = Colour (0xff2f7de1); p.accent2 = Colour (0xff5aa2f0);
         p.topBar = Colour (0xff282828); p.topText = p.text;
         p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
-        p.lane = Colour (0xff161616); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff161616);
-        p.header = Colour (0xff262626); p.headerSel = Colour (0xff323232); p.sidePanel = Colour (0xff1d1d1d);   // LP13 headers #262626
+        p.lane = Colour (0xff151516); p.laneAlt = Colour (0xff131314); p.ruler = Colour (0xff161616);
+        p.header = Colour (0xff222224); p.headerSel = Colour (0xff38383b); p.sidePanel = Colour (0xff222224);   // design/main_window_2026-12-22.png
         p.green = Colour (0xff1fc25e); p.red = Colour (0xffe0423b);   // (review DS3: the green was a muddy 367745) p.yellow = Colour (0xffff7329);
         p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffff7329); p.rec = Colour (0xffe0423b);
         p.clipsFullColour = true;

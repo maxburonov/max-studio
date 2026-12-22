@@ -327,7 +327,7 @@ namespace Prefs
         {
             // (the choice index is the theme mode: 0 match system, 1 dark, 2 Studio Grey)
             auto d = choice ("theme2", "Appearance", "Theme", "Theme", "Match system: macOS Light = Studio Grey, Dark = Dark (Option+Cmd+T)",
-                             { "Match system", "Dark", "Studio Grey" }, 2);
+                             { "Match system", "Dark", "Studio Grey" }, 1);
             d.apply = [] (const var& v) { if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}).isEmpty() && ThemeManager::get().getMode() != (ThemeManager::Mode) (int) v) ThemeManager::get().setMode ((ThemeManager::Mode) jlimit (0, 2, (int) v)); };
             add (d);
         }
@@ -475,6 +475,7 @@ namespace Prefs
         add (toggle ("view.scrollInPlay", "Playback & Playhead", "Playhead", "Scroll in Play",
                      "While playing, the playhead stays in the middle and the song glides under it", false));
         add (toggle ("prGhost", "Editing", "Piano roll", "Ghost notes", "The notes of the other MIDI clips, greyed, to play along with", true));
+        add (toggle ("prVelColours", "Editing", "Piano roll", "Colour notes by velocity", "Quiet notes violet and blue, loud ones orange and red (off: the track colour)", true));
         add (toggle ("prScaleLock", "Editing", "Piano roll", "Scale lock", "New and moved notes always land on the project key's scale", false));
         add (toggle ("browserAuto", "Files & Render", "Library", "Preview files when they are clicked", "The Library plays a sound as soon as it is selected", true));
         add (toggle ("browserLoop", "Files & Render", "Library", "Loop the preview", "The Library's preview repeats until it is stopped", false));

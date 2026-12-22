@@ -15558,7 +15558,7 @@ public:
 
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}).isEmpty()) FreezeTrail::start();   // (not in the self-tests: their long steps are not freezes)
         CrashTrail::install();          // (after the helper-process branches above: their crashes are not the app's)
-        ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::logic));   // default: Studio Grey
+        ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::dark));   // default: Dark (user 2026-12-22; was Studio Grey)
         if (auto th = SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}); th.isNotEmpty())
             ThemeManager::get().setMode (th == "logic" ? ThemeManager::Mode::logic : th == "aurora" ? ThemeManager::Mode::aurora : ThemeManager::Mode::dark);
         Glass::set (Settings::get().getBoolValue ("ui.glass", true));
