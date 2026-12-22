@@ -94,6 +94,7 @@ namespace MaxAI::Rebuild
             {
                 const double clipBeat = ts.toBeats (mc->getPosition().getStart()).inBeats();
                 for (auto* n : mc->getSequence().getNotes())
+                    if (TrackHelpers::noteHeard (*mc, *n))
                     all.push_back ({ clipBeat + n->getStartBeat().inBeats() - mc->getContentBeatAtTime (mc->getPosition().getStart()).inBeats(), n->getLengthBeats().inBeats(), n->getNoteNumber(), n->getVelocity() });
             }
         if (all.empty()) return "no notes on " + t.getName();

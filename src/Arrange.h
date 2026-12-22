@@ -2310,6 +2310,26 @@ public:
         else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
         {
             auto& seq = mc->getSequence();
+            // (user 2026-12-23 00:56) where the notes really play: counted from the content's start and only inside the clip. They were drawn
+            // from the clip's own start, so a clip trimmed or split on the left showed its hidden first notes again (the sound was right)
+            auto eachNote = [mc, &seq] (auto&& fn)
+            {
+                const double from = mc->getStartBeat().inBeats(), to = mc->getEndBeat().inBeats(), content = mc->getContentStartBeat().inBeats();
+                const bool looped = mc->isLooping();
+                const double ls = mc->getLoopStartBeats().inBeats(), ll = jmax (0.001, mc->getLoopLengthBeats().inBeats());
+                for (auto n : seq.getNotes())
+                {
+                    const double b = n->getStartBeat().inBeats(), len = n->getLengthBeats().inBeats();
+                    if (looped && (b < ls - 1.0e-6 || b >= ls + ll)) continue;
+                    for (double at = content + (looped ? b - ls : b); at < to; at += ll)
+                    {
+                        if (at + len > from) fn (*n, jmax (from, at), jmin (to, at + len));
+                        if (! looped) break;
+                    }
+                }
+            };
+            auto& tempo = project.getEdit().tempoSequence;
+            auto secs = [&tempo] (double beat) { return tempo.toTime (te::BeatPosition::fromBeats (beat)).inSeconds(); };
             int lo = 127, hi = 0;
             for (auto n : seq.getNotes()) { lo = jmin (lo, n->getNoteNumber()); hi = jmax (hi, n->getNoteNumber()); }
             if (hi < lo) { lo = 60; hi = 60; }
@@ -2322,31 +2342,29 @@ public:
                 // drum / rack clip: draw each hit as a vertical bar (step-style)
                 auto clipStart0 = mc->getPosition().getStart().inSeconds();
                 g.setColour (ink);
-                for (auto n : seq.getNotes())
+                eachNote ([&] (te::MidiNote&, double from, double)
                 {
-                    auto s = project.getEdit().tempoSequence.toTime (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inSeconds();
+                    auto s = secs (from);
                     auto x = (float) ((s - clipStart0) * view.pxPerSec);
                     // small dashes on one line (they were bars from the bottom)
                     const float hx = snap (body.getX() + x);
                     g.fillRect (hx, snap (body.getCentreY() - 1.0f), jmax (2.0f, snap (jlimit (2.0f, 7.0f, (float) (view.pxPerSec * 0.07)))), 2.0f);
-                }
+                });
                 lo = hi = -1;
             }
             auto clipStart = mc->getPosition().getStart().inSeconds();
             g.setColour (ink);
-            for (auto n : seq.getNotes())
+            if (lo >= 0) eachNote ([&] (te::MidiNote& n, double from, double until)
             {
-                if (lo < 0) break;
-                auto s = project.getEdit().tempoSequence.toTime (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inSeconds();
-                auto e = project.getEdit().tempoSequence.toTime (mc->getStartBeat() + te::toDuration (n->getEndBeat())).inSeconds();
+                auto s = secs (from), e = secs (until);
                 auto x1 = (float) ((s - clipStart) * view.pxPerSec);
                 auto x2 = (float) ((e - clipStart) * view.pxPerSec);
-                auto y = body.getY() + body.getHeight() * (1.0f - (float) (n->getNoteNumber() - lo + 0.5f) / (float) range);
+                auto y = body.getY() + body.getHeight() * (1.0f - (float) (n.getNoteNumber() - lo + 0.5f) / (float) range);
                 auto h = jlimit (1.5f, 3.0f, body.getHeight() / (float) range - 1.0f);
                 // on whole pixels: a line between two rows of pixels is smeared over both (it looked lit)
                 const float nx = snap (body.getX() + x1), nh = jmax (1.0f / px, snap (jmin (h, 3.0f)));
-                g.fillRect (nx, snap (y - nh * 0.5f), jmax (2.0f, snap (body.getX() + x2 - 1.0f) - nx), nh);
-            }
+                g.fillRect (nx, snap (y - nh * 0.5f), jmin (jmax (2.0f, snap (body.getX() + x2 - 1.0f) - nx), jmax (0.0f, r.getRight() - 1.0f - nx)), nh);    // (never past the clip's end)
+            });
         }
 
         paintFades (g);
@@ -2403,7 +2421,11 @@ public:
     }
 
     // (307) the user's mouse actions: the keys are read through the table, then the standard code runs
-    String mousePlace (Point<float> p) const { return (p.x < 10.0f || p.x > (float) getWidth() - 10.0f) ? "clipEdge" : "clip"; }
+    String mousePlace (Point<float> p) const 
+    {
+        const float w = (float) getWidth(), edge = w < 12.0f ? 0.0f : jmin (10.0f, w * 0.25f);        // (a narrow clip is not all edge)
+        return p.x < edge || p.x > w - edge ? "clipEdge" : "clip";
+    }
     ModifierKeys liveMods() const { return MouseActions::resolve (maPlace.isEmpty() ? String ("clip") : maPlace, ModifierKeys::getCurrentModifiers()).mods; }
 
     void mouseDown (const MouseEvent& e0) override
@@ -2683,7 +2705,8 @@ public:
                     for (int i = 0; i < notes.size() && i < (int) stretchNotes.size(); ++i)
                         notes[i]->setStartAndLength (te::BeatPosition::fromBeats (stretchNotes[(size_t) i].first * stretchRatio),
                                                      te::BeatDuration::fromBeats (jmax (0.01, stretchNotes[(size_t) i].second * stretchRatio)), nullptr);
-                    clip->setLength (te::TimeDuration::fromSeconds (newLen), false);
+                    // (the hidden start grows with it: a clip trimmed on the left kept its old offset and its notes ran away)
+                    clip->setPosition ({ { startPos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (startPos.getOffset().inSeconds() * stretchRatio) });
                 }
                 repaint();
                 break;
@@ -3343,11 +3366,13 @@ private:
     Zone zoneAt (Point<float> p) const
     {
         const float w = (float) getWidth(), h = (float) getHeight();
-        const float edge = 7.0f;
+        // (2026-12-23, found by tools/screencheck) the ends never take more than half of a clip: on one narrower than 14 px every drag was
+        // a trim - a group of small hits could not be moved, it was stretched out instead. Under 12 px a drag always moves
+        const float edge = w < 12.0f ? 0.0f : jmin (7.0f, w * 0.25f), altEdge = w < 12.0f ? w * 0.5f : jmin (10.0f, w * 0.5f);
         auto mods = MouseActions::resolve (mousePlace (p), ModifierKeys::getCurrentModifiers()).mods;
         // ⌥ at the clip end: change its speed (time-stretch) by dragging
-        if (mods.isAltDown() && ! mods.isCommandDown() && p.x > w - 10.0f) return Zone::stretchEnd;
-        if (mods.isAltDown() && ! mods.isCommandDown() && p.x < 10.0f && dynamic_cast<te::AudioClipBase*> (clip.get()) != nullptr) return Zone::stretchStart;
+        if (mods.isAltDown() && ! mods.isCommandDown() && p.x > w - altEdge) return Zone::stretchEnd;
+        if (mods.isAltDown() && ! mods.isCommandDown() && p.x < altEdge && dynamic_cast<te::AudioClipBase*> (clip.get()) != nullptr) return Zone::stretchStart;
         if (! smartToolOn())
             return p.x > w - edge ? Zone::trimEnd : p.x < edge ? Zone::trimStart : Zone::grab;
         auto ac = dynamic_cast<te::AudioClipBase*> (clip.get());
@@ -3369,7 +3394,7 @@ private:
         if (p.x < edge) return Zone::trimStart;
         // a thin band under the name: a time range inside the clip; the rest of the clip moves it (moving is the
         // usual job, so it gets most of the clip)
-        if (h > 44.0f && p.y > titleHeight() && p.y < titleHeight() + jmin (14.0f, h * 0.2f)) return Zone::select;
+        if (h > 44.0f && w > 40.0f && p.y > titleHeight() && p.y < titleHeight() + jmin (14.0f, h * 0.2f)) return Zone::select;
         return Zone::grab;
     }
 

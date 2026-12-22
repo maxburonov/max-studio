@@ -39,14 +39,17 @@ inline void showToolWindow (const String& title, Component* content, Component* 
         ToolWindow (const String& t, KeyListener* k) : DocumentWindow (t, P().bg2, DocumentWindow::closeButton, true), keys (k)
         {
             if (keys != nullptr) addKeyListener (keys);
+            esc.w = this; addKeyListener (&esc);        // (after the commands: asked before them)
         }
-        ~ToolWindow() override { if (keys != nullptr) removeKeyListener (keys); }
-        void closeButtonPressed() override { MessageManager::callAsync ([sp = SafePointer<Component> (this)] { delete sp.getComponent(); }); }
-        bool keyPressed (const KeyPress& k) override
+        ~ToolWindow() override { removeKeyListener (&esc); if (keys != nullptr) removeKeyListener (keys); }
+        // (2026-12-23, found by tools/screencheck) Esc belongs to the window: the command "Close Plugin Windows" has the same key and took it
+        // first, so Settings, Routing, Render ... never closed with Esc
+        struct Esc : public KeyListener
         {
-            if (k == KeyPress::escapeKey) { closeButtonPressed(); return true; }
-            return DocumentWindow::keyPressed (k);
-        }
+            ToolWindow* w = nullptr;
+            bool keyPressed (const KeyPress& k, Component*) override { if (k != KeyPress::escapeKey) return false; w->closeButtonPressed(); return true; }
+        } esc;
+        void closeButtonPressed() override { MessageManager::callAsync ([sp = SafePointer<Component> (this)] { delete sp.getComponent(); }); }
         // the place and size it had last time
         void moved() override   { DocumentWindow::moved();   keep(); }
         void resized() override { DocumentWindow::resized(); keep(); }

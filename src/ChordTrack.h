@@ -396,8 +396,9 @@ namespace Players
         auto len = src.getLengthInBeats().inBeats();
         for (auto n : src.getSequence().getNotes())
         {
-            auto b = n->getStartBeat().inBeats();
-            if (b < 0 || b >= len) continue;
+            auto b = n->getStartBeat().inBeats() - (src.getStartBeat() - src.getContentStartBeat()).inBeats();      // (a clip trimmed on the left)
+            if (b < -1.0e-6 || b >= len) continue;
+            b = jmax (0.0, b);
             notes.push_back ({ b, n->getLengthBeats().inBeats(), n->getNoteNumber() - refRoot, n->getVelocity() });
         }
         if (notes.empty()) return "The selected MIDI clip has no notes";

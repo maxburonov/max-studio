@@ -2975,3 +2975,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   project change; no "..." on tiny clips; a colourless track's clips grey. Small animations: open, a screen recording needed. Linux: holdertest,
   dragtest, settingstest, autofxtest, selftest failed=0, plain start 25 s ok. Not checked on a Mac.
 - 2026-12-23 00:39 User asks: does everything have to be drawn again on a selection? -> no: only clips whose state changed are (since 290), but each of them whole, with its waveform; only the name strip and the edge line really change.
+- 2026-12-23 00:41 User: "why do you only find such faults when I tell you? why no attention while building? there may be hundreds of them." -> a new kind of check: real mouse and keys on the running app, then the screen compared with a full redraw (every difference = a drawing fault).
+- 00:41 User: "what tester or question do I have to put for a check down to such details? we will need 10 years working like this."
+- 00:43 User: "go on" -> the screen check (real mouse / keys, screen against a full redraw), then all faults it finds fixed together. No new features or design until then.
+- 2026-12-23 00:54-00:55 User: "is there no better engine than JUCE? if JUCE does all this drawing it is not that clever; look for a better one on GitHub."
+- 00:56 User: "another fault: I used a MIDI clip with its start cut off, and by itself the inside of the MIDI went back to the old state on screen, but the sound was read right. I think my project Samarqand has it."
+- 01:04 User: "then is it not better to check the logic of our code?" -> both: every fault found gives a rule, the whole code is searched for the places that break it.
+- 0.1.162: tools/screencheck written (106 actions, 600 clips, real mouse / keys; a test clock as sound card on Linux) and the faults it found fixed, with the
+  rule-based search after each (docs/review/REVIEW_1.md, last part). JUCE question answered: the faults are in our code, stay on JUCE. Linux: screencheck
+  4 of 106 differ, all timed-out texts; holdertest, dragtest, settingstest, autofxtest, selftest failed=0, plain start ok. Not checked on a Mac; his
+  project "Samarqand" not found on the connected folders, the MIDI fault was made again here with a test clip.

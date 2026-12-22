@@ -74,3 +74,11 @@ Still open: A3, A4, A5, B5 (zoom drawing - needs paint times from the Mac), B6 (
 - CORRECTION to 0.1.160: MIDI Controller Mappings was already closed at a project change (closeAllDialogs took every tool window, Settings too). Now
   only Settings and the shortcut windows stay open.
 - Selection drawing: a partly drawn clip counted as fully drawn in its new state (user 23:35, clips left unmarked) - fixed, `holdertest`.
+
+## Found by tools/screencheck and by the rules drawn from it (0.1.162, 2026-12-23)
+1 FIXED: a clip under 14 px wide could not be moved: every drag was a trim; a group of small hits was stretched out.
+2 FIXED (user): a MIDI clip trimmed or split on the left showed its hidden first notes (the sound was right); a looped one showed only its first round.
+3 FIXED: the inspector kept old Mute / Solo / volume when they were changed in the track header or the mixer.
+4 FIXED: Settings, Routing, Chord Pads, Render, shortcuts did not close with Esc; nor any window whose search box had the keyboard.
+5 Rule "hidden notes do not count", other places FIXED: a chord pattern made from a clip, chords from a clip, the notes Max AI reads, the inspector's note
+  count; stretching a trimmed MIDI clip moved its notes (mouse and Max AI); Max AI quantized to the clip's start, not the song's grid.

@@ -658,7 +658,7 @@ private:
                 auto& seq = mc->getSequence();
                 int lo = 127, hi = 0; double vel = 0; int n = 0;
                 std::vector<std::pair<double, int>> ns;
-                for (auto nt : seq.getNotes()) { lo = jmin (lo, nt->getNoteNumber()); hi = jmax (hi, nt->getNoteNumber()); vel += nt->getVelocity(); ++n; ns.push_back ({ nt->getStartBeat().inBeats(), nt->getNoteNumber() }); }
+                for (auto nt : seq.getNotes()) { if (! TrackHelpers::noteHeard (*mc, *nt)) continue; lo = jmin (lo, nt->getNoteNumber()); hi = jmax (hi, nt->getNoteNumber()); vel += nt->getVelocity(); ++n; ns.push_back ({ nt->getStartBeat().inBeats(), nt->getNoteNumber() }); }
                 row ("Notes", String (n));
                 if (n > 0)
                 {
@@ -1115,9 +1115,11 @@ private:
         // drawn again only when what would be drawn changed (it was drawn 5 times a second while a clip was shown:
         // 15 paints a second with the window's own, 5.7 ms/s of paint() measured with uiperf)
         if (k != lastKey) { lastKey = k; if (dragCtl < 0) repaint(); }
-        else if (shownClip != nullptr && dragCtl < 0 && dragPlugin == nullptr)
+        // (2026-12-23, found by tools/screencheck) with a track shown too: Mute, Solo, the fader ... moved in the track header or the mixer stayed
+        // old here until something else redrew the panel
+        else if (dragCtl < 0 && dragPlugin == nullptr)
         {
-            layout();
+            if (shownClip != nullptr) layout();
             if (const auto sig = shownSignature(); sig != lastSig) { lastSig = sig; repaint(); }
         }
         const int h = idealHeight();

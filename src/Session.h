@@ -672,6 +672,20 @@ namespace TrackHelpers
         return t.state.getProperty ("maxKind").toString() == "instrument" || findInstrument (&t) != nullptr;
     }
 
+    // (2026-12-23, the rule from the trimmed-clip fault) a note counts only when it can be heard: a clip cut or trimmed on the left (or
+    // right) keeps the hidden notes in its sequence; a looped clip plays its loop only
+    inline bool noteHeard (te::MidiClip& c, const te::MidiNote& n)
+    {
+        const double s = n.getStartBeat().inBeats(), e = n.getEndBeat().inBeats();
+        if (c.isLooping())
+        {
+            const double ls = c.getLoopStartBeats().inBeats();
+            return s >= ls - 1.0e-6 && s < ls + c.getLoopLengthBeats().inBeats() - 1.0e-6;
+        }
+        const double from = c.getStartBeat().inBeats() - c.getContentStartBeat().inBeats(), to = c.getEndBeat().inBeats() - c.getContentStartBeat().inBeats();
+        return e > from + 1.0e-6 && s < to - 1.0e-6;
+    }
+
     inline Colour colourOf (te::Track& t)
     {
         auto c = t.getColour();

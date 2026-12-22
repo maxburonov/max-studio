@@ -64,6 +64,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "DrumKit.h"
 #include "RebuildSong.h"
 #include "GridToAudio.h"
+#include "TestDevice.h"
 #include "Everyday.h"
 #include "RegionTools.h"
 
@@ -2408,6 +2409,49 @@ public:
                 });
                 // holdertest: nothing of a project is held after it is closed; a held track is kept (not freed); a delayed call runs
                 // once even with a message loop inside; a recovery copy only after a change (review A2, A3, A5)
+                // checkscene: a project like his for tools/screencheck - 14 tracks, about 500 small and long clips, notes, automation, a folder
+                static bool sceneDone = false; if (shot.contains ("checkscene") && ! sceneDone && (sceneDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                   #if JUCE_LINUX
+                    useTestDevice (project.engine);
+                   #endif
+                    project.newProject (false);
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_hit.wav");
+                    if (! f.existsAsFile())
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 2, 16, {}, 0));
+                        AudioBuffer<float> b (2, 44100 * 8);
+                        for (int c = 0; c < 2; ++c) for (int i = 0; i < b.getNumSamples(); ++i)
+                            b.setSample (c, i, 0.8f * (float) (std::sin (i * 0.04) * std::exp (-(i % 11025) / 2500.0)));
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, false);
+                    const char* names[] = { "Kick", "Snare", "Hat", "Hat 2", "Clap", "Perc", "Bass", "Piano", "Synth", "Lead Vocal", "Backs", "Guitar", "Pad", "FX" };
+                    for (int k = 0; k < 14; ++k)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        t->setName (names[k]); t->setColour (TrackPalette::wide (k * 5, k % 3));
+                        const bool midi = k >= 6 && k <= 8;
+                        const double len = k < 6 ? (k == 2 || k == 3 ? 0.125 : 0.25) : 4.0, step = k < 6 ? (k % 2 == 0 ? len : len * 2) : k % 2 == 0 ? 4.0 : 5.0;
+                        for (double at = k * 0.25; at < 24.0; at += step)
+                            if (midi)
+                            {
+                                if (auto mc = t->insertMIDIClip ({ te::TimePosition::fromSeconds (at), te::TimePosition::fromSeconds (at + len) }, nullptr))
+                                    for (int n = 0; n < 16; ++n) mc->getSequence().addNote (48 + (n * 7) % 24, te::BeatPosition::fromBeats (n * 0.5), te::BeatDuration::fromBeats (0.4), 60 + n * 4, 0, nullptr);
+                            }
+                            else t->insertWaveClip (names[k], f, { { te::TimePosition::fromSeconds (at), te::TimeDuration::fromSeconds (len) }, {} }, false);
+                        if (k == 9)
+                            if (auto vp = t->getVolumePlugin())
+                            {
+                                for (int p = 0; p < 20; ++p) vp->volParam->getCurve().addPoint (te::TimePosition::fromSeconds (p * 1.2), 0.5f + 0.3f * (float) std::sin (p), 0.0f, nullptr);
+                                t->state.setProperty ("maxAutoShown", true, nullptr);
+                            }
+                    }
+                    e.getUndoManager().clearUndoHistory();
+                    std::cout << "CHECKSCENE READY" << std::endl;
+                });
                 static bool holdDone = false; if (shot.contains ("holdertest") && ! holdDone && (holdDone = true)) Timer::callAfterDelay (1500, [this]
                 {
                     int failed = 0;
@@ -2507,6 +2551,36 @@ public:
                             for (auto* v : views) if (! v->lit.changed (v->wantSel())) ++stale;       // (what the selection message asks)
                             check (on ? "selected small clips are all drawn again" : "deselected ones too", stale == 0 && views.size() == 24, String (stale) + " of " + String (views.size()) + " left");
                             pump (200);
+                        }
+                    }
+                    {
+                        // a MIDI clip trimmed on the left: its picture shows the notes that play (120 BPM: beat 6 = 3 s)
+                        project.newProject (false); pump (200);
+                        auto& e = project.getEdit();
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        auto mc = t->insertMIDIClip ({ te::TimePosition(), te::TimePosition::fromSeconds (4.0) }, nullptr);
+                        mc->getSequence().addNote (50, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+                        mc->getSequence().addNote (70, te::BeatPosition::fromBeats (6.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+                        for (int trimmed = 0; trimmed < 2; ++trimmed)
+                        {
+                            if (trimmed) mc->setStart (te::TimePosition::fromSeconds (e.tempoSequence.toTime (te::BeatPosition::fromBeats (4.0)).inSeconds()), true, false);
+                            pump (600);
+                            ClipView* v = nullptr;
+                            std::function<void (Component&)> find = [&] (Component& c) { for (auto* ch : c.getChildren()) { if (auto* x = dynamic_cast<ClipView*> (ch)) v = x; find (*ch); } };
+                            find (arrange);
+                            if (v == nullptr) { check ("a MIDI clip on screen", false); break; }
+                            Image im (Image::ARGB, v->getWidth(), v->getHeight(), true); { Graphics g (im); v->paint (g); }
+                            auto lit = [&] (double beat)        // light pixels under the name, in the half beat after this one
+                            {
+                                const double s0 = v->getClipRef().getPosition().getStart().inSeconds(), pps = arrange.view.pxPerSec;
+                                auto x = [&] (double b) { return (int) ((e.tempoSequence.toTime (te::BeatPosition::fromBeats (b)).inSeconds() - s0) * pps) + 3; };
+                                int n = 0;
+                                for (int px = x (beat); px < x (beat + 0.5); ++px) for (int py = 18; py < im.getHeight() - 3; ++py)
+                                    if (px >= 0 && px < im.getWidth() && im.getPixelAt (px, py).getBrightness() > 0.9f && im.getPixelAt (px, py).getSaturation() < 0.5f) ++n;
+                                return n;
+                            };
+                            const int a = lit (trimmed ? 4.0 : 0.0), b = lit (6.0);
+                            check (trimmed ? "trimmed MIDI clip: the hidden note is not drawn, the other in its place" : "whole MIDI clip: both notes", b > 0 && (a > 0) == ! trimmed, String (a) + " / " + String (b));
                         }
                     }
                     {
@@ -7037,7 +7111,7 @@ public:
     {
         auto& e = project.getEdit();
         std::vector<std::pair<double, int>> ns;
-        for (auto n : mc.getSequence().getNotes()) ns.push_back ({ n->getStartBeat().inBeats(), n->getNoteNumber() });
+        for (auto n : mc.getSequence().getNotes()) if (TrackHelpers::noteHeard (mc, *n)) ns.push_back ({ n->getStartBeat().inBeats(), n->getNoteNumber() });
         auto chords = BrowserIndex::chordsOfNotes (ns);
         if (chords.empty()) { setStatus ("No chords in " + mc.getName() + " (three or more notes played together make one)"); return; }
         const double off = mc.getStartBeat().inBeats() - mc.getOffsetInBeats().inBeats(), endBeat = mc.getEndBeat().inBeats();
@@ -12673,7 +12747,7 @@ public:
                     {
                         for (auto* nt : mc->getSequence().getNotes())
                             nt->setStartAndLength (te::BeatPosition::fromBeats (nt->getStartBeat().inBeats() * ratio), te::BeatDuration::fromBeats (jmax (0.01, nt->getLengthBeats().inBeats() * ratio)), &e.getUndoManager());
-                        c->setLength (te::TimeDuration::fromSeconds (newLen), false);
+                        c->setPosition ({ { pos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (pos.getOffset().inSeconds() * ratio) });
                     }
                 }
                 done.to = String (bars, 2) + " bars"; arrange.repaintClips(); return {};
@@ -12700,7 +12774,7 @@ public:
                         {
                             if (op == "quantize")
                             {
-                                const double a = nt->getStartBeat().inBeats(), snapped = std::round (a / grid) * grid;
+                                const double a = nt->getStartBeat().inBeats(), at = mc->getContentStartBeat().inBeats(), snapped = std::round ((a + at) / grid) * grid - at;     // (the song's grid, not the clip's)
                                 nt->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, a + (snapped - a) * strength)), nt->getLengthBeats(), &e.getUndoManager());
                             }
                             else nt->setVelocity (jlimit (1, 127, st.getProperty ("velocityBy", var()).isVoid() ? (int) num ("value", 100) : nt->getVelocity() + (int) num ("velocityBy", 0)), &e.getUndoManager());

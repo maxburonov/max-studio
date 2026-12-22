@@ -1283,3 +1283,7 @@
 - [ ] (23:39) small animations as in the reference: needs a 10-15 s screen recording from him, then ours
 - [x] 0.1.161: (23:38) full palette + empty plug-in slots in the mixer; (23:35) drag selection leaves clips unmarked (cause found, 0.1.161), richer red
 - [ ] (00:39) selection: draw only the name strip + edge line of a changed clip, not its waveform; measure first with several hundred clips
+- [x] (00:43) screen check before every build: tools/screencheck
+- [x] (00:56) a MIDI clip with its start trimmed shows its notes as before the trim (sound right); see his project "Samarqand"
+- [x] (00:55) drawing engines on GitHub compared with JUCE - answer
+- [ ] screencheck: more actions (automation, comping, audio editor, fades, warp, browser drag); windows after Settings in the long run
