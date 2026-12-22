@@ -404,6 +404,7 @@ public:
             {
                 if (sp != nullptr) { targetBox.setSelectedId (Prefs::choice ("loud.target") + 1, dontSendNotification); repaint(); }
             });
+            for (auto* b : { &abA, &abB, &matchB, &refB, &abCol }) b->onColour = P().neutralOn;
             abA.onClick = [] { ReferencePlayer::get().setB (false); };
             abB.onClick = [this] { if (! ReferencePlayer::get().hasFile()) chooseReference(); else ReferencePlayer::get().setB (true); };
             abCol.onClick = [this] { auto& rp = ReferencePlayer::get(); if (! rp.hasFile()) chooseReference(); else rp.setB (! rp.isB()); };

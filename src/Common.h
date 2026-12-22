@@ -100,6 +100,10 @@ struct Palette
     Colour topBar, topText, lcd, lcdText, lcdDim;
     Colour lane, laneAlt, ruler, header, headerSel, sidePanel;
     Colour green, red, yellow;
+    // (user 2026-12-22 22:11, measured beside the reference: blue was 3.6 % of our top against 0.3 % there) violet = a mode of the
+    // transport is on (cycle, count-in, click ...), and nothing else; blue = a chosen switch of the arrange bar; the rest is grey
+    Colour mode { 0xff6a24b8 }, mode2 { 0xffa873f2 };
+    Colour neutralOn { 0xff5c5c5c }, neutralFill { 0xff8e8e8e };      // a chosen button / the filled part of a slider that is not a mode
     Colour mute, solo, rec;
     bool clipsFullColour = false;
     bool animate = true;                 // live lights, pulses, smooth hover (every theme)

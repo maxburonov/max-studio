@@ -54,6 +54,7 @@ public:
     std::function<void()> onRightClick;
     void buttonStateChanged() override { hover.set (isOver()); Button::buttonStateChanged(); }
     UI::Glide hover { *this };
+    bool isMode() const { return kind == loop || kind == metronome || kind == countIn || kind == lowLatency; }     // (violet while on; the panel buttons are grey)
 
     void mouseDown (const MouseEvent& e) override
     {
@@ -80,7 +81,7 @@ public:
                 if (on)   // switched on (cycle, metronome...): a quiet round shade, the symbol in its colour
                 {
                     // (light theme: a blue shade, not grey on grey - the pale blue symbol on grey could hardly be seen)
-                    g.setColour (grey ? Colour (0xff1f6fe0).withAlpha (0.16f) : Colours::white.withAlpha (0.22f));
+                    g.setColour (isMode() ? P().mode : grey ? Colours::black.withAlpha (0.16f) : Colours::white.withAlpha (0.22f));
                     g.fillEllipse (disc);
                 }
                 if (hover.value > 0.01f || down)
@@ -103,7 +104,7 @@ public:
 
         auto c = r.getCentre();
         auto ink = grey ? Colour (0xff262626) : Colour (0xffeaeaea);
-        if (getToggleState()) ink = logic ? (onColour.isTransparent() ? (grey ? Colour (0xff1764d8) : Colour (0xff6fb4ff)) : onColour) : P().accent;
+        if (getToggleState()) ink = isMode() ? Colours::white : ink.contrasting (0.06f);
         if (logic && getToggleState() && (kind == play || kind == record)) ink = Colours::white;
         Path p;
         switch (kind)
@@ -473,9 +474,9 @@ public:
         {
             auto cr = cells[5].reduced (6, 6);
             struct Light { const char* t; bool on; Colour col; };
-            Light lights[] = { { "Rec", tr.isRecording(), c.red }, { "Cycle", tr.looping.get(), c.accent },
-                               { "Click", e.clickTrackEnabled.get(), c.green }, { "Count", e.getCountInMode() != te::Edit::CountIn::none, c.accent },
-                               { "Punch", e.recordingPunchInOut.get(), c.red }, { "Swing", Groove::current (e).isNotEmpty(), c.accent2 } };
+            Light lights[] = { { "Rec", tr.isRecording(), c.red }, { "Cycle", tr.looping.get(), c.mode2 },
+                               { "Click", e.clickTrackEnabled.get(), c.mode2 }, { "Count", e.getCountInMode() != te::Edit::CountIn::none, c.mode2 },
+                               { "Punch", e.recordingPunchInOut.get(), c.red }, { "Swing", Groove::current (e).isNotEmpty(), c.mode2 } };
             auto h = cr.getHeight() / 3, w = cr.getWidth() / 2;
             for (int i = 0; i < 6; ++i)
             {
@@ -1341,7 +1342,7 @@ private:
             auto r = getLocalBounds().toFloat().reduced (1.0f);
             // flat (design/main_window_v2_*.png, approved 2026-12-22 08:15): the accent for Quick FX, a grey button for the other
             const auto& pal = P();
-            auto fill = play ? pal.bg3 : pal.accent;
+            auto fill = play ? pal.bg3 : ThemeManager::get().isLogicTheme() ? pal.bg3 : Colour (0xff3a3a3a);      // (grey since 22:11)
             g.setColour (fill.brighter (over ? 0.10f : 0.0f).darker (down ? 0.2f : 0.0f));
             g.fillRoundedRectangle (r, 8.0f);
             auto dot = Rectangle<float> (r.getHeight() - 10.0f, r.getHeight() - 10.0f).withPosition (r.getX() + 5.0f, r.getY() + 5.0f);
@@ -1381,15 +1382,15 @@ private:
             auto r = getLocalBounds().toFloat().reduced (1.0f);
             const bool lit = open || working;
             // flat: a grey button, the accent while the panel is open or it works (no rim, no glow)
-            g.setColour ((lit ? p.accent : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
+            g.setColour ((lit ? p.neutralOn : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
             g.fillRoundedRectangle (r, 8.0f);
             auto ic = r.withWidth (r.getHeight()).reduced (6.0f).translated (4.0f, 0.0f);
-            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? Colour (0xff9cc6ff) : p.accent2, lit ? Colours::white : Colour (0xff9cc6ff), false);
+            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? Colours::white : Colour (0xffc4c4c4), Colours::white, false);
             if (r.getWidth() < 80.0f) return;
             auto tr = r.withTrimmedLeft (ic.getRight() - r.getX() + 6.0f).withTrimmedRight (10.0f);
             g.setColour (p.topText); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText ("Max AI", tr, Justification::centredLeft, false);
-            g.setColour (lit ? Colour (0xff9cc6ff) : p.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.setColour (lit ? Colours::white.withAlpha (0.7f) : p.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
             g.drawText (String (CharPointer_UTF8 ("\xe2\x8c\x98\xe2\x87\xa7K")), tr, Justification::centredRight, false);
         }
     } maxAi;

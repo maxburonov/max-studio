@@ -386,7 +386,6 @@ public:
             }
             else g.setColour (c.bg4);
             g.fillRoundedRectangle (band, 4.0f);
-            g.setColour (on ? col.darker (0.5f) : c.line2); g.drawRoundedRectangle (band.reduced (0.5f), 4.0f, 1.0f);
             // grips at the ends
             auto ink = on ? (col.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colours::white) : c.text3;
             g.setColour (ink.withAlpha (0.7f));
@@ -461,7 +460,7 @@ public:
     static constexpr int stripH = 14;
 
     // the cycle colour: the theme's accent (saturated, never yellow / amber - user, 2026-11-07)
-    static Colour cycleColour() { return P().accent; }
+    static Colour cycleColour() { return P().mode; }
 
     bool hasLoop() const
     {
@@ -3993,9 +3992,9 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
         if (tr.looping.get() && l.getLength().inSeconds() > 0.01)
         {
             auto x1 = (float) view.secToX (l.getStart().inSeconds()), x2 = (float) view.secToX (l.getEnd().inSeconds());
-            auto col = c.accent;
-            g.setColour (col.withAlpha (0.06f)); g.fillRect (x1, 0.0f, x2 - x1, (float) height);
-            g.setColour (col.withAlpha (0.30f)); g.fillRect (x1, 0.0f, 1.0f, (float) height); g.fillRect (x2 - 1.0f, 0.0f, 1.0f, (float) height);
+            auto col = c.mode2;
+            g.setColour (col.withAlpha (0.05f)); g.fillRect (x1, 0.0f, x2 - x1, (float) height);
+            g.setColour (col.withAlpha (0.28f)); g.fillRect (x1, 0.0f, 1.0f, (float) height); g.fillRect (x2 - 1.0f, 0.0f, 1.0f, (float) height);
         }
     }
     auto& ts = project.getEdit().tempoSequence;
@@ -5122,7 +5121,7 @@ private:
                 auto line = t.withSizeKeepingCentre (t.getWidth() - 8.0f, 3.0f);
                 g.setColour (c.bg0); g.fillRoundedRectangle (line, 1.5f);
                 auto v = (float) (i == 0 ? hPos() : vPos());
-                g.setColour (c.accent.withAlpha (0.7f)); g.fillRoundedRectangle (line.withWidth (line.getWidth() * v), 1.5f);
+                g.setColour (c.neutralFill); g.fillRoundedRectangle (line.withWidth (line.getWidth() * v), 1.5f);
                 auto x = line.getX() + line.getWidth() * v;
                 g.setColour (Colours::white); g.fillEllipse (x - 5.0f, line.getCentreY() - 5.0f, 10.0f, 10.0f);
                 g.setColour (Colours::black.withAlpha (0.35f)); g.drawEllipse (x - 5.0f, line.getCentreY() - 5.0f, 10.0f, 10.0f, 1.0f);

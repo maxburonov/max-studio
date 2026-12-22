@@ -22,7 +22,7 @@ public:
     {
         auto& c = P();
         auto& ts = project.getEdit().tempoSequence;
-        const Colour col = c.accent2;
+        const Colour col = Colour (0xffa6a6a6);
         GlobalLook::lane (g, *this, project, view);
         if (sigH > 0) { g.setColour (c.line); g.fillRect (0, sigH, getWidth(), 1); }
 
@@ -33,7 +33,7 @@ public:
             if (sigH <= 0) break;
             auto x = (float) view.secToX (ts.toTime (sig->getStartBeat()).inSeconds());
             if (x > getWidth()) continue;
-            g.setColour (c.accent2);
+            g.setColour (c.text2);
             g.fillRect (x, 2.0f, 1.5f, (float) sigH - 4.0f);
             g.drawText (String (sig->numerator.get()) + "/" + String (sig->denominator.get()),
                         Rectangle<float> (x + 4.0f, 0.0f, 50.0f, (float) sigH), Justification::centredLeft);

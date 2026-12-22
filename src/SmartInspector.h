@@ -935,7 +935,7 @@ private:
                     g.setColour (Colour (0xff313131)); g.fillRoundedRectangle (tr, 2.0f);
                     // (a value with a middle - pan, gain - is filled from its zero, not from the left end)
                     const float zero = it.min < 0.0 && std::abs (it.min + it.max) < 1.0e-6 ? 0.5f : 0.0f;
-                    g.setColour (c.accent); g.fillRoundedRectangle (tr.withX (tr.getX() + tr.getWidth() * jmin (zero, t)).withWidth (tr.getWidth() * std::abs (t - zero)), 2.0f);
+                    g.setColour (c.neutralFill); g.fillRoundedRectangle (tr.withX (tr.getX() + tr.getWidth() * jmin (zero, t)).withWidth (tr.getWidth() * std::abs (t - zero)), 2.0f);
                     g.setColour (P().text); g.fillEllipse (tr.getX() + tr.getWidth() * t - 6.0f, tr.getCentreY() - 6.0f, 12.0f, 12.0f);
                     g.setColour (c.text2); g.drawText (txt, r.withTrimmedLeft (r.getWidth() - 60), Justification::centredRight, true);
                 }
