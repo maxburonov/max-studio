@@ -437,6 +437,7 @@ public:
             autoFxStopListening (false);
             autoFxMutedFolder = nullptr;
             autoFxJobs.clear();
+            aiNewTrack = nullptr;               // (2026-12-22: a Max AI plan's new track - the same kind of holder)
         };
 
         buildExtras();
