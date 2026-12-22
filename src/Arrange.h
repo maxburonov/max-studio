@@ -2669,13 +2669,22 @@ public:
             {
                 auto newEnd = snapped (startPos.getEnd().inSeconds() + delta);
                 clip->setLength (te::TimeDuration::fromSeconds (jmax (0.01, newEnd - startPos.getStart().inSeconds())), true);
+                // (2026-12-22) every selected clip is trimmed by the same amount (only the clicked one was)
+                for (auto& [c, pos] : group)
+                    if (c != nullptr) c->setLength (te::TimeDuration::fromSeconds (jmax (0.01, pos.getLength().inSeconds() + newEnd - startPos.getEnd().inSeconds())), true);
                 break;
             }
             case Mode::trimStart:
             {
                 auto newStart = jmin (snapped (startPos.getStart().inSeconds() + delta), startPos.getEnd().inSeconds() - 0.01);
-                newStart = jmax (newStart, startPos.getStart().inSeconds() - startPos.getOffset().inSeconds());
+                newStart = jmax (0.0, newStart, startPos.getStart().inSeconds() - startPos.getOffset().inSeconds());
                 clip->setStart (te::TimePosition::fromSeconds (newStart), true, false);
+                for (auto& [c, pos] : group)
+                    if (c != nullptr)
+                    {
+                        const double s0 = pos.getStart().inSeconds();
+                        c->setStart (te::TimePosition::fromSeconds (jmax (0.0, s0 - pos.getOffset().inSeconds(), jmin (s0 + newStart - startPos.getStart().inSeconds(), pos.getEnd().inSeconds() - 0.01))), true, false);
+                    }
                 break;
             }
             case Mode::slip:
@@ -2796,6 +2805,19 @@ public:
         {
             if (onTrackPreview) onTrackPreview ({}, 0);
             if (trackDelta != 0 && onMoveByTracks) { auto clips = allMoving(); auto d = trackDelta; MessageManager::callAsync ([f = onMoveByTracks, clips, d] { f (clips, d); }); }
+            else if (onMovedInTime && std::abs (clip->getPosition().getStart().inSeconds() - startPos.getStart().inSeconds()) > 1.0e-6)
+            {
+                auto clips = allMoving();
+                Array<te::Clip::Ptr> keep;
+                auto laidOver = [&] (te::Clip& c, te::TimeRange before)
+                {
+                    if (auto ct = dynamic_cast<te::ClipTrack*> (c.getTrack()))
+                        for (auto* o : ct->getClips()) if (! clips.contains (te::Clip::Ptr (o)) && o->getPosition().time.overlaps (before)) keep.addIfNotAlreadyThere (te::Clip::Ptr (o));
+                };
+                laidOver (*clip, startPos.time);
+                for (auto& g : group) if (g.first != nullptr) laidOver (*g.first, g.second.time);
+                MessageManager::callAsync ([f = onMovedInTime, clips, keep] { f (clips, keep); });
+            }
         }
         // Cmd + click on a clip that was selected: out of the selection (Shift makes a range: nothing more here)
         if (mode == Mode::move && ! moved && wasSelectedAtDown && e.mods.isCommandDown() && ! e.mods.isShiftDown() && ! e.mods.isPopupMenu())
@@ -2902,6 +2924,7 @@ public:
     // moving clips to other tracks: how many tracks down (up < 0) the pointer is; a preview while dragging; the move
     std::function<int (te::Clip&, int screenY)> onTrackDelta;
     std::function<void (Array<te::Clip::Ptr>, int)> onTrackPreview, onMoveByTracks;
+    std::function<void (Array<te::Clip::Ptr>, Array<te::Clip::Ptr>)> onMovedInTime;     // the clips; those that lay over one of them before
     int debugMode() const { return (int) mode; }
     int debugDelta() const { return trackDelta; }
     Array<te::Clip::Ptr> allMoving() const { Array<te::Clip::Ptr> a; a.add (clip); for (auto& g : group) if (g.first != nullptr) a.add (g.first); return a; }
@@ -4997,6 +5020,7 @@ private:
             x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it", false, false, {} } });
             const int end = right > 0 ? right : getWidth();
             if (end - x > 96) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } });
+            if (end - x > 460) x = group (x, { { "cmdtool", String (CharPointer_UTF8 ("\xe2\x8c\x98 tool")), "What a drag on a clip does while Cmd is held", true, false, {} } });
             if (end - x > 420) x = group (x, { { "more", String (CharPointer_UTF8 ("\xe2\x8b\xaf")), "How clips and tracks behave", true, false, {} } });
             // from the right: the zoom sliders' place, the two fits, snap with the grid
             if (end - x > 80) { const int w = 64; const int gx = end - w - 8; group (gx, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
@@ -5522,6 +5546,7 @@ public:
                 };
                 cv.onTrackPreview = [this] (Array<te::Clip::Ptr> clips, int delta) { showClipGhost (clips, delta); };
                 cv.onMoveByTracks = [this] (Array<te::Clip::Ptr> clips, int delta) { moveClipsByTracks (clips, delta); };
+                cv.onMovedInTime = [this] (Array<te::Clip::Ptr> clips, Array<te::Clip::Ptr> keep) { cutUnder (clips, keep); };
             };
             l->rebuild();
             laneArea.addAndMakeVisible (l);
@@ -5627,6 +5652,35 @@ public:
         return jlimit (-lo, lanes.size() - 1 - hi, delta);
     }
 
+    // (review W10 / B6) a clip that lands over another one wins: the part of the other clip under it is cut away (the
+    // engine plays overlapping clips on one track together - both were heard). Since 2026-12-22 also after a move in time
+    // only. `keep`: clips that lay over a moved one before the drag already (a crossfade) stay as they are.
+    void cutUnder (const Array<te::Clip::Ptr>& clips, const Array<te::Clip::Ptr>& keep)
+    {
+        if (ClipRows::layer()) return;          // Layer (2026-11-19): the clips stay over each other and all play
+        auto spared = [&] (te::Clip* o) { for (auto& m : clips) if (m.get() == o) return true; for (auto& k : keep) if (k.get() == o) return true; return false; };
+        const double eps = 1.0e-4;
+        for (auto& c : clips)
+        {
+            auto* t = dynamic_cast<te::ClipTrack*> (c->getTrack());
+            if (t == nullptr) continue;
+            const auto range = c->getPosition().time;
+            Array<te::Clip::Ptr> others;
+            for (auto* o : t->getClips()) if (! spared (o) && o->getPosition().time.overlaps (range)) others.add (o);
+            for (auto& o : others)
+                for (auto edge : { range.getStart(), range.getEnd() })
+                    if (const auto p = o->getPosition().time; edge.inSeconds() > p.getStart().inSeconds() + eps && edge.inSeconds() < p.getEnd().inSeconds() - eps)
+                    {
+                        auto right = t->splitClip (*o, edge);
+                        if (edge == range.getStart() && right != nullptr) o = right;     // the part from the cut on
+                    }
+            Array<te::Clip::Ptr> covered;
+            for (auto* o : t->getClips())
+                if (! spared (o) && o->getPosition().getStart().inSeconds() >= range.getStart().inSeconds() - eps && o->getPosition().getEnd().inSeconds() <= range.getEnd().inSeconds() + eps) covered.add (o);
+            for (auto& o : covered) o->removeFromParent();
+        }
+    }
+
     void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int deltaAsked)
     {
         // all or nothing in one undo step with the time move (the drag already began "Move clips")
@@ -5644,37 +5698,7 @@ public:
                 c->moveTo (*t);
                 TrackHelpers::clearARACaptureLater (*c);       // (review H7: a move leaves no stale archive behind)
             }
-        // (review W10) a clip that lands over another one wins: the part of the other clip under it is cut away (the
-        // engine plays overlapping clips on one track together - both were heard)
-        for (auto& [c, t] : plan)
-        {
-            if (ClipRows::layer()) break;       // Layer (2026-11-19): the clips stay over each other and all play
-            const auto range = c->getPosition().time;
-            Array<te::Clip::Ptr> others;
-            for (auto* o : t->getClips())
-            {
-                bool moved = false;
-                for (auto& m : clips) if (m.get() == o) moved = true;
-                if (! moved && o->getPosition().time.overlaps (range)) others.add (o);
-            }
-            for (auto& o : others)
-            {
-                for (auto edge : { range.getStart(), range.getEnd() })
-                    if (o->getPosition().time.contains (edge) && o->getPosition().getStart() != edge)
-                    {
-                        auto right = t->splitClip (*o, edge);
-                        if (edge == range.getStart() && right != nullptr) o = right;     // the part from the cut on
-                    }
-            }
-            Array<te::Clip::Ptr> covered;
-            for (auto* o : t->getClips())
-            {
-                bool moved = false;
-                for (auto& m : clips) if (m.get() == o) moved = true;
-                if (! moved && o->getPosition().getStart() >= range.getStart() && o->getPosition().getEnd() <= range.getEnd()) covered.add (o);
-            }
-            for (auto& o : covered) o->removeFromParent();
-        }
+        cutUnder (clips, {});
         auto& sel = project.getSelection();
         sel.deselectAll();
         for (auto& c : clips) sel.addToSelection (c.get());
@@ -5788,9 +5812,27 @@ public:
             c1->mouseDrag (ev (c1, d0 + Point<int> (0, 8), d0, true));
             c1->mouseDrag (ev (c1, d1, d0, true));
             c1->mouseUp (ev (c1, d1, d0, true));
-            Timer::callAfterDelay (400, [p1, p2, t1, t2]
+            Timer::callAfterDelay (400, [this, p1, p2, t1, t2, ev]
             {
                 std::cout << "DRAGTEST group: " << t1 << " -> " << p1->getTrack()->getName() << ", " << t2 << " -> " << p2->getTrack()->getName() << std::endl;
+                // 4) (0.1.154) both still selected: the right edge of one pulled in - both get shorter by the same amount
+                for (auto* l : lanes)
+                    for (auto* cv : l->getClipViews())
+                        if (&cv->getClipRef() == p1.get())
+                        {
+                            auto& s2 = project.getSelection(); s2.deselectAll(); s2.addToSelection (p1.get()); s2.addToSelection (p2.get());
+                            const double l1 = p1->getPosition().getLength().inSeconds(), l2 = p2->getPosition().getLength().inSeconds();
+                            const double b1 = p1->getPosition().getStart().inSeconds(), b2 = p2->getPosition().getStart().inSeconds();
+                            auto e0 = Point<int> (cv->getWidth() - 2, cv->getHeight() - 6), e1 = e0 - Point<int> (cv->getWidth() / 3, 0);
+                            cv->mouseDown (ev (cv, e0, e0, false)); cv->mouseDrag (ev (cv, e1, e0, true)); cv->mouseUp (ev (cv, e1, e0, true));
+                            const double d1 = p1->getPosition().getLength().inSeconds() - l1, d2 = p2->getPosition().getLength().inSeconds() - l2;
+                            std::cout << "DRAGTEST trim end: " << d1 << " and " << d2 << (d1 < -0.01 && std::abs (d1 - d2) < 1e-3 ? " OK" : " FAILED") << std::endl;
+                            auto s0 = Point<int> (2, cv->getHeight() - 6), s1 = s0 + Point<int> (cv->getWidth() / 4, 0);
+                            cv->mouseDown (ev (cv, s0, s0, false)); cv->mouseDrag (ev (cv, s1, s0, true)); cv->mouseUp (ev (cv, s1, s0, true));
+                            const double m1 = p1->getPosition().getStart().inSeconds() - b1, m2 = p2->getPosition().getStart().inSeconds() - b2;
+                            std::cout << "DRAGTEST trim start: " << m1 << " and " << m2 << (m1 > 0.01 && std::abs (m1 - m2) < 1e-3 ? " OK" : " FAILED") << std::endl;
+                            break;
+                        }
                 std::cout << "DRAGTEST DONE" << std::endl;
             });
         });

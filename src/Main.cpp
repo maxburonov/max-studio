@@ -168,6 +168,9 @@ namespace CrashTrail
 // and how long the stall lasted (freezes.log). Nothing is guessed: each freeze names its own place in the code.
 namespace FreezeTrail
 {
+    // the build's own self-test holds the screen on purpose: not a freeze of the user's (10 of 37 reports were these)
+    inline std::atomic<bool> selfTest { false };
+
     struct Watch : private Thread, private Timer
     {
         Watch() : Thread ("Max freeze watch")
@@ -195,6 +198,7 @@ namespace FreezeTrail
             {
                 wait (250);
                 const auto now = Time::getMillisecondCounter();
+                if (selfTest) { lastTick = now; inStall = false; continue; }
                 if (now - lastTick > 1500) { beat = now; inStall = false; }     // the Mac slept (or this thread starved): not a freeze
                 lastTick = now;
                 const auto gap = now - beat.load();
@@ -275,6 +279,12 @@ public:
             if (f == nullptr || ! f->state.hasProperty ("maxAutoFx") || ! c.state.hasProperty ("maxAfxPhrase")) return;
             te::Clip::Ptr cp (&c);
             m.addItem (String (CharPointer_UTF8 ("Auto FX: another FX here")), [this, cp] { if (cp->getTrack() != nullptr) autoFxAnotherHere (*cp); });
+            const bool one = (bool) f->state.getProperty ("maxAfxOne", false);
+            te::Track::Ptr fp (f);
+            m.addItem (one ? "Auto FX: a track per effect" : "Auto FX: all effects on one track", [this, fp, one]
+            {
+                if (te::getAllTracks (project.getEdit()).contains (fp.get())) autoFxOneTrack (*fp, ! one);
+            });
         };
         MediaBrowser::makeInstrumentTrack = QuickFXPalette::newInstrumentTrack;
         // the track menu's actions and keys
@@ -415,6 +425,18 @@ public:
                 const bool smart = Settings::get().getBoolValue ("smartTool", true);
                 m.addItem ("Smart: the place on a clip picks the job", true, smart, [this, smart] { if (! smart) commands.invokeDirectly (Cmd::toggleSmartTool, false); });
                 m.addItem ("Pointer: select and move only", true, ! smart, [this, smart] { if (smart) commands.invokeDirectly (Cmd::toggleSmartTool, false); });
+                return m;
+            }
+            if (id == "cmdtool")
+            {
+                // (as the second tool of the bar he showed, 2026-12-22 14:21) the same table as Mouse Actions, its Cmd row
+                auto* place = MouseActions::place ("clip");
+                if (place == nullptr) return m;
+                auto* now = MouseActions::actionFor (*place, MouseActions::cmd);
+                m.addSectionHeader (String (CharPointer_UTF8 ("\xe2\x8c\x98 + drag on a clip")));
+                for (auto& a : place->actions)
+                    if (String (a.key) != "menu" && String (a.key) != "nothing")
+                        m.addItem (a.name, true, now == &a, [k = String (a.key)] { MouseActions::set ("clip", MouseActions::cmd, k); });
                 return m;
             }
             if (id == "more")
@@ -2361,7 +2383,17 @@ public:
                         });
                     });
                 });
-                static bool dragDone = false; if (shot.contains ("dragtest") && ! dragDone && (dragDone = true)) Timer::callAfterDelay (1500, [this] { arrange.debugDragTest(); });
+                static bool dragDone = false; if (shot.contains ("dragtest") && ! dragDone && (dragDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    // four tracks with two clips each (the test needs its own material)
+                    for (int i = 0; i < 4; ++i)
+                        if (auto t = project.getEdit().insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (project.getEdit()), nullptr))
+                        {
+                            t->setName ("Drag " + String (i + 1));
+                            for (double s0 : { 2.0 + i * 0.5, 8.0 + i * 0.5 }) t->insertMIDIClip ({ te::TimePosition::fromSeconds (s0), te::TimePosition::fromSeconds (s0 + 4.0) }, nullptr);
+                        }
+                    Timer::callAfterDelay (1500, [this] { arrange.debugDragTest(); });
+                });
                 // pluginwNNN: the plugin window made NNN px wide (the compact header), at the top left
                 if (shot.contains ("pluginw")) Timer::callAfterDelay (2600, [shot]
                 {
@@ -2801,6 +2833,51 @@ public:
                                 }
                             }
                     check (clips == (int) preview.size() && onGrid == clips, String (clips) + " clips, " + String (onGrid) + " where the preview put them, on " + String (tracks) + " FX tracks");
+                    // (0.1.154) all of them on one track and back: the same clips at the same places
+                    {
+                        auto places = [&]
+                        {
+                            std::pair<int, std::multiset<String>> r { 0, {} };
+                            for (auto sub : dynamic_cast<te::FolderTrack*> (folder)->getAllSubTracks (false))
+                                if (auto a2 = dynamic_cast<te::AudioTrack*> (sub))
+                                {
+                                    ++r.first;
+                                    for (auto cl : a2->getClips()) r.second.insert (cl->getName() + "@" + String (cl->getPosition().getStart().inSeconds(), 4) + "+" + String (cl->getPosition().getLength().inSeconds(), 4));
+                                }
+                            return r;
+                        };
+                        const auto before = places();
+                        const bool was = Settings::get().getBoolValue ("autofx.oneTrack", false);
+                        autoFxOneTrack (*folder, true);
+                        const auto one = places();
+                        check (one.first == 1 && one.second == before.second, "all on one track: " + String (one.first) + " track, " + String ((int) one.second.size()) + " clips where they were");
+                        check (eventsFromFolder (*folder, *job).size() == before.second.size(), "one track: the window reads every FX back");
+                        autoFxOneTrack (*folder, false);
+                        const auto back = places();
+                        check (back.first == before.first && back.second == before.second, "back to " + String (back.first) + " tracks, the same clips");
+                        project.getEdit().getUndoManager().undo();
+                        check (places() == one, "Undo: on one track again");
+                        project.getEdit().getUndoManager().undo();
+                        check (places() == before, "Undo: as it was made");
+                        Settings::get().setValue ("autofx.oneTrack", was);
+                    }
+                    // (0.1.154) a clip moved in time onto another one: the part under it is cut; one it lay over before stays
+                    project.getEdit().getUndoManager().beginNewTransaction();
+                    if (auto tt = project.getEdit().insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr))
+                    {
+                        auto mk = [&] (double s0, double s1) { return te::Clip::Ptr (tt->insertMIDIClip ({ te::TimePosition::fromSeconds (s0), te::TimePosition::fromSeconds (s1) }, nullptr).get()); };
+                        auto A = mk (0.0, 4.0), B = mk (1.0, 2.0), C = mk (1.5, 3.0);
+                        const bool layerWas = ClipRows::layer();
+                        Prefs::S().set ("clips.layer", false);
+                        {
+                            arrange.cutUnder ({ B }, { C });
+                            const double aEnd = A->getPosition().getEnd().inSeconds();
+                            check (std::abs (aEnd - 1.0) < 1e-3 && tt->getClips().size() == 4 && std::abs (C->getPosition().getLength().inSeconds() - 1.5) < 1e-6,
+                                   "moved over another clip: it ends at " + String (aEnd, 3) + ", " + String (tt->getClips().size()) + " clips, the crossfaded one whole");
+                        }
+                        Prefs::S().set ("clips.layer", layerWas);
+                        project.getEdit().getUndoManager().undo();
+                    }
                     // opened again: as it was made (the FX on its tracks now, the settings, the seed)
                     {
                         auto again = prepareAutoFx();
@@ -2884,9 +2961,12 @@ public:
                     folders = 0; int clipsNow = 0;
                     for (auto tr : te::getAllTracks (e)) if (tr->state.hasProperty ("maxAutoFx")) { ++folders; if (auto ft = dynamic_cast<te::FolderTrack*> (tr)) for (auto sub : ft->getAllSubTracks (false)) if (auto a2 = dynamic_cast<te::AudioTrack*> (sub)) clipsNow += a2->getClips().size(); }
                     check (folders == 1 && clipsNow == clips, "Undo: the first Auto FX is back (" + String (clipsNow) + " clips)");
+                    // (an unnamed step may lie between: this test's own changes around the undos above)
+                    if (e.getUndoManager().getUndoDescription().isEmpty()) e.getUndoManager().undo();
+                    const auto undoing = e.getUndoManager().getUndoDescription();
                     e.getUndoManager().undo();
                     folders = 0; for (auto tr : te::getAllTracks (e)) if (tr->state.hasProperty ("maxAutoFx")) ++folders;
-                    check (folders == 0, "Undo again: no Auto FX");
+                    check (folders == 0, "Undo again (" + undoing + "): no Auto FX");
                     // Listen: the preview's FX mix (the dialog) is what the player adds to the output, from where it starts
                     if (SystemStats::getEnvironmentVariable ("AFX_NOLISTEN", {}).isEmpty())
                     {
@@ -5537,11 +5617,12 @@ public:
         for (auto sub : ft->getAllSubTracks (false))
             if (auto at = dynamic_cast<te::AudioTrack*> (sub))
             {
-                const int kind = (int) at->state.getProperty ("maxAfxKind", -1);
-                if (kind < 0 || kind >= af::numKinds) continue;
+                const int laneKind = (int) at->state.getProperty ("maxAfxKind", -1);
                 for (auto c : at->getClips())
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())
                     {
+                        const int kind = (int) w->state.getProperty ("maxAfxKind", laneKind);      // (all on one track: the clip knows its kind)
+                        if (kind < 0 || kind >= af::numKinds) continue;
                         std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (w->getOriginalFile()));
                         if (r == nullptr) continue;
                         const auto pos = w->getPosition();
@@ -5613,6 +5694,18 @@ public:
     {
         namespace af = maxdsp::autofx;
         auto& e = project.getEdit();
+        // all effects on one track (the user's choice, autoFxOneTrack): that track for every kind
+        if ((bool) folder.state.getProperty ("maxAfxOne", false))
+        {
+            for (auto sub : folder.getAllSubTracks (false))
+                if (auto at = dynamic_cast<te::AudioTrack*> (sub); at != nullptr && at->state.hasProperty ("maxAfxAll")) return at;
+            auto all = e.insertNewAudioTrack (te::TrackInsertPoint (&folder, nullptr), nullptr);
+            if (all == nullptr) return nullptr;
+            all->setName ("FX all");
+            all->setColour (AutoFxUI::kindColour (af::delayThrow));
+            all->state.setProperty ("maxAfxAll", true, &e.getUndoManager());
+            return all.get();
+        }
         const auto name = "FX " + String (af::kindName ((af::Kind) kind));
         te::Track* prev = nullptr;
         for (auto sub : folder.getAllSubTracks (false))
@@ -5634,8 +5727,54 @@ public:
         auto c = t.insertWaveClip (String (ev.label), f, { { te::TimePosition::fromSeconds (start + ev.start), te::TimeDuration::fromSeconds (len) }, {} }, false);
         if (c == nullptr) return nullptr;
         c->state.setProperty ("maxAfxPhrase", ev.phrase, nullptr);
+        c->state.setProperty ("maxAfxKind", (int) ev.kind, nullptr);
+        c->setColour (AutoFxUI::kindColour ((int) ev.kind));        // (the kinds stay apart by colour on one track too)
         c->state.setProperty ("maxAfxSlot", ev.slot(), nullptr);
         return c.get();
+    }
+
+    // (his question of 2026-12-22 01:09, one track or one per effect) the clips of an AUTO FX folder all onto one track, or
+    // back to a track per effect. Nothing is rendered: the clips stay clips, a lane's level and pan go into them.
+    bool autoFxOneTrack (te::Track& folder, bool one)
+    {
+        auto* ft = dynamic_cast<te::FolderTrack*> (&folder);
+        if (ft == nullptr || (bool) folder.state.getProperty ("maxAfxOne", false) == one) return false;
+        auto& e = project.getEdit();
+        auto& um = e.getUndoManager();
+        Array<te::AudioTrack*> lanes;
+        for (auto sub : ft->getAllSubTracks (false)) if (auto at = dynamic_cast<te::AudioTrack*> (sub)) lanes.add (at);
+        for (auto* l : lanes)
+            for (auto* p : l->pluginList)
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr)
+                { setStatus ("Auto FX: " + l->getName() + " has its own plug-ins - move them to the folder first"); return false; }
+        um.beginNewTransaction (one ? "Auto FX: all on one track" : "Auto FX: a track per effect");
+        project.selectTrack (nullptr);
+        folder.state.setProperty ("maxAfxOne", one, &um);
+        int n = 0;
+        for (auto* l : lanes)
+        {
+            const int laneKind = (int) l->state.getProperty ("maxAfxKind", -1);
+            auto* vp = l->getVolumePlugin();
+            const float db = vp != nullptr ? vp->getVolumeDb() : 0.0f, pan = vp != nullptr ? vp->getPan() : 0.0f;
+            Array<te::Clip::Ptr> cs; for (auto* c : l->getClips()) cs.add (c);
+            for (auto& c : cs)
+            {
+                const int kind = (int) c->state.getProperty ("maxAfxKind", laneKind);
+                if (kind < 0) continue;                                            // (a clip of his own: it stays where it is)
+                c->state.setProperty ("maxAfxKind", kind, &um);
+                if (auto* ac = dynamic_cast<te::AudioClipBase*> (c.get()))
+                {
+                    if (std::abs (db) > 0.01f) ac->setGainDB (ac->getGainDB() + db);
+                    if (std::abs (pan) > 0.001f) ac->setPan (jlimit (-1.0f, 1.0f, ac->getPan() + pan));
+                }
+                if (l->isMuted (false)) c->state.setProperty (te::IDs::mute, true, &um);
+                if (auto* t = autoFxLane (*ft, kind); t != nullptr && t != l) { c->moveTo (*t); ++n; }
+            }
+            if (l->getClips().isEmpty()) e.deleteTrack (l);
+        }
+        Settings::get().setValue ("autofx.oneTrack", one);                          // the next Auto FX is made the same way
+        setStatus ("Auto FX: " + String (n) + (one ? " FX on one track" : " FX on a track per effect") + " (Cmd+Z undoes it)");
+        return true;
     }
 
     // returns the AUTO FX folder made (or nullptr); `ev`: the FX as the dialog showed them (locked ones included)
@@ -5670,6 +5809,7 @@ public:
         folder->setColour (AutoFxUI::kindColour (af::delayThrow));
         folder->state.setProperty ("maxAutoFx", id, &um);
         folder->state.setProperty ("maxAfxStart", job.start, &um);
+        if (Settings::get().getBoolValue ("autofx.oneTrack", false)) folder->state.setProperty ("maxAfxOne", true, &um);
         folder->state.setProperty ("maxAfxEnd", job.end, &um);
         folder->state.setProperty ("maxAfxLive", liveBus, &um);
         folder->state.setProperty ("maxAfxSettings", JSON::toString (AutoFxUI::toVar (st, liveBus), true), &um);
@@ -7160,6 +7300,7 @@ public:
     void runSelfTest()
     {
         static bool ran = false; if (ran) return; ran = true;
+        FreezeTrail::selfTest = true;
         auto& e = project.getEdit();
         int failed = 0;
         // results go to stdout and, for CI, to the file named in MAXSTUDIO_SELFTEST_LOG

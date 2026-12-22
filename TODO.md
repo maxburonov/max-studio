@@ -1268,3 +1268,5 @@
 - [~] Settings window built again, inspired by Logic (user 2026-12-22 13:29): faults list, mockup, then code
 - [x] Global tracks closer to Logic + find and fix the places that look cheap next to it (user 2026-12-22 14:13)
 - [x] Settings v2 into code (mockup approved 2026-12-22 14:13)
+240. [x] (2026-12-22 17:24) Qolib ketganlari, 0.1.154: tanlangan item'larni birga qirqish, vaqt bo'yicha sudrashda ustma-ust qoidasi, Cmd vositasi, Auto FX bitta trekda. Mac'da tekshirilmagan.
+241. [ ] Auto FX: "Together" retsepti darajasi va duck sozlamasi; Render oynasi ko'rinishi.
