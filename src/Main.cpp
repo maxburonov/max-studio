@@ -4208,6 +4208,35 @@ public:
                         std::cout << "STRETCH hits " << hits << std::endl;
                     }); });
                 });
+                // warpsib: a vocal with many stretch markers through the real engine (checked against maxdsp/tools/warp_sib_test)
+                static bool sibDone = false; if (shot.contains ("warpsib") && ! sibDone && (sibDone = true)) Timer::callAfterDelay (800, [this]
+                {
+                    project.newProject (false);
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    auto c = t->insertWaveClip ("vocal", File ("/tmp/sib/in.wav"), { { te::TimePosition(), te::TimeDuration::fromSeconds (60.0) }, {} }, false);
+                    c->setTimeStretchMode (te::TimeStretcher::maxSoloist);
+                    c->setWarpTime (true);
+                    auto& wtm = c->getWarpTimeManager();
+                    for (auto& l : StringArray::fromLines (File ("/tmp/sib/m.txt").loadFileAsString()))
+                    {
+                        auto a = StringArray::fromTokens (l, false);
+                        if (a.size() == 2 && a[0].getDoubleValue() > 0.01 && a[0].getDoubleValue() < 70.0)
+                            wtm.insertMarker (te::WarpMarker (te::TimePosition::fromSeconds (a[0].getDoubleValue()), te::TimePosition::fromSeconds (a[1].getDoubleValue())));
+                    }
+                    Timer::callAfterDelay (3000, [this]
+                    {
+                        auto& ed = project.getEdit();
+                        te::Renderer::Parameters p (ed);
+                        p.destFile = File ("/tmp/sib/app.wav"); p.destFile.deleteFile();
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                        p.bitDepth = 24; p.sampleRateForAudio = 48000; p.time = { te::TimePosition(), te::TimePosition::fromSeconds (60.0) };
+                        juce::BigInteger all; for (int i = 0; i < te::getAllTracks (ed).size(); ++i) all.setBit (i);
+                        p.tracksToDo = all; p.useMasterPlugins = false;
+                        String err; RenderView::render (p, err);
+                        std::cout << "WARPSIB DONE " << err << std::endl;
+                    });
+                });
                 if (shot.contains ("cmddraw")) Timer::callAfterDelay (700, [this] { arrange.debugCmdDraw ("Synth", 700, 905); });
                 if (shot.contains ("reorder")) Timer::callAfterDelay (700, [this] { arrange.debugReorder ("Delay Bus", "Vocals"); });
                 static bool sendTestDone = false; if (shot.contains ("sendtest") && ! sendTestDone && (sendTestDone = true)) Timer::callAfterDelay (800, [this]

@@ -1010,6 +1010,9 @@ public:
         : SingleInputAudioReader (std::make_unique<TimeStretchReader> (std::move (input), mode, options)),
           reader (static_cast<TimeStretchReader*> (source.get())), map (std::move (warpMap))
     {
+        joinLength = juce::jmax (16, juce::roundToInt (getSampleRate() * 0.006));
+        joined.setSize ((int) source->getNumChannels(), joinLength);
+        incoming.setSize ((int) source->getNumChannels(), joinLength);
     }
 
     SampleCount getPosition() override
@@ -1028,11 +1031,15 @@ public:
             return;
 
         readPosition = t;
+        joinedLeft = 0;
+        joinedInto = -1;
         setSourcePosition (t);
     }
 
     bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
     {
+        // (2026-12-23) ... and the sound before a marker goes over into it in the last 6 ms before the marker: it was cut
+        // hard there, a click at almost every marker (measured: 85-90 % of them on three vocals, now 0-2 %)
         // Max Studio: at every stretch marker the stretcher starts again exactly at the marker's source position
         // (primed with the audio before it), so the sound on a marker - a word's attack - lands exactly on the
         // marker and stays crisp; between markers the speed is constant
@@ -1045,23 +1052,56 @@ public:
             auto n = total - done;
             const auto now = readPosition;
 
-            // the next marker inside this block: stop just before it
-            for (auto& m : map)
+            // the rest of a join made in the last round / block
+            if (joinedLeft > 0)
             {
-                const auto ms = toSamples (m.warpTime, sampleRate);
+                n = std::min (n, (SampleCount) joinedLeft);
 
-                if (ms > now && ms < now + n)
-                {
-                    n = ms - now;
-                    break;
-                }
+                for (choc::buffer::ChannelCount c = 0; c < destBuffer.getNumChannels(); ++c)
+                    std::copy_n (joined.getReadPointer ((int) c, joinLength - joinedLeft), (size_t) n,
+                                 destBuffer.getChannel (c).data.data + done);
+
+                joinedLeft -= (int) n;
+                done += n;
+                readPosition += n;
+                continue;
             }
+
+            // the next marker inside this block: stop just before it (or before the join that leads into it)
+            bool makeJoin = false;
+
+            for (size_t i = 0; i < map.size(); ++i)
+            {
+                const auto ms = toSamples (map[i].warpTime, sampleRate);
+
+                if (ms <= now)
+                    continue;
+
+                const auto joinStart = ms - joinLength;
+                const bool hasRoom = i > 0 && ms - toSamples (map[i - 1].warpTime, sampleRate) > 2 * joinLength;
+
+                if (hasRoom && joinStart == now)
+                    makeJoin = readJoin (i);
+
+                if (makeJoin)
+                    break;
+
+                const auto stop = hasRoom && joinStart > now ? joinStart : ms;
+
+                if (stop < now + n)
+                    n = stop - now;
+
+                break;
+            }
+
+            if (makeJoin)
+                continue;
 
             const auto w = warpTime (map, TimePosition::fromSamples (now + 1, sampleRate));     // (the segment that starts here)
             reader->setSpeed (w.stretchRatio);
 
             for (auto& m : map)
-                if (toSamples (m.warpTime, sampleRate) == now && now > 0)
+                if (toSamples (m.warpTime, sampleRate) == now && now > 0 && now != joinedInto)
                     reader->setPosition (toSamples (m.sourceTime, sampleRate));      // a marker right here: re-align
 
             auto part = destBuffer.getFrameRange ({ (choc::buffer::FrameCount) done, (choc::buffer::FrameCount) (done + n) });
@@ -1079,7 +1119,67 @@ public:
 private:
     TimeStretchReader* reader = nullptr;
     WarpMap map;
-    SampleCount readPosition = 0;
+    SampleCount readPosition = 0, joinedInto = -1;
+    juce::AudioBuffer<float> joined, incoming;
+    int joinLength = 0, joinedLeft = 0;
+
+    // the last joinLength samples before marker i: what plays now goes on and fades out, the next segment (started that
+    // much earlier in its source) fades in, so at the marker itself only the new segment sounds
+    bool readJoin (size_t i)
+    {
+        const auto sampleRate = getSampleRate();
+        const auto numFrames = (choc::buffer::FrameCount) joinLength;
+        auto outView = toBufferView (joined).getStart (numFrames);
+        auto inView  = toBufferView (incoming).getStart (numFrames);
+        const auto ms = toSamples (map[i].warpTime, sampleRate);
+        const auto next = warpTime (map, TimePosition::fromSamples (ms + 1, sampleRate));
+        const auto start = toSamples (map[i].sourceTime, sampleRate) - (SampleCount) std::llround (joinLength * next.stretchRatio);
+
+        if (start < 0)
+            return false;
+
+        reader->setSpeed (warpTime (map, TimePosition::fromSamples (ms - joinLength + 1, sampleRate)).stretchRatio);
+
+        if (! reader->readSamples (outView))
+            joined.clear();
+
+        reader->setSpeed (next.stretchRatio);
+        reader->setPosition (start);
+
+        if (! reader->readSamples (inView))
+            incoming.clear();
+
+        double ab = 0, aa = 0, bb = 0;
+
+        for (int c = 0; c < joined.getNumChannels(); ++c)
+        {
+            auto* a = joined.getReadPointer (c);
+            auto* b = incoming.getReadPointer (c);
+
+            for (int k = 0; k < joinLength; ++k)
+            {
+                ab += (double) a[k] * b[k];
+                aa += (double) a[k] * a[k];
+                bb += (double) b[k] * b[k];
+            }
+        }
+
+        // (level: two sounds that are not alike would dip in the middle of the fade)
+        const auto alike = aa * bb > 1.0e-18 ? juce::jlimit (0.0, 1.0, ab / std::sqrt (aa * bb)) : 1.0;
+
+        for (int k = 0; k < joinLength; ++k)
+        {
+            const auto in = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * (k + 0.5) / joinLength), out = 1.0 - in;
+            const auto level = 1.0 / std::sqrt (in * in + out * out + 2.0 * alike * in * out);
+
+            for (int c = 0; c < joined.getNumChannels(); ++c)
+                joined.setSample (c, k, (float) (level * (joined.getSample (c, k) * out + incoming.getSample (c, k) * in)));
+        }
+
+        joinedLeft = joinLength;
+        joinedInto = ms;
+        return true;
+    }
 
     void setSourcePosition (SampleCount pos)
     {

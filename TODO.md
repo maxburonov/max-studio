@@ -1292,3 +1292,4 @@
   thread; seen when audio settings change and on opening). Not to be moved to the audio thread (a buffer is 10.7 ms): fill them in parallel, before the graph is swapped.
 - [ ] (03:08) the DAW does not feel free / fluid: measure the answer times (first change, last change), then fix what lags
 - [x] (04:06) plug-ins from a project template "!" on every slot: fixed in 0.1.165 (his check on the Mac is pending)
+- [x] (04:44) time stretch (warp) breaks S / SH in vocals: fixed in 0.1.166 (his listening check is pending)

@@ -2997,3 +2997,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   plug-ins were told "off" and unloaded - the red "!". A template has only empty tracks, so every track hit it. His own files show it (track on, 14 plug-ins off). Fixed:
   the value is read fresh, sleeping keeps the plug-ins loaded, projects saved with the fault are mended when opened, a template opens the same way as a project (old one
   closed first, progress panel, second try, log). idletest failed=0 (9 checks), holdertest / selftest failed=0, plain start ok; not checked on a Mac.
+- 04:44 User (picture: a warped vocal, pieces 0.93x-1.08x): "time stretch breaks the S and SH sounds".
+- 0.1.166: two faults in stretched vocals (mode Soloist), measured on 3 vocals, 120 s each, markers every 0.5-1.4 s at 0.9-1.1x (maxdsp/tools/warp_sib.py):
+  (1) S / SH were joined from pieces every 15 ms like a vowel: now copied as they are, the vowel after takes up the stretch. S left untouched (match > 0.95 with the source): 32-39 % -> 94-95 %.
+  At 0.75-1.25x: 42 % -> 85 %. (2) at every stretch marker the sound was cut hard: click at 80-94 % of the (random) markers -> 0-2 %; now a 6 ms join before the marker, the attack on the marker stays clean.
+  Price: word timing between markers within 2.3-3.3 ms on average (was 1.9-2.2), 95 % within 6-14 ms (was 5-7). 1:1 is still the original.
+  The app's own render = the test tool (-76 dB). selftest failed=0. Not listened to by the user yet, not checked on a Mac.

@@ -1013,6 +1013,8 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
         frameLen = juce::jmax (256, (int) std::round (sampleRate * 0.030)) & ~1;      // 30 ms pieces
         hop = frameLen / 2;
         tolerance = (int) std::round (sampleRate * 0.0125);                          // search +-12.5 ms (periods down to 80 Hz)
+        maxHold = (int) std::round (sampleRate * 0.035);
+        hissLimit = (float) (4.0 * std::pow (std::sin (juce::MathConstants<double>::twoPi * 0.5 * 2300.0 / sampleRate), 2.0));
         window.resize ((size_t) frameLen);
         for (int i = 0; i < frameLen; ++i)
             window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) frameLen);
@@ -1024,7 +1026,7 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
 
     bool isOk() const override { return true; }
 
-    int lookahead() const { return frameLen + tolerance + 4; }
+    int lookahead() const { return frameLen + maxHold + 4; }           // (what the pieces may reach; the reported latency is its own, below)
 
     void reset() override
     {
@@ -1034,7 +1036,7 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
         accWeight.assign ((size_t) frameLen, 0.0f);
         for (auto& v : ready) v.clear();
         inStart = 0; totalIn = 0;
-        idealPos = 0.0; prevSel = -1;
+        idealPos = 0.0; prevSel = -1; joinMatch = 1.0f;
         outProduced = 0; zerosLeft = -1;
         pitchFallback.reset();
         hasDoneFinalBlock = false;
@@ -1136,7 +1138,7 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
 
     int getLatencySamples() const override
     {
-        return usingFallback() ? pitchFallback.getLatencySamples() : lookahead() + hop;
+        return usingFallback() ? pitchFallback.getLatencySamples() : frameLen + tolerance + 4 + hop;
     }
 
     // (the lead-in zeros above already line the output up for the plain sum; the fallback has its own)
@@ -1149,7 +1151,8 @@ private:
     const int numChannels;
     const double sampleRate;
     const int samplesPerOutputBuffer;
-    int frameLen = 1440, hop = 720, tolerance = 600;
+    int frameLen = 1440, hop = 720, tolerance = 600, maxHold = 1680;
+    float hissLimit = 0.09f, joinMatch = 1.0f;
     static constexpr float driftPenalty = 0.1f;      // (308) tuned with maxdsp/tools/stretch_harness + warp_measure (x0.8 / 1.25 / 1.5: on-time like Live Complex Pro, quality kept)
     std::vector<float> window, mono, accWeight;
     std::vector<std::vector<float>> in, acc, ready;
@@ -1179,6 +1182,18 @@ private:
         return aa * bb > 1.0e-12 ? (float) (ab / std::sqrt (aa * bb)) : 0.0f;
     }
 
+    // the sound's "brightness" (energy of its slope / energy: grows with frequency) over one hop; 0 for silence
+    float brightness (juce::int64 a) const
+    {
+        double d = 0, e = 0;
+        for (int i = 1; i < hop; ++i)
+        {
+            const auto x = (double) monoAt (a + i), y = x - (double) monoAt (a + i - 1);
+            e += x * x; d += y * y;
+        }
+        return e / hop > 1.0e-6 ? (float) (d / e) : 0.0f;               // (under -60 dBFS: not looked at)
+    }
+
     void makeFrame()
     {
         auto ideal = (juce::int64) std::llround (idealPos);
@@ -1188,7 +1203,12 @@ private:
             // the audio that would naturally follow the previous piece: find where the input looks most like it
             const auto natural = prevSel + hop;
             const int len = hop;
-            const auto lo = juce::jmax (inStart, ideal - tolerance), hi = ideal + tolerance;
+            // (2026-12-23, user: "the stretch breaks S and SH") a hiss has no period to match: joined every 15 ms it
+            // got a dip in its level at each join and pieces heard twice. So S, SH, F, breaths and attacks are copied as they
+            // are (the next piece is the one that follows), and the vowels after them take up the stretch
+            const auto away = std::abs (natural - ideal);
+            auto lo = juce::jmax (inStart, ideal - tolerance), hi = ideal + tolerance;
+            if (away <= maxHold) { lo = juce::jmax (inStart, juce::jmin (lo, natural)); hi = juce::jmax (hi, natural); }
             // (308) the ideal place wins unless another one matches clearly better. Before, silence (every similarity
             // 0) picked the first place searched, ideal - 12.5 ms, so words after a pause landed up to 12.5 ms early and
             // even a 1:1 clip was not the original (measured: null -4 dB against the source, now bit-exact)
@@ -1214,6 +1234,18 @@ private:
                     { best = s; bestPos = p; }
             }
             sel = bestPos;
+
+            if (! quiet && sel != natural)
+            {
+                const float match = similarity (sel, natural, len, 1);
+                const bool hiss = juce::jmax (brightness (natural), brightness (ideal)) > hissLimit;
+
+                if ((hiss && match < 0.85f && away <= maxHold) || (match < 0.5f && away <= tolerance / 2))
+                    sel = natural;
+            }
+
+            // two sounds that are not alike lose up to 3 dB in the middle of a join: given back by how alike they are
+            joinMatch = (quiet || sel == natural) ? 1.0f : juce::jlimit (0.0f, 1.0f, similarity (sel, natural, len, 1));
         }
         // overlap-add the windowed piece (weighted, so the level stays even whatever the overlap)
         for (int c = 0; c < numChannels; ++c)
@@ -1229,11 +1261,20 @@ private:
         }
         for (int i = 0; i < frameLen; ++i) accWeight[(size_t) i] += window[(size_t) i];
         // the first hop is finished: move it out
+        const bool level = joinMatch < 0.999f;
         for (int c = 0; c < numChannels; ++c)
         {
             auto& a = acc[(size_t) c];
             for (int i = 0; i < hop; ++i)
-                ready[(size_t) c].push_back (accWeight[(size_t) i] > 1.0e-3f ? a[(size_t) i] / accWeight[(size_t) i] : 0.0f);
+            {
+                float v = accWeight[(size_t) i] > 1.0e-3f ? a[(size_t) i] / accWeight[(size_t) i] : 0.0f;
+                if (level)
+                {
+                    const float w = window[(size_t) i], u = 1.0f - w;
+                    v /= std::sqrt (w * w + u * u + 2.0f * joinMatch * w * u);
+                }
+                ready[(size_t) c].push_back (v);
+            }
             std::move (a.begin() + hop, a.end(), a.begin());
             std::fill (a.end() - hop, a.end(), 0.0f);
         }
