@@ -1188,6 +1188,64 @@ private:
 
 //==============================================================================
 //==============================================================================
+// One pulse for all panels (user 2026-12-23 05:52: "it does not work freely"). Every panel looked at the project on its own clock
+// (60, 30, 15, 10, 8, 6 times a second), so after one action the parts of the window followed one after another (measured: a mute by
+// key showed in the header after 27 ms, in the inspector after 61 - 95 ms). Now a change of the project, the selection or the view
+// calls all of them in the same round, before the next frame is drawn; their own clocks stay for what moves by itself.
+struct UiPulse : public ChangeListener, private Timer, private AsyncUpdater, private ValueTree::Listener
+{
+    struct Follower
+    {
+        explicit Follower (Timer& t) : timer (t) { list().push_back (&timer); }
+        ~Follower() { auto& l = list(); l.erase (std::remove (l.begin(), l.end(), &timer), l.end()); }
+        Timer& timer;
+        JUCE_DECLARE_NON_COPYABLE (Follower)
+    };
+
+    static UiPulse& get() { static UiPulse p; return p; }
+    static void poke()    { if (MessageManager::existsAndIsCurrentThread()) get().triggerAsyncUpdate(); }
+
+    // the project whose changes are followed (a ValueTree keeps itself alive)
+    void follow (const ValueTree& editState)
+    {
+        if (tree.isValid()) tree.removeListener (this);
+        tree = editState;
+        if (tree.isValid()) tree.addListener (this);
+    }
+    void stop() { cancelPendingUpdate(); stopTimer(); follow ({}); }
+    void changeListenerCallback (ChangeBroadcaster*) override { poke(); }      // (the selection, the transport)
+    int rounds = 0;                             // (tests)
+
+private:
+    static std::vector<Timer*>& list() { static std::vector<Timer*> l; return l; }
+    ValueTree tree;
+    double last = 0;
+
+    void handleAsyncUpdate() override
+    {
+        // at most once a frame (a fader drag changes the project hundreds of times a second)
+        const double now = Time::getMillisecondCounterHiRes(), wait = 14.0 - (now - last);
+        if (wait > 0.5) { if (! isTimerRunning()) startTimer (jmax (1, roundToInt (wait))); return; }
+        stopTimer();
+        last = now; ++rounds;
+        const auto copy = list();
+        for (auto* t : copy)
+            if (std::find (list().begin(), list().end(), t) != list().end() && t->isTimerRunning()) t->timerCallback();     // (a hidden panel's clock stands: not called)
+    }
+    void timerCallback() override { stopTimer(); handleAsyncUpdate(); }
+
+    void valueTreePropertyChanged (ValueTree&, const Identifier& i) override
+    {
+        static const Identifier position ("position");          // (the playhead: it moves by itself while playing)
+        if (i != position) poke();
+    }
+    void valueTreeChildAdded (ValueTree&, ValueTree&) override        { poke(); }
+    void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { poke(); }
+    void valueTreeChildOrderChanged (ValueTree&, int, int) override   { poke(); }
+    void valueTreeParentChanged (ValueTree&) override {}
+};
+
+//==============================================================================
 // Reaper-style redraw: a view repaints only when what it shows has changed (plus once in a while, for
 // edits it can't see). Idle = nothing drawn, so the app costs almost no CPU when you aren't playing.
 struct RedrawGate

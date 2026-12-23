@@ -54,11 +54,14 @@ public:
         keepCrashRecovery();
         lockFile.create();
         startTimer (30 * 1000);   // backup tick (checks interval)
+        addChangeListener (&UiPulse::get());
     }
 
     ~Project() override
     {
         releaseProjectLock();
+        removeChangeListener (&UiPulse::get());
+        UiPulse::get().stop();
         SplitHold::end();       // (it holds the old edit's transport)
         stopTimer();
         waitForWrites();        // a save or backup still being written finishes first
@@ -1091,6 +1094,8 @@ private:
         ++editSerial;
         MaxUIBehaviour::focusedEdit = edit.get(); LiveEdit::current = edit.get();
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
+        UiPulse::get().follow (edit->state);              // every panel follows a change in the same frame
+        edit->getTransport().addChangeListener (&UiPulse::get());
         file = f;
         takeProjectLock();
         selection = std::make_unique<te::SelectionManager> (engine);

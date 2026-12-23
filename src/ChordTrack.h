@@ -411,6 +411,7 @@ namespace Players
 class ChordLane : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     ChordLane (Project& p, ArrangeView& v) : project (p), view (v) { setRepaintsOnMouseActivity (true); }
     void addMenu() { showMenu (-1); }          // the + beside the lane's name
 

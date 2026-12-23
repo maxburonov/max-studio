@@ -181,7 +181,7 @@ namespace PerfLog
         std::atomic<double> last { 0 };
         std::atomic<const char*> stallWhat { nullptr };
         double minuteStart = Time::getMillisecondCounterHiRes(), longest = 0, prevTick = 0, secStart = 0;
-        int late = 0, ticks = 0, lastXruns = -1, scanTicks = 39;
+        int late = 0, ticks = 0, lastXruns = -1, scanTicks = 39; int held1 = 0, held2 = 0, held3 = 0;
         PaintWatch paintWatch;
         bool wasPlaying = false;
         double playStart = 0;
@@ -436,10 +436,20 @@ namespace PerfLog
             if (auto* w = current().load(); w != nullptr && ! seenThisSecond.contains (w) && seenThisSecond.size() < 6) seenThisSecond.add (w);
             ++ticks;
             if (gap > 60) ++late;
+            if (gap > 58) (gap < 67 ? held1 : gap < 83 ? held2 : held3)++;       // (the 50 ms tick came over 8 / 17 / 33 ms late)
             longest = jmax (longest, gap);
             if (now - minuteStart >= 60000.0)
             {
                 if (late > 0) write ("SCREEN last minute: " + String (late) + " of " + String (ticks) + " frames late (> 60 ms), the longest " + String ((int) longest) + " ms");
+                // (2026-12-23) "free" is felt from about one frame (16 ms): short holds are counted too, and what the playback graph cost
+                if (auto& b = te::EditPlaybackContext::buildTimes(); b.count > 0 || held1 + held2 + held3 > 10)
+                {
+                    write ("FEEL last minute: held 8-17 ms " + String (held1) + "x, 17-33 ms " + String (held2) + "x, longer " + String (held3) + "x"
+                           + (b.count > 0 ? "; playback graph made " + String (b.count) + " times, mean " + String ((b.nodesMs + b.prepareMs) / b.count, 1) + " ms (nodes "
+                                            + String (b.nodesMs / b.count, 1) + ", prepare " + String (b.prepareMs / b.count, 1) + "), longest " + String (b.longestMs, 1) + " ms" : String()));
+                    b = {};
+                }
+                held1 = held2 = held3 = 0;
                 minuteStart = now; late = 0; ticks = 0; longest = 0;
             }
             if (now - secStart >= 1000.0) { secStart = now; everySecond(); }

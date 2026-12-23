@@ -10,6 +10,7 @@
 class RegionInspector : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     static constexpr int headerH = 22, rowH = 19, minWidth = 176;
 
     RegionInspector (Project& p) : project (p) { startTimerHz (6); setRepaintsOnMouseActivity (true); }

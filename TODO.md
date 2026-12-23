@@ -1293,3 +1293,5 @@
 - [ ] (03:08) the DAW does not feel free / fluid: measure the answer times (first change, last change), then fix what lags
 - [x] (04:06) plug-ins from a project template "!" on every slot: fixed in 0.1.165 (his check on the Mac is pending)
 - [x] (04:44) time stretch (warp) breaks S / SH in vocals: fixed in 0.1.166 (his listening check is pending)
+- [x] (05:52) the reference DAW studied and compared (docs/daw_study/reaper_vs_ours.md), panels follow in one frame (0.1.167)
+- [ ] after his FEEL log lines: mixer opening, select all, plug-ins loading side by side, tracks computed ahead (needs his yes)

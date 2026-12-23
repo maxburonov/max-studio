@@ -3003,3 +3003,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   At 0.75-1.25x: 42 % -> 85 %. (2) at every stretch marker the sound was cut hard: click at 80-94 % of the (random) markers -> 0-2 %; now a 6 ms join before the marker, the attack on the marker stays clean.
   Price: word timing between markers within 2.3-3.3 ms on average (was 1.9-2.2), 95 % within 6-14 ms (was 5-7). 1:1 is still the original.
   The app's own render = the test tool (-76 dB). selftest failed=0. Not listened to by the user yet, not checked on a Mac.
+- 05:52 User: "go into the folders of the reference DAW and study its structure: how the engine works, how the windows are built. If not the engine, at least the windows. Many faults would be fixed already, and time won."
+- 05:53 User: "I just cleaned a vocal in the reference DAW. It really is a DAW that works freely, with ease. You need to study how it works."
+- 05:53 / 06:04 User: "study how it works in general, maybe there is more on GitHub"; "you are stuck on one suspicion: study it completely and compare".
+- 0.1.167: compared in docs/daw_study/reaper_vs_ours.md (open sources only; the program is not opened, its licence forbids it). First suspicion (the playback graph made again at each edit)
+  measured and wrong: 7 - 20 ms. Real difference: our panels each followed on their own clock -> UiPulse (Common.h): a change of project, selection, view or transport calls all in one round.
+  Mute by key: last part 61-95 -> 28-31 ms; zoom 83-136 -> 48-62; mixer opening and select all: no gain. PerfLog "FEEL last minute". Linux: holdertest, settingstest, idletest, selftest failed=0,
+  dragtest ok, screen check 106 actions: the same 3 small places as before. Not checked on a Mac.

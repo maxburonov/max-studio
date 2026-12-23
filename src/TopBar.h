@@ -305,6 +305,7 @@ namespace ControlBar
 class LCDDisplay : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     LCDDisplay (Project& p) : project (p)
     {
         startTimerHz (30);
@@ -891,6 +892,7 @@ private:
 class TopBar : public Component, private ChangeListener, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     TopBar (Project& p) : project (p), lcd (p), cpu (p.engine)
     {
         for (auto* b : { &rew, &playB, &stopB, &recB, &loopB, &clickB, &startB, &fwdB, &countB, &punchB, &lowLatB })

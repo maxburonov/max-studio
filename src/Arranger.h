@@ -244,6 +244,7 @@ namespace Arranger
 class ArrangerLane : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     ArrangerLane (Project& p, ArrangeView& v) : project (p), view (v) {}
 
     void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }

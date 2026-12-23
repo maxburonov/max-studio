@@ -45,6 +45,7 @@ namespace GlobalLanes
 class MarkerLane : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     MarkerLane (Project& p, ArrangeView& v) : project (p), view (v) { setRepaintsOnMouseActivity (true); }
     void addAt (double sec) { add (sec); }
 
@@ -205,6 +206,7 @@ private:
 class SignatureLane : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     SignatureLane (Project& p, ArrangeView& v) : project (p), view (v) { setRepaintsOnMouseActivity (true); }
     void addAt (double sec) { showSigMenu (-1, barStartAt ((int) view.secToX (sec))); }
 
@@ -371,6 +373,7 @@ private:
 class GlobalHeads : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     GlobalHeads (Project& p) : project (p) { startTimerHz (8); setRepaintsOnMouseActivity (true); }
     std::function<void()> onChanged;
     std::function<void (int lane)> onAdd;                 // the + of a lane: a new one at the playhead

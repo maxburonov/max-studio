@@ -17,6 +17,10 @@ struct CreateNodeParams;
 class EditPlaybackContext
 {
 public:
+    // Max Studio (2026-12-23): how long the playback graph took to make (message thread), read by the performance log
+    struct BuildTimes { int count = 0; double nodesMs = 0, prepareMs = 0, longestMs = 0; };
+    static BuildTimes& buildTimes()     { static BuildTimes b; return b; }
+
     EditPlaybackContext (TransportControl&);
     ~EditPlaybackContext();
 

@@ -17,6 +17,7 @@
 
 class SmartInspector : public Component, private Timer
 {
+    UiPulse::Follower pulseFollower { *this };
     static String u8 (const char* t) { return String (CharPointer_UTF8 (t)); }
 public:
     explicit SmartInspector (Project& p) : project (p) { startTimerHz (15); setRepaintsOnMouseActivity (true); }

@@ -11,6 +11,7 @@
 class TempoTrack : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     TempoTrack (Project& p, ArrangeView& v) : project (p), view (v) { startTimerHz (10); }
 
     // the time signatures have their own lane in the global tracks now (GlobalTracks.h): no strip here

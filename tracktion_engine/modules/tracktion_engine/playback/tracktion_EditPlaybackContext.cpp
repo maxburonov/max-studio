@@ -699,9 +699,18 @@ void EditPlaybackContext::createNode()
     // still be processing them if that would re-run their initialise()
     nodePlaybackContext->clearNodeIfFormatChanged (cnp.sampleRate, cnp.blockSize);
 
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
     auto editNode = createNodeForEdit (*this, audiblePlaybackTime, cnp);
+    const auto t1 = juce::Time::getMillisecondCounterHiRes();
 
     nodePlaybackContext->setNode (std::move (editNode), cnp.sampleRate, cnp.blockSize);
+    const auto t2 = juce::Time::getMillisecondCounterHiRes();
+
+    auto& times = buildTimes();
+    ++times.count;
+    times.nodesMs += t1 - t0;
+    times.prepareMs += t2 - t1;
+    times.longestMs = std::max (times.longestMs, t2 - t0);
     updateNumCPUs();
 }
 

@@ -47,7 +47,7 @@ struct ArrangeView : public ChangeBroadcaster
         if (! std::isfinite (startSec) || startSec < 0.0) startSec = 0.0;
         if (! (gridBeats > 0.0) || ! std::isfinite (gridBeats)) gridBeats = 1.0;
     }
-    void changed()                          { sanitise(); sendChangeMessage(); }
+    void changed()                          { sanitise(); sendChangeMessage(); UiPulse::poke(); }
 };
 
 #include "Automation.h"
@@ -352,6 +352,7 @@ inline int depthOf (te::Track& t)
 class Ruler : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     Ruler (Project& p, ArrangeView& v) : project (p), view (v) { startTimerHz (30); }
 
     void paint (Graphics& g) override
@@ -5021,6 +5022,7 @@ private:
     // does is the main window's business (run / ticked / menu are set there), so every one is also a normal command.
     class Bar : public Component, public SettableTooltipClient, private Timer
     {
+        UiPulse::Follower pulseFollower { *this };
     public:
         std::function<void (const String&)> run;
         std::function<bool (const String&)> ticked;

@@ -2475,6 +2475,52 @@ public:
                     e.getUndoManager().clearUndoHistory();
                     std::cout << "CHECKSCENE READY" << std::endl;
                 });
+                // editcost: (after checkscene) the usual edits of a vocal while it plays: how long each one holds the window, and the graph's part
+                static bool costDone = false; if (shot.contains ("editcost") && ! costDone && (costDone = true)) Timer::callAfterDelay (6000, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto pump = [] (int ms) { MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+                    int nClips = 0; for (auto t : te::getAudioTracks (e)) nClips += t->getClips().size();
+                    te::AudioTrack* vt = nullptr; for (auto t : te::getAudioTracks (e)) if (t->getName() == "Lead Vocal") vt = t;
+                    if (vt == nullptr) { std::cout << "EDITCOST no scene" << std::endl; return; }
+                    if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).contains ("warped"))
+                        for (auto t : te::getAudioTracks (e))
+                            if (t->getName() == "Lead Vocal" || t->getName() == "Backs" || t->getName() == "Guitar")
+                                for (auto c : t->getClips())
+                                    if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                                    {
+                                        w->setTimeStretchMode (te::TimeStretcher::maxSoloist); w->setWarpTime (true);
+                                        w->getWarpTimeManager().insertMarker (te::WarpMarker (te::TimePosition::fromSeconds (1.0), te::TimePosition::fromSeconds (1.05)));
+                                        w->getWarpTimeManager().insertMarker (te::WarpMarker (te::TimePosition::fromSeconds (2.0), te::TimePosition::fromSeconds (1.97)));
+                                    }
+                    pump (1500);
+                    e.getTransport().setPosition (te::TimePosition()); e.getTransport().play (false); pump (1500);
+                    std::cout << "EDITCOST clips " << nClips << " playing " << (int) e.getTransport().isPlaying() << std::endl;
+                    auto measure = [&] (const String& what, std::function<void (int)> doIt, int n)
+                    {
+                        te::EditPlaybackContext::buildTimes() = {};
+                        double direct = 0, hold = 0, worst = 0;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const auto t0 = Time::getMillisecondCounterHiRes(); doIt (i); direct += Time::getMillisecondCounterHiRes() - t0;
+                            double prev = Time::getMillisecondCounterHiRes(), end = prev + 350, longest = prev - t0;
+                            while (prev < end) { pump (1); const auto now = Time::getMillisecondCounterHiRes(); longest = jmax (longest, now - prev); prev = now; }
+                            hold += longest; worst = jmax (worst, longest);
+                        }
+                        auto b = te::EditPlaybackContext::buildTimes();
+                        std::cout << "EDITCOST " << what.paddedRight (' ', 16) << " itself " << String (direct / n, 1) << "  longest hold mean " << String (hold / n, 1) << " worst " << String (worst, 1)
+                                  << " | graph " << b.count << "x, nodes " << String (b.nodesMs / jmax (1, b.count), 1) << " prepare " << String (b.prepareMs / jmax (1, b.count), 1) << " longest " << String (b.longestMs, 1) << std::endl;
+                    };
+                    auto clip = [vt] (int i) { return vt->getClips()[i % vt->getClips().size()]; };
+                    measure ("nothing", [] (int) {}, 6);
+                    measure ("split", [&] (int i) { auto* c = clip (i * 2); vt->splitClip (*c, c->getPosition().getStart() + te::TimeDuration::fromSeconds (1.3)); }, 6);
+                    measure ("move", [&] (int i) { auto* c = clip (i); c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (0.05), false, true); }, 6);
+                    measure ("mute clip", [&] (int i) { auto* c = clip (i); c->setMuted (! c->isMuted()); }, 6);
+                    measure ("fade", [&] (int i) { if (auto* w = dynamic_cast<te::AudioClipBase*> (clip (i))) w->setFadeIn (te::TimeDuration::fromSeconds (0.1)); }, 6);
+                    measure ("delete", [&] (int) { clip (1)->removeFromParent(); }, 4);
+                    measure ("undo", [&] (int) { e.getUndoManager().undo(); }, 4);
+                    std::cout << "EDITCOST DONE" << std::endl;
+                });
                 static bool holdDone = false; if (shot.contains ("holdertest") && ! holdDone && (holdDone = true)) Timer::callAfterDelay (1500, [this]
                 {
                     int failed = 0;

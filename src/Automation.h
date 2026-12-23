@@ -127,6 +127,7 @@ private:
 class AutomationLane : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     AutomationLane (Project& p, ArrangeView& v, te::Track& t) : project (p), view (v), track (&t)
     {
         startTimerHz (15);

@@ -260,6 +260,7 @@ class ChannelStrip : public Component,
                      private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     enum class Style { side, master, mixer };
 
     // (2026-11-14, review DS10) what the mixer header used to print, now where it applies: the insert slots
