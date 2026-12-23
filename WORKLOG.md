@@ -3010,3 +3010,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   measured and wrong: 7 - 20 ms. Real difference: our panels each followed on their own clock -> UiPulse (Common.h): a change of project, selection, view or transport calls all in one round.
   Mute by key: last part 61-95 -> 28-31 ms; zoom 83-136 -> 48-62; mixer opening and select all: no gain. PerfLog "FEEL last minute". Linux: holdertest, settingstest, idletest, selftest failed=0,
   dragtest ok, screen check 106 actions: the same 3 small places as before. Not checked on a Mac.
+- 06:52 User: "keep going, I am busy now" -> the open list: plug-ins side by side at open, mixer opening, select all, the inspector's slow first paint.
+- 0.1.168: (1) a project's Intel-only plug-ins (their own helper process each) load side by side, up to 4 at a time, while the others load on the window's thread (Bridge.h Preload). In his
+  MIX.maxs two Supercharger GT took 21.7 of 53.5 s one after another; what it saves on the Mac is NOT measured yet (the log will say). Tests: bridgeopen (4 of 4 loaded ahead), selftest (6 of 6
+  work, 69 -> 43 ms with the light test plug-in). Key Detector (15.5 s) is native: stays on the window's thread. (2) the inspector asked the disk for the clip's file date and format on the window's
+  thread at every look; now in the background. Likely the 150 - 188 ms holds of 03:59, not proven. Linux: selftest, holdertest, idletest failed=0. Not checked on a Mac.

@@ -307,6 +307,14 @@ public:
         masterReference.clear();
     }
 
+    static int formatKindFor (const PluginDescription& d)
+    {
+        if (d.fileOrIdentifier.startsWith ("test:")) return MaxBridge::test;
+        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::au)) return MaxBridge::au;
+        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::vst2)) return MaxBridge::vst2;
+        return MaxBridge::vst3;
+    }
+
     bool load (double sr, int block, String& error)
     {
         auto step = [&] (const String& what, const String& err) { error = err; BridgeSupport::log ("LOAD FAILED " + desc.name + " (" + MaxBridge::formatName (kind) + ", " + desc.fileOrIdentifier + ") at " + what + ": " + err); return false; };
@@ -641,14 +649,6 @@ private:
         std::tuple<int, int, bool, bool, int64, int> last;
     };
 
-    static int formatKindFor (const PluginDescription& d)
-    {
-        if (d.fileOrIdentifier.startsWith ("test:")) return MaxBridge::test;
-        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::au)) return MaxBridge::au;
-        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::vst2)) return MaxBridge::vst2;
-        return MaxBridge::vst3;
-    }
-
     // (message thread, audio stopped) the slave re-prepares and both sides start from empty rings
     void prepare (double sr, int block)
     {
@@ -678,6 +678,92 @@ private:
     MemoryBlock lastState;
     JUCE_DECLARE_WEAK_REFERENCEABLE (BridgedPlugin)
 };
+
+//==============================================================================
+// (2026-12-23) A project's Intel plug-ins are loaded side by side while the other ones load on the window's thread: each lives in
+// its own helper process anyway, and waiting for one after another made the longest part of an open (his MIX.maxs: 22 of 53 s for
+// two of them). Up to four at a time, in the project's order; createPluginInstance() takes the finished one (or waits for the rest
+// of its load). What was not taken is let go at the end.
+namespace BridgeSupport
+{
+    struct Preload
+    {
+        struct Item
+        {
+            PluginDescription desc; int kind = 0;
+            std::unique_ptr<BridgedPlugin> plugin; String error;
+            WaitableEvent done { true };
+            bool taken = false;
+        };
+        struct Batch { std::vector<std::shared_ptr<Item>> items; std::atomic<size_t> next { 0 }; std::atomic<bool> stop { false }; double sr = 0; int block = 0; };
+
+        static int& handedOut() { static int n = 0; return n; }          // (tests, the log)
+        static std::shared_ptr<Batch>& current() { static std::shared_ptr<Batch> b; return b; }        // (message thread)
+
+        static void begin (const std::vector<PluginDescription>& descs, double sr, int block)
+        {
+            end();
+            if (descs.empty() || sr <= 0 || block <= 0) return;
+            auto b = std::make_shared<Batch>();
+            b->sr = sr; b->block = block;
+            for (auto& d : descs)
+            {
+                auto i = std::make_shared<Item>(); i->desc = d;
+                i->kind = BridgedPlugin::formatKindFor (d);
+                b->items.push_back (std::move (i));
+            }
+            current() = b;
+            for (size_t w = 0; w < jmin ((size_t) 4, b->items.size()); ++w)
+                Thread::launch ([b]
+                {
+                    for (;;)
+                    {
+                        const auto k = b->next++;
+                        if (k >= b->items.size()) return;
+                        auto item = b->items[k];
+                        if (! b->stop)
+                        {
+                            auto p = std::make_unique<BridgedPlugin> (item->desc, item->kind);
+                            if (p->load (b->sr, b->block, item->error)) item->plugin = std::move (p);
+                        }
+                        item->done.signal();
+                        if (b->stop) letGo (item);
+                    }
+                });
+        }
+
+        // the one made ahead for this description, or nothing (then it is loaded the usual way)
+        static std::unique_ptr<BridgedPlugin> take (const PluginDescription& d, double sr, int block)
+        {
+            auto b = current();
+            if (b == nullptr || ! MessageManager::existsAndIsCurrentThread() || b->sr != sr || b->block != block) return {};
+            for (auto& i : b->items)
+                if (! i->taken && i->desc.isDuplicateOf (d) && i->desc.pluginFormatName == d.pluginFormatName)
+                {
+                    i->taken = true;
+                    if (! i->done.wait (90000)) return {};
+                    if (i->plugin != nullptr) ++handedOut();
+                    return std::move (i->plugin);
+                }
+            return {};
+        }
+
+        static void end()
+        {
+            if (auto b = std::exchange (current(), nullptr))
+            {
+                b->stop = true;
+                for (auto& i : b->items) if (! i->taken && i->done.wait (0)) letGo (i);         // (one still loading is let go by its own thread)
+            }
+        }
+
+    private:
+        static void letGo (std::shared_ptr<Item> i)      // plug-ins go on the message thread
+        {
+            MessageManager::callAsync ([i] { i->plugin.reset(); });
+        }
+    };
+}
 
 //==============================================================================
 // "VST3 (Intel)", "AU (Intel)", "VST (Intel)": plugin bundles with only Intel code (or that failed natively)
@@ -763,6 +849,7 @@ public:
 
     void createPluginInstance (const PluginDescription& d, double sr, int block, PluginCreationCallback callback) override
     {
+        if (auto ready = BridgeSupport::Preload::take (d, sr, block)) { callback (std::move (ready), {}); return; }
         auto p = std::make_unique<BridgedPlugin> (d, kind, BridgeSupport::SparePool::get().take());
         String error;
         if (p->load (sr, block, error)) callback (std::move (p), {});

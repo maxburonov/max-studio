@@ -179,6 +179,27 @@ public:
         return n;
     }
 
+    // the Intel plug-ins a project will ask for, in its order (Bridge.h: Preload)
+    int lastLoadedAhead = 0;                     // (tests)
+    void preloadBridged (const ValueTree& state)
+    {
+        const auto known = engine.getPluginManager().knownPluginList.getTypes();
+        std::vector<PluginDescription> want;
+        std::function<void (const ValueTree&, bool)> walk = [&] (const ValueTree& v, bool off)
+        {
+            if (te::TrackList::isTrack (v)) off = off || (! (bool) v.getProperty (te::IDs::process, true) && ! (bool) v.getProperty ("maxIdleSleep", false));
+            if (! off && v.hasType (te::IDs::PLUGIN) && v[te::IDs::type].toString() == te::ExternalPlugin::xmlTypeName && (bool) v.getProperty (te::IDs::process, true))
+                for (auto& d : known)
+                    if (d.pluginFormatName.contains ("(Intel)") && d.fileOrIdentifier == v[te::IDs::filename].toString() && d.name == v[te::IDs::name].toString())
+                    { want.push_back (d); break; }
+            for (auto c : v) walk (c, off);
+        };
+        walk (state, false);
+        auto& dm = engine.getDeviceManager();
+        if (want.size() > 1) PerfLog::write ("OPEN " + String ((int) want.size()) + " Intel plug-ins load side by side");
+        BridgeSupport::Preload::begin (want, dm.getSampleRate(), dm.getBlockSize());
+    }
+
     std::unique_ptr<te::Edit> makeEdit (const ValueTree& state, const File& f)
     {
         if (! state.isValid()) return {};
@@ -186,8 +207,11 @@ public:
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
+        preloadBridged (state);
         auto e = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
                                                            te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), {} });
+        BridgeSupport::Preload::end();
+        if (const int n = std::exchange (BridgeSupport::Preload::handedOut(), 0); n > 0) { PerfLog::write ("OPEN " + String (n) + " Intel plug-ins were loaded ahead"); lastLoadedAhead = n; }
         if (e != nullptr && ! hadMaster) if (auto mv = e->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
         return e;
     }

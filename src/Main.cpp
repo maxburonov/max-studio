@@ -4255,6 +4255,30 @@ public:
                     }); });
                 });
                 // warpsib: a vocal with many stretch markers through the real engine (checked against maxdsp/tools/warp_sib_test)
+                // bridgeopen: a project with four plug-ins of the helper process saved and opened again: all four loaded ahead, all there
+                static bool brDone = false; if (shot.contains ("bridgeopen") && ! brDone && (brDone = true)) Timer::callAfterDelay (800, [this]
+                {
+                    BridgedVST3Format fmt; OwnedArray<PluginDescription> found; fmt.findAllTypesForFile (found, "test:gain");
+                    if (found.size() != 1) { std::cout << "BRIDGEOPEN no test plug-in" << std::endl; return; }
+                    auto& pm = project.engine.getPluginManager();
+                    pm.knownPluginList.addType (*found[0]);
+                    project.newProject (false);
+                    auto& e = project.getEdit();
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        if (auto p = e.getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, *found[0])) t->pluginList.insertPlugin (p, 0, nullptr);
+                    }
+                    auto count = [this] { int n = 0; for (auto* p : te::getAllPlugins (project.getEdit(), true)) if (auto* x = dynamic_cast<te::ExternalPlugin*> (p)) if (! x->isMissing()) ++n; return n; };
+                    const int before = count();
+                    auto f = File ("/tmp/mshome/bridgeopen.maxs"); f.deleteFile();
+                    project.saveAs (f); project.waitForWrites();
+                    project.newProject (false);
+                    const bool opened = project.openProject (f);
+                    const int after = count(), ahead = project.lastLoadedAhead;
+                    std::cout << "BRIDGEOPEN made " << before << ", opened " << (int) opened << ", there " << after << ", loaded ahead " << ahead
+                              << (before == 4 && after == 4 && ahead == 4 ? " failed=0" : " failed=1") << std::endl;
+                });
                 static bool sibDone = false; if (shot.contains ("warpsib") && ! sibDone && (sibDone = true)) Timer::callAfterDelay (800, [this]
                 {
                     project.newProject (false);
@@ -9945,6 +9969,37 @@ public:
                 else info = "load failed: " + err;
             }
             check (ok, "Max Bridge runs a plugin in its own process (" + info + ")");
+        }
+        // (2026-12-23) a project's Intel plug-ins loaded side by side: the same ones come out, each once; the rest is let go
+        {
+            BridgedVST3Format fmt; OwnedArray<PluginDescription> found; fmt.findAllTypesForFile (found, "test:gain");
+            String info = "no test plugin"; bool ok = false;
+            if (found.size() == 1)
+            {
+                auto make = [&] { std::unique_ptr<AudioPluginInstance> r; fmt.createPluginInstance (*found[0], 44100.0, 256, [&] (std::unique_ptr<AudioPluginInstance> p, const String&) { r = std::move (p); }); return r; };
+                auto t0 = Time::getMillisecondCounterHiRes();
+                { std::vector<std::unique_ptr<AudioPluginInstance>> v; for (int i = 0; i < 6; ++i) v.push_back (make()); }
+                const auto oneByOne = Time::getMillisecondCounterHiRes() - t0;
+                t0 = Time::getMillisecondCounterHiRes();
+                BridgeSupport::Preload::begin (std::vector<PluginDescription> (7, *found[0]), 44100.0, 256);
+                std::vector<std::unique_ptr<AudioPluginInstance>> v; for (int i = 0; i < 6; ++i) v.push_back (make());
+                const auto together = Time::getMillisecondCounterHiRes() - t0;
+                BridgeSupport::Preload::end();
+                int good = 0; std::set<AudioPluginInstance*> different;
+                for (auto& p : v)
+                {
+                    if (p == nullptr) continue;
+                    different.insert (p.get());
+                    p->setNonRealtime (true); p->prepareToPlay (44100.0, 256);
+                    AudioBuffer<float> b (2, 256); MidiBuffer m;
+                    for (int k = 0; k < 4; ++k) { for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) b.setSample (c, i, 0.8f); p->processBlock (b, m); }
+                    if (std::abs (b.getSample (0, 100) - 0.4f) < 0.001f) ++good;
+                }
+                auto after = make();                                    // (nothing left over is handed out later)
+                ok = good == 6 && different.size() == 6 && after != nullptr;
+                info = String (good) + " of 6 work, " + String (roundToInt (oneByOne)) + " ms one by one, " + String (roundToInt (together)) + " ms side by side";
+            }
+            check (ok, "Max Bridge: a project's Intel plug-ins load side by side (" + info + ")");
         }
         // Max Bridge, VST2 (our own host, no SDK): the test plugin (gain, 32 samples latency, MIDI echo +12 semitones)
         {

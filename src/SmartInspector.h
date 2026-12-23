@@ -287,7 +287,7 @@ public:
     // (tests) the loudness of a clip as measured here (blocks until it is), LUFS and peak dBFS
     static std::pair<double, double> measureNow (te::WaveAudioClip& c)
     {
-        auto m = measure (request (c));
+        auto m = measure (request (c, 0));
         return { m.lufs, m.peak };
     }
 
@@ -356,6 +356,33 @@ private:
         return out;
     }
 
+    // (2026-12-23) what the disk says about a clip's file (its date, its format), read in the background and remembered: it was asked on
+    // the window's thread at every look (15 times a second), and a busy external drive held the window (150 - 188 ms in his log)
+    struct Facts { int64 time = 0; double rate = 0; int bits = 0, channels = 0; bool known = false; double asked = -1.0e9; };
+    static std::map<String, Facts>& factCache() { static std::map<String, Facts> m; return m; }
+    Facts factsOf (const File& f)
+    {
+        auto& x = factCache()[f.getFullPathName()];
+        const double now = Time::getMillisecondCounterHiRes();
+        if (now - x.asked > 5000.0)
+        {
+            x.asked = now;
+            Component::SafePointer<SmartInspector> safe (this);
+            Thread::launch ([f, safe, old = x]
+            {
+                auto n = old; n.known = true;
+                n.time = f.getLastModificationTime().toMilliseconds();
+                if (! old.known || n.time != old.time)
+                {
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    if (std::unique_ptr<AudioFormatReader> r { fm.createReaderFor (f) }) { n.rate = r->sampleRate; n.bits = (int) r->bitsPerSample; n.channels = (int) r->numChannels; }
+                    MessageManager::callAsync ([f, n, safe] { auto& t = factCache()[f.getFullPathName()]; const auto asked = t.asked; t = n; t.asked = asked; if (safe != nullptr) safe->repaint(); });
+                }
+            });
+        }
+        return x;
+    }
+
     // the loudness of a clip, measured in the background (cached by its file, range and gain)
     struct Req { File file; double offset = 0, length = 0, speed = 1; float gain = 1; String key; };
     struct Loud { double lufs = -200, peak = -200; bool done = false; };
@@ -363,7 +390,7 @@ private:
     static std::map<String, Warp::Info>& keyCache() { static std::map<String, Warp::Info> m; return m; }
     std::set<String> pending;
 
-    static Req request (te::WaveAudioClip& c)
+    static Req request (te::WaveAudioClip& c, int64 fileTime)
     {
         Req q;
         q.file = c.getOriginalFile();
@@ -372,7 +399,7 @@ private:
         q.length = c.getPosition().getLength().inSeconds() * q.speed;
         q.gain = Decibels::decibelsToGain (c.getGainDB());
         q.key = q.file.getFullPathName() + "|" + String (q.offset, 3) + "|" + String (q.length, 3) + "|" + String (c.getGainDB(), 2)
-                + "|" + String (q.file.getLastModificationTime().toMilliseconds());
+                + "|" + String (fileTime);
         return q;
     }
     // ITU-R BS.1770-4 integrated loudness (mono / stereo, channel weights 1)
@@ -433,9 +460,8 @@ private:
         out.peak = 20.0 * std::log10 (peak + 1e-12);
         return out;
     }
-    void startMeasure (te::WaveAudioClip& c)
+    void startMeasure (const Req& q)
     {
-        auto q = request (c);
         if (loudCache().count (q.key) || pending.count (q.key)) return;
         pending.insert (q.key);
         Component::SafePointer<SmartInspector> safe (this);
@@ -630,14 +656,15 @@ private:
             if (w != nullptr)
             {
                 section ("ANALYSIS");
-                auto q = request (*w);
+                const auto facts = factsOf (w->getOriginalFile());
+                auto q = request (*w, facts.time);
                 if (auto it = loudCache().find (q.key); it != loudCache().end())
                 {
                     const auto& m = it->second;
                     row ("Loudness", m.lufs > -100 ? String (m.lufs, 1) + u8 (" LUFS  \xc2\xb7  peak ") + String (m.peak, 1) : String ("silent"));
                     Item mt; mt.type = Item::meter; mt.amount = (float) jlimit (0.0, 1.0, (m.lufs + 40.0) / 34.0); add (mt, 10);
                 }
-                else { startMeasure (*w); row ("Loudness", u8 ("measuring\xe2\x80\xa6")); }
+                else { if (facts.known) startMeasure (q); row ("Loudness", u8 ("measuring\xe2\x80\xa6")); }
                 const auto kk = w->getOriginalFile().getFullPathName();
                 if (auto it = keyCache().find (kk); it != keyCache().end())
                 {
@@ -648,10 +675,9 @@ private:
                 section ("SOURCE");
                 const auto f = w->getOriginalFile();
                 row ("File", f.getFileName());
-                const auto info = w->getAudioFile().getInfo();
-                if (info.sampleRate > 0)
-                    row ("Format", String (info.sampleRate / 1000.0, info.sampleRate == 44100.0 ? 1 : 0) + u8 (" kHz \xc2\xb7 ") + String (info.bitsPerSample) + u8 ("-bit \xc2\xb7 ")
-                                   + (info.numChannels == 1 ? "mono" : info.numChannels == 2 ? "stereo" : String (info.numChannels) + " ch"));
+                row ("Format", ! facts.known ? u8 ("\xe2\x80\xa6") : facts.rate <= 0 ? String ("not found")
+                                   : String (facts.rate / 1000.0, facts.rate == 44100.0 ? 1 : 0) + u8 (" kHz \xc2\xb7 ") + String (facts.bits) + u8 ("-bit \xc2\xb7 ")
+                                     + (facts.channels == 1 ? "mono" : facts.channels == 2 ? "stereo" : String (facts.channels) + " ch"));
             }
             else if (mc != nullptr)
             {
