@@ -1316,6 +1316,15 @@ void DeviceManager::audioDeviceIOCallbackWithContext (const float* const* inputC
     CRASH_TRACER
     juce::FloatVectorOperations::disableDenormalisedNumberSupport();
 
+    // Max Studio (2026-12-23): when a buffer is lost: did the device call late, did we wait for a lock, or did the block itself take long
+    struct Timed
+    {
+        CallbackTimes& t; const double start = juce::Time::getMillisecondCounterHiRes();
+        static void raise (std::atomic<double>& a, double v) { if (v > a.load (std::memory_order_relaxed)) a.store (v, std::memory_order_relaxed); }
+        explicit Timed (CallbackTimes& ct) : t (ct) { if (const auto last = t.lastStart.exchange (start); last > 0) raise (t.startGapMs, start - last); }
+        ~Timed() { raise (t.blockMs, juce::Time::getMillisecondCounterHiRes() - start); }
+    } timed { callbackTimes };
+
    #if JUCE_ANDROID
     const ScopedSteadyLoad load (steadyLoadContext, numSamples);
    #endif
@@ -1388,7 +1397,11 @@ void DeviceManager::audioDeviceIOCallbackInternal (const float* const* inputChan
 
             {
                 SCOPED_REALTIME_CHECK
+                const auto beforeLock = juce::Time::getMillisecondCounterHiRes();
                 const std::shared_lock sl (contextLock);
+
+                if (const auto waited = juce::Time::getMillisecondCounterHiRes() - beforeLock; waited > callbackTimes.lockMs.load (std::memory_order_relaxed))
+                    callbackTimes.lockMs.store (waited, std::memory_order_relaxed);
 
                 for (auto c : activeContexts)
                     c->nextBlockStarted();

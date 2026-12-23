@@ -4279,6 +4279,30 @@ public:
                     std::cout << "BRIDGEOPEN made " << before << ", opened " << (int) opened << ", there " << after << ", loaded ahead " << ahead
                               << (before == 4 && after == 4 && ahead == 4 ? " failed=0" : " failed=1") << std::endl;
                 });
+                // renderproj: a project file (MAXSTUDIO_PROJ) opened, every track rendered alone to MAXSTUDIO_OUT (to measure its timing)
+                static bool rpDone = false; if (shot.contains ("renderproj") && ! rpDone && (rpDone = true)) Timer::callAfterDelay (800, [this]
+                {
+                    const File f (SystemStats::getEnvironmentVariable ("MAXSTUDIO_PROJ", {})), out (SystemStats::getEnvironmentVariable ("MAXSTUDIO_OUT", "/tmp/renderproj"));
+                    const double from = SystemStats::getEnvironmentVariable ("MAXSTUDIO_FROM", "0").getDoubleValue(), to = SystemStats::getEnvironmentVariable ("MAXSTUDIO_TO", "60").getDoubleValue();
+                    if (! project.openProject (f)) { std::cout << "RENDERPROJ cannot open" << std::endl; return; }
+                    MessageManager::getInstance()->runDispatchLoopUntil (2000);
+                    out.createDirectory();
+                    auto& ed = project.getEdit();
+                    auto all = te::getAllTracks (ed);
+                    for (int i = 0; i < all.size(); ++i)
+                    {
+                        auto* t = dynamic_cast<te::AudioTrack*> (all[i]);
+                        if (t == nullptr) continue;
+                        te::Renderer::Parameters p (ed);
+                        p.destFile = out.getChildFile (String (i) + "_" + File::createLegalFileName (t->getName()) + ".wav"); p.destFile.deleteFile();
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                        p.bitDepth = 24; p.sampleRateForAudio = 48000; p.time = { te::TimePosition::fromSeconds (from), te::TimePosition::fromSeconds (to) };
+                        juce::BigInteger bits; bits.setBit (i); p.tracksToDo = bits; p.useMasterPlugins = false;
+                        String err; RenderView::render (p, err);
+                        std::cout << "RENDERPROJ " << t->getName() << " " << err << std::endl;
+                    }
+                    std::cout << "RENDERPROJ DONE" << std::endl;
+                });
                 static bool sibDone = false; if (shot.contains ("warpsib") && ! sibDone && (sibDone = true)) Timer::callAfterDelay (800, [this]
                 {
                     project.newProject (false);

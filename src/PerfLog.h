@@ -566,6 +566,7 @@ namespace PerfLog
                         const double gap = callbacks.maxGapMs.load(), blk = callbacks.blockMs.load();
                         why << " | " << String ((Time::getMillisecondCounterHiRes() - playStart) / 1000.0, 1) << " s into playback; longest gap between audio callbacks "
                             << String (gap, 1) << " ms (a buffer is " << String (blk, 1) << " ms)"
+                            << [&] { auto& t = dm.callbackTimes; return "; from call to call " + String (t.startGapMs.load(), 1) + " ms, the longest block took " + String (t.blockMs.load(), 1) + " ms, waited for a lock " + String (t.lockMs.load(), 2) + " ms"; }()
                             << "; main thread: " << (seenThisSecond.isEmpty() ? String ("idle / drawing") : seenThisSecond.joinIntoString (", "));
                     }
                     write ("PLAY load " + String (roundToInt (cpu * 100)) + " %" + (drops > 0 ? ", " + String (drops) + " buffers DROPPED" : String()) + " - most time: " + topPlugins (*e) + why);
@@ -576,6 +577,7 @@ namespace PerfLog
                 for (auto& l : ps) write (l);
             }
             callbacks.maxGapMs = 0;
+            { auto& t = engine.getDeviceManager().callbackTimes; t.startGapMs = 0; t.blockMs = 0; t.lockMs = 0; }
             seenThisSecond.clear();
             if (! playing && wasPlaying) write ("PLAY stop");
             lastXruns = xr;

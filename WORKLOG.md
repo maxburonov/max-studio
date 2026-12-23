@@ -3015,3 +3015,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   MIX.maxs two Supercharger GT took 21.7 of 53.5 s one after another; what it saves on the Mac is NOT measured yet (the log will say). Tests: bridgeopen (4 of 4 loaded ahead), selftest (6 of 6
   work, 69 -> 43 ms with the light test plug-in). Key Detector (15.5 s) is native: stays on the window's thread. (2) the inspector asked the disk for the clip's file date and format on the window's
   thread at every look; now in the background. Likely the 150 - 188 ms holds of 03:59, not proven. Linux: selftest, holdertest, idletest failed=0. Not checked on a Mac.
+- 09:11 User: "check the project I have open now, the rhythm goes uneven together with the stems".
+- project "Pourquoi tu mens": stems on the 109.00 grid (-2..-6 ms all through), kick / snare / hats clips exact; bass MIDI -10 ms (sd 3); 148 dropped buffers in the 0.1.168 session
+- 09:27 User: "I think the stems have slipped off the grid".
+- Answer (09:11 / 09:27): his project "Pourquoi tu mens" measured, not changed: tempo 109, every stem clip at its place; the stem's kick is 1 - 4 ms before the grid from start to end. Our own render of his
+  kick, snare and both hats: within 0 - 2 ms (hats stretched 124 / 112 -> 109). What plays unevenly: BASS MIDI 10 ms early (5th - 95th percentile 6 - 15), and the original drums sound together with the new
+  ones (the original snare's clap layer starts 12 - 16 ms before the grid). Told him: Quantize 1/16 at 100 %, Drums stem muted, one of the two basses.
+- 0.1.169: (1) my fault of 0.1.167: UiPulse ran without a stop while an automated value played (main thread 18 -> 33 % of a core, Linux scene); now 18 %, the panels as fast as before. His project has no
+  automation, so this does NOT explain its lost buffers. (2) many small places redrawn at once are joined to rows first (his log: 207000 paint calls, 150 - 250 ms). (3) open: 148 lost buffers in
+  33 min of playing in 0.1.168, 3 in 21 min in 0.1.164 / 165, other projects; cause not known; the drop line now says whether the device called late, a lock was waited for or the block was long.
+  Linux: selftest failed=0; the Mac drawing code only tested apart (joinIntoRows), not compiled on a Mac.

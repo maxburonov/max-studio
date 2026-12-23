@@ -1295,3 +1295,5 @@
 - [x] (04:44) time stretch (warp) breaks S / SH in vocals: fixed in 0.1.166 (his listening check is pending)
 - [x] (05:52) the reference DAW studied and compared (docs/daw_study/reaper_vs_ours.md), panels follow in one frame (0.1.167)
 - [ ] after his FEEL log lines: mixer opening, select all, native plug-ins at open (Key Detector 15 s), tracks computed ahead (needs his yes)
+- [x] (09:11) his project: stems are on the grid; bass MIDI 10 ms early, old and new drums together (answered)
+- [ ] lost buffers while playing (4.5 a minute in 0.1.168): read the new drop lines after his next session

@@ -290,6 +290,12 @@ private:
     struct PrepareToStartCaller;
     std::unique_ptr<PrepareToStartCaller> prepareToStartCaller;
 
+public:
+    // Max Studio: the longest of each since the reader last cleared them (the performance log, once a second)
+    struct CallbackTimes { std::atomic<double> lastStart { 0 }, startGapMs { 0 }, lockMs { 0 }, blockMs { 0 }; };
+    CallbackTimes callbackTimes;
+
+private:
     std::shared_mutex contextLock;
     juce::Array<EditPlaybackContext*> activeContexts;
     std::unique_ptr<juce::AudioProcessor> globalOutputAudioProcessor;

@@ -1234,10 +1234,14 @@ private:
     }
     void timerCallback() override { stopTimer(); handleAsyncUpdate(); }
 
-    void valueTreePropertyChanged (ValueTree&, const Identifier& i) override
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
     {
-        static const Identifier position ("position");          // (the playhead: it moves by itself while playing)
-        if (i != position) poke();
+        static const Identifier position ("position"), plugin ("PLUGIN"), enabled ("enabled"), process ("process"), name ("name");
+        if (i == position) return;                              // (the playhead: it moves by itself while playing)
+        // (2026-12-23, measured) an automated value writes itself here at every step while playing: the pulse ran without a stop and
+        // the window's work grew from 18 to 33 %. Faders and knobs follow their values on their own clocks; only the switches count
+        if (v.hasType (plugin) && i != enabled && i != process && i != name) return;
+        poke();
     }
     void valueTreeChildAdded (ValueTree&, ValueTree&) override        { poke(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { poke(); }

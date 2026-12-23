@@ -1102,6 +1102,32 @@ public:
         setNeedsDisplayRectangles();
     }
 
+    // rectangles that share a row become one; when there are still many, one for all
+    static void joinIntoRows (RectangleList<float>& list)
+    {
+        std::vector<Rectangle<float>> r (list.begin(), list.end());
+        std::sort (r.begin(), r.end(), [] (const auto& a, const auto& b) { return a.getY() < b.getY(); });
+
+        std::vector<Rectangle<float>> rows;
+
+        for (const auto& i : r)
+        {
+            if (! rows.empty() && i.getY() <= rows.back().getBottom() + 2.0f)
+                rows.back() = rows.back().getUnion (i);
+            else
+                rows.push_back (i);
+        }
+
+        const auto all = list.getBounds();
+        list.clear();
+
+        if (rows.size() > 48)
+            list.add (all);
+        else
+            for (const auto& i : rows)
+                list.add (i);
+    }
+
     void setNeedsDisplayRectangles()
     {
         if (deferredRepaints.isEmpty())
@@ -1121,6 +1147,11 @@ public:
 
         const auto frameSize = view.frame.size;
         const Rectangle currentBounds { (float) frameSize.width, (float) frameSize.height };
+
+        // Max Studio (2026-12-23): every place is painted by a walk through the whole window; hundreds of small places at
+        // once (a selection of 280 clips) cost 150 - 250 ms (his log: 207000 paint calls). Many of them are joined first.
+        if (deferredRepaints.getNumRectangles() > 48)
+            joinIntoRows (deferredRepaints);
 
         for (auto& i : deferredRepaints)
             [view setNeedsDisplayInRect: makeCGRect (i)];
