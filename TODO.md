@@ -1309,3 +1309,4 @@
 - [x] (2026-12-24 20:39) the whole track palette (24 x 4 + 6 greys) in the track menu (0.1.173; his look on the Mac is pending)
 - [x] (2026-12-24 21:13) text starts on a whole pixel, ruler times free of the ticks and brighter (0.1.174)
 - [ ] (2026-12-25 00:51) Rebuild Song: options given (dettato / Beat This! / Nexus preset by ear / check window); waiting for his choice and one Suno song with its stems
+- [ ] (2026-12-25 00:54) Rebuild Song, new way proposed: grid -> sections -> chord loop -> parts written again -> snapped to the stem -> hook melody -> kit -> levels. First by hand on ONE Suno song outside the app (he listens), then the program
