@@ -1316,3 +1316,4 @@
 - [ ] (2026-12-25 01:25) Rebuild test: instruments cut from the stems (hook lead, bell, stabs, guitar) as samples for the sampler
 - [ ] (2026-12-25 01:42) Rebuild test v2 sent (clean / filled): waiting for his ear. Lesson for the program: two readers must agree, straight patterns never invented, sounds by likeness from his library, tuning of each sample measured
 - [ ] (2026-12-25 01:46) Style test: the same chorus in deep house and afro (vocal, key and hook kept; groove, bass, chord rhythm, answers new)
+- [ ] (2026-12-25 01:48) Rebuild Song v2 plan: 1) two more songs by the same scripts, no hand-written parts; 2) the reader into maxdsp; 3) mockup of the window (text line, parts list, A/B, versions); 4) code. Waiting for his OK
