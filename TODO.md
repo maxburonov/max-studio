@@ -1328,3 +1328,4 @@
 - [ ] Max AI live bridge: how much of the Max plan's limit one song takes (measure on the first real track, then show it in the panel)
 - [ ] Max AI live bridge from the Claude desktop app (.mcpb extension) - later, after the panel's way is proven on a real track
 - [ ] (2026-12-25 03:51) Max AI: show the real reason next to "Claude is not signed in" (the text match "authenticat" is too wide). First real run on the Mac: 03:48 said not signed in, 03:51 user: "ishladi menimcha"
+- [ ] (2026-12-25 03:57) User: "detect from chord bizda yaxshi ishlamas edi lekin" -> a better chord reading for Max AI: take over the method of tools/rebuild/auto/read.py (bass note + harmony stems, 8-bar repeats, key) as a live tool "read_chords" that writes nothing to the project; compare with Detect Chords from Audio on songs with known chords first
