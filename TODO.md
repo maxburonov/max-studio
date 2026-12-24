@@ -1315,3 +1315,4 @@
 - [ ] (2026-12-25 01:22) Rebuild test v2: intro 1-8, hook 41-48 (and 107-114), breakdown 81-90 read note by note, layers + echoes + percussion; then he listens
 - [ ] (2026-12-25 01:25) Rebuild test: instruments cut from the stems (hook lead, bell, stabs, guitar) as samples for the sampler
 - [ ] (2026-12-25 01:42) Rebuild test v2 sent (clean / filled): waiting for his ear. Lesson for the program: two readers must agree, straight patterns never invented, sounds by likeness from his library, tuning of each sample measured
+- [ ] (2026-12-25 01:46) Style test: the same chorus in deep house and afro (vocal, key and hook kept; groove, bass, chord rhythm, answers new)
