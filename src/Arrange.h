@@ -30,6 +30,8 @@ struct ArrangeView : public ChangeBroadcaster
 
     double xToSec (double x) const          { return startSec + x / pxPerSec; }
     double secToX (double s) const          { return (s - startSec) * pxPerSec; }
+    // the whole pixel a time stands on: the grid, the ruler and both ends of every clip use this one, so they meet exactly
+    int pixelX (double s) const             { return (int) std::floor (jlimit (-1.0e9, 1.0e9, secToX (s)) + 0.501); }
     // track height without its automation lane
     int baseHeightOf (te::Track& t) const
     {
@@ -416,7 +418,7 @@ public:
         {
             auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
             if (t > endSec) break;
-            auto x = PlayheadLook::snap (g, (float) view.secToX (t));
+            auto x = (float) view.pixelX (t);
             bool labelled = bar % stepBars == 0;
             g.setColour (c.line2);
             g.fillRect (x, labelled ? (float) stripH : (float) getHeight() - 7.0f, 1.0f, (float) getHeight());
@@ -424,7 +426,7 @@ public:
             if (tickBars == 1)
                 if (const int bpb = jmax (1, ts.getTimeSigAt (te::TimePosition::fromSeconds (t)).numerator.get()); barPx / bpb >= 7.0)
                     for (int b = 1; b < bpb; ++b)
-                        g.fillRect (PlayheadLook::snap (g, (float) view.secToX (ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds())), (float) getHeight() - 4.0f, 1.0f, 4.0f);
+                        g.fillRect ((float) view.pixelX (ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds()), (float) getHeight() - 4.0f, 1.0f, 4.0f);
             if (labelled)
             {
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
@@ -1908,7 +1910,7 @@ struct ClipImageCache : public CachedComponentImage
 // (2026-12-22, from the Mac's perf.log: ClipView::paint took 50 s in all, 30 ms a clip and up to 373 ms, nearly all of
 // it in the system's anti-aliased path fill - so a selection, and above all a zoom, waited for it.) The same shape is
 // worked out here column by column into a one-byte mask, and the mask is filled with the current colour.
-inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom)
+inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom, bool crisp = false)
 {
     const int cols = jmin ((int) lo.size(), x1 - x0);
     if (cols <= 0 || area.getHeight() < 1.0f) return;
@@ -1919,7 +1921,13 @@ inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<flo
     for (int c = 0; c < cols; ++c)
     {
         float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
-        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
+        if (crisp)
+        {
+            // (user 2026-12-24 20:14: "as sharp as the bar lines") whole pixels: no half-lit rows, no column mixed with the next one
+            top = std::round (top); bot = std::round (bot);
+            if (bot - top < 1.0f) { top = std::floor (mid); bot = top + 1.0f; }
+        }
+        else if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
         hi[(size_t) c] = top; lo[(size_t) c] = bot;
     }
     Image mask (Image::SingleChannel, cols, rows, true, SoftwareImageType());
@@ -1928,6 +1936,11 @@ inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<flo
         constexpr int sub = 4;                                          // slices of a column: the slopes stay smooth
         for (int c = 0; c < cols; ++c)
         {
+            if (crisp)
+            {
+                for (int y = jlimit (0, rows, (int) hi[(size_t) c]), last = jlimit (0, rows, (int) lo[(size_t) c]); y < last; ++y) *px.getPixelPointer (c, y) = 255;
+                continue;
+            }
             // the outline runs from column centre to column centre, as the path did
             float ts[sub], bs[sub], tMin = maxY, tMax = 0.0f, bMin = maxY, bMax = 0.0f;
             for (int k = 0; k < sub; ++k)
@@ -2023,7 +2036,7 @@ inline void drawWaveSmooth (Graphics& g, Thumb& th, AudioFormatReader* file, Rec
     const double secPerCol = len / (double) cols;
 
     std::vector<float> lo ((size_t) cols, 0.0f), hi ((size_t) cols, 0.0f);
-    bool done = false;
+    bool done = false, crisp = true;
     // zoomed in past the finest peak level (64 samples a peak): the samples themselves (only the part on screen)
     if (file != nullptr && file->sampleRate > 0 && secPerCol * file->sampleRate < (peaks != nullptr ? (double) Peaks::spp[0] : 512.0))
     {
@@ -2057,7 +2070,7 @@ inline void drawWaveSmooth (Graphics& g, Thumb& th, AudioFormatReader* file, Rec
                 for (int i = a; i < b; ++i) { mn = jmin (mn, d[i]); mx = jmax (mx, d[i]); }
                 lo[(size_t) c] = mn; hi[(size_t) c] = mx;
             }
-            done = true;
+            done = true; crisp = false;               // (close up it is a line: smooth)
         }
     }
     if (! done && peaks != nullptr)
@@ -2087,7 +2100,7 @@ inline void drawWaveSmooth (Graphics& g, Thumb& th, AudioFormatReader* file, Rec
             const float gn = jmax (0.0f, gainAt (((float) (x0 + c) + 0.5f) / px));
             lo[(size_t) c] *= gn; hi[(size_t) c] *= gn;
         }
-    fillWaveOutline (g, area, lo, hi, x0, x1, zoom);
+    fillWaveOutline (g, area, lo, hi, x0, x1, zoom, crisp);
 }
 
 class ClipView : public Component
@@ -2104,6 +2117,11 @@ public:
     }
 
     te::Clip& getClip() { return *clip; }
+
+    // how the clip meets its neighbours on the track (TrackLane::layoutClips)
+    struct Edges { bool joinedLeft = false, joinedRight = false, pauseRight = false; bool operator== (const Edges&) const = default; };
+    void setEdges (const Edges& e) { if (! (e == edges)) { edges = e; repaint(); } }
+    Edges edges;
 
     // the clip's file, for the exact waveform when zoomed far in (opened the first time it is needed)
     AudioFormatReader* peakReader (te::WaveAudioClip& w)
@@ -2146,8 +2164,11 @@ public:
         // (user 2026-12-22 19:26: "the clips still glow") the body fills whole pixels and has no lighter rim: half pixels at its
         // edges and a pale line around it read as light. A 1 px gap on the right parts it from the next clip.
         auto r = getLocalBounds().toFloat();
-        if (r.getWidth() > 6.0f) r.removeFromRight (1.0f);
-        const float rad = 4.0f;
+        // (user 2026-12-24 20:14) ... only when there is a pause between them that is shorter than a pixel. Clips that touch are one
+        // unbroken band with a thin darker line of their own colour where the next one starts (none when they are very narrow)
+        if (edges.pauseRight && r.getWidth() > 2.0f) r.removeFromRight (1.0f);
+        const float rad = jmin (4.0f, std::floor (r.getWidth() / 3.0f));
+        const bool roundL = ! edges.joinedLeft, roundR = ! edges.joinedRight;
         const float px = jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
         auto snap = [px] (float v) { return std::round (v * px) / px; };
         // regions as in Logic: the body IS the track colour, the name written straight on it (white), the
@@ -2163,13 +2184,16 @@ public:
         if (darkWave)
             headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
         g.setColour (bodyCol);
-        g.fillRoundedRectangle (r, rad);
+        if (roundL && roundR) g.fillRoundedRectangle (r, rad);
+        else if (! roundL && ! roundR) g.fillRect (r);
+        else { Path bp; bp.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), rad, rad, roundL, roundR, roundL, roundR); g.fillPath (bp); }
+        const auto whole = r;
 
         auto titleH = jmin (15.0f, r.getHeight() * 0.3f);
         auto title = r.removeFromTop (titleH);
         {
             g.setColour (headCol);
-            Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), rad, rad, true, true, false, false);
+            Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), rad, rad, roundL, roundR, false, false);
             g.fillPath (tp);
         }
         Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colours::white.withAlpha (0.92f);
@@ -2218,7 +2242,7 @@ public:
         if (title.getWidth() >= 26.0f)          // (a narrower clip had only three dots for a name)
             g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
-        auto body = r.reduced (2, 2);
+        auto body = r.reduced (0, 2);          // (the full width: a sound stands where it is heard, on the grid)
         // the waveform / notes: a very light tint of the track colour (Logic Pro 13: body #4544d7 -> wave #c5c4fb)
         auto ink = ClipLook::ink (col, muted);
 
@@ -2373,6 +2397,11 @@ public:
             });
         }
 
+        if (edges.joinedLeft && whole.getWidth() >= 8.0f)
+        {
+            g.setColour (Colours::black.withAlpha (jmin (0.42f, 0.42f * (whole.getWidth() - 4.0f) / 20.0f)));
+            g.fillRect (whole.withWidth (1.0f / px));
+        }
         paintFades (g);
         paintFxChip (g, col);
         paintWarpMarkers (g);
@@ -2419,9 +2448,9 @@ public:
         // (2026-12-23, measured) a selected clip: the light name strip and one light line around, in the clip's own hue; the body stays
         if (selected && ! muted)
         {
-            auto line = getLocalBounds().toFloat(); if (line.getWidth() > 6.0f) line.removeFromRight (1.0f);
+            auto line = getLocalBounds().toFloat(); if (edges.pauseRight && line.getWidth() > 2.0f) line.removeFromRight (1.0f);
             const float w1 = 1.0f / px * jmax (1.0f, std::floor (px));
-            g.setColour (headCol.interpolatedWith (bodyCol, 0.12f)); g.drawRoundedRectangle (line.reduced (w1 * 0.5f), rad - w1 * 0.5f, w1);
+            g.setColour (headCol.interpolatedWith (bodyCol, 0.12f)); g.drawRoundedRectangle (line.reduced (w1 * 0.5f), jmax (0.0f, rad - w1 * 0.5f), w1);
         }
         if (selected && muted) { g.setColour (Colour (0xffb0b0b0)); g.drawRoundedRectangle (UI::crisp (ob), rad, 1.0f); }   // (a muted clip has no colour to show it with)
     }
@@ -4117,13 +4146,13 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
         auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
         if (t > endSec) break;
         g.setColour (ink (0.145f, 0.14f));
-        g.fillRect ((int) view.secToX (t), 0, 1, height);
+        g.fillRect (view.pixelX (t), 0, 1, height);
         if (barStep == 1 && beatPx > 14)
             for (int b = 1; b < bpb; ++b)
             {
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
                 g.setColour (ink (0.075f, 0.07f));
-                g.fillRect ((int) view.secToX (bt), 0, 1, height);
+                g.fillRect (view.pixelX (bt), 0, 1, height);
             }
         // the grid division (1/8 ... 1/128) once it is far enough apart to read
         if (barStep == 1 && div < 1.0 && beatPx * div >= 7.0)
@@ -4132,7 +4161,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
                 if (std::abs (b - std::round (b)) < 1.0e-6) continue;
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
                 g.setColour (ink (0.04f, 0.0f));
-                g.fillRect ((int) view.secToX (bt), 0, 1, height);
+                g.fillRect (view.pixelX (bt), 0, 1, height);
             }
     }
 }
@@ -4279,12 +4308,27 @@ public:
         for (auto* cv : clips)
         {
             auto pos = cv->getClip().getPosition();
-            auto x1 = view.secToX (pos.getStart().inSeconds());
-            auto x2 = view.secToX (pos.getEnd().inSeconds());
+            // (user 2026-12-24 20:14) both ends on the pixel of their own time: the width was cut by itself, so clips that touch
+            // stood 0, 1 or 2 px apart
+            const int x1 = view.pixelX (pos.getStart().inSeconds()), x2 = view.pixelX (pos.getEnd().inSeconds());
             const auto it = rows.find (&cv->getClip());
             const int nr = it != rows.end() ? it->second.rows : 1, r = it != rows.end() ? it->second.row : 0;
             const float rh = (float) (baseH - 7) / (float) nr;
-            cv->setBounds ((int) x1, 3 + (int) std::round (r * rh), jmax (3, (int) (x2 - x1)), jmax (6, (int) std::round (rh) - (nr > 1 ? 2 : 0)));
+            cv->setBounds (x1, 3 + (int) std::round (r * rh), jmax (3, x2 - x1), jmax (6, (int) std::round (rh) - (nr > 1 ? 2 : 0)));
+        }
+        // clips that follow each other without a pause are drawn joined; a pause too short for a pixel still shows as one
+        {
+            std::vector<ClipView*> v (clips.begin(), clips.end());
+            std::sort (v.begin(), v.end(), [] (ClipView* a, ClipView* b) { return a->getClip().getPosition().getStart() < b->getClip().getPosition().getStart(); });
+            std::vector<ClipView::Edges> ed (v.size());
+            for (size_t i = 0; i + 1 < v.size(); ++i)
+            {
+                if (v[i]->getY() != v[i + 1]->getY() || v[i]->getHeight() != v[i + 1]->getHeight()) continue;
+                const double pause = (v[i + 1]->getClip().getPosition().getStart() - v[i]->getClip().getPosition().getEnd()).inSeconds();
+                if (std::abs (pause) < 0.002) { ed[i].joinedRight = true; ed[i + 1].joinedLeft = true; }
+                else if (pause > 0 && v[i]->getRight() >= v[i + 1]->getX()) ed[i].pauseRight = true;
+            }
+            for (size_t i = 0; i < v.size(); ++i) v[i]->setEdges (ed[i]);
         }
 
         // automation lane under the clips
@@ -5783,7 +5827,7 @@ public:
                     {
                         auto lb = lanes[li]->getBounds();
                         auto pos = c->getPosition();
-                        auto x0 = (int) view.secToX (pos.getStart().inSeconds()), x1 = (int) view.secToX (pos.getEnd().inSeconds());
+                        auto x0 = view.pixelX (pos.getStart().inSeconds()), x1 = view.pixelX (pos.getEnd().inSeconds());
                         clipGhost.boxes.push_back ({ x0, lb.getY() + 2, jmax (4, x1 - x0), lb.getHeight() - 4 });
                     }
         if (clipGhost.getParentComponent() == nullptr) laneArea.addAndMakeVisible (clipGhost);

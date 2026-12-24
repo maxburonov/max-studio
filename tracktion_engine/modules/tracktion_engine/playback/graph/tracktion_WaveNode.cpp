@@ -596,7 +596,8 @@ class TimeStretchReader final   : public TimeStretchReaderBase
 public:
     TimeStretchReader (std::unique_ptr<AudioReader> input,
                        TimeStretcher::Mode mode,
-                       TimeStretcher::ElastiqueProOptions elastiqueProOptions)
+                       TimeStretcher::ElastiqueProOptions elastiqueProOptions,
+                       bool fillNow = true)          // Max Studio: false = beginPosition() comes before it is read
         : TimeStretchReaderBase (std::move (input)), numChannels ((int) source->getNumChannels())
     {
         timeStretcher.initialise (source->getSampleRate(), chunkSize, numChannels,
@@ -610,7 +611,9 @@ public:
         setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
         inputFifo.reset();
         outputFifo.reset();
-        primeStretcher();
+
+        if (fillNow)
+            primeStretcher();
     }
 
     SampleCount getPosition() override
@@ -1044,7 +1047,7 @@ public:
         // and they change places at the join: filling one took the whole time of a block, at every marker
         if (secondInput != nullptr)
         {
-            second = std::make_unique<TimeStretchReader> (std::move (secondInput), mode, options);
+            second = std::make_unique<TimeStretchReader> (std::move (secondInput), mode, options, false);
             standby = second.get();
         }
 

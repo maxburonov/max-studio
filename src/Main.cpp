@@ -1408,6 +1408,40 @@ public:
                             }
                     resized(); repaint();
                 });
+                // clipdraw (2026-12-24): clips that touch, clips with a pause, loops - a picture at his zoom, and the joints counted
+                static bool cdDone = false; if (shot.contains ("clipdraw") && ! cdDone && (cdDone = true)) Timer::callAfterDelay (1200, [this]
+                {
+                    const auto dir = File ("/tmp/mshome/clipdraw"); dir.deleteRecursively(); dir.createDirectory();
+                    auto write = [&] (const String& name, double secs, double every, double decay)
+                    {
+                        const int n = (int) (48000 * secs); AudioBuffer<float> b (2, n); Random r (4);
+                        for (int i = 0; i < n; ++i) { const double x = std::fmod (i / 48000.0, every); const float v = (float) (0.8 * std::exp (-x * decay)) * (r.nextFloat() * 2.0f - 1.0f); b.setSample (0, i, v); b.setSample (1, i, v * 0.9f); }
+                        auto f = dir.getChildFile (name + ".wav"); WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 48000, 2, 24, {}, 0));
+                        if (w) w->writeFromAudioSampleBuffer (b, 0, n);
+                        return f;
+                    };
+                    auto& e = project.getEdit(); const double beat = 60.0 / 109.0; TempoEdit::rawBpm (*e.tempoSequence.getTempo (0), 109.0);
+                    for (auto t : te::getAudioTracks (e)) e.deleteTrack (t);
+                    struct Row { const char* name; double clip, step, every, decay; };
+                    for (auto& w : { Row { "Kick", 0.5, 1.0, 9.0, 30.0 }, Row { "Hats 2", 1.0, 1.0, 1.0, 60.0 }, Row { "Loop", 8.0, 8.0, 0.5, 12.0 } })
+                    {
+                        auto f = write (w.name, w.clip * beat, w.every * beat, w.decay);
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); t->setName (w.name); t->setColour (Colour (0xffc06526));
+                        for (double b = 0; b < 240; b += w.step)
+                            if (auto c = t->insertWaveClip (w.name, f, { { te::TimePosition::fromSeconds (b * beat), te::TimeDuration::fromSeconds (w.clip * beat) }, {} }, false)) c->setAutoTempo (false);
+                    }
+                    Timer::callAfterDelay (2500, [this, dir]
+                    {
+                        for (double z : { 10.17, 23.7, 91.3 })
+                        {
+                            arrange.view.pxPerSec = z; arrange.view.startSec = 3.3; arrange.resized();
+                            int joints = 0, off = 0; std::function<void (Component&)> walk = [&] (Component& c) { ClipView* last = nullptr; for (auto* ch : c.getChildren()) { if (auto* v = dynamic_cast<ClipView*> (ch)) { if (last != nullptr && last->edges.joinedRight) { ++joints; if (last->getRight() != v->getX()) ++off; } last = v; } walk (*ch); } }; walk (arrange);
+                            std::cout << "CLIPDRAW zoom " << z << ": " << joints << " joints, " << off << " not meeting" << std::endl;
+                            FileOutputStream os (dir.getChildFile ("z" + String (z, 0) + ".png")); PNGImageFormat().writeImageToStream (arrange.createComponentSnapshot (arrange.getLocalBounds(), true, 1.0f), os);
+                        }
+                        std::cout << "CLIPDRAW DONE" << std::endl; Process::terminate();
+                    });
+                });
                 // logictest (2026-12-24): the serious findings of the logic review, each one played through
                 static bool lgDone = false; if (shot.contains ("logictest") && ! lgDone && (lgDone = true)) Timer::callAfterDelay (1200, [this]
                 {
