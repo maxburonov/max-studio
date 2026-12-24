@@ -1319,3 +1319,5 @@
 - [ ] (2026-12-25 01:48) Rebuild Song v2 plan: 1) two more songs by the same scripts, no hand-written parts; 2) the reader into maxdsp; 3) mockup of the window (text line, parts list, A/B, versions); 4) code. Waiting for his OK
 - [ ] (2026-12-25 01:51) Learn my sounds for Nexus by MIDI CC 97 + saved state (check on the Mac: does CC 97 step through the filtered folder, does the state bring the sound back)
 - [ ] (2026-12-25 01:52) Automatic rebuild without hand-written parts: Miss You Tonight (85), MAXBRO GONE (122)
+- [ ] (2026-12-25 01:59) Rebuild Song: a reference song drives the arrangement (style card: groove, bass rhythm, chord rhythm, layers per section, sounds)
+- [ ] (2026-12-25 02:20) Automatic rebuild: waiting for his ear on two songs; then a third song untouched, form + hook + dynamics judged by Claude, then the plan for the DAW
