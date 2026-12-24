@@ -1317,3 +1317,5 @@
 - [ ] (2026-12-25 01:42) Rebuild test v2 sent (clean / filled): waiting for his ear. Lesson for the program: two readers must agree, straight patterns never invented, sounds by likeness from his library, tuning of each sample measured
 - [ ] (2026-12-25 01:46) Style test: the same chorus in deep house and afro (vocal, key and hook kept; groove, bass, chord rhythm, answers new)
 - [ ] (2026-12-25 01:48) Rebuild Song v2 plan: 1) two more songs by the same scripts, no hand-written parts; 2) the reader into maxdsp; 3) mockup of the window (text line, parts list, A/B, versions); 4) code. Waiting for his OK
+- [ ] (2026-12-25 01:51) Learn my sounds for Nexus by MIDI CC 97 + saved state (check on the Mac: does CC 97 step through the filtered folder, does the state bring the sound back)
+- [ ] (2026-12-25 01:52) Automatic rebuild without hand-written parts: Miss You Tonight (85), MAXBRO GONE (122)
