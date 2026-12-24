@@ -1321,3 +1321,4 @@
 - [ ] (2026-12-25 01:52) Automatic rebuild without hand-written parts: Miss You Tonight (85), MAXBRO GONE (122)
 - [ ] (2026-12-25 01:59) Rebuild Song: a reference song drives the arrangement (style card: groove, bass rhythm, chord rhythm, layers per section, sounds)
 - [ ] (2026-12-25 02:20) Automatic rebuild: waiting for his ear on two songs; then a third song untouched, form + hook + dynamics judged by Claude, then the plan for the DAW
+- [ ] (2026-12-25 02:35) Rebuild: general rules only - a set of 8-10 songs, half to build on, half never looked at; score on all, not on one

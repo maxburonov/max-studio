@@ -53,6 +53,7 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   languages, importers, new infrastructure). Before starting something big, ask: does it make his daily work simpler? If not, do not start it.
 - Time (user, 2026-12-02 20:20): "there is a lot of work, I do not have the time". So: few questions, small safe steps, no new features piled on
   untested builds; every build comes with a SHORT check list (3-5 steps, a few minutes). Do the rest myself.
+- Drums taste (user, 2026-12-25 02:26): no thin kicks. A kick is always layered (sub + punch + click, in phase, tuned to the song) and must hit.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)
