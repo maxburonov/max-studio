@@ -1310,3 +1310,4 @@
 - [x] (2026-12-24 21:13) text starts on a whole pixel, ruler times free of the ticks and brighter (0.1.174)
 - [ ] (2026-12-25 00:51) Rebuild Song: options given (dettato / Beat This! / Nexus preset by ear / check window); waiting for his choice and one Suno song with its stems
 - [ ] (2026-12-25 00:54) Rebuild Song, new way proposed: grid -> sections -> chord loop -> parts written again -> snapped to the stem -> hook melody -> kit -> levels. First by hand on ONE Suno song outside the app (he listens), then the program
+- [ ] (2026-12-25 00:57) Test song: re-arranged by the direction he writes (vocal kept; key, chords, hook kept unless he says otherwise); outside the app, he listens first. Waiting for files
