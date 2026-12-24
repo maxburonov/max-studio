@@ -1408,6 +1408,55 @@ public:
                             }
                     resized(); repaint();
                 });
+                // stretchlive (2026-12-24): 287 clips that follow the tempo, as in his song: how long the graph holds the window, and what is
+                // heard in the first seconds - filled at once (as before) against filled on their own threads
+                static bool slDone = false; if (shot.contains ("stretchlive") && ! slDone && (slDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit(); auto& hdi = e.engine.getDeviceManager().getHostedAudioDeviceInterface();
+                    te::HostedAudioDeviceInterface::Parameters hp; hp.sampleRate = 48000.0; hp.blockSize = 512; hp.inputChannels = 0; hp.outputChannels = 2; hdi.initialise (hp); hdi.prepareToPlay (48000.0, 512);
+                    { auto& dmm = e.engine.getDeviceManager().deviceManager; auto s = dmm.getAudioDeviceSetup(); s.outputDeviceName = "Hosted Device"; s.inputDeviceName = {}; s.sampleRate = 48000.0; s.bufferSize = 512; s.useDefaultInputChannels = false; s.inputChannels.clear(); dmm.setAudioDeviceSetup (s, true); }
+                    TempoEdit::rawBpm (*e.tempoSequence.getTempo (0), 109.0); const double beat = 60.0 / 109.0;
+                    for (auto t : te::getAudioTracks (e)) t->setMute (true);
+                    const auto f = File ("/tmp/mshome/hat124.wav"); f.deleteFile();
+                    { const int n = (int) (44100 * 60.0 / 124.0); AudioBuffer<float> b (2, n); Random r (2); for (int i = 0; i < n; ++i) for (int c = 0; c < 2; ++c) b.setSample (c, i, i < 200 ? 0.0f : 0.7f * (float) std::exp (-(i - 200) * 0.0008) * (r.nextFloat() * 2.0f - 1.0f));
+                      WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 2, 24, {}, 0)); if (w) w->writeFromAudioSampleBuffer (b, 0, n); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    for (int i = 0; i < 287; ++i)
+                        if (auto c = t->insertWaveClip ("h", f, { { te::TimePosition::fromSeconds (i * beat), te::TimeDuration::fromSeconds (beat) }, {} }, false))
+                        { Warp::Info info; info.bpm = 124.0; Warp::followTempo (*c, info); c->setUsesProxy (false); c->setTimeStretchMode (te::TimeStretcher::signalsmithDefault); }
+                    Timer::callAfterDelay (1500, [this, &hdi, beat]
+                    {
+                        auto& e = project.getEdit(); std::vector<float> out[2]; double held[2] {}, slow[2] {};
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            te::WarpReaderWatch::fillAtOnce = k == 0;
+                            e.getTransport().stop (false, false); e.getTransport().freePlaybackContext(); e.getTransport().setPosition (te::TimePosition());
+                            const double t0 = Time::getMillisecondCounterHiRes(); e.getTransport().ensureContextAllocated (true); held[k] = Time::getMillisecondCounterHiRes() - t0;
+                            e.getTransport().play (false);
+                            auto stop = std::make_shared<std::atomic<bool>> (false);
+                            std::thread th ([&, k] { AudioBuffer<float> b (2, 512); MidiBuffer m; auto next = std::chrono::steady_clock::now();
+                                for (int i = 0; i < 600; ++i) { b.clear(); m.clear(); const double a = Time::getMillisecondCounterHiRes(); hdi.processBlock (b, m); slow[k] = jmax (slow[k], Time::getMillisecondCounterHiRes() - a); out[k].insert (out[k].end(), b.getReadPointer (0), b.getReadPointer (0) + 512); next += std::chrono::microseconds (10667); std::this_thread::sleep_until (next); } });
+                            MessageManager::getInstance()->runDispatchLoopUntil (6800); th.join();
+                        }
+                        // the hits: level of each beat, and where it starts after the first loud sample
+                        String l; double worstDb = 0, worstMs = 0; int hits = 0; size_t at[2] {};
+                        for (int k = 0; k < 2; ++k) while (at[k] < out[k].size() && std::abs (out[k][at[k]]) < 0.05f) ++at[k];
+                        for (int i = 1; i < 9; ++i)
+                        {
+                            double en[2] {}, on[2] {};
+                            for (int k = 0; k < 2; ++k)
+                            {
+                                const auto a = (size_t) ((double) at[k] + i * beat * 48000.0) - 1200; if (a + 14000 > out[k].size()) continue;
+                                for (size_t s = a; s < a + 14000; ++s) { en[k] += (double) out[k][s] * out[k][s]; if (on[k] == 0 && std::abs (out[k][s]) > 0.12f) on[k] = (double) (s - a) / 48.0; }
+                            }
+                            if (en[0] > 0 && en[1] > 0) { ++hits; worstDb = jmax (worstDb, std::abs (10.0 * std::log10 (en[1] / en[0]))); worstMs = jmax (worstMs, std::abs (on[1] - on[0])); }
+                        }
+                        std::cout << "STRETCHLIVE window held " << held[0] << " ms before, " << held[1] << " ms now; slowest block " << slow[0] << " / " << slow[1] << " ms; " << hits << " hits, level differs " << worstDb << " dB, time " << worstMs << " ms at most" << std::endl;
+                        // made and thrown away in a hurry (a reader that goes while it is filled)
+                        for (int i = 0; i < 25; ++i) { e.getTransport().freePlaybackContext(); e.getTransport().ensureContextAllocated (true); if (i % 3 == 0) Thread::sleep (i); }
+                        std::cout << "STRETCHLIVE DONE" << std::endl; Process::terminate();
+                    });
+                });
                 // clipdraw (2026-12-24): clips that touch, clips with a pause, loops - a picture at his zoom, and the joints counted
                 static bool cdDone = false; if (shot.contains ("clipdraw") && ! cdDone && (cdDone = true)) Timer::callAfterDelay (1200, [this]
                 {
@@ -16584,9 +16633,37 @@ private:
         e.sendTempoOrPitchSequenceChangedUpdates();
     }
 
+    // (2026-12-24, his log) the input and the output on two devices: two clocks, the sound breaks up after a while (2 - 4 buffers
+    // lost in every second) and the CPU looks innocent. Asked once for a pair of devices
+    String twoDevicesAsked;
+    void checkTwoDevices()
+    {
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty()) return;
+        auto& dm = project.engine.getDeviceManager().deviceManager;
+        const auto s = dm.getAudioDeviceSetup();
+        if (s.inputDeviceName.isEmpty() || s.outputDeviceName.isEmpty() || s.inputDeviceName == s.outputDeviceName) return;
+        const auto pair = s.inputDeviceName + " > " + s.outputDeviceName;
+        if (twoDevicesAsked == pair || Settings::get().getValue ("twoDevicesOk") == pair || project.getEdit().getTransport().isRecording()) return;
+        if (ModalComponentManager::getInstance()->getNumModalComponents() > 0 || ! isShowing()) return;
+        twoDevicesAsked = pair;
+        AlertWindow::showOkCancelBox (MessageBoxIconType::InfoIcon, "Two audio devices",
+            "The sound goes out through \"" + s.outputDeviceName + "\" while the input is \"" + s.inputDeviceName + "\".\n\n"
+            "Two devices run on two clocks, so the sound can break up while the CPU is low. If you are not recording, turn the input off.",
+            "Input off", "Keep both", nullptr, ModalCallbackFunction::create ([sp = Component::SafePointer<MainComponent> (this), pair] (int r)
+            {
+                if (sp == nullptr) return;
+                if (r != 1) { Settings::get().setValue ("twoDevicesOk", pair); return; }
+                auto& d = sp->project.engine.getDeviceManager().deviceManager;
+                auto now = d.getAudioDeviceSetup(); now.inputDeviceName = {}; now.useDefaultInputChannels = false; now.inputChannels.clear();
+                const auto err = d.setAudioDeviceSetup (now, true);
+                sp->setStatus (err.isEmpty() ? String ("The input is off (Settings > Audio turns it on again)") : "The input could not be turned off: " + err);
+            }));
+    }
+
     void timerCallback() override
     {
         PerfLog::Activity act ("main window timer");
+        checkTwoDevices();
         syncViewButtons();
         syncMusicalContext();
         ensureTrackSelected();

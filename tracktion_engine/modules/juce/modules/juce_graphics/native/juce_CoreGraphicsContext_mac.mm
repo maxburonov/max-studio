@@ -933,12 +933,17 @@ void CoreGraphicsContext::drawGlyphs (Span<const uint16_t> glyphs,
         const auto toDevice = CGContextGetUserSpaceToDeviceSpaceTransform (context.get());
         const bool snapBaseline = std::abs (toDevice.b) < 1.0e-6 && std::abs (toDevice.c) < 1.0e-6 && std::abs (toDevice.d) > 1.0e-6;
 
-        std::transform (positions.begin(), positions.end(), pos.begin(), [this, toDevice, snapBaseline] (const auto& p)
+        // ... (2026-12-24) and the line starts on a whole pixel across: the spacing stays, the same word looks the same everywhere
+        const auto shiftX = snapBaseline && toDevice.a > 1.0e-6
+                              ? (std::round (toDevice.a * positions.front().x + toDevice.tx) - toDevice.tx) / toDevice.a - positions.front().x
+                              : 0.0;
+
+        std::transform (positions.begin(), positions.end(), pos.begin(), [this, toDevice, snapBaseline, shiftX] (const auto& p)
         {
             auto y = (CGFloat) -p.y;
             if (snapBaseline)
                 y = (std::round (toDevice.d * y + toDevice.ty) - toDevice.ty) / toDevice.d;
-            return CGPointApplyAffineTransform (CGPointMake (p.x, y), state->inverseTextMatrix);
+            return CGPointApplyAffineTransform (CGPointMake (p.x + shiftX, y), state->inverseTextMatrix);
         });
 
         CTFontDrawGlyphs (state->fontRef.get(), glyphs.data(), pos.data(), glyphs.size(), context.get());

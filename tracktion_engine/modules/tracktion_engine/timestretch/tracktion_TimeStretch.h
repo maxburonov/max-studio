@@ -14,7 +14,7 @@ namespace tracktion::inline engine {
     (one stretcher, filled inside the block at every marker) to compare with. */
 struct WarpReaderWatch
 {
-    inline static bool on = false, oneStretcher = false;
+    inline static bool on = false, oneStretcher = false, fillAtOnce = false;
     inline static std::atomic<double> longestMs { 0.0 };
 };
 

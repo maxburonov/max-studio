@@ -1303,7 +1303,8 @@
   jobs-21, second half (closing the Match window while a take renders still waits for the render); plugins-10, the last part (small memory requests per knob move of the rack, 65 us at most)
 - [ ] small steps of an earlier open point (jobs-5): stretched / looped clips in Strip Silence, Audio Quantize, Audio to MIDI
 - [ ] left of jobs-5: warped / looped clips in Strip Silence, Audio Quantize, Audio to MIDI; a tempo change inside a following clip
-- [ ] (2026-12-24 19:14, from the logs) stops of 1.4-2.4 s when the playback graph is made: fill the stretchers of tempo-following clips off the window's thread
-- [ ] (2026-12-24 20:10) input on another device than the output: the sound breaks up. Say it on the screen and offer "input off", or open the second device only for recording
+- [x] (2026-12-24 21:13) stops of 1.4-2.4 s when the playback graph is made: the stretchers are made and filled on their own threads (0.1.174; his check is pending)
+- [x] (2026-12-24 20:10) input on another device than the output: asked once, "Input off" / "Keep both" (0.1.174; not seen on a Mac yet)
 - [x] (2026-12-24 20:14) clips that touch drawn without gaps, clips and waveforms on whole pixels, on the grid (0.1.172; his look on the Mac is pending)
 - [x] (2026-12-24 20:39) the whole track palette (24 x 4 + 6 greys) in the track menu (0.1.173; his look on the Mac is pending)
+- [x] (2026-12-24 21:13) text starts on a whole pixel, ruler times free of the ticks and brighter (0.1.174)

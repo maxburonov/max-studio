@@ -799,24 +799,145 @@ public:
     }
 };
 
+//==============================================================================
+/*  Max Studio (2026-12-24): the stretchers of a graph's clips are filled on three threads of their own. They were filled one after
+    the other on the message thread while the graph was made: 287 clips that follow the tempo stopped the window for 1.4 - 2.4 s.
+    A reader that is played before its turn is taken off the list and fills itself, as after any jump.
+*/
+class StretchFiller
+{
+public:
+    struct Job
+    {
+        enum State { waiting, working, finished, taken };
+        std::atomic<int> state { waiting };
+        std::function<void()> fill;
+
+        // the reader is used now (or goes): true = nobody has filled it and nobody will
+        bool take()
+        {
+            int expected = waiting;
+
+            if (state.compare_exchange_strong (expected, taken))
+                return true;
+
+            while (state.load (std::memory_order_acquire) == working)      // (a few ms at most)
+                std::this_thread::yield();
+
+            return false;
+        }
+    };
+
+    StretchFiller()
+    {
+        for (int i = juce::jlimit (1, 3, juce::SystemStats::getNumCpus() / 3); --i >= 0;)
+            threads.emplace_back ([this] { run(); });
+    }
+
+    ~StretchFiller()
+    {
+        {
+            const std::scoped_lock sl (mutex);
+            stopping = true;
+        }
+
+        condition.notify_all();
+
+        for (auto& t : threads)
+            t.join();
+    }
+
+    std::shared_ptr<Job> add (std::function<void()> fill)
+    {
+        auto job = std::make_shared<Job>();
+        job->fill = std::move (fill);
+
+        {
+            const std::scoped_lock sl (mutex);
+            jobs.push_back (job);
+        }
+
+        condition.notify_one();
+        return job;
+    }
+
+private:
+    std::vector<std::thread> threads;
+    std::mutex mutex;
+    std::condition_variable condition;
+    std::deque<std::shared_ptr<Job>> jobs;
+    bool stopping = false;
+
+    void run()
+    {
+        juce::FloatVectorOperations::disableDenormalisedNumberSupport();
+
+        for (;;)
+        {
+            std::shared_ptr<Job> job;
+
+            {
+                std::unique_lock sl (mutex);
+                condition.wait (sl, [this] { return stopping || ! jobs.empty(); });
+
+                if (stopping)
+                    return;
+
+                job = std::move (jobs.front());
+                jobs.pop_front();
+            }
+
+            int expected = Job::waiting;
+
+            if (job->state.compare_exchange_strong (expected, Job::working))
+            {
+                job->fill();
+                job->state.store (Job::finished, std::memory_order_release);
+            }
+        }
+    }
+};
+
 class ReadAheadTimeStretchReader final  : public TimeStretchReaderBase
 {
 public:
     ReadAheadTimeStretchReader (std::unique_ptr<AudioReader> input,
                                 TimeStretcher::Mode mode,
                                 TimeStretcher::ElastiqueProOptions elastiqueProOptions,
-                                int blockSize)
+                                int blockSize,
+                                bool fillLater = false)
         : TimeStretchReaderBase (std::move (input)), numChannels ((int) source->getNumChannels()),
-          chunkSize (std::min (blockSize, 1024)) // Elastique can only support up to 1024
+          chunkSize (std::min (blockSize, 1024)), // Elastique can only support up to 1024
+          stretchMode (mode), stretchOptions (elastiqueProOptions)
+    {
+        if (fillLater)
+        {
+            filler.emplace();
+            fillJob = (*filler)->add ([this] { makeStretcher(); primeStretcher(); });
+        }
+        else
+        {
+            makeStretcher();
+            primeStretcher();
+        }
+    }
+
+    // Max Studio: (making one takes about a third of the whole time, so it is a part of the job too)
+    void makeStretcher()
     {
         timeStretcher.initialise (source->getSampleRate(), chunkSize, numChannels,
-                                  mode, elastiqueProOptions, true);
+                                  stretchMode, stretchOptions, true);
         latencySamples = timeStretcher.getLatencySamples();
 
         source->setPosition (getReadPosition());
         timeStretcher.reset();
         setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
-        primeStretcher();
+    }
+
+    ~ReadAheadTimeStretchReader() override
+    {
+        if (! takenOver && fillJob != nullptr)
+            fillJob->take();
     }
 
     SampleCount getPosition() override
@@ -826,9 +947,12 @@ public:
 
     void setPosition (SampleCount t) override
     {
-        if (std::abs (t - getReadPosition()) <= 10)
+        takeOver();
+
+        if (! notFilled && std::abs (t - getReadPosition()) <= 10)
             return;
 
+        notFilled = false;
         readPosition = (double) t;
 
         source->setPosition (t);
@@ -848,6 +972,8 @@ public:
 
     void setSpeed (double speedRatio) override
     {
+        takeOver();
+
         if (playbackSpeedRatio == speedRatio)
             return;
 
@@ -857,6 +983,8 @@ public:
 
     void setPitch (double semitones) override
     {
+        takeOver();
+
         if (semitonesShift == semitones)
             return;
 
@@ -875,6 +1003,14 @@ public:
 
     bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
     {
+        takeOver();
+
+        if (notFilled)
+        {
+            notFilled = false;
+            primeStretcher();
+        }
+
         assert (numChannels == (int) destBuffer.getNumChannels());
         const auto numFramesToDo = static_cast<int> (destBuffer.getNumFrames());
         int startFrame = 0;
@@ -915,8 +1051,28 @@ public:
     }
 
     const int numChannels, chunkSize = 1024;
+    const TimeStretcher::Mode stretchMode;
+    const TimeStretcher::ElastiqueProOptions stretchOptions;
     int latencySamples = 0;
     ReadAheadTimeStretcher timeStretcher { 3 };
+
+    // Max Studio: the filling on another thread (StretchFiller): everything that touches the stretcher asks takeOver() first
+    std::optional<juce::SharedResourcePointer<StretchFiller>> filler;
+    std::shared_ptr<StretchFiller::Job> fillJob;
+    bool notFilled = false, takenOver = false;
+
+    void takeOver()
+    {
+        if (takenOver || fillJob == nullptr)
+            return;
+
+        takenOver = true;
+        notFilled = fillJob->take();
+
+        if (notFilled)
+            makeStretcher();
+    }
+
     double playbackSpeedRatio = 1.0, semitonesShift = 0.0, readPosition = 0.0;
 
     SampleCount getReadPosition() const
@@ -2439,6 +2595,25 @@ void WaveNodeRealTime::process (ProcessContext& pc)
 }
 
 //==============================================================================
+// Max Studio: does the clip sound at the playhead or in the two seconds after it (its stretcher has to be ready when Play comes)
+bool WaveNodeRealTime::playsSoon()
+{
+    const auto now = TimePosition::fromSamples (getPlayHead().getPosition(), outputSampleRate);
+    const auto soon = now + 2s;
+
+    if (syncTempo == SyncTempo::yes || syncPitch == SyncPitch::yes)
+    {
+        const auto* sequence = getProcessState().getTempoSequence();
+
+        if (sequence == nullptr)
+            return true;
+
+        return editPositionBeats.getEnd() > sequence->toBeats (now) && editPositionBeats.getStart() < sequence->toBeats (soon);
+    }
+
+    return editPositionTime.getEnd() > now && editPositionTime.getStart() < soon;
+}
+
 bool WaveNodeRealTime::buildAudioReaderGraph()
 {
     if (editReader)
@@ -2505,7 +2680,8 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
         if (readAhead == ReadAhead::no)
             timeStretchReader = std::make_unique<TimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions);
         else
-            timeStretchReader = std::make_unique<ReadAheadTimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions, outputBlockSize);
+            timeStretchReader = std::make_unique<ReadAheadTimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions, outputBlockSize,
+                                                                              ! isOfflineRender && ! WarpReaderWatch::fillAtOnce && ! playsSoon());
     }
 
     auto timeStretcher = timeStretchReader.get();

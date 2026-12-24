@@ -421,12 +421,12 @@ public:
             auto x = (float) view.pixelX (t);
             bool labelled = bar % stepBars == 0;
             g.setColour (c.line2);
-            g.fillRect (x, labelled ? (float) stripH : (float) getHeight() - 7.0f, 1.0f, (float) getHeight());
+            g.fillRect (x, labelled ? (float) stripH : (float) getHeight() - 4.0f, 1.0f, (float) getHeight());      // (the short ticks stay under the times)
             // the beats, short
             if (tickBars == 1)
                 if (const int bpb = jmax (1, ts.getTimeSigAt (te::TimePosition::fromSeconds (t)).numerator.get()); barPx / bpb >= 7.0)
                     for (int b = 1; b < bpb; ++b)
-                        g.fillRect ((float) view.pixelX (ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds()), (float) getHeight() - 4.0f, 1.0f, 4.0f);
+                        g.fillRect ((float) view.pixelX (ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds()), (float) getHeight() - 2.0f, 1.0f, 2.0f);
             if (labelled)
             {
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
@@ -437,9 +437,9 @@ public:
                 // the real time of this bar (tempo changes included): m:ss.mmm, or h:mm:ss.mmm after an hour
                 const auto ms = (juce::int64) std::llround (jmax (0.0, t) * 1000.0);
                 const auto h = ms / 3600000, mi = (ms / 60000) % 60, sc = (ms / 1000) % 60, mm = ms % 1000;
-                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
                 g.drawText (h > 0 ? String::formatted ("%d:%02d:%02d.%03d", (int) h, (int) mi, (int) sc, (int) mm) : String::formatted ("%d:%02d.%03d", (int) mi, (int) sc, (int) mm),
-                            tx, stripH + 14, 72, 11, Justification::centredLeft);
+                            tx, stripH + 12, 72, 11, Justification::centredLeft);
                 g.setFont (FontOptions (UI::fs (10.0f)));
             }
         }
