@@ -1304,3 +1304,4 @@
 - [ ] small steps of an earlier open point (jobs-5): stretched / looped clips in Strip Silence, Audio Quantize, Audio to MIDI
 - [ ] left of jobs-5: warped / looped clips in Strip Silence, Audio Quantize, Audio to MIDI; a tempo change inside a following clip
 - [ ] (2026-12-24 19:14, from the logs) stops of 1.4-2.4 s when the playback graph is made: fill the stretchers of tempo-following clips off the window's thread; the second stretcher of a warped clip (0.1.171) must not fill itself in the constructor
+- [ ] (2026-12-24 20:10) input on another device than the output: the sound breaks up. Say it on the screen and offer "input off", or open the second device only for recording
