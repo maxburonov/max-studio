@@ -1323,3 +1323,7 @@
 - [ ] (2026-12-25 02:20) Automatic rebuild: waiting for his ear on two songs; then a third song untouched, form + hook + dynamics judged by Claude, then the plan for the DAW
 - [ ] (2026-12-25 02:35) Rebuild: general rules only - a set of 8-10 songs, half to build on, half never looked at; score on all, not on one
 - [ ] (2026-12-25 02:45) Max AI bridge: A) small fixes (read while waiting, longer time with progress, --json-schema, one session); B) our steps as local MCP tools, for Rebuild Song and the Claude desktop app. Waiting for his choice (CLAUDE.md said no new MCP server, 2026-12-12)
+- [ ] (2026-12-25 02:46) User: "mcp ni ham qo'sh unda birdaniga. Hozir ishdan chiqib biror track qilamiz" = YES to both: bridge fixes + MCP tools in one build
+- [x] (0.1.175, 2026-12-25 03:05) Max AI live bridge: src/MaxAIBridge.h (local MCP server, 11 tools, one Claude Code session, stop button); 64 KB stall, 3-minute and 12-round limits gone
+- [ ] Max AI live bridge: how much of the Max plan's limit one song takes (measure on the first real track, then show it in the panel)
+- [ ] Max AI live bridge from the Claude desktop app (.mcpb extension) - later, after the panel's way is proven on a real track

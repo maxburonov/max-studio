@@ -797,7 +797,13 @@ public:
                     });
                 }
                 if (shot.contains ("newtemplate")) newFromTemplateMenu();            // (test) the New from Template window
-                if (shot.contains ("maxai"))
+                if (shot.contains ("mcpask"))          // the live bridge: a request, a second one in the same chat; "mcpstop": stopped in the middle
+                {
+                    toggleMaxAI(); Prefs::S().set ("ai.brain", 0);
+                    aiPanel->ask ("Bas yozib ber");
+                    Timer::callAfterDelay (shot.contains ("mcpstop") ? 12000 : 45000, [this, shot] { if (shot.contains ("mcpstop")) aiPanel->testStop(); else aiPanel->ask ("Yana nima qildik?"); });
+                }
+                else if (shot.contains ("maxai"))
                 {
                     toggleMaxAI();
                     aiPanel->demo (shot.contains ("maxaiside") ? 3 : shot.contains ("maxairesult") ? 2 : shot.contains ("maxaichat") ? 1 : 0);
