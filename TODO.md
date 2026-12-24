@@ -1322,3 +1322,4 @@
 - [ ] (2026-12-25 01:59) Rebuild Song: a reference song drives the arrangement (style card: groove, bass rhythm, chord rhythm, layers per section, sounds)
 - [ ] (2026-12-25 02:20) Automatic rebuild: waiting for his ear on two songs; then a third song untouched, form + hook + dynamics judged by Claude, then the plan for the DAW
 - [ ] (2026-12-25 02:35) Rebuild: general rules only - a set of 8-10 songs, half to build on, half never looked at; score on all, not on one
+- [ ] (2026-12-25 02:45) Max AI bridge: A) small fixes (read while waiting, longer time with progress, --json-schema, one session); B) our steps as local MCP tools, for Rebuild Song and the Claude desktop app. Waiting for his choice (CLAUDE.md said no new MCP server, 2026-12-12)
