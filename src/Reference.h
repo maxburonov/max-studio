@@ -64,6 +64,7 @@ public:
         transport.setSource (nullptr);
         source = nullptr;
         file = File();
+        Settings::get().removeValue ("referenceFile");       // (removed for good, not until the next start)
         sendChangeMessage();
     }
 

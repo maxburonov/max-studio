@@ -194,6 +194,8 @@ struct EditPlaybackContext::NodePlaybackContext
     void setNumThreads (size_t numThreads)
     {
         CRASH_TRACER
+        // [Max Studio] the device may have changed since this was made: its workgroup now
+        player.setAudioWorkgroup (EditPlaybackContextInternal::getAudioWorkgroupIfEnabled (editPlaybackContext.edit.engine));
         player.setNumThreads (std::min (numThreads, maxNumThreads));
     }
 

@@ -144,6 +144,7 @@ public:
         if (cmd == KK::goodbye) { connected = false; status = "The keyboard said goodbye (Komplete Kontrol closed?)"; forget(); return; }
         if (! connected || ! project.hasEdit()) return;
         auto& edit = project.getEdit();
+        if (edit.isRendering()) return;
         auto& tr = edit.getTransport();
         const int step = KK::signedStep (v);
         auto slot = [&] (int base) { return cmd - base; };

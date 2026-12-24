@@ -994,6 +994,7 @@ public:
             {
                 auto& st = Prefs::S();
                 st.set ("metronome.accent", ! project.getEdit().clickTrackEmphasiseBars.get(), st.hasProjectValue ("metronome.accent"));
+                project.getEdit().clickTrackEmphasiseBars = ! project.getEdit().clickTrackEmphasiseBars.get();      // (2026-12-24: only new projects took it)
             });
             PopupMenu vol;
             for (int pct : { 20, 40, 60, 80, 100 })

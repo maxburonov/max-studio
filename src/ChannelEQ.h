@@ -246,7 +246,7 @@ namespace ChannelEQ
             {
                 const auto& p = bands[(size_t) b];
                 if (! p.on || p.mode != spectralMode || ! hasGain (p.shape)) continue;
-                Band sb; sb.threshold = p.threshold; sb.range = p.range;
+                Band sb; sb.threshold = p.threshold; sb.range = p.range; sb.place = p.stereo;
                 auto shapeP = p; shapeP.gainDb = 12.0f; shapeP.mode = staticMode;
                 std::array<BandParams, numBands> one; for (auto& o : one) o.on = false;
                 one[0] = shapeP;
@@ -269,7 +269,23 @@ namespace ChannelEQ
             {
                 const int hp = (int) (t % N);
                 for (int c = 0; c < nch; ++c) hist[(size_t) c][(size_t) hp] = ch[c][i];
-                if ((t + 1) % hop == 0) for (int c = 0; c < nch; ++c) frame (c);
+                if ((t + 1) % hop == 0)
+                {
+                    // (2026-12-24) the band's placement: L / R bands work on their side only, Mid / Side bands on the sum / difference
+                    if (nch < 2) { analyse (0, 0); turn (0, 0, true); synth (0, 0); }
+                    else
+                    {
+                        analyse (0, 0); analyse (1, 1);
+                        turn (0, 0, false); turn (1, 1, false);
+                        bool anyMS = false; for (auto& b : active) anyMS = anyMS || b.place == mid || b.place == side;
+                        if (anyMS)
+                        {
+                            auto swap = [this] (float k) { auto &x = spec[0], &y = spec[1]; for (int i = 0; i < N + 2; ++i) { const float p = x[(size_t) i], q = y[(size_t) i]; x[(size_t) i] = (p + q) * k; y[(size_t) i] = (p - q) * k; } };
+                            swap (0.5f); turn (2, 0, false); turn (3, 1, false); swap (1.0f);
+                        }
+                        synth (0, 0); synth (1, 1);
+                    }
+                }
                 const int rp = (int) ((t - latency + 4 * (int64) ringSize) % ringSize);
                 for (int c = 0; c < nch; ++c) { ch[c][i] = out[(size_t) c][(size_t) rp]; out[(size_t) c][(size_t) rp] = 0.0f; }
                 ++t;
@@ -280,26 +296,38 @@ namespace ChannelEQ
         std::array<std::atomic<float>, 64> displayMove {};
 
     private:
-        struct Band { float threshold = -24, range = -6; std::vector<float> weight; };
+        struct Band { float threshold = -24, range = -6; int place = stereo; std::vector<float> weight; };
         double sr = 44100.0;
         dsp::FFT fft { order };
         std::array<float, N> win {};
         std::array<std::array<float, N>, 2> hist {};
         std::array<std::array<float, ringSize>, 2> out {};
-        std::array<std::array<float, N / 2 + 1>, 2> level {};
+        std::array<std::array<float, N / 2 + 1>, 4> level {};     // left, right, mid, side
+        std::array<std::vector<float>, 2> spec { std::vector<float> ((size_t) N * 2), std::vector<float> ((size_t) N * 2) };
         std::vector<Band> active;
-        std::vector<float> buf = std::vector<float> ((size_t) N * 2);
         int64 t = 0;
         float scale = 1.0f;
 
-        void frame (int c)
+        void analyse (int c, int s)
         {
+            auto& buf = spec[(size_t) s];
             const int64 start = t - N + 1;                 // the frame: the last N samples
             for (int i = 0; i < N; ++i) buf[(size_t) i] = hist[(size_t) c][(size_t) ((start + i + 4 * (int64) N) % N)] * win[(size_t) i];
             std::fill (buf.begin() + N, buf.end(), 0.0f);
             fft.performRealOnlyForwardTransform (buf.data());
+        }
+
+        // who: 0 left, 1 right, 2 mid, 3 side; one = a mono signal (Mid bands work on it too)
+        void turn (int who, int s, bool one)
+        {
+            auto& buf = spec[(size_t) s];
             const float norm = 2.0f / (N * 0.5f);         // a full-scale sine reads 0 dB
-            auto& lv = level[(size_t) c];
+            auto& lv = level[(size_t) who];
+            auto here = [who, one] (int place)
+            {
+                if (one) return place == stereo || place == left || place == mid;
+                return who == 0 ? place == stereo || place == left : who == 1 ? place == stereo || place == right : who == 2 ? place == mid : place == side;
+            };
             for (int k = 0; k <= N / 2; ++k)
             {
                 const float re = buf[(size_t) (2 * k)], im = buf[(size_t) (2 * k + 1)];
@@ -313,12 +341,18 @@ namespace ChannelEQ
                 for (auto& b : active)
                 {
                     const float w = b.weight[(size_t) k];
-                    if (w > 0.001f) moveDb += w * dynamicMove (l, b.threshold, b.range, 0.75f);
+                    if (w > 0.001f && here (b.place)) moveDb += w * dynamicMove (l, b.threshold, b.range, 0.75f);
                 }
                 const float g = moveDb != 0.0f ? std::pow (10.0f, moveDb / 20.0f) : 1.0f;
                 buf[(size_t) (2 * k)] = re * g; buf[(size_t) (2 * k + 1)] = im * g;
-                if (c == 0) { auto slot = jlimit (0, 63, (int) (std::log2 (f / 20.0f) / std::log2 (1000.0f) * 64.0f)); displayMove[(size_t) slot] = moveDb; }
+                if (who == 0 || (who > 1 && moveDb != 0.0f)) { auto slot = jlimit (0, 63, (int) (std::log2 (f / 20.0f) / std::log2 (1000.0f) * 64.0f)); displayMove[(size_t) slot] = moveDb; }
             }
+        }
+
+        void synth (int s, int c)
+        {
+            auto& buf = spec[(size_t) s];
+            const int64 start = t - N + 1;
             fft.performRealOnlyInverseTransform (buf.data());
             for (int i = 0; i < N; ++i)
             {
@@ -492,7 +526,7 @@ namespace ChannelEQ
         bool load (AudioBuffer<float>&& lrIr, AudioBuffer<float>* msIr, double)
         {
             if (! lr.setImpulse (lrIr)) return false;
-            if (msIr != nullptr) ms.setImpulse (*msIr);
+            if (msIr != nullptr && ! ms.setImpulse (*msIr)) return false;      // (2026-12-24: the Mid / Side curve stayed old)
             msOn = msIr != nullptr;
             ready = true;
             return true;
@@ -526,6 +560,7 @@ namespace ChannelEQ
             for (auto& b : detState) for (auto& s : b) s = {};
             for (auto& s : soloState) s = {};
             spectral.reset();
+            lin.reset();
         }
         void setBand (int b, const BandParams& p)
         {
@@ -551,11 +586,11 @@ namespace ChannelEQ
                 float dryL[chunk], dryR[chunk];
                 if (solo >= 0) { std::copy (c0, c0 + n, dryL); if (c1) std::copy (c1, c1 + n, dryR); }
                 for (int b = 0; b < numBands; ++b)
-                    if (! (linear && current[(size_t) b].mode == staticMode)) processBand (b, c0, c1, n);    // (static bands: in the FIR)
+                    if (! (linear && current[(size_t) b].mode == staticMode && ! moving[(size_t) b].load())) processBand (b, c0, c1, n);    // (static bands: in the FIR)
                 if (solo >= 0)
                 {
                     // solo: just what the band listens to, from the dry signal
-                    Coeffs lc[1]; const int m = listenFilterFor (current[(size_t) jlimit (0, 7, solo)], sr, lc);
+                    Coeffs lc[1]; const int m = listenFilterFor (current[(size_t) jlimit (0, numBands - 1, solo)], sr, lc);
                     for (int i = 0; i < n; ++i) { c0[i] = dryL[i]; if (c1) c1[i] = dryR[i]; }
                     if (m > 0) { run (lc[0], soloState[0], c0, n); if (c1) run (lc[0], soloState[1], c1, n); }
                 }
@@ -577,6 +612,9 @@ namespace ChannelEQ
         float dynamicNow (int band) const { return dyn[(size_t) band].move; }
         SpectralStage spectral;
         LinearStage lin;
+        // (2026-12-24) Linear Phase: a static band with automation runs in the ordinary filters (the FIR is made on the window's
+        // thread, far too late for an offline render: it came out different from playback)
+        std::array<std::atomic<bool>, numBands> moving {};
         bool linear = false;            // set from the plugin (the message thread loads the FIR first)
 
     private:
@@ -856,6 +894,7 @@ public:
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
         ScopedNoDenormals noDenormals;                  // (long decaying tails: no slow denormal maths)
+        rendering = rc.isRendering;
         pull();
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
@@ -992,6 +1031,7 @@ public:
     te::AutomatableParameter::Ptr outputParam;
 
 private:
+    bool rendering = false;
     ChannelEQ::Core core;
     double sampleRate = 44100.0;
     int lastLatency = 0;
@@ -1029,7 +1069,7 @@ private:
         for (int b = 0; b < ChannelEQ::numBands; ++b) core.setBand (b, band (b));
         core.setOutputDb (outputParam->getCurrentValue());
         core.setAutoGain (autoGainValue.get());
-        core.setSolo (soloBand.load());
+        core.setSolo (rendering ? -1 : soloBand.load());      // (2026-12-24: a Solo left on was printed into the render)
         core.linear = linearValue.get() && core.lin.ready.load();
     }
 
@@ -1041,8 +1081,17 @@ public:
     void timerCallback() override { if (linearValue.get()) buildLinear(); }
     void buildLinear (bool force = false)
     {
-        const auto all = bands();
+        auto all = bands();
+        std::array<bool, ChannelEQ::numBands> moves {};
+        for (int b = 0; b < ChannelEQ::numBands; ++b)
+        {
+            const auto& p = params[(size_t) b];
+            for (auto& a : { p.on, p.freq, p.gain, p.q, p.slope }) if (a != nullptr && a->isAutomationActive()) moves[(size_t) b] = true;
+            if (all[(size_t) b].mode != ChannelEQ::staticMode) moves[(size_t) b] = false;
+            if (moves[(size_t) b]) all[(size_t) b].on = false;
+        }
         int64 h = 17;
+        for (int b = 0; b < ChannelEQ::numBands; ++b) h = h * 3 + (moves[(size_t) b] ? 1 : 0);
         bool anyMS = false;
         for (auto& b : all)
             if (b.on && b.mode == ChannelEQ::staticMode)
@@ -1054,6 +1103,7 @@ public:
         h = h * 31 + (int64) sampleRate;
         if (! force && h == linearHash && core.lin.ready.load()) return;
         linearHash = h;
+        auto taken = [&] { for (int b = 0; b < ChannelEQ::numBands; ++b) core.moving[(size_t) b] = moves[(size_t) b]; };
         const int N = ChannelEQ::LinearStage::sizeFor (sampleRate);
         // each static band's sections once, then the response at every bin for the four placements
         std::vector<std::vector<float>> mags (4, std::vector<float> ((size_t) N / 2 + 1, 1.0f));
@@ -1081,9 +1131,9 @@ public:
         if (anyMS)
         {
             auto ms = ChannelEQ::LinearStage::design ({ mags[2], mags[3] }, N);
-            if (! core.lin.load (std::move (lr), &ms, sampleRate)) linearHash = 0;      // busy: again on the next tick
+            if (core.lin.load (std::move (lr), &ms, sampleRate)) taken(); else linearHash = 0;      // busy: again on the next tick
         }
-        else if (! core.lin.load (std::move (lr), nullptr, sampleRate)) linearHash = 0;
+        else if (core.lin.load (std::move (lr), nullptr, sampleRate)) taken(); else linearHash = 0;
     }
 private:
 

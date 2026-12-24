@@ -90,7 +90,7 @@ private:
         HQSpectrum::get().users = w;
         LevelTap::get().users = w;
         if (w > 0 && ! isTimerRunning()) { lastTick = Time::getMillisecondCounterHiRes(); startTimerHz (30); }
-        if (w <= 0 && isTimerRunning()) stopTimer();
+        if (w <= 0 && isTimerRunning()) { stopTimer(); if (followsPlay()) LoudnessMeter::get().paused = false; wasPlaying = false; }      // (2026-12-24: it stayed paused for the master strip)
     }
 
     void timerCallback() override

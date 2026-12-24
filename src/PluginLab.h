@@ -406,6 +406,7 @@ namespace PluginLab
         inst->releaseResources();
         inst.reset();
         auto at = [] (AudioPluginInstance& p, int i) -> AudioProcessorParameter* { return i >= 0 && i < p.getParameters().size() ? p.getParameters()[i] : nullptr; };
+        std::set<String> foldersMade;
         for (size_t ci = 0; ci < configs.size(); ++ci)
         {
             auto& c = configs[ci];
@@ -444,6 +445,13 @@ namespace PluginLab
                 folderName = "[" + kv.joinIntoString (" ") + "] " + folderName;
             }
             auto out = dir.getChildFile (safeName (folderName));
+            // (2026-12-24) a long request line: the names are cut to the same 60 letters - numbered, so none is written over
+            if (! foldersMade.insert (out.getFileName()).second)
+                for (int k = 2;; ++k)
+                {
+                    const auto s = safeName (folderName).substring (0, 55) + "_" + String (k);
+                    if (foldersMade.insert (s).second) { out = dir.getChildFile (s); break; }
+                }
             out.createDirectory();
             cur->reset();
             AudioBuffer<float> silence (2, (int) sr); silence.clear();

@@ -458,9 +458,29 @@ public:
             midi.addEvent (it.data, jlimit (1, 3, it.size), (int) jlimit ((int64_t) 0, (int64_t) n - 1, it.pos + pipeline - readPos));
         }
         // knob moves in the plugin's window
+        lastBlock = Time::getMillisecondCounter();
+        readMoves();
+    }
+
+    // knob moves (and where a move begins and ends, for Undo) from the helper: the audio thread reads them; while the plug-in
+    // rests (stopped transport) the open window does, so the project is known to have changed (2026-12-24)
+    std::atomic<uint32> lastBlock { 0 };
+    SpinLock movesLock;
+    void readMoves()
+    {
+        const SpinLock::ScopedTryLockType sl (movesLock);
+        auto* shm = channel.get();
+        if (! sl.isLocked() || shm == nullptr) return;
         MaxBridge::ParamItem pi;
         while (shm->paramsToHost.pop (pi))
-            if (auto* p = params[pi.index]) p->fromBridge (pi.value);
+        {
+            const int index = pi.index & MaxBridge::indexMask;
+            auto* p = params[index];
+            if (p == nullptr) continue;
+            if ((pi.index & MaxBridge::gestureBegin) != 0)    p->beginChangeGesture();
+            else if ((pi.index & MaxBridge::gestureEnd) != 0) p->endChangeGesture();
+            else p->fromBridge (pi.value);
+        }
     }
 
     double getTailLengthSeconds() const override { return tail; }
@@ -609,6 +629,7 @@ private:
             // (the helper hides the window unless it is itself in front)
             const bool bg = ! Process::isForegroundProcess();
             sendPlace (bg && ++ticks % 15 == 0);
+            if (Time::getMillisecondCounter() - plugin.lastBlock.load() > 200) plugin.readMoves();
             if (plugin.hasCrashed() && ticks % 15 == 0) repaint();
         }
         int ticks = 0;
@@ -654,6 +675,7 @@ private:
     void prepare (double sr, int block)
     {
         pipeline = jlimit (32, 8192, jmax (pipeline, block));
+        if (auto* shm = channel.get()) shm->nonRealtime = isNonRealtime() ? 1 : 0;       // (a render: the helper tells the plug-in)
         if (auto r = connection.request (MaxBridge::prepare, [&] (MemoryOutputStream& o) { o.writeDouble (sr); o.writeInt (pipeline); o.writeInt (pipeline); }, 10000))
         {
             MemoryInputStream in (*r, false);

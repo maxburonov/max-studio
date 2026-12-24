@@ -315,15 +315,11 @@ private:
         return t;
     }
 
+    // (2026-12-24) the takes too; a backup's paths belong to the project it was made from
     void absolutise (ValueTree v)
     {
-        if (v.hasType (te::IDs::AUDIOCLIP))
-        {
-            auto src = v[te::IDs::source].toString();
-            if (src.isNotEmpty() && ! File::isAbsolutePath (src) && ! te::ProjectItemID (src).isValid())
-                v.setProperty (te::IDs::source, source.getParentDirectory().getChildFile (src).getFullPathName(), nullptr);
-        }
-        for (auto c : v) absolutise (c);
+        const auto base = Project::isCopy (source) ? Project::baseOfCopy (source, sourceState) : File();
+        Project::absoluteSources (v, base != File() ? base : source);
     }
 
     void doImport()

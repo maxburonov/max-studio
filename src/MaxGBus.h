@@ -54,7 +54,7 @@ public:
     int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
     bool needsConstantBufferSize() override             { return false; }
 
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; comp.prepare (sr); lastKnobs = {}; known = false; }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; monoBuf.setSize (1, jmax (1024, info.blockSizeSamples)); comp.prepare (sr); lastKnobs = {}; known = false; }
     void deinitialise() override {}
     void reset() override { comp.reset(); }
 
@@ -320,6 +320,8 @@ public:
         {
             auto* p = paramOf (knobs()[(size_t) i].param);
             const int steps = stepsOf (knobs()[(size_t) i].param);
+            if (w.deltaY == 0.0f) return;           // (a sideways scroll turned them down)
+            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max G-Bus");
             const float d = steps > 0 ? (w.deltaY > 0 ? 1.0f : -1.0f) / (float) (steps - 1) : w.deltaY * 0.05f;
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + d), sendNotification);
             repaint();

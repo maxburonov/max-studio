@@ -112,6 +112,7 @@ namespace Prefs
             applyAll();
             sendChangeMessage();
         }
+        Identifier idOf (const String& key) const { return Identifier (safeId (key)); }
         bool hasProject() const { return project.isValid(); }
 
         bool hasProjectValue (const String& key) const { return project.isValid() && project.hasProperty (Identifier (safeId (key))); }
@@ -177,11 +178,16 @@ namespace Prefs
         {
             Settings::get().removeValue (key);
             Settings::get().saveIfNeeded();
-            if (project.isValid()) project.removeProperty (Identifier (safeId (key)), nullptr);
+            if (hasProjectValue (key))
+            {
+                // (2026-12-24) back to what a new project gets (it fell to the app's own default: another pan law, a louder mix)
+                if (key == "mix.panLaw") project.setProperty (Identifier (safeId (key)), get ("new.panLaw"), nullptr);
+                else project.removeProperty (Identifier (safeId (key)), nullptr);
+            }
             changed (key);
         }
-        void resetSection (const String& section) { for (auto& d : defs) if (d.section == section) reset (d.key); }
-        void resetAll() { for (auto& d : defs) reset (d.key); }
+        void resetSection (const String& section) { for (auto& d : defs) if (d.section == section && ! hasProjectValue (d.key)) reset (d.key); }      // (the open project's own values stay)
+        void resetAll() { for (auto& d : defs) if (! hasProjectValue (d.key)) reset (d.key); }
 
         // the current project's values become the defaults for new projects, or the other way round
         void saveProjectAsDefaults()
@@ -215,7 +221,7 @@ namespace Prefs
             o->setProperty ("version", currentVersion);
             DynamicObject::Ptr vals = new DynamicObject();
             for (auto& d : defs)
-                if (! isDefault (d.key) || Settings::get().containsKey (d.key)) vals->setProperty (d.key, getGlobal (d.key));
+                if (d.key != "ai.apiKey" && (! isDefault (d.key) || Settings::get().containsKey (d.key))) vals->setProperty (d.key, getGlobal (d.key));
             o->setProperty ("settings", var (vals.get()));
             return f.replaceWithText (JSON::toString (var (o.get())));
         }

@@ -325,7 +325,16 @@ private:
                                   for (auto& c : self->clips)
                                   {
                                       if (v > 0.5 && ! c->isLooping())
-                                          c->setLoopRangeBeats ({ te::BeatPosition(), te::BeatDuration::fromBeats (c->getLengthInBeats().inBeats()) });
+                                      {
+                                          // (2026-12-24) the loop is the part you see: from the clip's own start in its content, which becomes offset 0
+                                          const auto pos = c->getPosition();
+                                          auto* ac = dynamic_cast<te::AudioClipBase*> (c.get());
+                                          if (ac != nullptr && ! ac->getAutoTempo())
+                                              ac->setLoopRange ({ te::TimePosition::fromSeconds (jmax (0.0, pos.getOffset().inSeconds())), pos.getLength() });
+                                          else
+                                              c->setLoopRangeBeats ({ te::BeatPosition::fromBeats (jmax (0.0, c->getOffsetInBeats().inBeats())), te::BeatDuration::fromBeats (c->getLengthInBeats().inBeats()) });
+                                          if (c->isLooping()) c->setOffset ({});
+                                      }
                                       else if (v <= 0.5) c->disableLooping();
                                   }
                               }, {} });
@@ -344,7 +353,7 @@ private:
                     for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setType (qEngine()[i]);
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
-                        a->state.setProperty ("maxAudioQ", i, nullptr);
+                        a->state.setProperty ("maxAudioQ", i, &a->edit.getUndoManager());
                         if (i == 0) { a->getWarpTimeManager().removeAllMarkers(); a->setWarpTime (false); }
                         else Warp::warpToGrid (*a, qBeats (i), (float) (double) a->state.getProperty ("maxAudioQStrength", 1.0));
                     }
@@ -365,7 +374,7 @@ private:
                     for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setProportion ((float) (v / 100.0));
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
-                        a->state.setProperty ("maxAudioQStrength", v / 100.0, nullptr);
+                        a->state.setProperty ("maxAudioQStrength", v / 100.0, &a->edit.getUndoManager());
                         if (int qi = a->state.getProperty ("maxAudioQ", 0); qi > 0) Warp::warpToGrid (*a, qBeats (qi), (float) (v / 100.0));
                     }
                 };
@@ -433,9 +442,9 @@ private:
                         if (v < 0.5)
                         {
                             a->setAutoTempo (false);
-                            a->state.removeProperty ("maxSampleBpm", nullptr);
-                            if (a->state.hasProperty ("maxSampleKey")) { a->setPitchChange (0.0f); a->state.removeProperty ("maxSampleKey", nullptr); }
-                            a->state.removeProperty ("maxFollowChords", nullptr);
+                            a->state.removeProperty ("maxSampleBpm", &a->edit.getUndoManager());
+                            if (a->state.hasProperty ("maxSampleKey")) { a->setPitchChange (0.0f); a->state.removeProperty ("maxSampleKey", &a->edit.getUndoManager()); }
+                            a->state.removeProperty ("maxFollowChords", &a->edit.getUndoManager());
                             continue;
                         }
                         if (! a->getAutoTempo()) Warp::followTempo (*a, info);
@@ -477,7 +486,7 @@ private:
                     auto start = c->getPosition().getStart().inSeconds() + (v - old) / 1000.0;
                     if (start < 0) continue;
                     c->setStart (te::TimePosition::fromSeconds (start), false, true);
-                    c->state.setProperty ("maxDelayMs", v, nullptr);
+                    c->state.setProperty ("maxDelayMs", v, &c->edit.getUndoManager());
                 }
             };
             d.text = [d] { return signedText (d.get(), 0, " ms"); };
@@ -563,15 +572,7 @@ private:
             ve.text = [ve] { return signedText (ve.get(), 0, ""); };
             rows.push_back (ve);
         }
-        if (fa != nullptr)
-        {
-            auto info = Warp::analyse (fa->edit.engine, fa->getOriginalFile());
-            Row inf { "Source", Kind::number, 0, 0, 1, [] { return 0.0; }, [] (double) {}, {} };
-            inf.enabled = false;
-            auto txt = Warp::describe (info);
-            inf.text = [txt] { return txt.isNotEmpty() ? txt : String ("-"); };
-            rows.push_back (inf);
-        }
+        // (2026-12-24: a "Source" row nobody saw read and analysed the file here, on the window's thread, 15 times a second)
         return rows;
     }
 

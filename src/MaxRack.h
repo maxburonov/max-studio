@@ -162,7 +162,15 @@ public:
             { liveGen[i] = incomingGen[i].load(); auto* old = live[i].exchange (inc); if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
         // knob moves (a move made before its slot's module was built is already in that module: skipped - independent test 2026-11-12)
         Change ch;
-        while (readChange (ch)) if (auto* m = live[ch.slot].load()) if (ch.gen >= liveGen[ch.slot]) { if (ch.isChoice) m->setChoice (ch.name, ch.word); else m->setKnob (ch.name, ch.value); }
+        // (2026-12-24) of several moves of one knob in this block only the last one counts
+        Change last[32]; int numLast = 0;
+        auto apply = [this] (const Change& ch) { if (auto* m = live[ch.slot].load()) if (ch.gen >= liveGen[ch.slot]) { if (ch.isChoice) m->setChoice (ch.name, ch.word); else m->setKnob (ch.name, ch.value); } };
+        while (readChange (ch))
+        {
+            int k = 0; while (k < numLast && ! (last[k].slot == ch.slot && std::strcmp (last[k].name, ch.name) == 0)) ++k;
+            if (k < 32) { last[k] = ch; numLast = jmax (numLast, k + 1); } else apply (ch);
+        }
+        for (int k = 0; k < numLast; ++k) apply (last[k]);
         if (pendingReset.exchange (false)) for (auto& s : live) if (auto* m = s.load()) m->reset();
         float inPk = 0; for (int c = 0; c < nch; ++c) inPk = jmax (inPk, b.getMagnitude (c, start, n));
         inPeak = jmax (inPeak.load(), inPk);
@@ -180,7 +188,7 @@ public:
                 else if (m != nullptr && m->latency() > 0) for (int c = 0; c < nch; ++c) delaySlot (i, c, p[c], n, m->latency());
                 if (m != nullptr)
                 {
-                    const float g = Decibels::decibelsToGain (outDb[i].load());
+                    const float g = run ? Decibels::decibelsToGain (outDb[i].load()) : 1.0f;     // (2026-12-24: a slot that is off passes dry, its OUT GAIN too)
                     if (std::abs (g - 1.0f) > 1e-6f) for (int c = 0; c < nch; ++c) b.applyGain (c, start, n, g);
                     // the slot's output level (rms of the block) for its face's meters
                     float ms = 0; for (int c = 0; c < nch; ++c) { const float r = b.getRMSLevel (c, start, n); ms = jmax (ms, r); }
@@ -1010,8 +1018,6 @@ public:
         for (int i = first; i < first + 5; ++i)
             if (headR (i).contains (p) && ! pwrR (i).contains (p) && ! soloR (i).contains (p) && ! removeR (i).contains (p))
             { slotDrag = i; slotDragOver = -1; selected = i; slotDragMenu = modR (i).contains (p); repaint(); return; }
-        for (int i = 0; i < MaxRackPlugin::numSlots; ++i)
-            if (tabR (i).contains (p)) { selected = i; first = jlimit (0, MaxRackPlugin::numSlots - 5, i - 2); repaint(); return; }
         for (int i = first; i < first + 5; ++i)
         {
             if (! slotRect (i).contains (p)) continue;
@@ -1101,6 +1107,7 @@ public:
             const int from = slotDrag, to = slotDragOver; const bool menu = slotDragMenu && ! dragging;
             slotDrag = -1; slotDragOver = -1; slotDragMenu = false;
             if (dragging && to >= 0 && to != from) { plugin.moveSlotTo (from, to); selected = to; if (! visible (to)) first = jlimit (0, MaxRackPlugin::numSlots - 5, to - 2); }
+            else if (! dragging && ! visible (from)) first = jlimit (0, MaxRackPlugin::numSlots - 5, from - 2);      // (2026-12-24: a click on F, G, H brings it into view)
             dragging = false; repaint();
             if (menu) moduleMenu (from);
             return;

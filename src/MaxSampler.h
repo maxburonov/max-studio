@@ -694,14 +694,15 @@ public:
         for (int i = 0; i < MaxSamp::numLayers; ++i)
             if (layerR[(size_t) i].contains (p))
             {
-                if (e.mods.isPopupMenu() || i == layer) { if (plugin.sound (i) != nullptr) plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
+                if (e.mods.isPopupMenu() || i == layer) { if (plugin.sound (i) != nullptr) um.beginNewTransaction ("Max Sampler: layer on / off"), plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
                 layer = i; repaint(); return;
             }
-        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { plugin.modeV = i; repaint(); return; }
+        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { um.beginNewTransaction ("Max Sampler: mode"); plugin.modeV = i; repaint(); return; }
         for (size_t i = 0; i < chips.size(); ++i)
             if (chips[i].contains (p))
             {
                 if (i == 0) { rootMenu(); return; }
+                um.beginNewTransaction ("Max Sampler: option");
                 if (i == 1) plugin.setValue (layer, "loop", ! (bool) plugin.get (layer, "loop", false));
                 if (i == 2) plugin.setValue (layer, "reverse", ! (bool) plugin.get (layer, "reverse", false));
                 if (i == 3) plugin.setValue (layer, "sync", ! (bool) plugin.get (layer, "sync", false));
@@ -714,7 +715,7 @@ public:
         for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
             if (knobR[i].contains (p))
             {
-                if (e.getNumberOfClicks() > 1) { setKnob (ks[i], ks[i].def); repaint(); return; }
+                if (e.getNumberOfClicks() > 1) { um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
                 dragKnob = (int) i; dragStart = valueOf (ks[i]); um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase());
                 return;
             }
@@ -790,13 +791,13 @@ private:
             for (int pc = 0; pc < 12; ++pc)
             {
                 const int n = (oct + 2) * 12 + pc - 24 + 24;
-                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { plugin.setValue (layer, "root", n); repaint(); });
+                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
             }
             m.addSubMenu ("Octave " + String (oct), o);
         }
         if (plugin.lastPlayed.load() >= 0)
             m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 5 + Prefs::middleC()) + ")",
-                       [this] { plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
+                       [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
     }
     void timerCallback() override { if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); } }

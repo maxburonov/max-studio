@@ -44,6 +44,22 @@ void LockFreeMultiThreadedNodePlayer::setNumThreads (size_t newNumThreads)
     createThreads();
 }
 
+void LockFreeMultiThreadedNodePlayer::setAudioWorkgroup (juce::AudioWorkgroup newWorkgroup)
+{
+    if (newWorkgroup == audioWorkgroup)
+        return;
+
+    const auto num = numThreadsToUse.load();
+
+    if (num > 0)
+        clearThreads();
+
+    audioWorkgroup = std::move (newWorkgroup);
+
+    if (num > 0)
+        createThreads();
+}
+
 void LockFreeMultiThreadedNodePlayer::setNode (std::unique_ptr<Node> newNode)
 {
     setNode (std::move (newNode), getSampleRate(), blockSize);

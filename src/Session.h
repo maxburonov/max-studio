@@ -444,7 +444,7 @@ namespace TrackHelpers
                 { p->state.removeProperty (llBypassed, nullptr); p->setEnabled (true); ++n; }
             }
         };
-        for (auto t : te::getAudioTracks (e)) visit (t->pluginList);
+        for (auto t : te::getAllTracks (e)) if (t->isAudioTrack() || t->isFolderTrack()) visit (t->pluginList);      // (2026-12-24: folder buses too)
         visit (e.getMasterPluginList());
         if (on) e.state.setProperty ("maxLowLatency", true, nullptr); else e.state.removeProperty ("maxLowLatency", nullptr);
         return n;
@@ -789,6 +789,7 @@ public:
     {
         auto root = edit.state.getOrCreateChildWithName (IDs::MAXSTUDIO, nullptr);
         patterns = root.getOrCreateChildWithName (IDs::PATTERNS, nullptr);
+        follow = std::make_unique<Follow> (*this);
     }
 
     ValueTree getPatternsTree() const       { return patterns; }
@@ -861,21 +862,21 @@ public:
         return s.substring (step * 2, step * 2 + 2).getHexValue32();
     }
 
-    void setStep (ValueTree pattern, te::EditItemID trackId, int step, int vel)
+    void setStep (ValueTree pattern, te::EditItemID trackId, int step, int vel, UndoManager* um = nullptr)
     {
         auto ch = pattern.getChildWithProperty (IDs::trackId, trackId.toString());
         if (! ch.isValid())
         {
             ch = ValueTree (IDs::CHANNEL);
             ch.setProperty (IDs::trackId, trackId.toString(), nullptr);
-            pattern.appendChild (ch, nullptr);
+            pattern.appendChild (ch, um);
         }
 
         int len = (int) pattern[IDs::lengthSteps];
         auto s = ch[IDs::steps].toString().paddedRight ('0', len * 2);
         auto hex = String::toHexString (jlimit (0, 127, vel)).paddedLeft ('0', 2);
         s = s.replaceSection (step * 2, 2, hex);
-        ch.setProperty (IDs::steps, s, nullptr);
+        ch.setProperty (IDs::steps, s, um);
         regenerate (pattern);
     }
 
@@ -885,20 +886,24 @@ public:
             setStepNoRegen (pattern, trackId, i, xs[i] == 'x' ? vel : (xs[i] == 'o' ? vel * 2 / 3 : 0));
     }
 
-    void setStepNoRegen (ValueTree pattern, te::EditItemID trackId, int step, int vel)
+    void setStepNoRegen (ValueTree pattern, te::EditItemID trackId, int step, int vel, UndoManager* um = nullptr)
     {
         auto ch = pattern.getChildWithProperty (IDs::trackId, trackId.toString());
         if (! ch.isValid())
         {
             ch = ValueTree (IDs::CHANNEL);
             ch.setProperty (IDs::trackId, trackId.toString(), nullptr);
-            pattern.appendChild (ch, nullptr);
+            pattern.appendChild (ch, um);
         }
         int len = (int) pattern[IDs::lengthSteps];
         auto s = ch[IDs::steps].toString().paddedRight ('0', len * 2);
         s = s.replaceSection (step * 2, 2, String::toHexString (jlimit (0, 127, vel)).paddedLeft ('0', 2));
-        ch.setProperty (IDs::steps, s, nullptr);
+        ch.setProperty (IDs::steps, s, um);
     }
+
+    // (2026-12-24) an edit in the Step Rack is an undo step; the clips are written again from the pattern when Undo / Redo
+    // brings an older one back
+    UndoManager* undoStep (const String& name) { auto& um = edit.getUndoManager(); um.beginNewTransaction (name); return &um; }
 
     static double stepBeats()  { return 0.25; }
 
@@ -965,6 +970,18 @@ public:
 
 private:
     ValueTree patterns;
+    struct Follow : public ValueTree::Listener, private AsyncUpdater
+    {
+        Follow (PatternModel& m) : model (m), tree (m.patterns) { tree.addListener (this); }
+        ~Follow() override { cancelPendingUpdate(); tree.removeListener (this); }
+        void changed() { if (model.edit.getUndoManager().isPerformingUndoRedo()) triggerAsyncUpdate(); }
+        void valueTreePropertyChanged (ValueTree&, const Identifier& p) override { if (p == IDs::steps || p == IDs::lengthSteps || p == IDs::swing) changed(); }
+        void valueTreeChildAdded (ValueTree&, ValueTree&) override { changed(); }
+        void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { changed(); }
+        void handleAsyncUpdate() override { for (auto p : tree) model.regenerate (p); }
+        PatternModel& model; ValueTree tree;
+    };
+    std::unique_ptr<Follow> follow;
 };
 
 //==============================================================================

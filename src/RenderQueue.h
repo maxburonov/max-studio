@@ -9,7 +9,7 @@ class RenderQueue : public Component, private ListBoxModel, private Timer
 {
 public:
     // start / end < 0: an old entry - the whole song, or the project's cycle range when cycleOnly
-    struct Job { File project, output; bool cycleOnly = false; String status; double start = -1.0, end = -1.0; int fmt = 0, bits = 24; double rate = 0.0; String label; juce::int64 added = 0; };
+    struct Job { File project, output; bool cycleOnly = false; String status; double start = -1.0, end = -1.0; int fmt = 0, bits = 24; double rate = 0.0; String label; juce::int64 added = 0; String options; };
 
     static Array<Job> load()
     {
@@ -26,6 +26,8 @@ public:
                 job.fmt = j->getIntAttribute ("fmt", 0);
                 job.bits = j->getIntAttribute ("bits", 24);
                 job.label = j->getStringAttribute ("label");
+                job.options = j->getStringAttribute ("options");
+                if (j->getBoolAttribute ("done")) job.status = "Done";
                 job.rate = j->getDoubleAttribute ("rate", 0.0);
                 job.added = j->getStringAttribute ("added").getLargeIntValue();
                 jobs.add (job);
@@ -48,6 +50,8 @@ public:
             e->setAttribute ("bits", j.bits);
             e->setAttribute ("label", j.label);
             e->setAttribute ("rate", j.rate);
+            e->setAttribute ("options", j.options);
+            if (j.status.startsWith ("Done")) e->setAttribute ("done", true);
             e->setAttribute ("added", String (j.added));
         }
         Settings::get().setValue ("renderQueue", x.toString());
@@ -64,13 +68,13 @@ public:
     }
 
     // one piece with its own range; the output name never takes the place of a file that exists or waits in the queue
-    static void addPiece (const File& projectFile, const String& label, double start, double end, File out, int fmt, int bits, double rate, bool cycleOnly = false)
+    static void addPiece (const File& projectFile, const String& label, double start, double end, File out, int fmt, int bits, double rate, bool cycleOnly = false, const String& options = {})
     {
         auto jobs = load();
         auto taken = [&] (const File& f) { if (f.exists()) return true; for (auto& j : jobs) if (j.output == f) return true; return false; };
         const auto dir = out.getParentDirectory(); const auto stem = out.getFileNameWithoutExtension(); const auto ext = out.getFileExtension();
         for (int n = 1; taken (out); ) out = dir.getChildFile (stem + " " + String (++n) + ext);
-        Job j; j.project = projectFile; j.output = out; j.cycleOnly = cycleOnly; j.start = start; j.end = end; j.fmt = fmt; j.bits = bits; j.rate = rate; j.label = label; j.added = Time::currentTimeMillis();
+        Job j; j.project = projectFile; j.output = out; j.cycleOnly = cycleOnly; j.start = start; j.end = end; j.fmt = fmt; j.bits = bits; j.rate = rate; j.label = label; j.options = options; j.added = Time::currentTimeMillis();
         jobs.add (j);
         save (jobs);
     }
@@ -84,7 +88,7 @@ public:
         list.setMultipleSelectionEnabled (true);
         for (auto* b : { &removeB, &closeB, &renderSel, &renderAll }) addAndMakeVisible (b);
         renderAll.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
-        renderAll.onClick = [this] { Array<int> all; for (int i = 0; i < jobs.size(); ++i) all.add (i); runJobs (all); };
+        renderAll.onClick = [this] { Array<int> all; for (int i = 0; i < jobs.size(); ++i) if (! jobs[i].status.startsWith ("Done")) all.add (i); runJobs (all); };      // (2026-12-24: finished ones are not rendered over again)
         renderSel.onClick = [this] { Array<int> sel; auto rows = list.getSelectedRows(); for (int i = 0; i < rows.size(); ++i) sel.add (rows[i]); runJobs (sel); };
         removeB.onClick = [this]
         {
@@ -156,7 +160,7 @@ private:
         if (now == lastXml) return;
         lastXml = now;
         auto fresh = load();
-        for (auto& n : fresh) for (auto& o : jobs) if (o.output == n.output) n.status = o.status;
+        for (auto& n : fresh) for (auto& o : jobs) if (o.output == n.output && o.status.isNotEmpty()) n.status = o.status;
         jobs = fresh;
         list.updateContent(); repaint();
     }
@@ -183,13 +187,15 @@ private:
 
     static String formatText (const Job& j)
     {
+        if (RenderDialog::Options o; RenderDialog::Options::fromText (j.options, o))
+            return RenderDialog::formatNames()[o.fmt] + " " + String (o.bits) + "-bit" + (o.rate > 0 ? "  " + String (o.rate / 1000.0, 1) + " kHz" : String()) + (o.mono ? "  mono" : "");
         const char* f[] = { "WAV", "AIFF", "FLAC" };
         return String (f[jlimit (0, 2, j.fmt)]) + " " + String (j.bits) + "-bit" + (j.rate > 0 ? "  " + String (j.rate / 1000.0, 1) + " kHz" : String());
     }
 
     void runJobs (const Array<int>& which)
     {
-        auto& afm = project.engine.getAudioFileFormatManager();
+        Component::SafePointer<RenderQueue> self (this);
         File lastOut;
         running = true;
         for (auto idx : which)
@@ -206,22 +212,26 @@ private:
                 ? te::TimeRange (te::TimePosition::fromSeconds (j.start), te::TimePosition::fromSeconds (j.end))
                 : j.cycleOnly ? tc.getLoopRange() : te::TimeRange (te::TimePosition(), edit->getLength());
             j.output.getParentDirectory().createDirectory();
-            te::Renderer::Parameters p (*edit);
-            p.destFile = j.output;
-            p.audioFormat = j.fmt == 1 ? afm.getAiffFormat() : j.fmt == 2 ? afm.getFlacFormat() : afm.getWavFormat();
-            p.bitDepth = j.bits;
-            p.sampleRateForAudio = j.rate > 0 ? j.rate : jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
-            p.time = range;
-            for (int i = 0; i < te::getAllTracks (*edit).size(); ++i) p.tracksToDo.setBit (i);
-            p.usePlugins = true;
-            p.useMasterPlugins = true;
-            String err;
-            auto out = RenderView::render (p, err, false);
-            j.status = out.existsAsFile() ? "Done" : (err.isNotEmpty() ? "Failed: " + err : String ("Failed"));
+            // (2026-12-24) by the Render window's own function: the same settings, rate, level and dither as its Render button
+            RenderDialog::Options o;
+            if (! RenderDialog::Options::fromText (j.options, o)) { o.fmt = j.fmt == 1 ? RenderDialog::aiff : j.fmt == 2 ? RenderDialog::flac : RenderDialog::wav; o.bits = j.bits; o.rate = j.rate; }
+            RenderDialog::Job piece; piece.regionName = j.label; piece.range = range; piece.master = true;
+            for (int i = 0; i < te::getAllTracks (*edit).size(); ++i) piece.tracks.setBit (i);
+            // (the pan law is one value for the app: that project's own while it renders)
+            const auto law = te::getDefaultPanLaw();
+            if (auto ps = edit->state.getChildWithName ("MAXSETTINGS"); ps.hasProperty (Prefs::S().idOf ("mix.panLaw"))) te::setDefaultPanLaw (Prefs::panLawFor ((int) ps[Prefs::S().idOf ("mix.panLaw")]));
+            String err; StringArray notes;
+            const auto target = j.output;
+            auto out = RenderDialog::renderPiece (*edit, o, piece, target, {}, notes, err);
+            te::setDefaultPanLaw (law);
+            if (self == nullptr) return;
+            if (! isPositiveAndBelow (idx, jobs.size())) break;
+            jobs.getReference (idx).status = out.existsAsFile() ? "Done" : (err.isNotEmpty() ? "Failed: " + err : String ("Failed"));
             if (out.existsAsFile()) lastOut = out;
             list.repaint();
         }
         running = false;
+        save (jobs);
         lastXml = Settings::get().getValue ("renderQueue");
         if (lastOut != File()) lastOut.revealToUser();
     }

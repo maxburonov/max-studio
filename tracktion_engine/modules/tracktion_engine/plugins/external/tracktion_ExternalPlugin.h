@@ -36,6 +36,10 @@ public:
 
     void selectableAboutToBeDeleted() override;
 
+    /** [Max Studio] true while a project file is written: the plug-ins' states go into the tree past the
+        UndoManager (a save must not empty Redo or add a step). Message thread only. */
+    inline static bool flushWithoutUndo = false;
+
     /** Creates the ValueTree state for inserting an ExternalPlugin into an Edit. */
     static juce::ValueTree create (Engine&, const juce::PluginDescription&);
 

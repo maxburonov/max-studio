@@ -27,7 +27,7 @@ public:
             addAndMakeVisible (*editor);
         }
         clipRef = &clip;
-        shownAt = Time::getMillisecondCounter();
+        shownAt = Time::getMillisecondCounter(); resends = 0;      // (2026-12-24: a second clip was sent to Melodyne only once)
         startTimerHz (10);       // re-sends the selection once the panel is really on screen, follows analysis
         title = plug->getName() + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + clip.getName();
         resized();

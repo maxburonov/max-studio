@@ -540,6 +540,7 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
+        if (w.deltaY == 0.0f && w.deltaX == 0.0f) return;
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         const void* target = paramAt (e.position) != nullptr ? (const void*) paramAt (e.position) : e.position.getDistanceFrom (scC) < 26 ? (const void*) &scC : (const void*) &charC;
         MaxWheel::step (plugin.edit.getUndoManager(), target, "Max Comp");
@@ -942,7 +943,7 @@ private:
         g.drawText (grNow > 0.05f ? MaxHW::u8 ("\xe2\x88\x92") + String (grNow, 1) : String ("0.0"), Rectangle<float> (560, 98, 140, 40), Justification::centredRight, false);
         g.setFont (font (7.5f, true, 0.45f)); g.setColour (Colour (0xff8a93b8));
         g.drawText ("GAIN REDUCTION dB", Rectangle<float> (540, 140, 160, 10), Justification::centredRight, false);
-        auto lvl = [] (float lin) { return lin > 1.0e-5f ? MaxHW::u8 ("\xe2\x88\x92") + String (std::abs (Decibels::gainToDecibels (lin)), 1) : String ("-"); };
+        auto lvl = [] (float lin) { return lin > 1.0e-5f ? (lin > 1.0f ? String ("+") : lin == 1.0f ? String() : MaxHW::u8 ("\xe2\x88\x92")) + String (std::abs (Decibels::gainToDecibels (lin)), 1) : String ("-"); };
         g.setColour (Colour (0xff6f7898));
         g.drawText ("IN " + lvl (core.inMeter.load()) + MaxHW::u8 ("  \xc2\xb7  ") + "OUT " + lvl (core.outMeter.load()), Rectangle<float> (540, 158, 160, 10), Justification::centredRight, false);
     }

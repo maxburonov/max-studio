@@ -27,13 +27,14 @@ private:
     Project& project;
     struct State { float db; bool mute, solo; };
     std::map<te::EditItemID, State> last;
+    std::map<te::EditItemID, float> wanted;      // a member's level before the end of its fader cut it off
     te::Edit* lastEdit = nullptr;
 
     void timerCallback() override
     {
         auto* edit = project.getEditPtr();
         if (edit == nullptr) return;
-        if (edit != lastEdit) { last.clear(); lastEdit = edit; }
+        if (edit != lastEdit) { last.clear(); wanted.clear(); lastEdit = edit; }
         auto tracks = te::getAudioTracks (*edit);
 
         // when more than one track of a group moved in the same tick, the change came from outside the linker (undo /
@@ -63,12 +64,20 @@ private:
             bool muteChanged = now.mute != prev.mute, soloChanged = now.solo != prev.solo;
             if (! (volChanged || muteChanged || soloChanged)) continue;
 
+            if (volChanged) wanted.erase (t->itemID);         // (moved by itself: this is its level now)
             for (auto o : tracks)
             {
                 if (o == t || Groups::groupOf (*o) != g) continue;
                 auto ovp = o->getVolumePlugin();
                 if (ovp == nullptr) continue;
-                if (volChanged) ovp->setVolumeDb (jlimit (-100.0f, 6.0f, ovp->getVolumeDb() + dDb));
+                if (volChanged)
+                {
+                    // (2026-12-24) what the end of the fader cuts off is remembered, so the balance is back when the leader comes back
+                    auto w = wanted.find (o->itemID);
+                    const float to = (w != wanted.end() ? w->second : ovp->getVolumeDb()) + dDb;
+                    wanted[o->itemID] = to;
+                    ovp->setVolumeDb (jlimit (-100.0f, 6.0f, to));
+                }
                 if (muteChanged) o->setMute (now.mute);
                 if (soloChanged) o->setSolo (now.solo);
                 last[o->itemID] = { ovp->getVolumeDb(), o->isMuted (false), o->isSolo (false) };
@@ -80,12 +89,13 @@ private:
 //==============================================================================
 // Routing matrix: rows = tracks; first column = output (Master or another track),
 // then one column per bus (click = send on/off, drag up/down = send level).
-class RoutingMatrix : public Component
+class RoutingMatrix : public Component, private Timer
 {
 public:
     RoutingMatrix (Project& p) : project (p)
     {
         refresh();
+        startTimer (400);
         setSize (jmin (1200, 220 + 110 + buses.size() * 92 + 20), jmin (900, 60 + tracks.size() * 26 + 40));
     }
 
@@ -97,8 +107,23 @@ public:
         repaint();
     }
 
+    // (2026-12-24) the window stays open while tracks come and go: its list is checked before every use (deleted tracks crashed it)
+    bool sync()
+    {
+        const auto now = te::getAudioTracks (project.getEdit());
+        bool same = now.size() == tracks.size();
+        for (int i = 0; same && i < now.size(); ++i) same = now[i] == tracks[i];
+        int n = 0;
+        for (int b = 0; b < 32; ++b) if (project.getEdit().getAuxBusName (b).isNotEmpty()) { same = same && n < buses.size() && buses[n] == b; ++n; }
+        if (same && n == buses.size()) return true;
+        dragSend = nullptr; refresh(); return false;
+    }
+    void timerCallback() override { if (project.getEditPtr() != nullptr) sync(); }
+
     void paint (Graphics& g) override
     {
+        if (project.getEditPtr() == nullptr) return;
+        sync();
         auto& c = P();
         g.fillAll (c.bg1);
         g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
@@ -153,6 +178,7 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         dragSend = nullptr;
+        if (project.getEditPtr() == nullptr || ! sync()) return;
         auto r = rowAt (e.y);
         if (! isPositiveAndBelow (r, tracks.size())) return;
         auto* t = tracks[r];
@@ -225,12 +251,13 @@ private:
     void showOutputMenu (te::AudioTrack& t)
     {
         PopupMenu m;
+        te::AudioTrack::Ptr keep (&t);
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, &t] { t.getOutput().setOutputToDefaultDevice (false); repaint(); });
+        m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); repaint(); });
         m.addSeparator();
         for (auto* o : tracks)
-            if (o != &t && o->getOutput().getDestinationTrack() != &t)
-                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, &t, o] { t.getOutput().setOutputToTrack (o); repaint(); });
+            if (o != &t && ! o->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)
+                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst = te::AudioTrack::Ptr (o)] { keep->getOutput().setOutputToTrack (dst.get()); repaint(); });
         m.showMenuAsync ({});
     }
 };

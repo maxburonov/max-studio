@@ -25,6 +25,7 @@ public:
     ~MaxGuidePlugin() override
     {
         alive->store (false);
+        run->cancel.store (true);
         notifyListenersOfDeletion();
     }
 
@@ -165,35 +166,31 @@ public:
     }
 
     // "Analyse the track": the track this plug-in is on, on a worker; the result is stored here on the message thread
-    bool isBusy() const { return busy.load(); }
-    float progressNow() const { return progress.load(); }
+    bool isBusy() const { return run->busy.load(); }
+    float progressNow() const { return run->progress.load(); }
     void analyseTrack()
     {
         auto* t = getOwnerTrack();
-        if (t == nullptr || busy.load()) return;
-        if (worker.joinable()) worker.join();
+        if (t == nullptr || run->busy.load()) return;
         auto pieces = piecesOf (*t);
         if (pieces.empty()) { Found none; store (none); message = "No audio clips on this track"; return; }
         message = {};
-        busy.store (true); progress.store (0.0f); cancel.store (false);
+        run->busy.store (true); run->progress.store (0.0f);
         const double bpm = edit.tempoSequence.getTempo (0) != nullptr ? edit.tempoSequence.getTempo (0)->getBpm() : 0.0;
-        auto* fm = &edit.engine.getAudioFileFormatManager().readFormatManager;
-        te::Plugin::Ptr keep (this);
+        // (2026-12-24) the worker holds only `run`, never the plug-in: its project may be closed meanwhile
         auto live = alive;
-        worker = std::thread ([this, keep, live, pieces = std::move (pieces), fm, bpm]
+        std::thread ([this, live, r = run, pieces = std::move (pieces), bpm]
         {
             AudioFormatManager own; own.registerBasicFormats();        // (its own: the engine's is the message thread's)
-            (void) fm;
-            const auto f = analyse (pieces, own, bpm, &progress, &cancel);
-            MessageManager::callAsync ([this, keep, live, f]
+            const auto f = analyse (pieces, own, bpm, &r->progress, &r->cancel);
+            MessageManager::callAsync ([this, live, r, f]
             {
-                if (! live->load()) return;
-                if (! cancel.load()) store (f);
-                busy.store (false);
+                if (! live->load()) return;              // (the plug-in goes on the message thread, as this)
+                if (! r->cancel.load()) store (f);
+                r->busy.store (false);
                 if (onChange) onChange();
             });
-        });
-        worker.detach();
+        }).detach();
     }
     // the same, waited for (the Action List on a track without the plug-in's window, the tests)
     void analyseTrackNow()
@@ -214,14 +211,11 @@ public:
     {
         const auto f = found();
         if (! f.keyValid) return false;
-        if (auto ps = edit.pitchSequence.getPitch (0))
-        {
-            edit.getUndoManager().beginNewTransaction ("Project Key from Max Guide");
-            ps->setPitch (60 + f.root);
-            ps->setScaleID (f.minor ? te::Scale::minor : te::Scale::major);
-            return true;
-        }
-        return false;
+        // (2026-12-24) the key the whole program uses; the key a hosted ARA plug-in is given follows it (Main.cpp)
+        static const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B" };
+        edit.getUndoManager().beginNewTransaction ("Project Key from Max Guide");
+        edit.state.setProperty ("maxKey", String (names[((f.root % 12) + 12) % 12]) + (f.minor ? "m" : ""), &edit.getUndoManager());
+        return true;
     }
     // the found tempo into the project: through the app's own tempo edit (set by Main; it rounds nothing)
     static inline std::function<void (te::Edit&, double)> setProjectTempoHook;
@@ -261,8 +255,8 @@ public:
 
 private:
     std::thread worker;
-    std::atomic<bool> busy { false }, cancel { false };
-    std::atomic<float> progress { 0.0f };
+    struct Run { std::atomic<bool> busy { false }, cancel { false }; std::atomic<float> progress { 0.0f }; };
+    std::shared_ptr<Run> run = std::make_shared<Run>();
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxGuidePlugin)
 };

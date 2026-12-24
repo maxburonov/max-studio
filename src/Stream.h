@@ -342,7 +342,9 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
             stopThread (3000);            // the accept loop wakes every 200 ms to see this
             listener->close();
             pump.signalThreadShouldExit();
-            pump.stopThread (2000);
+            if (! pump.waitForThreadToExit (300))
+                for (auto& c : clients) if (c->s != nullptr) c->s->close();      // it hangs in a write (the list is only changed by that thread now): the write ends
+            pump.stopThread (4000);
             {
                 const std::scoped_lock sl (clientsLock);
                 clients.clear();
@@ -362,7 +364,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
     private:
         Server() : Thread ("Max Studio stream") {}
 
-        struct Client { std::unique_ptr<StreamingSocket> s; bool audio = false, spec = false, dead = false; };
+        struct Client { std::unique_ptr<StreamingSocket> s; bool audio = false, spec = false, dead = false; uint32 stuckSince = 0; };
         std::unique_ptr<StreamingSocket> listener;
         int port = 0;
         std::mutex clientsLock;
@@ -582,6 +584,15 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                                     }
                                 }
                             }
+                            // (2026-12-24) a phone that left the Wi-Fi takes nothing any more: writing to it held everything up
+                            if (c->s->waitUntilReady (false, 0) <= 0)
+                            {
+                                const auto now = Time::getMillisecondCounter();
+                                if (c->stuckSince == 0) c->stuckSince = now;
+                                else if (now - c->stuckSince > 1500) { c->dead = true; changed = true; }
+                                continue;
+                            }
+                            c->stuckSince = 0;
                             bool ok = true;
                             if (c->audio && frames > 0) ok = sendFrame (*c->s, audioMsg.data(), audioMsg.size(), true);
                             if (ok && c->spec && sendSpec) ok = sendFrame (*c->s, specMsg.data(), specMsg.size() * 2, true);

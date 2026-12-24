@@ -112,7 +112,7 @@ namespace Rebuild
             g.setColour (P().bg2); g.fillRect (foot);
             g.setColour (P().line); g.fillRect (foot.removeFromTop (1));
             g.setColour (running ? P().accent : P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (statusText.isNotEmpty() ? statusText : "MIDI is a sketch: listen, fix wrong notes in the piano roll. Originals stay muted for A/B. One undo step.",
+            g.drawText (statusText.isNotEmpty() ? statusText : "MIDI is a sketch: listen, fix wrong notes in the piano roll. Originals stay muted for A/B. Undo goes back part by part.",
                         foot.withX (28).withWidth (getWidth() - 300), Justification::centredLeft, true);
         }
 
@@ -244,8 +244,8 @@ namespace Rebuild
                 const int m = r.mode.getSelectedItemIndex();
                 if (m != 0) planRow (r, m, r.inst.getText(), r.preset.getText(), (int) r.human.getValue(), group++);
                 const int o = r.orig.getSelectedItemIndex();
-                if (m != 0 && o == 0) after.push_back ({ "Mute " + r.label, stepFor ("mute", r.label, { { "on", true } }), nullptr, false, group - 1 });
-                if (m != 0 && o == 2) after.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", r.label, {}), nullptr, false, group - 1 });
+                if (m != 0 && o == 0) after.push_back ({ "Mute " + r.label, stepFor ("mute", refOf (r), { { "on", true } }), nullptr, false, group - 1 });
+                if (m != 0 && o == 2) after.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", refOf (r), {}), nullptr, false, group - 1 });
             }
             if (instrumentalT.getToggleState())
                 for (auto& h : rows)
@@ -274,6 +274,8 @@ namespace Rebuild
             return out;
         }
 
+        // the row's track by its id (two stems may have one name, and a name like "2" is a number)
+        static String refOf (const Row& r) { return "id:" + r.trackID.toString(); }
         static var stepFor (const String& d, const String& track, std::initializer_list<std::pair<const char*, var>> more)
         {
             auto* o = new DynamicObject();
@@ -285,7 +287,7 @@ namespace Rebuild
 
         void planRow (Row& r, int m, const String& inst, const String& preset, int human, int group, const String& suffix = " (live)")
         {
-            const auto track = r.label;
+            const auto track = refOf (r);
             const auto newName = r.label + (m == 4 && suffix == " (live)" ? String (" (pad)") : suffix);
             if (m == 4)
             {

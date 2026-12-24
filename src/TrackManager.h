@@ -284,7 +284,7 @@ private:
         m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); refresh(); });
         m.addSeparator();
         for (auto* o : te::getAudioTracks (project.getEdit()))
-            if (o != &t && o->getOutput().getDestinationTrack() != &t)
+            if (o != &t && ! o->getOutput().feedsInto (&t))
             {
                 te::AudioTrack::Ptr dst (o);
                 m.addItem (String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst] { keep->getOutput().setOutputToTrack (dst.get()); refresh(); });

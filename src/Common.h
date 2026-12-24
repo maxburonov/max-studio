@@ -1292,7 +1292,8 @@ namespace UI
         return String (db, 1);
     }
 
-    // Typed values everywhere (fader, send, pan...): "+3" / "-3" = change by, "=-6" or "6" = set to, "-inf" = off.
+    // Typed values everywhere (fader, send, pan...): "-6", "6" or "=-6" = set to, "+3" = up by 3, "--3" = down by 3, "-inf" = off.
+    // (2026-12-24: "-6" was a change by -6 while the box said it sets; Return without typing doubled the level)
     // Returns the new value, or nothing when the text was not a number.
     inline std::optional<double> parseValueEdit (String t, double current, double lo, double hi)
     {
@@ -1301,7 +1302,8 @@ namespace UI
         if (t.containsIgnoreCase ("inf")) return lo;
         bool absolute = t.startsWithChar ('=');
         if (absolute) t = t.substring (1);
-        bool relative = ! absolute && (t.startsWithChar ('+') || t.startsWithChar ('-'));
+        bool relative = ! absolute && (t.startsWithChar ('+') || t.startsWith ("--"));
+        if (relative) t = t.substring (1);
         if (! t.containsAnyOf ("0123456789")) return {};
         auto v = t.getDoubleValue();
         return jlimit (lo, hi, relative ? current + v : v);

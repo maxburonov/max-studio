@@ -396,7 +396,7 @@ public:
             {
                 g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
                 auto& ts2 = edit.tempoSequence;
-                auto bars = (ts2.toBeats (loop.getEnd()).inBeats() - ts2.toBeats (loop.getStart()).inBeats()) / 4.0;
+                auto bars = std::round ((ts2.toBeats (loop.getEnd()).inBeats() - ts2.toBeats (loop.getStart()).inBeats()) / jmax (1, ts2.getTimeSigAt (loop.getStart()).numerator.get()) * 1000.0) / 1000.0;
                 g.drawText (on ? "Cycle, " + String (bars, bars == std::floor (bars) ? 0 : 2) + " bars" : String ("Cycle off"), band.reduced (10, 0), Justification::centred);
             }
         }
@@ -708,7 +708,7 @@ private:
     {
         auto* cs = new ColourSelector (ColourSelector::showColourspace | ColourSelector::showSliders);
         cs->setSize (300, 280);
-        cs->setCurrentColour (swatch (0, 1));
+        cs->setCurrentColour (swatch (0, 1), dontSendNotification);      // (2026-12-24: its message recoloured everything before a colour was chosen)
         auto cb = onPick;
         struct L : public ChangeListener
         {
@@ -955,9 +955,10 @@ public:
         paramBox.onChange = [this]
         {
             auto idx = paramBox.getSelectedItemIndex();
-            if (isPositiveAndBelow (idx, boxParams.size()))
-                track->state.setProperty (Automation::paramID, Automation::keyFor (*boxParams[idx]), nullptr);
+            if (isPositiveAndBelow (idx, boxKeys.size()))
+                track->state.setProperty (Automation::paramID, boxKeys[idx], nullptr);
         };
+        paramBox.before = [this] { refreshParamBox(); };
         addAndMakeVisible (volume);
         volume.getProperties().set ("level", 0.0f);     // the capsule with the live level (see MaxLookAndFeel)
         volume.getProperties().set ("plain", true); pan.getProperties().set ("plain", true);   // Logic's plain grey thumb / knob
@@ -1718,7 +1719,8 @@ private:
                    freezeB { String (juce::CharPointer_UTF8 ("\xe2\x9d\x84")) }, inputB { "I" }, phaseB { String (juce::CharPointer_UTF8 ("\xc3\x98")) };
     int64 configHash = 0;
     Rectangle<float> iconArea;
-    ComboBox paramBox;
+    struct ParamBox : public ComboBox { std::function<void()> before; void showPopup() override { if (before) before(); ComboBox::showPopup(); } };
+    ParamBox paramBox;       // (2026-12-24) its list is made when it opens: a removed plug-in's parameter stayed in it as a dead pointer
     UI::FlatButton modeB { "Read" };
     // Logic's automation mode button: Read green, Touch / Latch amber, Write red
     void updateModeButton()
@@ -1730,7 +1732,7 @@ private:
         modeB.onColour = m == te::AutomationMode::read ? UI::vivid (Colour (0xff00c853)) : m == te::AutomationMode::write ? UI::vivid (Colour (0xffff3d2e)) : UI::vivid (Colour (0xff8f5bff));   // (review DS3)
         modeB.setToggleState (true, dontSendNotification);
     }
-    Array<te::AutomatableParameter*> boxParams;
+    StringArray boxKeys;
     Slider volume, pan;
 
     // live lights
@@ -1791,12 +1793,14 @@ private:
 
     void refreshParamBox()
     {
-        boxParams = Automation::paramsFor (*track);
+        auto boxParams = Automation::paramsFor (*track);
+        boxKeys.clear();
         paramBox.clear (dontSendNotification);
         String lastPlugin;
         int id = 1;
         for (auto p : boxParams)
         {
+            boxKeys.add (Automation::keyFor (*p));
             auto pl = p->getPlugin();
             auto group = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr ? String ("Track") : (pl ? pl->getName() : String());
             if (group != lastPlugin) { paramBox.addSectionHeading (group); lastPlugin = group; }
@@ -2179,6 +2183,7 @@ public:
             if (num > 1) label << String (juce::CharPointer_UTF8 ("   \xe2\x97\x87 take ")) << (TrackHelpers::currentTake (*w) + 1) << "/" << num;
         }
         // clip gain / pitch badge (NumPad 8/5, Cmd+NumPad 8/5)
+        badgeRect = {};
         {
             String badge;
             float gainDb = 0, pitch = 0;
@@ -2522,9 +2527,7 @@ public:
             project.getEdit().getUndoManager().beginNewTransaction ("Change clip speed");
             if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
             {
-                if (ac->getAutoTempo()) ac->setAutoTempo (false);
-                if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*ac));
-                stretchStartSpeed = ac->getSpeedRatio();
+                stretchStartSpeed = Tools::fileRate (*ac);      // (a clip that follows the tempo: the speed it plays at now; it stops following with the first real drag step)
             }
             else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
             {
@@ -2699,6 +2702,9 @@ public:
                 stretchRatio = newLen / jmax (0.001, startPos.getLength().inSeconds());
                 if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
                 {
+                    if (std::abs (stretchRatio - 1.0) < 1.0e-6 && ac->getAutoTempo()) break;
+                    if (ac->getAutoTempo()) ac->setAutoTempo (false);
+                    if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*ac));
                     ac->setSpeedRatio (stretchStartSpeed / stretchRatio);
                     // the same audio stays at the clip start: the offset scales with the new speed
                     clip->setPosition ({ { startPos.getStart(), te::TimeDuration::fromSeconds (newLen) },
@@ -2725,6 +2731,9 @@ public:
                 stretchRatio = newLen / jmax (0.001, startPos.getLength().inSeconds());
                 if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
                 {
+                    if (std::abs (stretchRatio - 1.0) < 1.0e-6 && ac->getAutoTempo()) break;
+                    if (ac->getAutoTempo()) ac->setAutoTempo (false);
+                    if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*ac));
                     ac->setSpeedRatio (stretchStartSpeed / stretchRatio);
                     clip->setPosition ({ { te::TimePosition::fromSeconds (newStart), te::TimeDuration::fromSeconds (newLen) },
                                          te::TimeDuration::fromSeconds (stretchStartOffset * stretchRatio) });
@@ -2986,7 +2995,16 @@ public:
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Reset clip gain / pitch");
             if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get())) { ac->setGainDB (0.0f); ac->setPitchChange (0.0f); }
-            else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get())) mc->setVolumeDb (0.0f);
+            else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
+            {
+                mc->setVolumeDb (0.0f);
+                if (const int t = clip->state.getProperty ("maxTranspose", 0); t != 0)     // (2026-12-24: the badge stayed at its transpose)
+                {
+                    auto& um = project.getEdit().getUndoManager();
+                    for (auto n : mc->getSequence().getNotes()) n->setNoteNumber (jlimit (0, 127, n->getNoteNumber() - t), &um);
+                    clip->state.setProperty ("maxTranspose", 0, &um);
+                }
+            }
             repaint();
             return;
         }
@@ -3093,12 +3111,11 @@ private:
     std::vector<double> flexTransients (te::WaveAudioClip& w) const
     {
         std::vector<double> out;
-        auto& src = Tools::sourceTransients (w);
+        auto& src = Tools::transientsWhenReady (w, [safe = Component::SafePointer<ClipView> (const_cast<ClipView*> (this))] { if (safe != nullptr) safe->repaint(); });
         auto warp = w.getWarpTime();
         auto& wtm = w.getWarpTimeManager();
-        auto speed = jmax (0.001, w.getSpeedRatio());
         out.reserve (src.size());
-        for (auto t : src) out.push_back (warp ? wtm.sourceTimeToWarpTime (te::TimePosition::fromSeconds (t)).inSeconds() : t / speed);
+        for (auto t : src) out.push_back (warp ? wtm.sourceTimeToWarpTime (te::TimePosition::fromSeconds (t)).inSeconds() : t);      // (content time = the file's seconds)
         return out;
     }
 
@@ -3528,7 +3545,20 @@ private:
         m.addItem (isX ? "Remove crossfade" : "Remove fade", [this, keep, keepO, ac, left, right, isX, isIn, &um]
         {
             um.beginNewTransaction ("Remove fade");
-            if (isX) { if (left) left->setFadeOut ({}); if (right) right->setFadeIn ({}); }
+            if (isX)
+            {
+                if (left) left->setFadeOut ({});
+                if (right) right->setFadeIn ({});
+                if (left != nullptr && right != nullptr)       // (2026-12-24) the overlap goes too: both sides sounded at full level there
+                {
+                    const auto a = right->getPosition().getStart(), b = left->getPosition().getEnd();
+                    if (b > a && b < right->getPosition().getEnd() && a > left->getPosition().getStart())
+                    {
+                        const auto cut = a + (b - a) / 2.0;
+                        left->setEnd (cut, true); right->setStart (cut, true, false);
+                    }
+                }
+            }
             else if (isIn) ac->setFadeIn ({});
             else ac->setFadeOut ({});
             if (auto* lane = getParentComponent()) lane->repaint();
@@ -3555,7 +3585,7 @@ public:
         auto leftLen = lp.getLength().inSeconds() - half0;
         auto rightLen = rp.getLength().inSeconds() - half0;
         auto want = jmin (length, jmin (leftLen, rightLen) * 0.9);
-        auto speed = jmax (0.001, left->getSpeedRatio());
+        auto speed = Tools::fileRate (*left);
         auto leftRoom  = jmax (0.0, left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds() - leftLen);   // audio after the left clip's end
         auto rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);                                                   // audio before the right clip's start
         // each side runs over the cut as far as it has audio; what one side lacks the other gives
@@ -3850,11 +3880,12 @@ public:
     {
         if (auto ac = dynamic_cast<te::AudioClipBase*> (&clip))
         {
+            const double was = Tools::fileRate (*ac);
             if (ac->getAutoTempo()) ac->setAutoTempo (false);
             if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (clip));
             auto pos = clip.getPosition();
             auto ratio = newLen / jmax (0.001, pos.getLength().inSeconds());
-            ac->setSpeedRatio (ac->getSpeedRatio() / ratio);
+            ac->setSpeedRatio (was / ratio);
             clip.setPosition ({ { pos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (pos.getOffset().inSeconds() * ratio) });
         }
     }
@@ -3961,13 +3992,21 @@ private:
             m.addSubMenu ("Channels (mono / stereo)", ch);
             {
                 te::WaveAudioClip::Ptr w = wac;
-                auto info = Warp::analyse (project.engine, wac->getOriginalFile());
+                // (2026-12-24) only what is known already: reading 90 s of the file here kept the menu waiting
+                Warp::Info info;
+                const bool analysed = Warp::known (wac->getOriginalFile(), info) || ! Tools::background();
+                if (analysed) info = Warp::analyse (project.engine, wac->getOriginalFile());
                 PopupMenu wm;
-                wm.addSectionHeader ("Detected: " + (Warp::describe (info).isNotEmpty() ? Warp::describe (info) : String ("nothing")));
+                if (! analysed)
+                    wm.addItem ("Analyse tempo and key" + String (CharPointer_UTF8 ("\xe2\x80\xa6")), [safe = Component::SafePointer<ClipView> (this), f = wac->getOriginalFile(), &engine = project.engine]
+                    {
+                        Tools::background() ("Listening to " + f.getFileName(), [f, &engine] { Warp::analyse (engine, f); }, [safe] { if (safe != nullptr) safe->showMenu(); });
+                    });
+                else wm.addSectionHeader ("Detected: " + (Warp::describe (info).isNotEmpty() ? Warp::describe (info) : String ("nothing")));
                 wm.addItem ("Follow project tempo", info.bpm > 0 && ! info.oneShot, wac->getAutoTempo(), [this, w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow tempo");
-                    if (w->getAutoTempo()) { w->setAutoTempo (false); w->state.removeProperty ("maxSampleBpm", nullptr); }
+                    if (w->getAutoTempo()) { w->setAutoTempo (false); w->state.removeProperty ("maxSampleBpm", &w->edit.getUndoManager()); }
                     else Warp::followTempo (*w, info);
                     repaint();
                 });
@@ -4405,18 +4444,18 @@ public:
         auto& ed = project.getEdit();
         auto& ts = ed.tempoSequence;
         const double sec = jmax (0.0, view.xToSec (x));
-        const double bar = std::floor (ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats() / 4.0) * 4.0;
+        const auto [barNo, bar, barEnd] = Tools::barAt (ts, te::TimePosition::fromSeconds (sec));      // (2026-12-24: the bars of the time signature, not always 4 beats)
         const auto barT = ts.toTime (te::BeatPosition::fromBeats (bar));
         PopupMenu m;
-        m.addSectionHeader (track->getName() + String (CharPointer_UTF8 (" \xc2\xb7 bar ")) + String ((int) (bar / 4.0) + 1));
+        m.addSectionHeader (track->getName() + String (CharPointer_UTF8 (" \xc2\xb7 bar ")) + String (barNo));
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
         {
             const bool inst = TrackHelpers::findInstrument (at) != nullptr;
-            m.addItem ("New MIDI clip here (1 bar)", inst, false, [this, at, bar]
+            m.addItem ("New MIDI clip here (1 bar)", inst, false, [this, at, bar = bar, barEnd = barEnd]
             {
                 auto& ts2 = project.getEdit().tempoSequence;
                 project.getEdit().getUndoManager().beginNewTransaction ("New MIDI clip");
-                if (auto mc = at->insertMIDIClip ({ ts2.toTime (te::BeatPosition::fromBeats (bar)), ts2.toTime (te::BeatPosition::fromBeats (bar + 4.0)) }, nullptr))
+                if (auto mc = at->insertMIDIClip ({ ts2.toTime (te::BeatPosition::fromBeats (bar)), ts2.toTime (te::BeatPosition::fromBeats (barEnd)) }, nullptr))
                     mc->setColour (TrackHelpers::colourOf (*at));
             });
         }
@@ -4489,10 +4528,12 @@ public:
         // double click in an empty instrument lane: create a 1-bar MIDI clip
         auto at = dynamic_cast<te::AudioTrack*> (track.get());
         if (at == nullptr) return;
+        if (TrackHelpers::findInstrument (at) == nullptr) return;       // (an audio track got an empty MIDI clip)
         auto& ts = project.getEdit().tempoSequence;
-        auto b = std::floor (ts.toBeats (te::TimePosition::fromSeconds (view.xToSec (e.x))).inBeats() / 4.0) * 4.0;
+        const auto [barNo, b, bEnd] = Tools::barAt (ts, te::TimePosition::fromSeconds (view.xToSec (e.x)));
+        ignoreUnused (barNo);
         auto start = ts.toTime (te::BeatPosition::fromBeats (b));
-        auto end = ts.toTime (te::BeatPosition::fromBeats (b + 4.0));
+        auto end = ts.toTime (te::BeatPosition::fromBeats (bEnd));
         if (auto mc = at->insertMIDIClip ({ start, end }, nullptr))
             mc->setColour (TrackHelpers::colourOf (*at));
     }
@@ -6003,7 +6044,12 @@ public:
         bool dragSelected = sel.contains (hd.getTrack());
         for (auto t : te::getAllTracks (project.getEdit()))
             if (t == hd.getTrack() || (dragSelected && sel.contains (t)))
-                if (t->isAudioTrack() || t->isFolderTrack()) moving.add (t);
+                if (t->isAudioTrack() || t->isFolderTrack())
+                {
+                    bool withFolder = false;       // (2026-12-24) a track inside a folder that moves too goes with it (it was taken out)
+                    for (auto* p = t->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) for (auto& m : moving) if (m.get() == p) withFolder = true;
+                    if (! withFolder) moving.add (t);
+                }
         for (auto& m : moving)
         {
             if (m.get() == dest) return;

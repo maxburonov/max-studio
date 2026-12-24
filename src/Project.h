@@ -233,6 +233,35 @@ public:
         return b.isNotEmpty() && File::isAbsolutePath (b) ? File (b) : File();
     }
 
+    // (2026-12-24) a copy the program made itself: its audio paths belong to the project it was made from
+    static bool isCopy (const File& f)
+    {
+        const auto dir = f.getParentDirectory();
+        return dir.getFileName() == "Backups" || dir.getFileName() == "Recovered" || dir == Settings::unsavedBackupDir()
+                || f == Settings::appDataDir().getChildFile ("recovery.maxs");
+    }
+    // ... that project. For a Backups folder first the one beside it: the whole folder may have been copied or moved
+    static File baseOfCopy (const File& copy, const ValueTree& state)
+    {
+        const auto base = baseFileOf (state);
+        if (base != File() && copy.getParentDirectory().getFileName() == "Backups")
+            if (const auto here = copy.getParentDirectory().getSiblingFile (base.getFileName()); here.existsAsFile()) return here;
+        return base;
+    }
+    // the stand-in file of an untitled song, or a template: nothing may be saved over it
+    bool isNoProject (const File& f) const
+    {
+        return f.isAChildOf (const_cast<te::Engine&> (engine).getTemporaryFileManager().getTempDirectory()) || f.isAChildOf (Settings::templatesDir());
+    }
+    // relative paths of clips and takes made whole, as seen from `base`
+    static void absoluteSources (ValueTree v, const File& base)
+    {
+        if (v.hasType (te::IDs::AUDIOCLIP) || v.getParent().hasType (te::IDs::TAKES))
+            if (const auto src = v[te::IDs::source].toString(); src.isNotEmpty() && ! File::isAbsolutePath (src) && ! te::ProjectItemID (src).isValid())
+                v.setProperty (te::IDs::source, base.getParentDirectory().getChildFile (src).getFullPathName(), nullptr);
+        for (auto c : v) absoluteSources (c, base);
+    }
+
     std::unique_ptr<te::Edit> loadLive (const File& f)
     {
         waitForWrites();     // a file just saved in the background is complete before it is read
@@ -244,6 +273,8 @@ public:
         if (edit != nullptr && edit->isRendering()) return;    // (2026-11-14: never replace the project under a render)
         auto tmp = engine.getTemporaryFileManager().getTempDirectory().getChildFile ("untitled.maxs");
         if (! tmp.existsAsFile()) tmp.create();   // relative audio paths are made from an existing file, else they resolve one folder off
+        waitForWrites();
+        if (edit != nullptr) recoveryFile().deleteFile();     // (the project being left; not at the start: a crash's copy)
         {
             auto id = te::ProjectItemID::createNewID (te::ProjectID {});
             setEdit (te::Edit::createEdit (te::Edit::Options { engine, te::loadEditFromFile (engine, File(), id), id, liveRole, nullptr,
@@ -314,11 +345,23 @@ public:
         // (2026-11-14, review D12) a copy from a Backups folder (File > Open, Finder): opened against the project it was
         // made from - its audio resolves from there and Cmd+S saves the project, not into Backups (where pruning would
         // delete it later)
-        if (f.getParentDirectory().getFileName() == "Backups")
+        if (isCopy (f))
         {
             waitForWrites();
-            const auto base = baseFileOf (te::loadEditFromFile (engine, f, storedID (f)));
-            if (base != File() && base.getParentDirectory().isDirectory())
+            const auto base = baseOfCopy (f, te::loadEditFromFile (engine, f, storedID (f)));
+            // (2026-12-24) "Recovered" and "Unsaved Backups" too; a song never saved, or made from a template, stays untitled
+            if (base == File() || isNoProject (base))
+            {
+                auto state = te::loadEditFromFile (engine, f, storedID (f));
+                auto copyEdit = makeEdit (state, base.existsAsFile() ? base : f);
+                if (copyEdit == nullptr) return false;
+                setEdit (std::move (copyEdit), {});
+                edit->markAsChanged();
+                sendChangeMessage();
+                warnMissingMedia();
+                return true;
+            }
+            if (base.getParentDirectory().isDirectory())
             {
                 if (! restoreBackup (f, base)) return false;
                 addRecent (base);
@@ -327,6 +370,7 @@ public:
         }
 
         StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
+        const bool hadProject = edit != nullptr;
         // (2026-11-14, review W11) the project being left goes first when it hosts third-party plug-ins: both projects'
         // plug-ins were loaded at once for a moment (memory and CPU peak, the open waited for both). The caller has
         // already asked about unsaved changes; if the new one does not open, an empty project is left.
@@ -336,6 +380,7 @@ public:
         openLog.loaded = Time::getMillisecondCounterHiRes();
         StartupLog::stage ("edit loaded (" + String (te::getAudioTracks (*newEdit).size()) + " tracks), building the views");
         setEdit (std::move (newEdit), f);
+        if (hadProject) recoveryFile().deleteFile();          // (2026-12-24: it was the project's that has just been left)
         StartupLog::stage ("views built");
         addRecent (f);
         markSaved();
@@ -440,8 +485,7 @@ public:
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID{}); state.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         // (a recovery copy or a backup: its audio paths are relative to the project it came from)
-        const bool isCopy = f == recoveryFile() || f.getParentDirectory().getFileName() == "Backups";
-        const auto base = isCopy && baseFileOf (state).existsAsFile() ? baseFileOf (state) : f;
+        const auto base = isCopy (f) && baseOfCopy (f, state).existsAsFile() ? baseOfCopy (f, state) : f;
         const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
         auto newEdit = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
                                                                   te::Edit::getDefaultNumUndoLevels(), retrieverFor (base), {} });
@@ -719,6 +763,7 @@ public:
             return false;
         }
         file = target;
+        lastSaveFailed = false;
         recoveryFile().deleteFile();      // (2026-12-24) it belonged to the old name: after a crash it was offered over this newer file
         takeProjectLock();
         tidyPeaks();
@@ -735,7 +780,7 @@ public:
         int n = 1;
         auto base = name;
         auto m = name.fromLastOccurrenceOf ("-v", false, false);
-        if (m.containsOnly ("0123456789") && m.isNotEmpty())
+        if (name.contains ("-v") && m.containsOnly ("0123456789") && m.isNotEmpty())
         {
             n = m.getIntValue();
             base = name.upToLastOccurrenceOf ("-v", false, false);
@@ -749,7 +794,13 @@ public:
     {
         auto f = Settings::templatesDir().getChildFile (File::createLegalFileName (name) + ".maxs");
         waitForWrites();
-        return writeTo (f, false);
+        // (2026-12-24) the audio's paths whole: they were relative to this song and not found from the Templates folder
+        flushTimed ("template");
+        auto tree = edit->state.createCopy();
+        if (editRef != nullptr) absoluteSources (tree, *editRef);
+        tree.setProperty (baseFileID, f.getFullPathName(), nullptr);
+        if (auto xml = tree.createXml()) return xml->writeTo (f);
+        return false;
     }
 
     bool newFromTemplate (const File& tmpl)
@@ -769,7 +820,9 @@ public:
         auto newEdit = loadLive (tmpl);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), {});
+        recoveryFile().deleteFile();
         markSaved();
+        warnMissingMedia();
         retryUnloadedPlugins();
         return true;
     }
@@ -863,6 +916,7 @@ public:
     // timed on its own, so the log shows which one holds the screen
     void flushTimed (const char* what)
     {
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-24: a copy emptied Redo)
         if (! timedPluginsOnce)
         {
             timedPluginsOnce = true;
@@ -1124,6 +1178,7 @@ private:
         UiPulse::get().follow (edit->state);              // every panel follows a change in the same frame
         edit->getTransport().addChangeListener (&UiPulse::get());
         file = f;
+        lastPicture = {};                                 // (the Startup card's picture was the other project's)
         takeProjectLock();
         selection = std::make_unique<te::SelectionManager> (engine);
         selection->addChangeListener (&selectionForward);       // (290) clip / track / note selections reach selectionChanged's listeners
@@ -1483,7 +1538,7 @@ private:
     bool writeTo (const File& f, bool markAsSaved, const Preview& preview = {})
     {
         if (edit == nullptr) return false;
-        edit->flushState();
+        { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); edit->flushState(); }
         if (editRef != nullptr) edit->state.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
         bool ok = false;
         if (! preview.info.isEmpty())

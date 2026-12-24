@@ -233,6 +233,7 @@ public:
         if (! grid.contains (e.getPosition())) return;
 
         auto* hit = noteAt (e.position);
+        bool copied = false;
 
         if (e.mods.isPopupMenu())
         {
@@ -289,14 +290,17 @@ public:
 
             if (e.mods.isAltDown())
             {
-                // copy: originals stay, copies get dragged
+                // copy: originals stay, copies get dragged (always moved, never stretched)
                 Array<juce::ValueTree> copies;
+                juce::ValueTree mine;                    // the copy of the clicked note (2026-12-24: the first copy was taken, so a later note was stretched)
                 for (auto& s : selected)
                     if (auto* n = noteFor (s))
                         if (auto* nn = clip->getSequence().addNote (n->getNoteNumber(), n->getStartBeat(), n->getLengthBeats(), n->getVelocity(), n->getColour(), &um))
-                            copies.add (nn->state);
+                        { copies.add (nn->state); if (s == hit->state) mine = nn->state; }
                 selected = copies;
-                hit = noteFor (copies.getFirst());
+                hit = noteFor (mine.isValid() ? mine : copies.getFirst());
+                if (hit == nullptr) return;
+                copied = true;
             }
         }
 
@@ -308,7 +312,7 @@ public:
                 drag.orig.add ({ s, n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getNoteNumber() });
 
         auto noteR = noteRect (*hit);
-        drag.mode = (e.x > noteR.getRight() - jmin (8.0f, noteR.getWidth() * 0.35f)) ? DragMode::resize : DragMode::move;
+        drag.mode = (! copied && e.x > noteR.getRight() - jmin (8.0f, noteR.getWidth() * 0.35f)) ? DragMode::resize : DragMode::move;
         repaint();
     }
 
@@ -436,7 +440,7 @@ public:
     {
         if (timeFactor != 1.0)
         {
-            auto play = clip != nullptr ? edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats() - clip->getStartBeat().inBeats() : startBeat;
+            auto play = clip != nullptr ? edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats() : startBeat;
             auto x = beatToX (play) - grid.getX();
             if (x < 0 || x > grid.getWidth()) { x = grid.getWidth() * 0.5f; play = xToBeat (grid.getX() + (int) x); }
             pxPerBeat = jlimit (12.0, 600.0, pxPerBeat * timeFactor);

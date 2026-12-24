@@ -57,8 +57,9 @@ namespace BatchFades
         const double half0 = jmax (0.0, (lp.getEnd().inSeconds() - rp.getStart().inSeconds()) * 0.5);   // an overlap goes back to the cut
         const double cut = rp.getStart().inSeconds() + half0;
         const double leftLen = lp.getLength().inSeconds() - half0, rightLen = rp.getLength().inSeconds() - half0;
+        if (leftLen <= 0.0 || rightLen <= 0.0 || rp.getEnd() <= lp.getEnd()) return;      // (2026-12-24) one clip wholly under the other: no joint
         const double want = jmin (length, jmin (leftLen, rightLen) * 0.9);
-        const double speedL = jmax (0.001, left.getSpeedRatio());
+        const double speedL = Tools::fileRate (left);
         const double leftRoom  = jmax (0.0, left.getSourceLength().inSeconds() / speedL - lp.getOffset().inSeconds() - leftLen);   // audio after the left clip's end
         const double rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);                                                   // audio before the right clip's start
         double a = place == 0 ? 0.0 : place == 2 ? want : want * 0.5;     // the left clip runs on past the cut by a

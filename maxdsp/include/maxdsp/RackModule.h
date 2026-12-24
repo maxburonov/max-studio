@@ -70,7 +70,9 @@ namespace maxdsp
         int oldA = -1, oldB = -1; double oldW = 0; int fadeLeft = 0, fadeLen = 1200;
         std::vector<float> hist[2]; int histPos = 0; std::vector<float> dryLine[2]; int dryPos = 0;
         void pickCurve();
-        void prime (int idx);
+        int wantA = -1, wantB = -1; double wantW = 0;    // the blend asked for
+        int nextA = -1, nextB = -1; double nextW = 0; int behind = 0; bool justTaken = false;   // the pair being made ready
+        void followWanted();
         // dyn
         const RackDynModule* dData = nullptr; CompModel comp; GateModel gate;
         void updateDyn();

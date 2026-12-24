@@ -36,6 +36,29 @@ namespace UnusedAudio
         for (const auto& c : v) collectStrings (c, out);
     }
 
+    inline String composed (const String& s)
+    {
+       #if JUCE_MAC
+        return s.convertToPrecomposedUnicode();
+       #else
+        return s;
+       #endif
+    }
+    // a file's name as a project file may hold it: plain, and as XML writes it ("&" = "&amp;", a letter outside ASCII =
+    // "&#1042;"); small and capital letters have different numbers there. All in lower case, as the text searched.
+    inline StringArray writtenForms (const String& fileName)
+    {
+        StringArray out;
+        for (auto n : { fileName, composed (fileName), fileName.toLowerCase(), fileName.toUpperCase() })
+        {
+            out.addIfNotAlreadyThere (n.toLowerCase());
+            XmlElement x ("a"); x.setAttribute ("n", n);
+            const auto s = x.toString (XmlElement::TextFormat().singleLine().withoutHeader());
+            out.addIfNotAlreadyThere (s.fromFirstOccurrenceOf ("n=\"", false, false).upToLastOccurrenceOf ("\"", false, false).toLowerCase());
+        }
+        return out;
+    }
+
     struct Result
     {
         Array<File> unused;
@@ -59,7 +82,7 @@ namespace UnusedAudio
         for (auto& f : candidates)
         {
             const auto name = f.getFileName().toLowerCase();
-            if (projectRefs.contains (name)) { ++r.used; continue; }
+            if (projectRefs.contains (name) || projectRefs.contains (composed (name))) { ++r.used; continue; }
             if (f.getLastModificationTime() > dayAgo || f.getCreationTime() > dayAgo) { ++r.keptRecent; continue; }
             open.add (f);
         }
@@ -72,7 +95,8 @@ namespace UnusedAudio
             const auto text = p.loadFileAsString().toLowerCase();
             ++r.projectFilesRead;
             for (int i = open.size(); --i >= 0;)
-                if (text.contains (open[i].getFileName().toLowerCase())) { ++r.used; open.remove (i); }
+                for (auto& form : writtenForms (open[i].getFileName()))
+                    if (text.contains (form)) { ++r.used; open.remove (i); break; }
         }
         r.unused = open;
         for (auto& f : r.unused) r.unusedBytes += f.getSize();

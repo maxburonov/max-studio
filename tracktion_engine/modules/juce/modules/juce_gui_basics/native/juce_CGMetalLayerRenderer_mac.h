@@ -397,6 +397,11 @@ private:
     std::atomic<bool> stopGpuCommandSubmission { false };
     std::atomic<bool> presentFailed { false };      // Max Studio
 
+public:
+    bool lastPictureNotShown() const noexcept { return presentFailed.load(); }        // Max Studio
+
+private:
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CoreGraphicsMetalLayerRenderer)
     JUCE_DECLARE_NON_MOVEABLE (CoreGraphicsMetalLayerRenderer)
 };

@@ -38,16 +38,17 @@ public:
         stepsBox.onChange = [this]
         {
             auto pat = pm().getSelected();
-            if (pat.isValid()) { pat.setProperty (IDs::lengthSteps, stepsBox.getSelectedId(), nullptr); pm().regenerate (pat); resized(); }
+            if (pat.isValid()) { pat.setProperty (IDs::lengthSteps, stepsBox.getSelectedId(), pm().undoStep ("Pattern length")); pm().regenerate (pat); resized(); }
         };
 
         swing.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
         swing.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         swing.setRange (0.0, 1.0, 0.01);
+        swing.onDragStart = [this] { pm().undoStep ("Pattern swing"); };
         swing.onValueChange = [this]
         {
             auto pat = pm().getSelected();
-            if (pat.isValid()) { pat.setProperty (IDs::swing, swing.getValue(), nullptr); pm().regenerate (pat); }
+            if (pat.isValid()) { pat.setProperty (IDs::swing, swing.getValue(), &pm().edit.getUndoManager()); pm().regenerate (pat); }
             repaint();
         };
 
@@ -336,7 +337,8 @@ public:
                     paintVelocity = PatternModel::getStep (pat, t->itemID, s) > 0 ? 0 : 110;
                     if (e.mods.isShiftDown()) paintVelocity = 70;     // ghost note
                     dragRow = row;
-                    pm().setStep (pat, t->itemID, s, paintVelocity);
+                    pm().undoStep (paintVelocity > 0 ? "Add steps" : "Remove steps");
+                    pm().setStep (pat, t->itemID, s, paintVelocity, &pm().edit.getUndoManager());
                     if (paintVelocity > 0) preview (*t);
                     repaint();
                     return;
@@ -353,7 +355,7 @@ public:
         for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s)
             if (stepRect (dragRow, s).contains (Point<int> (e.x, rowY (dragRow) + rowH / 2)))
                 if (PatternModel::getStep (pat, chans[dragRow]->itemID, s) != paintVelocity)
-                { pm().setStep (pat, chans[dragRow]->itemID, s, paintVelocity); repaint(); }
+                { pm().setStep (pat, chans[dragRow]->itemID, s, paintVelocity, &pm().edit.getUndoManager()); repaint(); }
     }
 
     void mouseUp (const MouseEvent&) override { dragRow = -1; }
@@ -475,7 +477,8 @@ private:
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;
             auto pat = pm().getSelected();
-            for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, 0);
+            auto* um = pm().undoStep ("Clear steps");
+            for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, 0, um);
             pm().regenerate (pat); repaint();
         });
         m.addItem ("Fill every 4 steps", [this, live]
@@ -483,7 +486,8 @@ private:
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;
             auto pat = pm().getSelected();
-            for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, s % 4 == 0 ? 110 : 0);
+            auto* um = pm().undoStep ("Fill steps");
+            for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, s % 4 == 0 ? 110 : 0, um);
             pm().regenerate (pat); repaint();
         });
         m.addItem ("Randomize (humanize)", [this, live]
@@ -492,10 +496,11 @@ private:
             auto& t = *tPtr;
             auto pat = pm().getSelected();
             Random r;
+            auto* um = pm().undoStep ("Randomize steps");
             for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s)
             {
                 auto v = PatternModel::getStep (pat, t.itemID, s);
-                if (v > 0) pm().setStepNoRegen (pat, t.itemID, s, jlimit (40, 127, v + r.nextInt (31) - 15));
+                if (v > 0) pm().setStepNoRegen (pat, t.itemID, s, jlimit (40, 127, v + r.nextInt (31) - 15), um);
             }
             pm().regenerate (pat); repaint();
         });

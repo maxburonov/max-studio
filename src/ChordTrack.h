@@ -108,7 +108,19 @@ namespace Chords
             s.start = pos.getStart().inSeconds(); s.length = pos.getLength().inSeconds();
             s.offset = pos.getOffset().inSeconds(); s.speed = Tools::fileRate (*c);
             s.gain = Decibels::decibelsToGain ((float) c->getGainDB());
-            if (s.file.existsAsFile() && s.length > 0) { j.sources.push_back (s); end = jmax (end, s.start + s.length); }
+            if (! s.file.existsAsFile() || s.length <= 0 || c->getIsReversed()) continue;      // (a reversed clip has no chords to read in its file's order)
+            end = jmax (end, s.start + s.length);
+            if (! c->isLooping()) { j.sources.push_back (s); continue; }
+            // (2026-12-24) a looped clip: every round of the loop where it plays
+            const double ls = c->getLoopRange().getStart().inSeconds(), ll = c->getLoopRange().getLength().inSeconds();
+            if (ll < 0.05) continue;
+            for (double at = -std::fmod (s.offset, ll); at < s.length; at += ll)
+            {
+                Source k = s; const double from = jmax (0.0, at), to = jmin (s.length, at + ll);
+                if (to <= from) continue;
+                k.start = s.start + from; k.length = to - from; k.offset = ls + (from - at);
+                j.sources.push_back (k);
+            }
         }
         auto& ts = edit.tempoSequence;
         auto lastBeat = (int) std::ceil (ts.toBeats (te::TimePosition::fromSeconds (end)).inBeats()) + 1;

@@ -132,6 +132,40 @@ namespace PluginPresets
     }
 }
 
+// (2026-12-24) a preset, a reset, pasted settings or A / B: Undo gives the plug-in its whole state back (only the text kept
+// in the project went back before - the sound stayed new)
+struct PluginStateUndo
+{
+    struct Change : public UndoableAction
+    {
+        Change (te::Plugin::Ptr p, MemoryBlock b, MemoryBlock a) : plugin (std::move (p)), before (std::move (b)), after (std::move (a)) {}
+        bool perform() override { if (first) { first = false; return true; } return give (after); }
+        bool undo() override    { return give (before); }
+        bool give (const MemoryBlock& mb)
+        {
+            if (auto ext = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
+                if (auto* pi = ext->getAudioPluginInstance()) { pi->setStateInformation (mb.getData(), (int) mb.getSize()); return true; }
+            return true;                    // (a plug-in that is not loaded now: the text in the project goes back)
+        }
+        int getSizeInUnits() override { return (int) ((before.getSize() + after.getSize()) / 64 + 10); }
+        te::Plugin::Ptr plugin; MemoryBlock before, after; bool first = true;
+    };
+    // `change` does the work; one Undo step named "<plug-in>: <what>"
+    static void run (te::ExternalPlugin& ext, const String& what, const std::function<void()>& change)
+    {
+        auto* pi = ext.getAudioPluginInstance();
+        if (pi == nullptr) { change(); return; }
+        MemoryBlock before, after;
+        pi->getStateInformation (before);
+        auto& um = ext.edit.getUndoManager();
+        um.beginNewTransaction (ext.getName() + ": " + what);
+        change();
+        pi->getStateInformation (after);
+        if (before != after) um.perform (new Change (&ext, before, after));
+        { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); ext.flushPluginStateToValueTree(); }
+    }
+};
+
 void showGenericControls (te::Plugin::Ptr plugin);     // (below, after GenericPluginPanel)
 
 class PluginFrame : public Component, private Timer, private AudioProcessorListener
@@ -165,8 +199,8 @@ public:
         copyB.onClick = [this] { copyAB(); };
         aB.setTooltip ("A / B: compare two settings (the other one is remembered)"); bB.setTooltip (aB.getTooltip());
         copyB.setTooltip ("Copy the settings you hear into the other slot (A to B, or B to A)");
-        undoB.onClick = [this] { plugin.edit.getUndoManager().undo(); updateLabels(); };
-        redoB.onClick = [this] { plugin.edit.getUndoManager().redo(); updateLabels(); };
+        undoB.onClick = [this] { if (undoIsOurs (false)) plugin.edit.getUndoManager().undo(); updateLabels(); };
+        redoB.onClick = [this] { if (undoIsOurs (true)) plugin.edit.getUndoManager().redo(); updateLabels(); };
         scB.onClick = [this] { showSidechainMenu(); };
         autoB.onClick = [this] { showAutomateMenu(); };
         autoB.setTooltip ("Automate: open an automation lane for a parameter (the one you moved last first)");
@@ -768,7 +802,8 @@ private:
             if (! t.startsWith ("MAXPLUGINSTATE:")) return;
             MemoryBlock mb;
             if (mb.fromBase64Encoding (t.fromFirstOccurrenceOf (":", false, false)))
-                if (auto* pi = ext->getAudioPluginInstance()) { pi->setStateInformation (mb.getData(), (int) mb.getSize()); ext->flushPluginStateToValueTree(); }
+                if (auto* pi = ext->getAudioPluginInstance())
+                    PluginStateUndo::run (*ext, "paste settings", [&] { pi->setStateInformation (mb.getData(), (int) mb.getSize()); });
         });
         m.addItem ("Show presets folder", [d] { PluginPresets::dirFor (d).revealToUser(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetB));
@@ -776,9 +811,10 @@ private:
 
     void loadPresetFile (const File& f)
     {
-        plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
         loaded();
-        if (PluginPresets::load (*ext, f)) { loaded(); presetName = f.getFileNameWithoutExtension(); mix.value = ext->wetGain != nullptr ? ext->wetGain->getCurrentValue() : 1.0f; mix.repaint(); updateLabels(); }
+        bool ok = false;
+        PluginStateUndo::run (*ext, "preset", [&] { ok = PluginPresets::load (*ext, f); });
+        if (ok) { loaded(); presetName = f.getFileNameWithoutExtension(); mix.value = ext->wetGain != nullptr ? ext->wetGain->getCurrentValue() : 1.0f; mix.repaint(); updateLabels(); }
     }
 
     void savePresetAs()
@@ -814,7 +850,7 @@ private:
         {
             auto i = (ext->getCurrentProgram() + dir + n) % n;
             loaded();
-            ext->setCurrentProgram (i, true);
+            PluginStateUndo::run (*ext, "preset", [&] { ext->setCurrentProgram (i, true); });
             loaded();
             presetName = ext->getProgramName (i);
             updateLabels();
@@ -825,9 +861,7 @@ private:
     {
         if (auto* pi = ext->getAudioPluginInstance())
         {
-            plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": reset");
-            for (auto* prm : pi->getParameters()) prm->setValueNotifyingHost (prm->getDefaultValue());
-            ext->flushPluginStateToValueTree();
+            PluginStateUndo::run (*ext, "reset", [&] { for (auto* prm : pi->getParameters()) prm->setValueNotifyingHost (prm->getDefaultValue()); });
             presetName = "Default"; loaded(); updateLabels();
         }
     }
@@ -840,7 +874,7 @@ private:
         if (pi == nullptr) return;
         pi->getStateInformation (abState[abSlot]);
         ignoreChangesUntil = Time::getMillisecondCounter() + 400;
-        if (abState[slot].getSize() > 0) pi->setStateInformation (abState[slot].getData(), (int) abState[slot].getSize());
+        if (abState[slot].getSize() > 0) PluginStateUndo::run (*ext, "A / B", [&] { pi->setStateInformation (abState[slot].getData(), (int) abState[slot].getSize()); });
         else abState[slot] = abState[abSlot];          // first time: B starts as a copy of A
         abSlot = slot;
         ext->flushPluginStateToValueTree();

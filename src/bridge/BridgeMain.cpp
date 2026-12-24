@@ -308,8 +308,8 @@ private:
             channel.waitWork();
             auto* shm = channel.get();
             if (shm == nullptr || threadShouldExit() || shm->quit.load()) break;
-            if (paused.load()) continue;
-            inProcess = true;
+            inProcess = true;                 // (first this, then the look at `paused`: pauseAudio() sees one of the two)
+            if (paused.load()) { inProcess = false; continue; }
             processAvailable (*shm);
             inProcess = false;
         }
@@ -330,7 +330,8 @@ private:
     void processAvailable (MaxBridge::SharedBlock& shm)
     {
         applyParams (shm);          // knob moves arrive even when no audio runs (stopped transport)
-        const int chans = jmax (shm.numIn, shm.numOut, 1);
+        // (2026-12-24) room for every channel of every bus the plug-in has; only the first 16 travel
+        const int chans = jmax (jmax (shm.numIn, shm.numOut, 1), proc != nullptr ? jmax (proc->getTotalNumInputChannels(), proc->getTotalNumOutputChannels()) : 1);
         for (int guard = 0; guard < 64; ++guard)
         {
             const int avail = shm.inAvail();
@@ -508,7 +509,7 @@ private:
                 sampleRate = in.readDouble(); maxBlock = in.readInt();
                 auto latencyFrames = in.readInt();
                 pauseAudio();
-                if (proc != nullptr) { proc->releaseResources(); proc->prepareToPlay (sampleRate, maxBlock); }
+                if (proc != nullptr) { proc->releaseResources(); if (auto* s = channel.get()) proc->setNonRealtime (s->nonRealtime.load() != 0); proc->prepareToPlay (sampleRate, maxBlock); }
                 if (auto* shm = channel.get())
                 {
                     // both sides start again from here: input empty, output primed with `latencyFrames` of silence
@@ -656,7 +657,14 @@ private:
             shm->paramsToHost.push ({ index, v });
         }
     }
-    void parameterGestureChanged (int, bool) override {}
+    void parameterGestureChanged (int index, bool starting) override
+    {
+        if (auto* shm = channel.get())
+        {
+            const SpinLock::ScopedLockType sl (toHostLock);
+            shm->paramsToHost.push ({ index | (starting ? MaxBridge::gestureBegin : MaxBridge::gestureEnd), 0.0f });
+        }
+    }
     void audioProcessorParameterChanged (AudioProcessor*, int, float) override {}
     void audioProcessorChanged (AudioProcessor* p, const ChangeDetails& d) override
     {

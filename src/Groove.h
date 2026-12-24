@@ -33,6 +33,28 @@ namespace Groove
         m.updateTemplate (-1, gt);
     }
 
+    // (2026-12-24) the templates are written in 16ths (or 8ths) of a quarter, the engine counts in its own beat, an eighth in
+    // 6/8: the notes per beat follow the song's signature (the "6/8" groove was on 32nds there)
+    inline bool eighths (const String& name) { return name.startsWith ("MPC 8 "); }
+    inline int notesPerBeat (te::Edit& edit, bool eighthSteps)
+    {
+        return jmax (1, (eighthSteps ? 8 : 16) / jmax (1, edit.tempoSequence.getTimeSig (0)->denominator.get()));
+    }
+    inline void fitToSignature (te::Edit& edit)
+    {
+        auto& m = manager (edit.engine);
+        for (auto& name : m.getTemplateNames())
+        {
+            if (name.startsWith ("Basic ")) continue;
+            auto* t = m.getTemplateByName (name);
+            const int want = notesPerBeat (edit, eighths (name));
+            if (t == nullptr || t->getNotesPerBeat() == want) continue;
+            Array<float> lat;
+            for (int i = 0; i < t->getNumberOfNotes(); ++i) lat.add (t->getLatenessProportion (i, 1.0f));
+            addTemplate (edit.engine, name, want, lat);
+        }
+    }
+
     inline void ensureBuiltIns (te::Engine& e)
     {
         auto& m = manager (e);
@@ -91,6 +113,7 @@ namespace Groove
 
     inline void applyToClips (te::Edit& edit)
     {
+        fitToSignature (edit);
         auto name = current (edit);
         auto s = strength (edit);
         for (auto t : te::getAudioTracks (edit))
@@ -222,7 +245,7 @@ namespace Groove
             return Result::fail ("Not enough notes to read a groove");
 
         nameOut = f.getFileNameWithoutExtension().substring (0, 24);
-        addTemplate (project.engine, nameOut, 4, lat);
+        addTemplate (project.engine, nameOut, notesPerBeat (edit, false), lat);
         return Result::ok();
     }
 
@@ -233,12 +256,13 @@ namespace Groove
         {
             Array<double> beats;
             auto b0 = edit.tempoSequence.toBeats (mc->getTimeOfContentBeat (tracktion::core::BeatPosition())).inBeats();
-            for (auto n : mc->getSequence().getNotes()) beats.add (b0 + n->getStartBeat().inBeats());
+            const double q = 4.0 / jmax (1, edit.tempoSequence.getTimeSig (0)->denominator.get());      // engine beats -> quarters
+            for (auto n : mc->getSequence().getNotes()) beats.add ((b0 + n->getStartBeat().inBeats()) * q);
             Array<float> lat;
             if (! latenessesFromOnsets (beats, sixteenthsPerBar (edit), lat))
                 return Result::fail ("Not enough notes to read a groove");
             nameOut = clip.getName().substring (0, 24);
-            addTemplate (project.engine, nameOut, 4, lat);
+            addTemplate (project.engine, nameOut, notesPerBeat (edit, false), lat);
             return Result::ok();
         }
         if (auto wc = dynamic_cast<te::WaveAudioClip*> (&clip))

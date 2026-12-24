@@ -91,11 +91,13 @@ namespace TempoEdit
     }
 
     // the edit runs between the snapshot and the restore; it must not remap the edit itself (remap = false)
+    inline std::function<void (te::Edit&)>& afterChange() { static std::function<void (te::Edit&)> f; return f; }     // (the grooves follow the signature)
     inline void change (te::Edit& e, const std::function<void()>& edit)
     {
         auto s = take (e);
         edit();
         restore (e, s);
+        if (afterChange()) afterChange() (e);
     }
 
     // the bpm of a tempo point WITHOUT the engine's remap (for use inside change())

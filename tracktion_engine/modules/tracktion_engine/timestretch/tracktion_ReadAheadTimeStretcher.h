@@ -143,6 +143,7 @@ private:
     const int numBlocksToReadAhead;
     int numChannels = 0, numSamplesPerOutputBlock = 0;
     mutable std::mutex processMutex;
+    mutable std::atomic<int> lastFramesNeeded { 0 };     // [Max Studio] for a caller that must not wait
     std::atomic<std::uint64_t> epoch { std::numeric_limits<std::uint64_t>::max() };
 
     mutable std::atomic<float> pendingSpeedRatio { 1.0f }, pendingSemitonesUp { 0.0f };

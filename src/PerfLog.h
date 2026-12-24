@@ -520,12 +520,15 @@ namespace PerfLog
                                          + String (dev->getCurrentBufferSizeSamples()) + " (" + String (1000.0 * dev->getCurrentBufferSizeSamples() / jmax (1.0, dev->getCurrentSampleRate()), 1) + " ms)"
                                        : String ("no device"))
                        + ", " + String (plugins) + " plug-ins on, audio threads " + String (engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio())
-                       + [this]
+                       + [this, e]
                          {
                              // input and output on two devices: the system joins them (a "combiner"), which drifts and drops
                              auto st = engine.getDeviceManager().deviceManager.getAudioDeviceSetup();
-                             return st.inputDeviceName.isNotEmpty() && st.inputDeviceName != st.outputDeviceName
-                                        ? ", INPUT ON ANOTHER DEVICE: " + st.inputDeviceName + " / output " + st.outputDeviceName : String();
+                             StringArray offline;       // (left in the render's mode: they may crackle)
+                             for (auto p : te::getAllPlugins (*e, true))
+                                 if (auto x = dynamic_cast<te::ExternalPlugin*> (p)) if (auto* pi = x->getAudioPluginInstance(); pi != nullptr && pi->isNonRealtime()) offline.add (p->getName());
+                             return (offline.isEmpty() ? String() : ", STILL OFFLINE: " + offline.joinIntoString (", ")) + String (st.inputDeviceName.isNotEmpty() && st.inputDeviceName != st.outputDeviceName
+                                        ? ", INPUT ON ANOTHER DEVICE: " + st.inputDeviceName + " / output " + st.outputDeviceName : String());
                          }());
                 // (2026-11-13) every plug-in with a latency: what the delay compensation uses, and what the plug-in says
                 // now (they differ = that track plays early / late: "STALE"); written when it changes
@@ -566,7 +569,8 @@ namespace PerfLog
                         const double gap = callbacks.maxGapMs.load(), blk = callbacks.blockMs.load();
                         why << " | " << String ((Time::getMillisecondCounterHiRes() - playStart) / 1000.0, 1) << " s into playback; longest gap between audio callbacks "
                             << String (gap, 1) << " ms (a buffer is " << String (blk, 1) << " ms)"
-                            << [&] { auto& t = dm.callbackTimes; return "; from call to call " + String (t.startGapMs.load(), 1) + " ms, the longest block took " + String (t.blockMs.load(), 1) + " ms, waited for a lock " + String (t.lockMs.load(), 2) + " ms"; }()
+                            << [&] { auto& t = dm.callbackTimes; return "; from call to call " + String (t.startGapMs.load(), 1) + " ms, the longest block took " + String (t.blockMs.load(), 1) + " ms, waited for the context lock " + String (t.lockMs.load(), 2) + " ms, reading files " + String (engine.getAudioFileManager().cache.getCpuUsage().inSeconds() * 1000.0, 2) + " ms"; }()
+                            << [&] { auto& tr = e->getTransport(); return tr.looping ? "; cycle on, " + String (tr.getLoopRange().getLength().inSeconds(), 2) + " s, playhead " + String (tr.getPosition().inSeconds() - tr.getLoopRange().getStart().inSeconds(), 2) + " s after its start" : String ("; playhead at ") + String (tr.getPosition().inSeconds(), 2) + " s"; }()
                             << "; main thread: " << (seenThisSecond.isEmpty() ? String ("idle / drawing") : seenThisSecond.joinIntoString (", "));
                     }
                     write ("PLAY load " + String (roundToInt (cpu * 100)) + " %" + (drops > 0 ? ", " + String (drops) + " buffers DROPPED" : String()) + " - most time: " + topPlugins (*e) + why);

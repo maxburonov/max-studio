@@ -183,10 +183,21 @@ namespace Warp
         }
     }
 
+    struct Analysed { std::map<String, Info> cache; std::mutex lock; };
+    inline Analysed& analysed() { static Analysed a; return a; }
+    // (2026-12-24) what is known already, without reading the file (for menus and panels on the window's thread)
+    inline bool known (const File& f, Info& out)
+    {
+        auto& [cache, lock] = analysed();
+        std::lock_guard<std::mutex> g (lock);
+        auto it = cache.find (f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds()));
+        if (it == cache.end()) return false;
+        out = it->second; return true;
+    }
+
     inline Info analyse (te::Engine& engine, const File& f)
     {
-        static std::map<String, Info> cache;
-        static std::mutex lock;                 // (2026-12-22) a dropped file is analysed on a background thread now
+        auto& [cache, lock] = analysed();       // (2026-12-22) a dropped file is analysed on a background thread now
         auto key = f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds());
         { std::lock_guard<std::mutex> g (lock); if (auto it = cache.find (key); it != cache.end()) return it->second; }
 
@@ -212,20 +223,22 @@ namespace Warp
         auto& edit = c.edit;
         auto& ts = edit.tempoSequence;
         te::AudioFile af (edit.engine, c.getOriginalFile());
+        const double rateBefore = Tools::fileRate (c);
         auto li = c.getLoopInfo();
         li.setBpm (info.bpm, af.getInfo());
         c.setLoopInfo (li);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
             c.setTimeStretchMode (StretchModes::preferredFor (c));
+        const double fileAt = c.getPosition().getOffset().inSeconds() * rateBefore;       // where in the file the clip starts
         auto start = c.getPosition().getStart();
         auto startBeat = ts.toBeats (start);
-        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * Tools::fileRate (c);
+        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * rateBefore;
         // (2026-12-24) the engine's beat follows the time signature (in 6/8 an eighth), the bpm counts quarters
         auto beats = jmax (0.25, visibleSourceSec * info.bpm / 60.0 * ts.getTimeSigAt (start).denominator.get() / 4.0);
         c.setAutoTempo (true);
         auto end = ts.toTime (startBeat + te::BeatDuration::fromBeats (beats));
-        c.setPosition ({ { start, end }, c.getPosition().getOffset() });
-        c.state.setProperty ("maxSampleBpm", info.bpm, nullptr);
+        c.setPosition ({ { start, end }, te::TimeDuration::fromSeconds (fileAt / Tools::fileRate (c)) });      // (a clip trimmed at its start keeps its place in the file)
+        c.state.setProperty ("maxSampleBpm", info.bpm, &c.edit.getUndoManager());
         return true;
     }
 
@@ -248,7 +261,7 @@ namespace Warp
             c.setTimeStretchMode (StretchModes::preferredFor (c));
         c.setAutoPitch (false);
         c.setPitchChange ((float) projectKeyShift (c.edit, info));
-        c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
+        c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), &c.edit.getUndoManager());
         return true;
     }
 
@@ -403,8 +416,8 @@ namespace Warp
                 auto shift = root < 0 ? projectKeyShift (edit, info) : wrap6 (root - from);
                 w->setAutoPitch (false);   // an explicit shift per part (auto pitch would follow the key instead)
                 w->setPitchChange ((float) shift);
-                w->state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
-                w->state.setProperty ("maxFollowChords", true, nullptr);
+                w->state.setProperty ("maxSampleKey", keyName (info.root, info.minor), &w->edit.getUndoManager());
+                w->state.setProperty ("maxFollowChords", true, &w->edit.getUndoManager());
                 w->setFadeIn (te::TimeDuration::fromSeconds (0.004));
                 w->setFadeOut (te::TimeDuration::fromSeconds (0.004));
             }

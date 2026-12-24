@@ -185,7 +185,7 @@ public:
         }
 
         // transients
-        if (transients.empty() && clip != nullptr) transients = Tools::clipTransients (*clip);
+        updateTransients();
         g.setColour (c.text.withAlpha (0.35f));
         for (auto h : transients)
         {
@@ -241,7 +241,7 @@ public:
         String t = clip != nullptr ? clip->getName() : String ("Audio editor");
         if (clip != nullptr)
         {
-            auto info = Warp::analyse (project.engine, clip->getOriginalFile());
+            Warp::Info info; Warp::known (clip->getOriginalFile(), info);       // (2026-12-24: only what is known; it read the file while drawing)
             g.drawText (t, bar.removeFromLeft (196).removeFromTop (16), Justification::centredLeft, true);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             String sub;
@@ -354,6 +354,23 @@ private:
     std::unique_ptr<AudioFormatReader> waveReader;
     std::shared_ptr<const Peaks::Data> wavePeaks;
     std::vector<double> transients;
+    // (2026-12-24) the hits of the file are found once, on a background thread (paint read the whole clip, again and again
+    // for a clip without hits); here only where they play in the clip
+    void updateTransients()
+    {
+        if (clip == nullptr) return;
+        auto& src = Tools::transientsWhenReady (*clip, [safe = Component::SafePointer<Component> (this)] { if (safe != nullptr) safe->repaint(); });
+        const auto pos = clip->getPosition();
+        const double off = pos.getOffset().inSeconds(), len = pos.getLength().inSeconds(), rate = Tools::fileRate (*clip);
+        transients.clear();
+        if (clip->getIsReversed()) return;
+        const bool warp = clip->getWarpTime();
+        for (auto t : src)
+        {
+            const double h = (warp ? clip->getWarpTimeManager().sourceTimeToWarpTime (te::TimePosition::fromSeconds (t)).inSeconds() : t) / rate - off;
+            if (h >= 0.0 && h <= len) transients.push_back (h);
+        }
+    }
     double viewStart = 0, viewEnd = 10;
     int dragMarker = -1, hoverMarker = -1;
     UI::FlatButton warpB { "Warp" }, gridB { "Warp to grid" }, quantB { "Quantize" }, tempoB { "Follow tempo" },

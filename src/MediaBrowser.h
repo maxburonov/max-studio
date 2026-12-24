@@ -23,6 +23,14 @@ class MediaBrowser : public Component,
                      private Timer
 {
 public:
+    // the open project's file changed: "This project" and the search follow it (2026-12-24)
+    void followProject()
+    {
+        const auto dir = project.hasFile() ? project.getFile().getParentDirectory() : File();
+        if (dir == placesFor) return;
+        placesFor = dir;
+        buildPlaces();
+    }
     // Settings changed auto-preview / loop
     void syncOptions()
     {
@@ -409,6 +417,9 @@ private:
     {
         StringArray s;
         for (auto& pl : placeList) if (pl.user) s.add (pl.name + "|" + pl.dir.getFullPathName());
+        // (2026-12-24) the ones on a drive that is not here now are kept as they were
+        for (auto line : StringArray::fromLines (Settings::get().getValue ("browserShortcuts")))
+            if (const auto path = line.fromFirstOccurrenceOf ("|", false, false); path.isNotEmpty() && ! File (path).isDirectory()) s.addIfNotAlreadyThere (line);
         Settings::get().setValue ("browserShortcuts", s.joinIntoString ("\n"));
         Settings::get().removeValue ("browserRoots");
     }
@@ -557,9 +568,12 @@ private:
         return true;
     }
 
+    std::shared_ptr<std::atomic<int>> searchNo = std::make_shared<std::atomic<int>> (0);
+    File placesFor;
     void refresh()
     {
         stopTimer();
+        ++*searchNo;                      // (a search still running is not wanted any more)
         items.clear();
         resized();
         if (similarTo != File())
@@ -583,16 +597,28 @@ private:
         {
             auto words = StringArray::fromTokens (search.getText().toLowerCase(), " ", {});
             words.removeEmptyStrings();
-            int seen = 0;
-            for (const auto& entry : RangedDirectoryIterator (folder, true, "*", File::findFiles))
+            // (2026-12-24) the disk is read on its own thread: up to 40 000 files were gone through on the window's
+            const int mine = ++*searchNo;
+            Thread::launch ([no = searchNo, mine, words, dir = folder, sp = Component::SafePointer<MediaBrowser> (this)]
             {
-                if (++seen > 40000 || items.size() >= 3000) break;
-                auto f = entry.getFile();
-                auto name = f.getFileName().toLowerCase();
-                bool ok = true;
-                for (auto& w : words) if (! name.contains (w)) { ok = false; break; }
-                if (ok && passesFilter (f)) items.add ({ f, false });
-            }
+                Array<File> found;
+                int seen = 0;
+                for (const auto& entry : RangedDirectoryIterator (dir, true, "*", File::findFiles))
+                {
+                    if (++seen > 40000 || found.size() >= 6000 || no->load() != mine) break;
+                    auto f = entry.getFile();
+                    auto name = f.getFileName().toLowerCase();
+                    bool ok = true;
+                    for (auto& w : words) if (! name.contains (w)) { ok = false; break; }
+                    if (ok) found.add (f);
+                }
+                MessageManager::callAsync ([no, mine, found, sp]
+                {
+                    if (sp == nullptr || no->load() != mine) return;
+                    for (auto& f : found) { if (sp->items.size() >= 3000) break; if (sp->passesFilter (f)) sp->items.add ({ f, false }); }
+                    sp->list.updateContent(); sp->list.repaint(); sp->repaint();
+                });
+            });
         }
         else
         {
@@ -1101,20 +1127,27 @@ private:
             transport.setSource (readerSource.get(), 0, nullptr, sr);
             if (len <= 45.0)
             {
-                auto wi = Warp::analyse (project.engine, f);
-                if (auto d = Warp::describe (wi); d.isNotEmpty()) info << dot << d;
+                // (2026-12-24) on its own thread: the preview starts at once, the line is filled in when it is known
+                Thread::launch ([f, len, dot, engine = &project.engine, sp = Component::SafePointer<MediaBrowser> (this)]
+                {
+                String more;
+                auto wi = Warp::analyse (*engine, f);
+                if (auto d = Warp::describe (wi); d.isNotEmpty()) more << dot << d;
                 // (302) how loud it is - peak and loudness (one DAW's file browser has both as columns)
-                if (std::unique_ptr<AudioFormatReader> r2 (formatManager.createReaderFor (f)); r2 != nullptr)
+                AudioFormatManager fm; fm.registerBasicFormats();
+                if (std::unique_ptr<AudioFormatReader> r2 (fm.createReaderFor (f)); r2 != nullptr)
                 {
                     Range<float> lv[2];
                     r2->readMaxLevels (0, r2->lengthInSamples, lv, (int) jmin (2u, r2->numChannels));
                     float pk = 0.0f;
                     for (int c = 0; c < (int) jmin (2u, r2->numChannels); ++c) pk = jmax (pk, std::abs (lv[c].getStart()), std::abs (lv[c].getEnd()));
                     const float lufs = LoudnessMeter::measureFile (*r2);
-                    info << dot << "peak " << (pk > 0.0f ? String (Decibels::gainToDecibels (pk), 1) + " dB" : String ("-inf"));
-                    if (lufs > -99.0f) info << dot << String (lufs, 1) << " LUFS";
+                    more << dot << "peak " << (pk > 0.0f ? String (Decibels::gainToDecibels (pk), 1) + " dB" : String ("-inf"));
+                    if (lufs > -99.0f) more << dot << String (lufs, 1) << " LUFS";
                 }
-                if (wi.bpm > 0) if (const double bars = len * wi.bpm / 240.0; bars >= 0.9) info << dot << String (bars, std::abs (bars - std::round (bars)) < 0.05 ? 0 : 1) << (std::round (bars) == 1 ? " bar" : " bars");
+                if (wi.bpm > 0) if (const double bars = len * wi.bpm / 240.0; bars >= 0.9) more << dot << String (bars, std::abs (bars - std::round (bars)) < 0.05 ? 0 : 1) << (std::round (bars) == 1 ? " bar" : " bars");
+                MessageManager::callAsync ([sp, f, more] { if (sp != nullptr && sp->current == f) { sp->info << more; sp->repaint(); } });
+                });
             }
             if (autoB.getToggleState()) playPreview();
         }

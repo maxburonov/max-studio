@@ -1116,7 +1116,7 @@ void ExternalPlugin::flushPluginStateToValueTree()
 {
     Plugin::flushPluginStateToValueTree();
 
-    auto* um = getUndoManager();
+    auto* um = flushWithoutUndo ? nullptr : getUndoManager();   // [Max Studio]
 
     if (desc.fileOrIdentifier.isNotEmpty())
     {
@@ -1158,7 +1158,7 @@ void ExternalPlugin::flushBusesLayoutToValueTree()
     // Save buses layout
     if (auto ap = getAudioPluginInstance())
     {
-        auto* um = getUndoManager();
+        auto* um = flushWithoutUndo ? nullptr : getUndoManager();   // [Max Studio]
 
         auto mb = createBusesLayoutProperty (ap->getBusesLayout());
 
@@ -1473,7 +1473,23 @@ void ExternalPlugin::applyToBuffer (const PluginRenderContext& fc)
     assert (loadedInstance);
     CRASH_TRACER_PLUGIN (getDebugName());
 
-    const juce::ScopedLock sl (processMutex);
+    // [Max Studio] playing: never wait for a plug-in that is just being reset or switched on (the message thread holds the
+    // lock for as long as the plug-in takes) - the sound goes through dry for that block. A render waits.
+    std::optional<juce::ScopedLock> waiting;
+    std::optional<juce::ScopedTryLock> trying;
+
+    if (fc.isRendering)
+    {
+        waiting.emplace (processMutex);
+    }
+    else
+    {
+        trying.emplace (processMutex);
+
+        if (! trying->isLocked())
+            return;
+    }
+
     auto pi = getAudioPluginInstance();
 
     if (playhead != nullptr)

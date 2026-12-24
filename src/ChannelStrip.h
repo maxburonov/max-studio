@@ -1175,7 +1175,7 @@ public:
         auto vp = volume;
         if (vp == nullptr) return;
         te::Plugin::Ptr keep (vp);
-        UI::askValue (localAreaToGlobal (area), "Fader (dB)", UI::dbToString (vp->getVolumeDb()), "+3 / -3 = change   -6 = set   -inf = off",
+        UI::askValue (localAreaToGlobal (area), "Fader (dB)", UI::dbToString (vp->getVolumeDb()), "-6 = set   +3 / --3 = up / down by 3   -inf = off",
                       [this, keep, vp] (const String& t)
         {
             if (auto v = UI::parseValueEdit (t, vp->getVolumeDb(), -100.0, 6.0))
@@ -1331,7 +1331,7 @@ public:
                 {
                     te::Plugin::Ptr keep (sr.plugin);
                     auto* send = sr.plugin.get();
-                    UI::askValue (localAreaToGlobal (sr.area), "Send level (dB)", UI::dbToString (send->getGainDb()), "+3 / -3 = change   -6 = set   -inf = off",
+                    UI::askValue (localAreaToGlobal (sr.area), "Send level (dB)", UI::dbToString (send->getGainDb()), "-6 = set   +3 / --3 = up / down by 3   -inf = off",
                                   [this, keep, send] (const String& t)
                     {
                         if (auto v = UI::parseValueEdit (t, send->getGainDb(), -60.0, 6.0))
@@ -2027,7 +2027,7 @@ private:
         auto* cur = t->getOutput().getDestinationTrack();
         m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); refreshConsole(); });
         for (auto o : te::getAudioTracks (project.getEdit()))
-            if (o != t && o->getOutput().getDestinationTrack() != t)
+            if (o != t && ! o->getOutput().feedsInto (t))       // (2026-12-24: also not in a longer circle: silence, and a crash with Solo)
             {
                 te::AudioTrack::Ptr dst (o);
                 m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst] { keep->getOutput().setOutputToTrack (dst.get()); refreshConsole(); });
@@ -2046,7 +2046,7 @@ private:
             return roundToInt (sec * (sr > 0 ? sr : 44100.0));
         };
         int mine = latOf (*t), most = 0;
-        for (auto o : te::getAudioTracks (project.getEdit())) most = jmax (most, latOf (*o));
+        for (auto o : te::getAllTracks (project.getEdit())) if (o->isAudioTrack() || o->isFolderTrack()) most = jmax (most, latOf (*o));
         if (mine != latencySamples || most - mine != compSamples) { latencySamples = mine; compSamples = most - mine; repaint (cDlyBox); }
     }
 

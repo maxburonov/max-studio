@@ -149,7 +149,10 @@ namespace MaxAI::Rebuild
         b1 = std::ceil (b1 / beatsPerBar) * beatsPerBar;
         e.getUndoManager().beginNewTransaction ("Max AI: notes on " + t.getName());
         if (replace)
-            for (auto* c : at->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) c->removeFromParent();
+        {
+            const Array<te::Clip*> clips (at->getClips());        // (a copy: removing takes the clip out of the track's own list)
+            for (auto* c : clips) if (dynamic_cast<te::MidiClip*> (c) != nullptr) c->removeFromParent();
+        }
         const auto start = ts.toTime (te::BeatPosition::fromBeats (b0)), end = ts.toTime (te::BeatPosition::fromBeats (b1));
         auto mc = at->insertMIDIClip (t.getName() + " part", { start, end }, nullptr);
         if (mc == nullptr) return "could not make the clip";

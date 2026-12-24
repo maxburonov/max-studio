@@ -401,6 +401,7 @@ private:
 
     void updateTime (int n)
     {
+        if (auto* ph = getPlayHead()) if (auto p = ph->getPosition()) position = *p;       // (2026-12-24: it stayed at 120 BPM, bar 1)
         std::memset (&timeInfo, 0, sizeof (timeInfo));
         timeInfo.sampleRate = sampleRateNow;
         timeInfo.samplePos = (double) position.getTimeInSamples().orFallback (0);

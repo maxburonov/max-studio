@@ -41,6 +41,24 @@ namespace RenderView
         }
     };
 
+    // (2026-12-24) the long steps after a render (sample rate, level, checking, encoding) on a thread of their own: the window
+    // stood still meanwhile
+    inline void offWindow (const std::function<void()>& work)
+    {
+       #if JUCE_MODAL_LOOPS_PERMITTED
+        if (MessageManager::getInstance()->isThisTheMessageThread())
+        {
+            ScopedBusy busyNow (nullptr);
+            std::atomic<bool> over { false };
+            std::thread t ([&] { work(); over = true; });
+            while (! over.load()) MessageManager::getInstance()->runDispatchLoopUntil (20);
+            t.join();
+            return;
+        }
+       #endif
+        work();
+    }
+
     inline void log (const String& line)
     {
         auto f = Settings::appDataDir().getChildFile ("render.log");
@@ -663,13 +681,15 @@ struct RenderChoice : public Component, public SettableTooltipClient
     }
 };
 
+class RenderQueue;
 class RenderDialog : public Component, private Timer
 {
+    friend class RenderQueue;           // (it renders its pieces with renderPiece)
 public:
     // the render queue is reached through these (Main wires them; empty in the tests): add one piece, how many pieces wait, open the queue window
     struct QueueHooks
     {
-        std::function<void (const File& project, const String& label, double start, double end, const File& output, int fmt, int bits, double rate)> add;
+        std::function<void (const File& project, const String& label, double start, double end, const File& output, const String& options)> add;
         std::function<int()> count;
         std::function<void()> open;
     };
@@ -688,7 +708,7 @@ public:
         combo (rangeBox, { "Whole song", "Cycle range", "Time selection", "Each marker region", "Each selected clip" }, "range", 0);
         combo (formatBox, formatNames(), "format", 0);
         combo (bitsBox, { "16-bit", "24-bit", "32-bit float" }, "bits", 1);
-        combo (rateBox, { "Project / device rate", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, "rate", 0);
+        combo (rateBox, { "Project / device rate (" + String (jmax (44100.0, p.engine.getDeviceManager().getSampleRate()) / 1000.0, 1) + " kHz)", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, "rate", 0);
         combo (chanBox, { "Stereo", "Mono" }, "channels", 0);
         combo (levelBox, { "No normalising", "Peak -0.1 dB", "Peak -1 dB", "Loudness -14 LUFS (streaming, gain only)", "Loudness -16 LUFS (Apple, gain only)",
                            "Loudness -9 LUFS (club, gain only)", "Loudness -23 LUFS (broadcast, gain only)" }, "level", 0);
@@ -822,7 +842,7 @@ public:
 
         formatSeg.setBounds (row (fmtA, {}, 30));
         const bool lossy = formatIsLossy();
-        bitsSeg.setVisible (! lossy); qualitySeg.setVisible (lossy && fmt() != m4a && fmt() != ogg);
+        bitsSeg.setVisible (! lossy); qualitySeg.setVisible (lossy && fmt() != ogg);
         {
             auto rr = row (fmtA, lossy ? "Quality" : "Bit depth");
             (lossy ? qualitySeg : bitsSeg).setBounds (rr.removeFromRight (jmin (rr.getWidth(), (lossy ? qualitySeg : bitsSeg).preferredWidth())));
@@ -1101,27 +1121,19 @@ private:
         const File folder = target();
         folder.createDirectory();
         const auto f = fmt();
-        const int qf = f == aiff ? 1 : f == flac ? 2 : 0;                 // the queue writes WAV / AIFF / FLAC
-        const int bitsArr[] = { 16, 24, 32 };
-        int bits = bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())];
-        if (qf != 0 && bits == 32) bits = 24;
-        const double rates[] = { 0, 44100, 48000, 88200, 96000 };
-        double rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
-        if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
-        const char* exts[] = { ".wav", ".aif", ".flac" };
+        const auto all = options().toText();             // (2026-12-24: every setting of the window goes with the piece)
         int added = 0, skipped = 0;
         for (auto& j : jobs())
         {
             if (! j.master || j.range.getLength().inSeconds() <= 0.001) { ++skipped; continue; }   // (the queue renders the whole mix)
-            auto out = folder.getChildFile (fileNameFor (j.trackName, j.regionName) + exts[qf]);
-            queue.add (project.getFile(), j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, qf, bits, rate);
+            auto out = folder.getChildFile (fileNameFor (j.trackName, j.regionName) + extOf (f));
+            queue.add (project.getFile(), j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, all);
             ++added;
         }
         if (added == 0) queueMsg = "Nothing was added: the queue takes the Master mix with a range.";
         else
         {
             queueMsg = String (added) + (added == 1 ? " piece" : " pieces") + " added. In the queue: " + String (queue.count ? queue.count() : added) + ".";
-            if (f == ogg || f == mp3 || f == m4a) queueMsg << "  The queue writes WAV.";
             if (skipped > 0) queueMsg << "  " + String (skipped) + " skipped (stems).";
         }
         if (status) status (queueMsg);
@@ -1159,8 +1171,8 @@ private:
             double bytesPerSec = 0;
             switch (fmt())
             {
+                case m4a:
                 case mp3: bytesPerSec = kbpsArr[jlimit (0, 3, qualityBox.getSelectedItemIndex())] * 125.0; break;
-                case m4a: bytesPerSec = 256.0 * 125.0; break;
                 case ogg: bytesPerSec = 200.0 * 125.0; break;
                 case flac: bytesPerSec = rate * ch * jmin (24, bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())]) / 8.0 * 0.6; break;
                 default: bytesPerSec = rate * ch * bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())] / 8.0; break;
@@ -1180,6 +1192,200 @@ private:
         repaint();
     }
 
+    // everything the window asks for one file, as plain values: the queue keeps them with a piece and renders it the same way
+    struct Options
+    {
+        int fmt = 0, bits = 24, level = 0, quality = 0; double rate = 0, tail = 0;
+        bool mono = false, wrap = false, trim = false, online = false, dither = false, masterFx = true, add = false;
+        String toText() const { return StringArray { String (fmt), String (bits), String (level), String (quality), String (rate), String (tail), String ((int) mono), String ((int) wrap), String ((int) trim),
+                                                     String ((int) online), String ((int) dither), String ((int) masterFx) }.joinIntoString ("|"); }
+        static bool fromText (const String& t, Options& o)
+        {
+            auto p = StringArray::fromTokens (t, "|", {}); if (p.size() < 12) return false;
+            o.fmt = p[0].getIntValue(); o.bits = p[1].getIntValue(); o.level = p[2].getIntValue(); o.quality = p[3].getIntValue(); o.rate = p[4].getDoubleValue(); o.tail = p[5].getDoubleValue();
+            o.mono = p[6] == "1"; o.wrap = p[7] == "1"; o.trim = p[8] == "1"; o.online = p[9] == "1"; o.dither = p[10] == "1"; o.masterFx = p[11] == "1";
+            return true;
+        }
+    };
+    Options options() const
+    {
+        const int bits[] = { 16, 24, 32 }; const double rates[] = { 0, 44100, 48000, 88200, 96000 }, tails[] = { 0, 1, 2, 4, 8 };
+        Options o;
+        o.fmt = (int) fmt(); o.bits = bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]; o.level = levelBox.getSelectedItemIndex(); o.quality = qualityBox.getSelectedItemIndex();
+        o.rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())]; o.tail = tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
+        o.mono = chanBox.getSelectedItemIndex() == 1; o.wrap = wrapT.getToggleState(); o.trim = trimT.getToggleState(); o.online = realT.getToggleState();
+        o.dither = ditherT.getToggleState(); o.masterFx = masterFxT.getToggleState(); o.add = addT.getToggleState();
+        return o;
+    }
+
+    // (2026-12-24) one piece rendered by these settings into finalFile; what was written (File() = nothing, see lastError).
+    // Static: nothing of the window is touched, it may be closed meanwhile
+    static File renderPiece (te::Edit& edit, const Options& o, const Job& j, const File& finalFile,
+                             const std::function<void (const String&)>& status, StringArray& notes, String& lastError)
+    {
+        auto& engine = edit.engine;
+        auto& afm = engine.getAudioFileFormatManager();
+        const int f = o.fmt;
+        bool convert = f == mp3 || f == m4a;
+        auto renderFile = convert ? File::createTempFile (".wav") : finalFile;
+
+        te::Renderer::Parameters p (edit);
+        p.destFile = renderFile;
+        p.audioFormat = f == aiff ? afm.getAiffFormat() : f == flac ? afm.getFlacFormat() : f == ogg ? afm.getOggFormat() : afm.getWavFormat();
+        // (the encoder's input: LAME reads only plain 16-bit WAV - a 24-bit file is written as WAVE_FORMAT_EXTENSIBLE,
+        // which it refuses, and then no MP3 came out at all)
+       #if MAXSTUDIO_LAME
+        const int mp3Bits = 32;                       // (the built-in encoder takes float: no 16-bit step on the way)
+       #else
+        const int mp3Bits = 16;
+       #endif
+        p.bitDepth = f == mp3 ? mp3Bits : convert ? 24 : (f == ogg ? 16 : o.bits);
+        if ((f == flac || f == aiff) && p.bitDepth == 32) p.bitDepth = 24;   // (neither writer here takes 32-bit float)
+        auto rate = o.rate;
+        if (rate <= 0) rate = jmax (44100.0, engine.getDeviceManager().getSampleRate());
+        // (2026-11-14, review AE14) MP3 goes up to 48 kHz: at 88.2 / 96 kHz the encoder refused and nothing was written
+        if (f == mp3 && rate > 48000.0) rate = std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0;
+        p.sampleRateForAudio = rate;
+        const double tailSec = o.tail;
+        p.wrapRemainder = o.wrap && tailSec > 0;
+        // the tail: the engine's own "end allowance" stops at the first quiet block (a delay's later echoes were cut),
+        // so the range itself is made that much longer; only the wrap-around (loops) still needs the allowance
+        p.time = p.wrapRemainder ? j.range : te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
+        p.endAllowance = te::TimeDuration::fromSeconds (p.wrapRemainder ? tailSec : 0.0);
+        p.trimSilenceAtEnds = o.trim && ! (o.add && ! convert) && ! p.wrapRemainder;      // (2026-12-24) added to the project it must keep its place: not trimmed then; nor with the tail wrapped (it was not wrapped then)
+        p.realTimeRender = o.online;
+        // a bus (a track with a return) has no sound of its own: what it plays comes in through the sends of
+        // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
+        // file holds the bus alone (it said "no audio" before)
+        std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;       // (2026-12-24) a Solo left on made every other stem silent
+        if (! j.master) { noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (edit); edit.updateMuteSoloStatuses(); }
+        TrackHelpers::DirectOut direct (edit, j.master ? juce::BigInteger() : j.tracks);    // (2026-12-24: a stem that plays into another track was not written)
+        BusFeed feed (edit, j.master ? juce::BigInteger() : j.tracks);
+        p.tracksToDo = j.tracks | feed.extra;
+        p.usePlugins = true;
+        p.useMasterPlugins = j.master && o.masterFx;
+        // mono: rendered in stereo and summed afterwards (the engine's mono kept only the left channel)
+        const bool wantMono = o.mono;
+        p.mustRenderInMono = false;
+        p.canRenderInMono = false;
+        p.ditheringEnabled = (o.dither || f == mp3) && p.bitDepth == 16;
+        p.quality = f == ogg ? 8 : 0;
+        switch (o.level)
+        {
+            case 1: p.shouldNormalise = true; p.normaliseToLevelDb = -0.1f; break;
+            case 2: p.shouldNormalise = true; p.normaliseToLevelDb = -1.0f; break;
+            case 3: case 4: case 5: case 6:
+            {
+                const float lufs[] = { -14, -16, -9, -23 };
+                p.shouldNormaliseByLUFS = true; p.normaliseToLevelDb = lufs[o.level - 3];
+                p.limitTruePeak = true; p.truePeakCeilingDb = -1.0f;
+                break;
+            }
+            default: break;
+        }
+        // (2026-11-14, review AE3 / AE4 / AE12) mono or another sample rate: the mix renders at the project's own rate
+        // into a 32-bit float file without dither; then, in this order, it is converted to the asked rate (band-limited,
+        // src/Resample.h), summed to mono, brought to the asked level, dithered ONCE and written at the asked depth.
+        // (Rendering at another rate ran every plug-in at that rate - a different sound than the one mixed.)
+        const double projectRate = engine.getDeviceManager().getSampleRate();
+        const bool resample = projectRate > 0.0 && std::abs (rate - projectRate) > 0.5;
+        const bool post = wantMono || resample || (p.wrapRemainder && p.shouldNormalise);      // (the peak is measured after the tail was added to the start)
+        AudioFormat* finalFormat = p.audioFormat;
+        const int finalBits = p.bitDepth; const bool finalDither = p.ditheringEnabled; const int finalQuality = p.quality;
+        int normMode = 0; float normTarget = 0.0f;
+        if (post)
+        {
+            if (! convert) renderFile = File::createTempFile (".wav");
+            p.destFile = renderFile;
+            p.audioFormat = afm.getWavFormat();
+            p.bitDepth = 32; p.ditheringEnabled = false; p.quality = 0;
+            if (resample) p.sampleRateForAudio = projectRate;
+            if (p.shouldNormalise || p.shouldNormaliseByLUFS)
+            {
+                normMode = p.shouldNormaliseByLUFS ? 2 : 1; normTarget = p.normaliseToLevelDb;
+                p.shouldNormalise = p.shouldNormaliseByLUFS = p.limitTruePeak = false;
+            }
+        }
+        p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
+        if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+        String err;
+        auto out = RenderView::render (p, err, false);      // (the render window closes by itself when it is done)
+        if (! out.existsAsFile())
+        {
+            lastError = err;
+            if (feed.isBus && feed.extra.isZero())
+                lastError = j.trackName + ": nothing is sent to this bus, so its stem would be silent - no file written";
+            return {};
+        }
+        if (post)
+        {
+            if (status) status ("Finishing " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+            // convert: the encoder's WAV stays the temporary file (at the asked rate); otherwise the final file is written
+            const File target = convert ? renderFile : finalFile;
+            bool finished = false;
+            RenderView::offWindow ([&] { finished = finishFile (out, target, convert ? afm.getWavFormat() : finalFormat, finalBits, finalDither, finalQuality,
+                                                                resample ? rate : 0.0, wantMono, normMode, normTarget); });
+            if (! finished)
+            {
+                lastError = "Could not finish " + finalFile.getFileName() + " (sample rate / mono / level step)";
+                RenderView::log ("fail   " + lastError);
+                if (! convert) out.deleteFile();
+                return {};
+            }
+            if (! convert) { out.deleteFile(); out = finalFile; }
+        }
+        {
+            // what came out: clipped samples, and the loudness reached when a loudness was asked for
+            const int li = o.level;
+            const float lufsWanted[] = { -14, -16, -9, -23 };
+            String note;
+            RenderView::offWindow ([&] { note = checkRendered (out, li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, finalBits == 32 && f == wav); });
+            if (note.isNotEmpty()) { notes.add (finalFile.getFileName() + ": " + note); RenderView::log ("note   " + finalFile.getFileName() + ": " + note); }
+        }
+        if (convert)
+        {
+            ChildProcess cp;
+            const char* kbps[] = { "320", "256", "192", "128" };
+            auto q = kbps[jlimit (f == m4a && wantMono ? 1 : 0, 3, o.quality)];         // (AAC takes no more than about 260 kbps for one channel)
+            StringArray args;
+            if (f == mp3) args = { lameBinary().getFullPathName(), "--silent", "-b", q, renderFile.getFullPathName(), finalFile.getFullPathName() };
+            else args = { "/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", String (String (q).getIntValue() * 1000), renderFile.getFullPathName(), finalFile.getFullPathName() };
+            bool ok = false;
+            String output;
+           #if MAXSTUDIO_LAME
+            if (f == mp3)
+            {
+                if (status) status ("Encoding " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+                RenderView::offWindow ([&] { ok = encodeMp3 (renderFile, finalFile, String (q).getIntValue(), output) && finalFile.getSize() > 0; });
+                args.set (0, "built-in");
+            }
+            else
+           #endif
+            {
+                RenderView::offWindow ([&]
+                {
+                    ok = args[0].isNotEmpty() && cp.start (args);
+                    output = ok ? cp.readAllProcessOutput() : String();
+                    ok = ok && cp.waitForProcessToFinish (600000) && cp.getExitCode() == 0 && finalFile.existsAsFile() && finalFile.getSize() > 0;
+                });
+            }
+            if (! ok)
+            {
+                // the encoder failed: the render is not lost - it is kept as a WAV under the same name
+                finalFile.deleteFile();
+                const auto wavFile = finalFile.getParentDirectory().getNonexistentChildFile (finalFile.getFileNameWithoutExtension(), ".wav", false);
+                const bool kept = renderFile.moveFileTo (wavFile);
+                lastError = "Could not encode " + finalFile.getFileName() + (f == mp3 && args[0].isEmpty() ? " (the LAME encoder is missing: brew install lame)" : String())
+                          + (output.trim().isNotEmpty() ? "\n\nEncoder: " + output.trim().substring (0, 400) : String())
+                          + (kept ? "\n\nThe render was kept as " + wavFile.getFileName() : String());
+                RenderView::log ("fail   " + lastError.replace ("\n", " "));
+                return kept ? wavFile : File();
+            }
+            renderFile.deleteFile();
+        }
+        return finalFile;
+    }
+
     //==============================================================================
     void run()
     {
@@ -1188,7 +1394,6 @@ private:
         folder.createDirectory();
         auto js = jobs();
         if (js.empty()) { if (status) status ("Nothing to render"); return; }
-        auto& afm = project.engine.getAudioFileFormatManager();
         auto f = fmt();
         int done = 0;
         notes.clear();
@@ -1206,170 +1411,20 @@ private:
         Component::SafePointer<TopLevelWindow> settingsWindow (findParentComponentOfClass<TopLevelWindow>());
         busy = true;
         if (settingsWindow != nullptr) { settingsWindow->setAlpha (0.0f); settingsWindow->setInterceptsMouseClicks (false, false); }
+        const auto opts = options(); const auto say = status; auto noted = notes;
+        if (opts.add && (f == mp3 || f == m4a)) noted.add ("MP3 and M4A files are not put into the project (they start a little late): render WAV for that.");
         for (auto& j : js)
         {
+            String failed;
             auto base = fileNameFor (j.trackName, j.regionName);
             auto finalFile = folder.getNonexistentChildFile (base, extOf (f), false);
-            bool convert = f == mp3 || f == m4a;
-            auto renderFile = convert ? File::createTempFile (".wav") : finalFile;
-
-            te::Renderer::Parameters p (edit);
-            p.destFile = renderFile;
-            p.audioFormat = f == aiff ? afm.getAiffFormat() : f == flac ? afm.getFlacFormat() : f == ogg ? afm.getOggFormat() : afm.getWavFormat();
-            const int bits[] = { 16, 24, 32 };
-            // (the encoder's input: LAME reads only plain 16-bit WAV - a 24-bit file is written as WAVE_FORMAT_EXTENSIBLE,
-            // which it refuses, and then no MP3 came out at all)
-           #if MAXSTUDIO_LAME
-            const int mp3Bits = 32;                       // (the built-in encoder takes float: no 16-bit step on the way)
-           #else
-            const int mp3Bits = 16;
-           #endif
-            p.bitDepth = f == mp3 ? mp3Bits : convert ? 24 : (f == ogg ? 16 : bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]);
-            if ((f == flac || f == aiff) && p.bitDepth == 32) p.bitDepth = 24;   // (neither writer here takes 32-bit float)
-            const double rates[] = { 0, 44100, 48000, 88200, 96000 };
-            auto rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
-            if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
-            // (2026-11-14, review AE14) MP3 goes up to 48 kHz: at 88.2 / 96 kHz the encoder refused and nothing was written
-            if (f == mp3 && rate > 48000.0) rate = std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0;
-            p.sampleRateForAudio = rate;
-            const double tails[] = { 0, 1, 2, 4, 8 };
-            const double tailSec = tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
-            p.wrapRemainder = wrapT.getToggleState() && tailSec > 0;
-            // the tail: the engine's own "end allowance" stops at the first quiet block (a delay's later echoes were cut),
-            // so the range itself is made that much longer; only the wrap-around (loops) still needs the allowance
-            p.time = p.wrapRemainder ? j.range : te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
-            p.endAllowance = te::TimeDuration::fromSeconds (p.wrapRemainder ? tailSec : 0.0);
-            p.trimSilenceAtEnds = trimT.getToggleState() && ! (addT.getToggleState() && ! convert);      // (2026-12-24) added to the project it must keep its place: not trimmed then
-            p.realTimeRender = realT.getToggleState();
-            // a bus (a track with a return) has no sound of its own: what it plays comes in through the sends of
-            // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
-            // file holds the bus alone (it said "no audio" before)
-            std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;       // (2026-12-24) a Solo left on made every other stem silent
-            if (! j.master) { noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (edit); edit.updateMuteSoloStatuses(); }
-            TrackHelpers::DirectOut direct (edit, j.master ? juce::BigInteger() : j.tracks);    // (2026-12-24: a stem that plays into another track was not written)
-            BusFeed feed (edit, j.master ? juce::BigInteger() : j.tracks);
-            p.tracksToDo = j.tracks | feed.extra;
-            p.usePlugins = true;
-            p.useMasterPlugins = j.master && masterFxT.getToggleState();
-            // mono: rendered in stereo and summed afterwards (the engine's mono kept only the left channel)
-            const bool wantMono = chanBox.getSelectedItemIndex() == 1;
-            p.mustRenderInMono = false;
-            p.canRenderInMono = false;
-            p.ditheringEnabled = (ditherT.getToggleState() || f == mp3) && p.bitDepth == 16;
-            p.quality = f == ogg ? 8 : 0;
-            switch (levelBox.getSelectedItemIndex())
-            {
-                case 1: p.shouldNormalise = true; p.normaliseToLevelDb = -0.1f; break;
-                case 2: p.shouldNormalise = true; p.normaliseToLevelDb = -1.0f; break;
-                case 3: case 4: case 5: case 6:
-                {
-                    const float lufs[] = { -14, -16, -9, -23 };
-                    p.shouldNormaliseByLUFS = true; p.normaliseToLevelDb = lufs[levelBox.getSelectedItemIndex() - 3];
-                    p.limitTruePeak = true; p.truePeakCeilingDb = -1.0f;
-                    break;
-                }
-                default: break;
-            }
-            // (2026-11-14, review AE3 / AE4 / AE12) mono or another sample rate: the mix renders at the project's own rate
-            // into a 32-bit float file without dither; then, in this order, it is converted to the asked rate (band-limited,
-            // src/Resample.h), summed to mono, brought to the asked level, dithered ONCE and written at the asked depth.
-            // (Rendering at another rate ran every plug-in at that rate - a different sound than the one mixed.)
-            const double projectRate = project.engine.getDeviceManager().getSampleRate();
-            const bool resample = projectRate > 0.0 && std::abs (rate - projectRate) > 0.5;
-            const bool post = wantMono || resample;
-            AudioFormat* finalFormat = p.audioFormat;
-            const int finalBits = p.bitDepth; const bool finalDither = p.ditheringEnabled; const int finalQuality = p.quality;
-            int normMode = 0; float normTarget = 0.0f;
-            if (post)
-            {
-                if (! convert) renderFile = File::createTempFile (".wav");
-                p.destFile = renderFile;
-                p.audioFormat = afm.getWavFormat();
-                p.bitDepth = 32; p.ditheringEnabled = false; p.quality = 0;
-                if (resample) p.sampleRateForAudio = projectRate;
-                if (p.shouldNormalise || p.shouldNormaliseByLUFS)
-                {
-                    normMode = p.shouldNormaliseByLUFS ? 2 : 1; normTarget = p.normaliseToLevelDb;
-                    p.shouldNormalise = p.shouldNormaliseByLUFS = p.limitTruePeak = false;
-                }
-            }
-            p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
-            if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
-            String err;
-            auto out = RenderView::render (p, err, false);      // (the render window closes by itself when it is done)
+            const auto written = renderPiece (edit, opts, j, finalFile, say, noted, failed);
             if (self == nullptr) return;                           // (the dialog was closed meanwhile: stop safely)
-            if (! out.existsAsFile())
-            {
-                lastError = err;
-                if (feed.isBus && feed.extra.isZero())
-                    lastError = j.trackName + ": nothing is sent to this bus, so its stem would be silent - no file written";
-                if (err == "Render cancelled") break;
-                continue;
-            }
-            if (post)
-            {
-                if (status) status ("Finishing " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
-                // convert: the encoder's WAV stays the temporary file (at the asked rate); otherwise the final file is written
-                const File target = convert ? renderFile : finalFile;
-                if (! finishFile (out, target, convert ? afm.getWavFormat() : finalFormat, finalBits, finalDither, finalQuality,
-                                  resample ? rate : 0.0, wantMono, normMode, normTarget))
-                {
-                    lastError = "Could not finish " + finalFile.getFileName() + " (sample rate / mono / level step)";
-                    RenderView::log ("fail   " + lastError);
-                    if (! convert) out.deleteFile();
-                    continue;
-                }
-                if (! convert) { out.deleteFile(); out = finalFile; }
-            }
-            {
-                // what came out: clipped samples, and the loudness reached when a loudness was asked for
-                const int li = levelBox.getSelectedItemIndex();
-                const float lufsWanted[] = { -14, -16, -9, -23 };
-                auto note = checkRendered (out, li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, finalBits == 32 && f == wav);
-                if (note.isNotEmpty()) { notes.add (finalFile.getFileName() + ": " + note); RenderView::log ("note   " + finalFile.getFileName() + ": " + note); }
-            }
-            if (convert)
-            {
-                ChildProcess cp;
-                const char* kbps[] = { "320", "256", "192", "128" };
-                auto q = kbps[jlimit (0, 3, qualityBox.getSelectedItemIndex())];
-                StringArray args;
-                if (f == mp3) args = { lameBinary().getFullPathName(), "--silent", "-b", q, renderFile.getFullPathName(), finalFile.getFullPathName() };
-                else args = { "/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", String (String (q).getIntValue() * 1000), renderFile.getFullPathName(), finalFile.getFullPathName() };
-                bool ok = false;
-                String output;
-               #if MAXSTUDIO_LAME
-                if (f == mp3)
-                {
-                    if (status) status ("Encoding " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
-                    ok = encodeMp3 (renderFile, finalFile, String (q).getIntValue(), output) && finalFile.getSize() > 0;
-                    args.set (0, "built-in");
-                }
-                else
-               #endif
-                {
-                    ok = args[0].isNotEmpty() && cp.start (args);
-                    output = ok ? cp.readAllProcessOutput() : String();
-                    ok = ok && cp.waitForProcessToFinish (600000) && cp.getExitCode() == 0 && finalFile.existsAsFile() && finalFile.getSize() > 0;
-                }
-                if (! ok)
-                {
-                    // the encoder failed: the render is not lost - it is kept as a WAV under the same name
-                    finalFile.deleteFile();
-                    const auto wavFile = folder.getNonexistentChildFile (base, ".wav", false);
-                    const bool kept = renderFile.moveFileTo (wavFile);
-                    lastError = "Could not encode " + finalFile.getFileName() + (f == mp3 && args[0].isEmpty() ? " (the LAME encoder is missing: brew install lame)" : String())
-                              + (output.trim().isNotEmpty() ? "\n\nEncoder: " + output.trim().substring (0, 400) : String())
-                              + (kept ? "\n\nThe render was kept as " + wavFile.getFileName() : String());
-                    RenderView::log ("fail   " + lastError.replace ("\n", " "));
-                    if (kept) { ++done; last = wavFile; }
-                    continue;
-                }
-                renderFile.deleteFile();
-            }
+            notes = noted; if (failed.isNotEmpty()) lastError = failed;
+            if (written == File()) { if (failed == "Render cancelled") break; continue; }
             ++done;
-            last = finalFile;
-            if (addT.getToggleState() && ! convert) addToProject (finalFile, j.range.getStart(), j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)");
+            last = written;
+            if (opts.add && f != mp3 && f != m4a) addToProject (written, j.range.getStart(), j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)");
         }
         if (status) status (done > 0 ? "Rendered " + String (done) + " file(s) into " + folder.getFileName() : "Render failed: " + lastError);
         if ((done < (int) js.size() || lastError.startsWith ("Could not encode")) && lastError.isNotEmpty() && lastError != "Render cancelled")
@@ -1397,17 +1452,35 @@ private:
                         if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl)) buses.insert (r->busNumber.get());
             if (buses.empty()) return;
             isBus = true;
+            // (2026-12-24) again and again until nothing new is found: a bus fed through another bus, a feeder fed by the
+            // outputs of other tracks, folders with sends
+            juce::BigInteger in = tracks, feeders;
+            for (bool grew = true; grew;)
+            {
+                grew = false;
+                for (int i = 0; i < all.size(); ++i)
+                {
+                    if (in[i] || ! (all[i]->isAudioTrack() || all[i]->isFolderTrack())) continue;
+                    bool feeds = false;
+                    for (auto* pl : all[i]->pluginList)
+                        if (auto sp = dynamic_cast<te::AuxSendPlugin*> (pl)) if (sp->isEnabled() && buses.count (sp->getBusNumber())) feeds = true;
+                    if (auto* at = dynamic_cast<te::AudioTrack*> (all[i]))
+                        if (auto* dst = at->getOutput().getDestinationTrack()) if (auto k = all.indexOf (dst); k >= 0 && feeders[k]) feeds = true;
+                    if (! feeds) continue;
+                    in.setBit (i); feeders.setBit (i); grew = true;
+                    for (auto* pl : all[i]->pluginList) if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl)) buses.insert (r->busNumber.get());
+                }
+            }
+            extra = feeders;
             for (int i = 0; i < all.size(); ++i)
             {
-                auto* at = dynamic_cast<te::AudioTrack*> (all[i]);
-                if (at == nullptr || tracks[i]) continue;
-                bool feeds = false;
-                for (auto* pl : at->pluginList)
-                    if (auto sp = dynamic_cast<te::AuxSendPlugin*> (pl)) if (sp->isEnabled() && buses.count (sp->getBusNumber())) feeds = true;
-                if (! feeds) continue;
-                extra.setBit (i);
+                if (! feeders[i]) continue;
                 // (and the folders above it, so its sound reaches the render)
-                for (auto f = at->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) if (auto k = all.indexOf (f); k >= 0) extra.setBit (k);
+                for (auto f = all[i]->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) if (auto k = all.indexOf (f); k >= 0) extra.setBit (k);
+                auto* at = dynamic_cast<te::AudioTrack*> (all[i]);
+                if (at == nullptr) continue;
+                // its own output stays silent - unless it plays into another feeder: that one needs it
+                if (auto* dst = at->getOutput().getDestinationTrack()) if (auto k = all.indexOf (dst); k >= 0 && feeders[k]) continue;
                 auto dev = at->state.getChildWithName (te::IDs::OUTPUTDEVICES).getChildWithName (te::IDs::DEVICE);
                 if (dev.isValid()) { saved.push_back ({ dev, dev[te::IDs::name] }); dev.setProperty (te::IDs::name, "(none)", nullptr); }
                 RenderView::log ("bus    feeds from " + at->getName() + " (output was '" + (saved.empty() ? String() : saved.back().second.toString()) + "', valid " + String ((int) dev.isValid())

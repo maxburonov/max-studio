@@ -78,9 +78,9 @@ namespace maxdsp
         return true;
     }
 
-    std::vector<RackCut::Sec> RackCut::build (double fcIn, double qIn, int n) const
+    RackCut::Secs RackCut::build (double fcIn, double qIn, int n) const
     {
-        std::vector<Sec> v; const bool hp = data->highPass; const double f = std::min (fcIn * data->fcScale, sr * 0.49);
+        Secs v; const bool hp = data->highPass; const double f = std::min (fcIn * data->fcScale, sr * 0.49);
         auto add = [&] (const S& s) { Sec x; x.b0 = s[0]; x.b1 = s[1]; x.b2 = s[2]; x.a1 = s[3]; x.a2 = s[4]; v.push_back (x); };
         if (n % 2) add (onePole (hp, f, sr));
         for (int k = 0; k < n / 2; ++k)
@@ -104,12 +104,12 @@ namespace maxdsp
     {
         auto v = build (fcNow, qNow, orderNow);
         for (size_t i = 0; i < v.size() && i < secs.size(); ++i) for (int c = 0; c < 2; ++c) { v[i].z1[c] = secs[i].z1[c]; v[i].z2[c] = secs[i].z2[c]; }
-        secs.swap (v);
+        secs = v;
     }
 
     void RackCut::reset() { for (auto& s : secs) for (int c = 0; c < 2; ++c) s.z1[c] = s.z2[c] = 0; old.clear(); fadeLeft = 0; fcNow = fc; qNow = q; onNow = on; orderNow = order; if (data != nullptr) secs = build (fcNow, qNow, orderNow); }
 
-    double RackCut::run (std::vector<Sec>& v, double y, int ch)
+    double RackCut::run (Secs& v, double y, int ch)
     {
         for (auto& s : v) { const double o = s.b0 * y + s.z1[ch]; s.z1[ch] = s.b1 * y - s.a1 * o + s.z2[ch]; s.z2[ch] = s.b2 * y - s.a2 * o; y = o; }
         return y;
@@ -123,7 +123,7 @@ namespace maxdsp
             if ((order != orderNow || on != onNow) && fadeLeft == 0)
             {
                 // the old sound keeps running (an "off" one as itself) while the new sections start and fade in
-                old = onNow ? secs : std::vector<Sec>(); orderNow = order; onNow = on;
+                old = onNow ? secs : Secs(); orderNow = order; onNow = on;
                 fcNow = fc; qNow = q; secs = build (fcNow, qNow, orderNow); fadeLeft = fadeLen;
             }
             if (++tick >= 32)

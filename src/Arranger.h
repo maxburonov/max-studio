@@ -59,9 +59,13 @@ namespace Arranger
     {
         auto t = te::TimePosition::fromSeconds (sec);
         for (auto ct : te::getClipTracks (e))
+        {
+            if (ct->isMarkerTrack()) continue;                 // (2026-12-24) a marker is a clip one bar long: it was cut in two
+            Array<te::Clip::Ptr> across;                       // all of them: of two layered clips only the first was cut
             for (auto c : ct->getClips())
-                if (c->getPosition().time.contains (t) && std::abs (c->getPosition().getStart().inSeconds() - sec) > 1.0e-6)
-                { ct->splitClip (*c, t); break; }
+                if (c->getPosition().time.contains (t) && std::abs (c->getPosition().getStart().inSeconds() - sec) > 1.0e-6) across.add (c);
+            for (auto& c : across) ct->splitClip (*c, t);
+        }
     }
 
     inline double toBeat (te::Edit& e, double sec) { return e.tempoSequence.toBeats (te::TimePosition::fromSeconds (sec)).inBeats(); }
@@ -116,7 +120,7 @@ namespace Arranger
             for (auto c : ct->getClips())
             {
                 auto cs = c->getPosition().getStart().inSeconds(), ce = c->getPosition().getEnd().inSeconds();
-                if (cs >= s - 1.0e-6 && ce <= e + 1.0e-6) inside.add (c);
+                if (cs >= s - 1.0e-6 && (ct->isMarkerTrack() ? cs < e - 1.0e-6 : ce <= e + 1.0e-6)) inside.add (c);
             }
             for (auto c : inside)
             {
@@ -174,14 +178,81 @@ namespace Arranger
                 s.setProperty (startID, (double) s[startID] + deltaBeats, &ed.getUndoManager());
     }
 
+    // (2026-12-24) the automation at the joints. Only the points inside a section moved, so the music after a joint played
+    // at another section's level. The values around the edges are read before the edit and, where a joint does not have
+    // them any more, written there as two points (before / after the joint).
+    struct Joint { double beat; double left, right; };     // where it is after the edit; the times (before it) whose values belong left / right of it
+    struct JointValue { te::AutomatableParameter::Ptr param; double beat; float left, right; bool hasLeft; };
+    inline constexpr double jointGap = 0.0005;             // s
+    inline std::vector<JointValue> readJoints (te::Edit& ed, const std::vector<Joint>& joints)
+    {
+        std::vector<JointValue> out;
+        for (auto& ap : automated (ed))
+        {
+            auto& c = ap->getCurve();
+            auto at = [&] (double sec) { return c.getValueAt (te::TimePosition::fromSeconds (std::max (0.0, sec)), ap->getCurrentBaseValue()); };
+            for (auto& j : joints) out.push_back ({ ap, j.beat, at (j.left - jointGap), at (j.right + jointGap), j.left > jointGap });
+        }
+        return out;
+    }
+    inline void fixJoints (te::Edit& ed, const std::vector<JointValue>& vals)
+    {
+        auto* um = &ed.getUndoManager();
+        for (auto& v : vals)
+        {
+            auto& c = v.param->getCurve();
+            const double t = toSec (ed, v.beat);
+            auto now = [&] (double sec) { return c.getValueAt (te::TimePosition::fromSeconds (std::max (0.0, sec)), v.param->getCurrentBaseValue()); };
+            const float tol = 0.001f * std::max (1.0e-6f, v.param->getValueRange().getLength());
+            const bool l = v.hasLeft && std::abs (now (t - jointGap) - v.left) > tol, r = std::abs (now (t + jointGap) - v.right) > tol;
+            if (! l && ! r) continue;
+            if (v.hasLeft) c.addPoint (te::TimePosition::fromSeconds (std::max (0.0, t - jointGap)), v.left, 0.0f, um);
+            c.addPoint (te::TimePosition::fromSeconds (t), v.right, 0.0f, um);
+        }
+    }
+
+    // the chord track goes with the music too
+    inline std::vector<ValueTree> takeChords (te::Edit& ed, double sb, double eb, bool remove)
+    {
+        std::vector<ValueTree> out;
+        auto l = Chords::list (ed, false);
+        for (int i = l.getNumChildren(); --i >= 0;)
+        {
+            auto c = l.getChild (i);
+            const double b = c[Chords::beatID];
+            if (b < sb - 1.0e-6 || b >= eb - 1.0e-6) continue;
+            auto k = c.createCopy(); k.setProperty (Chords::beatID, b - sb, nullptr);
+            k.setProperty (Chords::lenID, std::min ((double) c[Chords::lenID], eb - b), nullptr);
+            out.push_back (k);
+            if (remove) l.removeChild (i, &ed.getUndoManager());
+        }
+        return out;
+    }
+    inline void shiftChords (te::Edit& ed, double fromBeat, double delta)
+    {
+        for (auto c : Chords::list (ed, false))
+            if ((double) c[Chords::beatID] >= fromBeat - 1.0e-6) c.setProperty (Chords::beatID, (double) c[Chords::beatID] + delta, &ed.getUndoManager());
+    }
+    inline void putChords (te::Edit& ed, const std::vector<ValueTree>& cs, double at)
+    {
+        if (cs.empty()) return;
+        auto l = Chords::list (ed, true);
+        for (auto& c : cs) { auto k = c.createCopy(); k.setProperty (Chords::beatID, (double) c[Chords::beatID] + at, nullptr); l.addChild (k, -1, &ed.getUndoManager()); }
+        struct Cmp { int compareElements (const ValueTree& a, const ValueTree& b) const { return (double) a[Chords::beatID] < (double) b[Chords::beatID] ? -1 : ((double) a[Chords::beatID] > (double) b[Chords::beatID] ? 1 : 0); } } cmp;
+        l.sort (cmp, &ed.getUndoManager(), true);
+    }
+
     inline void deleteSection (te::Edit& ed, ValueTree sec)
     {
         ed.getUndoManager().beginNewTransaction ("Delete section");
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        const auto joints = readJoints (ed, { { sb, s, e } });
         take (ed, s, e, true);
         takeAutomation (ed, s, e, true);
         shiftFrom (ed, e, -lb);
+        fixJoints (ed, joints);
+        takeChords (ed, sb, sb + lb, true); shiftChords (ed, sb + lb, -lb);
         list (ed, false).removeChild (sec, &ed.getUndoManager());
         shiftSections (ed, sb + lb, -lb);
     }
@@ -191,12 +262,16 @@ namespace Arranger
         ed.getUndoManager().beginNewTransaction ("Duplicate section");
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        const auto joints = readJoints (ed, { { sb + lb, e, s }, { sb + 2.0 * lb, e, e } });
         auto pieces = take (ed, s, e, false);
         auto autos = takeAutomation (ed, s, e, false);
+        auto chords = takeChords (ed, sb, sb + lb, false);
         shiftFrom (ed, e, lb);
+        shiftChords (ed, sb + lb, lb); putChords (ed, chords, sb + lb);
         shiftSections (ed, sb + lb, lb);
         put (ed, pieces, sb + lb);
         putAutomation (ed, autos, sb + lb);
+        fixJoints (ed, joints);
         add (ed, sb + lb, lb, sec[nameID].toString());
     }
 
@@ -207,13 +282,19 @@ namespace Arranger
         if (! copy && destBeat > sb - 1.0e-6 && destBeat < sb + lb + 1.0e-6) return;   // onto itself
         ed.getUndoManager().beginNewTransaction (copy ? "Copy section" : "Move section");
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        const double d0 = toSec (ed, destBeat), to = ! copy && destBeat > sb ? destBeat - lb : destBeat;
+        std::vector<Joint> js { { to, d0, s }, { to + lb, e, d0 } };
+        if (! copy) js.push_back ({ destBeat > sb ? sb : sb + lb, s, e });
+        const auto joints = readJoints (ed, js);
         auto pieces = take (ed, s, e, ! copy);
         auto autos = takeAutomation (ed, s, e, ! copy);
+        auto chords = takeChords (ed, sb, sb + lb, ! copy);
         auto name = sec[nameID].toString();
         if (! copy)
         {
             // close the gap it leaves
             shiftFrom (ed, e, -lb);
+            shiftChords (ed, sb + lb, -lb);
             list (ed, false).removeChild (sec, &ed.getUndoManager());
             shiftSections (ed, sb + lb, -lb);
             if (destBeat > sb) destBeat -= lb;
@@ -221,9 +302,11 @@ namespace Arranger
         // open a gap at the destination and drop it in
         auto d = toSec (ed, destBeat);
         shiftFrom (ed, d, lb);
+        shiftChords (ed, destBeat, lb); putChords (ed, chords, destBeat);
         shiftSections (ed, destBeat, lb);
         put (ed, pieces, destBeat);
         putAutomation (ed, autos, destBeat);
+        fixJoints (ed, joints);
         add (ed, destBeat, lb, name);
     }
 

@@ -386,6 +386,10 @@ public:
             setStatus (on ? (n > 0 ? "Low Latency: " + String (n) + " plugin(s) that delay the sound are bypassed" : String ("Low Latency on (no plugin delays the sound now)"))
                           : "Low Latency off: " + String (n) + " plugin(s) back");
         };
+        toolWindowBlocker() = [] { return RenderView::busy(); };
+        TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
+        Tools::background() = [sp = Component::SafePointer<MainComponent> (this)] (const String& what, std::function<void()> work, std::function<void()> done)
+        { if (sp != nullptr) sp->runInBackground (what, std::move (work), std::move (done)); };
         arrange.runInBackground = [this] (const String& what, std::function<void()> work, std::function<void()> done) { runInBackground (what, std::move (work), std::move (done)); };
         arrange.listenTo = [&engine = project.engine] (const File& f) { AI::classify (engine, f); };
         arrange.onTrackFromDrop = [this] (te::AudioTrack& t)
@@ -516,7 +520,7 @@ public:
             autoFxJobs.clear();
             aiNewTrack = nullptr;               // (2026-12-22: a Max AI plan's new track - the same kind of holder)
             // (2026-12-24) a listening render and Learn my sounds work on this project's tracks: stopped with it
-            aiAsyncHook = nullptr; aiLearnThen = nullptr;
+            aiAsyncHook = nullptr; aiLearnThen = nullptr; a2mForAI = false;
             if (aiPanel != nullptr) aiPanel->projectChanged();
             aiListen.reset();
             if (learn != nullptr) { learn->render.reset(); SoundCatalogue::save (learn->plugin, learn->done); learn.reset(); }
@@ -1548,6 +1552,120 @@ public:
                         auto pl = e.getPluginCache().createNewPlugin (ChannelEQPlugin::xmlTypeName, {});
                         if (auto* q = dynamic_cast<ChannelEQPlugin*> (pl.get())) { q->linearValue = true; q->buildLinear (true); }
                         check (true, "linear phase EQ not prepared yet: no crash");
+                    }
+                    // ---- the MEDIUM and LOW findings (0.1.171)
+                    // Glue of MIDI: the gain stays; one Undo for two tracks
+                    {
+                        auto mid = [&] (te::AudioTrack& t, double a, double b, int vel, float db) { auto m = t.insertMIDIClip ({ S (a), S (b) }, nullptr); m->getSequence().addNote (60, te::BeatPosition(), te::BeatDuration::fromBeats (1.0), vel, 0, nullptr); m->setVolumeDb (db); return m; };
+                        auto a1 = mid (*tA, 0, 2, 100, -6.0f), a2 = mid (*tA, 2, 4, 100, -6.0f), b1 = mid (*tB, 0, 2, 100, 0.0f), b2 = mid (*tB, 2, 4, 100, -6.0f);
+                        sel.deselectAll(); for (auto m : { a1, a2, b1, b2 }) sel.addToSelection (m.get());
+                        um.beginNewTransaction(); glueSelected();
+                        auto* ga = dynamic_cast<te::MidiClip*> (tA->getClips()[0]); auto* gb = dynamic_cast<te::MidiClip*> (tB->getClips()[0]);
+                        check (tA->getClips().size() == 1 && ga != nullptr && std::abs (ga->getVolumeDb() + 6.0f) < 0.01f && ga->getSequence().getNote (0)->getVelocity() == 100, "glue MIDI, one gain: the new clip has it");
+                        check (tB->getClips().size() == 1 && gb != nullptr && gb->getSequence().getNumNotes() == 2 && gb->getSequence().getNote (0)->getVelocity() == 100 && gb->getSequence().getNote (1)->getVelocity() == 50, "glue MIDI, two gains: in the velocities");
+                        um.undo();
+                        check (tA->getClips().size() == 2 && tB->getClips().size() == 2, "one Undo takes back the glue on both tracks: " + String (tA->getClips().size()) + " " + String (tB->getClips().size()));
+                        sel.deselectAll(); for (auto t : { tA, tB }) while (t->getClips().size() > 0) t->getClips()[0]->removeFromParent();
+                    }
+                    // Export MIDI: a looped clip, 4/4 then 6/8, every note at its time in the song
+                    {
+                        if (auto s = ts.insertTimeSig (te::BeatPosition::fromBeats (8.0))) s->setStringTimeSig ("6/8");
+                        auto m = tA->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (0.0)), ts.toTime (te::BeatPosition::fromBeats (2.0)) }, nullptr);
+                        m->getSequence().addNote (121, te::BeatPosition(), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+                        m->setLoopRangeBeats ({ te::BeatPosition(), te::BeatPosition::fromBeats (2.0) });
+                        m->setEnd (ts.toTime (te::BeatPosition::fromBeats (8.0)), true);
+                        auto m2 = tA->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (14.0)), ts.toTime (te::BeatPosition::fromBeats (20.0)) }, nullptr);
+                        m2->getSequence().addNote (122, te::BeatPosition::fromBeats (3.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+                        const auto f = dir.getChildFile ("x.mid"); const bool ok = writeMidiFile (f, false);
+                        MidiFile mf; { FileInputStream in (f); mf.readFrom (in); } mf.convertTimestampTicksToSeconds();
+                        std::vector<double> on; double e64 = -1; int sigs = 0;
+                        for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* ev : *mf.getTrack (t))
+                        {
+                            if (ev->message.isTimeSignatureMetaEvent()) ++sigs;
+                            if (ev->message.isNoteOn() && ev->message.getNoteNumber() == 121) on.push_back (ev->message.getTimeStamp());
+                            if (ev->message.isNoteOn() && ev->message.getNoteNumber() == 122) e64 = ev->message.getTimeStamp();
+                        }
+                        const double want = ts.toTime (te::BeatPosition::fromBeats (17.0)).inSeconds();
+                        double worst = 0; for (size_t i = 0; i < on.size(); ++i) worst = jmax (worst, std::abs (on[i] - ts.toTime (te::BeatPosition::fromBeats (2.0 * (double) i)).inSeconds()));
+                        check (ok && on.size() == 4 && worst < 0.002, "MIDI export: the loop's 4 passes, worst " + String (worst * 1000, 2) + " ms (" + String ((int) on.size()) + ")");
+                        check (sigs == 2 && std::abs (e64 - want) < 0.002, "MIDI export: after 6/8 at " + String (e64, 4) + " s, in the song " + String (want, 4) + " s, signatures " + String (sigs));
+                        while (tA->getClips().size() > 0) tA->getClips()[0]->removeFromParent();
+                        while (ts.getNumTimeSigs() > 1) ts.removeTimeSig (1);
+                    }
+                    // Paste Time with the playhead inside the range
+                    {
+                        auto a = addClip (*tA, tone, 0, 8);
+                        pasteTimeRange ({ S (0.0), S (8.0) }, S (4.0), "t");
+                        double sum = 0; String l; for (auto c : tA->getClips()) { sum += c->getPosition().getLength().inSeconds(); l << String (c->getPosition().getStart().inSeconds(), 2) << "-" << String (c->getPosition().getEnd().inSeconds(), 2) << "@" << String (c->getPosition().getOffset().inSeconds(), 2) << " "; }
+                        bool right = true; for (auto c : tA->getClips()) { const double p = c->getPosition().getStart().inSeconds(), o = c->getPosition().getOffset().inSeconds(); const double w = p < 4.0 ? p : p < 12.0 ? p - 4.0 : p - 8.0; right = right && std::abs (o - w) < 1.0e-3; }
+                        check (std::abs (sum - 16.0) < 1.0e-3 && right, "paste time inside its own range, all 8 s come in: " + l);
+                        juce::ignoreUnused (a);
+                        while (tA->getClips().size() > 0) tA->getClips()[0]->removeFromParent();
+                    }
+                    // Ripple per track: a crossfaded pair deleted closes one gap; a clip that stays keeps its automation
+                    {
+                        const int wasRipple = rippleMode();
+                        Settings::get().setValue ("rippleMode", 1);
+                        auto a = addClip (*tA, tone, 0, 4.01), b = addClip (*tA, tone, 4, 8), c = addClip (*tA, tone, 8, 10);
+                        Array<te::Clip*> del { a.get(), b.get() }; deleteClipsRippling (del);
+                        check (tA->getClips().size() == 1 && std::abs (c->getPosition().getStart().inSeconds()) < 1.0e-6, "ripple, two overlapping clips: the next is at " + String (c->getPosition().getStart().inSeconds(), 3));
+                        c->removeFromParent();
+                        Settings::get().setValue ("rippleMode", 2);
+                        auto lng = addClip (*tB, tone, 0, 18), x = addClip (*tA, tone, 10, 14);
+                        auto& cur = tB->getVolumePlugin()->volParam->getCurve(); cur.addPoint (S (15.0), 0.4f, 0.0f, nullptr); cur.addPoint (S (16.0), 0.6f, 0.0f, nullptr);
+                        Array<te::Clip*> del2 { x.get() }; deleteClipsRippling (del2);
+                        check (std::abs (cur.getPointTime (0).inSeconds() - 15.0) < 1.0e-6, "ripple all: the long vocal stays and its automation too (" + String (cur.getPointTime (0).inSeconds(), 2) + " s)");
+                        cur.clear (nullptr); lng->removeFromParent();
+                        Settings::get().setValue ("rippleMode", wasRipple);
+                    }
+                    // Slip left stops at the first note
+                    {
+                        auto m = tA->insertMIDIClip ({ S (0), S (4) }, nullptr);
+                        for (double b : { 0.1, 0.35, 0.6 }) m->getSequence().addNote (60, te::BeatPosition::fromBeats (b), te::BeatDuration::fromBeats (0.1), 100, 0, nullptr);
+                        sel.selectOnly (m.get()); slipContents (-1); slipContents (-1);
+                        auto n = [&] (int i) { return m->getSequence().getNote (i)->getStartBeat().inBeats(); };
+                        check (std::abs (n (0)) < 1.0e-9 && std::abs (n (1) - 0.25) < 1.0e-9 && std::abs (n (2) - 0.5) < 1.0e-9, "slip left keeps the notes apart: " + String (n (0), 3) + " " + String (n (1), 3) + " " + String (n (2), 3));
+                        sel.deselectAll(); m->removeFromParent();
+                    }
+                    // Merge to Stereo of two rates; names in project files; the offline brain's number; the key does not touch Undo
+                    {
+                        const auto r48 = write ("r48", 48000, 3, [] (double t) { return 0.5f * (float) std::sin (MathConstants<double>::twoPi * 500.0 * t); }), r44 = write ("r44", 44100, 3, [] (double t) { return 0.5f * (float) std::sin (MathConstants<double>::twoPi * 500.0 * t); });
+                        auto a = addClip (*tA, r48, 0, 3), b = addClip (*tB, r44, 0, 3);
+                        auto st = Tools::mergeToStereo (*a, *b, dir); AudioBuffer<float> s; if (auto* w = dynamic_cast<te::WaveAudioClip*> (st.get())) readAll (w->getOriginalFile(), s);
+                        double diff = 0; for (int i = 9600; i < 48000 * 2 && i < s.getNumSamples(); ++i) diff = jmax (diff, (double) std::abs (s.getSample (0, i) - s.getSample (1, i)));
+                        check (s.getNumSamples() > 100000 && diff < 0.001, "merge 48 and 44.1 kHz: both sides alike, difference " + String (diff, 6));
+                        for (auto t : { tA, tB }) while (t->getClips().size() > 0) t->getClips()[0]->removeFromParent();
+
+                        ValueTree v ("X"); v.setProperty ("source", String (CharPointer_UTF8 ("Audio/\xd0\x92\xd0\xbe\xd0\xba\xd0\xb0\xd0\xbb & 1.wav")), nullptr);
+                        const auto txt = v.createXml()->toString().toLowerCase(); bool found = false;
+                        for (auto& w : UnusedAudio::writtenForms (String (CharPointer_UTF8 ("\xd0\x92\xd0\xbe\xd0\xba\xd0\xb0\xd0\xbb & 1.wav")))) found = found || txt.contains (w);
+                        check (found, "a file named with & and Cyrillic is found in a project file");
+                    }
+                    // a warped clip: the stretcher filled ahead gives the same sound, and no block does all the filling
+                    {
+                        Random r (5);
+                        const auto f = write ("warp", 48000, 12, [&r] (double t) { return 0.3f * (float) std::sin (MathConstants<double>::twoPi * (200.0 + 40.0 * std::sin (t * 3.0)) * t) + 0.02f * (r.nextFloat() - 0.5f); });
+                        auto c = addClip (*tC, f, 0, 12);
+                        c->setTimeStretchMode (te::TimeStretcher::signalsmithDefault);
+                        c->setWarpTime (true); auto& wtm = c->getWarpTimeManager();
+                        for (int i = 1; i < 11; ++i) wtm.insertMarker (te::WarpMarker (S (i), S (i + (i & 1 ? 0.08 : -0.05))));
+                        MessageManager::getInstance()->runDispatchLoopUntil (100);
+                        AudioBuffer<float> out[2]; double ms[2] {};
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            te::WarpReaderWatch::oneStretcher = k == 0; te::WarpReaderWatch::on = true; te::WarpReaderWatch::longestMs = 0;
+                            te::Renderer::Parameters p (e); p.destFile = dir.getChildFile ("w" + String (k) + ".wav"); p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                            p.bitDepth = 32; p.sampleRateForAudio = 48000; p.blockSizeForAudio = 512; p.time = { S (0.0), S (12.0) }; BigInteger bit; bit.setBit (te::getAllTracks (e).indexOf (tC.get())); p.tracksToDo = bit;
+                            p.usePlugins = false; p.useMasterPlugins = false; p.checkNodesForAudio = false; p.canRenderInMono = false;
+                            readAll (te::Renderer::renderToFile ("w", p), out[k]); ms[k] = te::WarpReaderWatch::longestMs;
+                        }
+                        te::WarpReaderWatch::on = false; te::WarpReaderWatch::oneStretcher = false;
+                        double err = 0, en = 0; const int n = jmin (out[0].getNumSamples(), out[1].getNumSamples());
+                        for (int i = 0; i < n; ++i) { const double d = out[0].getSample (0, i) - out[1].getSample (0, i); err += d * d; en += out[0].getSample (0, i) * (double) out[0].getSample (0, i); }
+                        const double db = 10.0 * std::log10 (jmax (1.0e-20, err / jmax (1.0e-20, en)));
+                        check (n > 500000 && en > 1.0 && db < -90.0, "warped clip: the same sound as before, difference " + String (db, 1) + " dB");
+                        check (ms[1] < ms[0], "warped clip: longest block " + String (ms[0], 2) + " ms before, " + String (ms[1], 2) + " ms now");
+                        c->removeFromParent();
                     }
                     // DIM leaves the fader alone
                     {
@@ -5452,16 +5570,34 @@ public:
         MidiMessageSequence meta;
         auto& ts = e.tempoSequence;
         // (2026-11-14, review Q2 / Q3) the engine counts beats in the time signature's note (an eighth in 6/8); a MIDI file
-        // counts quarter notes - so beats x 4 / denominator (a 6/8 song came out twice as long)
-        const double qPerBeat = 4.0 / jmax (1, ts.getTimeSig (0) != nullptr ? ts.getTimeSig (0)->denominator.get() : 4);
+        // counts quarter notes - so beats x 4 / denominator, (2026-12-24) added up signature by signature. The tempo is
+        // quarter notes per minute in both.
+        struct Part { double beat, quarter, perBeat; };
+        std::vector<Part> parts;
+        for (int i = 0; i < ts.getNumTimeSigs(); ++i)
+            if (auto* sig = ts.getTimeSig (i))
+            {
+                const double b = i == 0 ? 0.0 : sig->getStartBeat().inBeats();
+                const double q = parts.empty() ? 0.0 : parts.back().quarter + (b - parts.back().beat) * parts.back().perBeat;
+                parts.push_back ({ b, q, 4.0 / jmax (1, sig->denominator.get()) });
+                auto m = MidiMessage::timeSignatureMetaEvent (sig->numerator, sig->denominator);
+                m.setTimeStamp (q * ppq);
+                meta.addEvent (m);
+            }
+        if (parts.empty()) parts.push_back ({ 0.0, 0.0, 1.0 });
+        auto ticks = [&parts] (double beat)
+        {
+            size_t k = 0; while (k + 1 < parts.size() && parts[k + 1].beat <= beat) ++k;
+            return (parts[k].quarter + (beat - parts[k].beat) * parts[k].perBeat) * ppq;
+        };
         for (int i = 0; i < ts.getNumTempos(); ++i)
             if (auto* t = ts.getTempo (i))
             {
-                auto m = MidiMessage::tempoMetaEvent ((int) (60000000.0 / (t->getBpm() * qPerBeat)));
-                m.setTimeStamp (t->getStartBeat().inBeats() * qPerBeat * ppq);
+                auto m = MidiMessage::tempoMetaEvent (roundToInt (60000000.0 / t->getBpm()));
+                m.setTimeStamp (ticks (t->getStartBeat().inBeats()));
                 meta.addEvent (m);
             }
-        if (auto* sig = ts.getTimeSig (0)) meta.addEvent (MidiMessage::timeSignatureMetaEvent (sig->numerator, sig->denominator));
+        meta.sort();
         mf.addTrack (meta);
         auto selected = project.getSelection().getItemsOfType<te::MidiClip>();
         int notes = 0;
@@ -5479,15 +5615,15 @@ public:
                     // bar late, with the hidden notes too) and only inside the clip
                     const double clipStart = mc->getStartBeat().inBeats(), clipEnd = mc->getEndBeat().inBeats();
                     const double offset = ts.toBeats (mc->getTimeOfContentBeat (te::BeatPosition())).inBeats();
-                    for (auto n : mc->getSequence().getNotes())
+                    for (auto n : (mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence()).getNotes())      // (every pass of a looped clip)
                     {
                         auto s = jmax (clipStart, n->getStartBeat().inBeats() + offset);
                         auto en = jmin (clipEnd, n->getEndBeat().inBeats() + offset);
                         if (en <= s) continue;
                         auto on = MidiMessage::noteOn (ch, n->getNoteNumber(), (uint8) jlimit (1, 127, n->getVelocity()));
-                        on.setTimeStamp (s * qPerBeat * ppq);
+                        on.setTimeStamp (ticks (s));
                         auto off = MidiMessage::noteOff (ch, n->getNoteNumber());
-                        off.setTimeStamp (en * qPerBeat * ppq);
+                        off.setTimeStamp (ticks (en));
                         seq.addEvent (on); seq.addEvent (off);
                         ++notes;
                     }
@@ -5564,6 +5700,7 @@ public:
 
     bool saveTrackTemplateTo (te::Track& t, const File& f)
     {
+        for (auto* p : t.pluginList) if (p != nullptr) p->flushPluginStateToValueTree();      // (the knobs as they are now)
         if (auto xml = templateStateOf (t).createXml()) return xml->writeTo (f);
         return false;
     }
@@ -5899,6 +6036,9 @@ public:
         dir.createDirectory();
         te::Track* lastNew = nullptr;
         int done = 0;
+        // (2026-12-24) every file is made first, then the project is changed in one step: one Undo for all the tracks
+        struct Piece { te::ClipTrack* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; };
+        std::vector<Piece> pieces;
         for (auto& [src, range] : jobs)
         {
             te::Renderer::Parameters p (e);
@@ -5933,9 +6073,12 @@ public:
             { TrackHelpers::HeardAlone alone (e, *src); out = RenderView::render (p, err); }
             for (auto& [st, was] : off) { if (was.isVoid()) st.removeProperty (te::IDs::enabled, nullptr); else st.setProperty (te::IDs::enabled, was, nullptr); }
             if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
-
-            auto& um = e.getUndoManager();
-            um.beginNewTransaction ("Bounce in place");
+            pieces.push_back ({ src, range, out, done2 });
+        }
+        auto& um = e.getUndoManager();
+        if (! pieces.empty()) um.beginNewTransaction ("Bounce in place");
+        for (auto& [src, range, out, done2] : pieces)
+        {
             auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
             if (nt == nullptr) continue;
             nt->setName (asName.isNotEmpty() ? asName : src->getName() + " (bounced)");
@@ -5945,7 +6088,14 @@ public:
             nt->insertWaveClip (asName.isNotEmpty() ? asName : src->getName() + " bounce", out, { { range.getStart(), clipLen }, {} }, false);
             if (auto sat = dynamic_cast<te::AudioTrack*> (src))
             {
-                if (! withVol) if (auto *a = sat->getVolumePlugin(), *b = nt->getVolumePlugin(); a != nullptr && b != nullptr) { b->setVolumeDb (a->getVolumeDb()); b->setPan (a->getPan()); }
+                if (! withVol) if (auto *a = sat->getVolumePlugin(), *b = nt->getVolumePlugin(); a != nullptr && b != nullptr) 
+                {
+                    b->setVolumeDb (a->getVolumeDb()); b->setPan (a->getPan());
+                    for (auto* pa : a->getAutomatableParameters())                       // (2026-12-24) the rides come along
+                        if (auto pb = b->getAutomatableParameterByID (pa->paramID); pb != nullptr && pa->getCurve().getNumPoints() > 0)
+                            for (int i = 0; i < pa->getCurve().getNumPoints(); ++i)
+                                pb->getCurve().addPoint (pa->getCurve().getPointPosition (i), pa->getCurve().getPointValue (i), pa->getCurve().getPointCurve (i), &um);
+                }
                 if (! withFx)
                 {
                     int at = 0;
@@ -6001,13 +6151,16 @@ public:
             buf = std::move (b); srcRate = rate; pos = fromSeconds * rate;
         }
         void clear() { const SpinLock::ScopedLockType sl (lock); buf.reset(); }
+        // (2026-12-24) silent until the song is really heard, then kept with it
+        std::atomic<bool> waiting { false };
+        void moveTo (double sec) { const SpinLock::ScopedLockType sl (lock); if (buf) pos = sec * srcRate; waiting = false; }
         // where it is (seconds on the vocal's time line), < 0 when idle
         double seconds() { const SpinLock::ScopedLockType sl (lock); return buf ? pos / srcRate : -1.0; }
         void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int n, const AudioIODeviceCallbackContext&) override
         {
             for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) FloatVectorOperations::clear (out[c], n);
             const SpinLock::ScopedTryLockType sl (lock);
-            if (! sl.isLocked() || buf == nullptr) return;
+            if (! sl.isLocked() || buf == nullptr || waiting) return;
             const double step = srcRate / devRate;
             const int len = buf->getNumSamples();
             for (int i = 0; i < n; ++i, pos += step)
@@ -6023,6 +6176,7 @@ public:
     };
     AutoFxPlayer autoFxPlayer;
     bool autoFxPlayerOn = false;
+    std::vector<double> autoFxOff;
     te::Track::Ptr autoFxMutedFolder;              // the old AUTO FX of the vocal, quiet while the preview plays
 
     void autoFxListen (const AutoFxJob& job, std::shared_ptr<AudioBuffer<float>> mix, double sr, double from)
@@ -6037,19 +6191,42 @@ public:
                 { t->state.setProperty (te::IDs::mute, true, nullptr); autoFxMutedFolder = t; }
         tr.stop (false, false);
         tr.setPosition (te::TimePosition::fromSeconds (job.start + from));
+        autoFxPlayer.waiting = true;
         autoFxPlayer.set (std::move (mix), sr, from);
+        autoFxOff.clear();
         project.wakeForPlay();
         tr.play (false);
         // (278) the preview plays only with the transport: stopped anywhere else (Space in the main window, the end
         // of the song...), it is cleared - before, it played on by itself next to the project, twice with the FX tracks
         autoFxWatch.idle = 0;
-        autoFxWatch.f = [this]
+        autoFxWatch.f = [this, jobStart = job.start, began = job.start + from]
         {
             if (autoFxPlayer.seconds() < 0.0) { autoFxWatch.stopTimer(); return; }
-            if (project.getEdit().getTransport().isPlaying()) { autoFxWatch.idle = 0; return; }
-            if (++autoFxWatch.idle >= 2) autoFxStopListening (false);
+            if (project.getEdit().getTransport().isPlaying())
+            {
+                // (2026-12-24) where the song is heard now (the plug-ins' latency counted): the FX start with it, follow
+                // a jump (Cycle) and are put right when they are more than 3 ms off (the middle of the last 5 looks)
+                autoFxWatch.idle = 0;
+                auto* ctx = project.getEdit().getTransport().getCurrentPlaybackContext();
+                if (ctx == nullptr || ! ctx->isPlaybackGraphAllocated()) return;
+                const double heard = ctx->getAudibleTimelineTime().inSeconds();
+                if (autoFxPlayer.waiting)
+                {
+                    if (heard > began + 0.001 && heard < began + 2.0) { autoFxPlayer.moveTo (heard - jobStart); autoFxOff.clear(); }
+                    return;
+                }
+                const double now = autoFxPlayer.seconds(), off = heard - jobStart - now;
+                if (std::abs (off) > 0.08) { autoFxPlayer.moveTo (heard - jobStart); autoFxOff.clear(); return; }
+                autoFxOff.push_back (off);
+                if (autoFxOff.size() < 5) return;
+                auto s = autoFxOff; std::sort (s.begin(), s.end());
+                autoFxOff.clear();
+                if (std::abs (s[2]) > 0.003) autoFxPlayer.moveTo (autoFxPlayer.seconds() + s[2]);
+                return;
+            }
+            if (++autoFxWatch.idle >= 5) autoFxStopListening (false);
         };
-        autoFxWatch.startTimerHz (20);
+        autoFxWatch.startTimerHz (50);
     }
     void autoFxStopListening (bool stopTransport = true)
     {
@@ -6280,7 +6457,19 @@ public:
                         const auto pos = w->getPosition();
                         const int n = (int) std::lround (pos.getLength().inSeconds() * sr);
                         AudioBuffer<float> b (2, jmax (1, n)); b.clear();
-                        r->read (&b, 0, b.getNumSamples(), (int64) std::lround (pos.getOffset().inSeconds() * r->sampleRate), true, true);
+                        if (r->sampleRate <= 0 || std::abs (r->sampleRate - sr) < 0.5)
+                            r->read (&b, 0, b.getNumSamples(), (int64) std::lround (pos.getOffset().inSeconds() * r->sampleRate), true, true);
+                        else        // (2026-12-24) made at another device rate: brought to this one
+                        {
+                            const int nf = jmax (1, (int) std::lround (pos.getLength().inSeconds() * r->sampleRate));
+                            AudioBuffer<float> f (2, nf); f.clear();
+                            r->read (&f, 0, nf, (int64) std::lround (pos.getOffset().inSeconds() * r->sampleRate), true, true);
+                            for (int ch = 0; ch < 2; ++ch)
+                            {
+                                const auto v = maxresample::convert (f.getReadPointer (ch), nf, r->sampleRate, sr);
+                                b.copyFrom (ch, 0, v.data(), jmin (b.getNumSamples(), (int) v.size()));
+                            }
+                        }
                         af::Event e;
                         e.kind = (af::Kind) kind;
                         e.start = pos.getStart().inSeconds() - job.start;
@@ -6530,7 +6719,9 @@ public:
         for (auto t : te::getAllTracks (e)) if (t->itemID.toString() == id) vocal = t;
         if (vocal == nullptr) { setStatus ("Auto FX: the vocal it was made from is gone"); return nullptr; }
         auto it = autoFxJobs.find (id);
-        if (it == autoFxJobs.end() || it->second.track.get() != vocal)
+        if (it == autoFxJobs.end() || it->second.track.get() != vocal
+            || std::abs (it->second.start - (double) folder->state.getProperty ("maxAfxStart")) > 0.01      // (another range's: Undo brought this folder back)
+            || std::abs (it->second.end - (double) folder->state.getProperty ("maxAfxEnd")) > 0.01)
         {
             auto job = prepareAutoFxFor (vocal, { te::TimePosition::fromSeconds ((double) folder->state.getProperty ("maxAfxStart")),
                                                   te::TimePosition::fromSeconds ((double) folder->state.getProperty ("maxAfxEnd")) });
@@ -7025,14 +7216,14 @@ public:
             for (auto c : t->getClips())
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))
                     if (! mc->state.hasProperty (IDs::patternId)) { openPianoRoll (mc); return; }
-        if (auto t = project.selectedAudioTrack())
+        if (auto t = project.selectedAudioTrack(); t != nullptr && TrackHelpers::isInstrumentTrack (*t))
         {
             // nothing to edit yet: create a 1-bar clip at the playhead (step-style "just start drawing")
             auto& e = project.getEdit();
             auto pos = e.getTransport().getPosition();
-            auto b = std::floor (e.tempoSequence.toBeats (pos).inBeats() / 4.0) * 4.0;
-            auto start = e.tempoSequence.toTime (BeatPosition::fromBeats (b));
-            auto end = e.tempoSequence.toTime (BeatPosition::fromBeats (b + 4.0));
+            const auto bar = Tools::barAt (e.tempoSequence, pos);
+            const auto start = e.tempoSequence.toTime (te::BeatPosition::fromBeats (bar.start)), end = e.tempoSequence.toTime (te::BeatPosition::fromBeats (bar.end));
+            e.getUndoManager().beginNewTransaction ("New MIDI clip");
             if (auto mc = t->insertMIDIClip (te::TimeRange (start, end), nullptr)) { mc->setName (t->getName()); openPianoRoll (mc.get()); return; }
         }
         piano.setClip (nullptr);
@@ -7252,7 +7443,7 @@ public:
         if (quickFxWindow == nullptr)
         {
             quickFxWindow = std::make_unique<QuickFxWindow> (project, [this] { return project.masterSelected ? (te::Track*) nullptr : project.selectedTrack.get(); });
-            if (Settings::get().getIntValue ("quickFxWinX", -1) < 0)
+            if (! Settings::get().containsKey ("quickFxWinX"))
             {
                 auto tb = top.getScreenBounds();
                 quickFxWindow->setTopLeftPosition (tb.getRight() - quickFxWindow->getWidth() - 20, tb.getBottom() + 8);
@@ -7540,6 +7731,9 @@ public:
             if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack())) byTrack[ct].add (c);
         int glued = 0;
         String problem;
+        // (2026-12-24) the audio is rendered first for every track, then the project is changed in one Undo step
+        std::vector<GluedAudio> rendered;
+        std::vector<std::pair<te::ClipTrack*, Array<te::MidiClip*>>> parts;
         for (auto& [ct, clips] : byTrack)
         {
             Array<te::WaveAudioClip*> audio; Array<te::MidiClip*> midi;
@@ -7548,15 +7742,18 @@ public:
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) audio.add (w);
                 else if (auto m = dynamic_cast<te::MidiClip*> (c)) midi.add (m);
             }
-            if (midi.size() >= 2) { if (glueMidi (*ct, midi)) ++glued; }
-            if (audio.size() >= 2) { auto r = glueAudio (*ct, audio); if (r.isEmpty()) ++glued; else problem = r; }
+            if (midi.size() >= 2) parts.push_back ({ ct, midi });
+            if (audio.size() >= 2) { GluedAudio g; auto r = renderGlue (*ct, audio, g); if (r.isEmpty()) rendered.push_back (g); else problem = r; }
         }
+        if (! parts.empty() || ! rendered.empty()) edit.getUndoManager().beginNewTransaction ("Glue");
+        for (auto& [ct, midi] : parts) if (glueMidi (*ct, midi)) ++glued;
+        for (auto& g : rendered) { auto r = placeGlue (g); if (r.isEmpty()) ++glued; else problem = r; }
         if (glued > 0) setStatus ("Glued into " + String (glued) + " clip" + (glued > 1 ? "s" : ""));
         else setStatus (problem.isNotEmpty() ? "Glue: " + problem : String ("Glue: select two or more clips on the same track"));
         arrange.repaintClips();
-        (void) edit;
     }
 
+    // (inside the caller's Undo step)
     bool glueMidi (te::ClipTrack& ct, Array<te::MidiClip*> clips)
     {
         auto& edit = project.getEdit();
@@ -7576,9 +7773,13 @@ public:
         // and the glued clip is muted, so nothing starts sounding)
         bool allMuted = true;
         for (auto c : clips) allMuted = allMuted && c->isMuted();
+        // (2026-12-24) the clip gain: all the same - the new clip gets it; different - it goes into the notes' velocities
+        float sameGain = clips.getFirst()->getVolumeDb(); bool same = true;
+        for (auto c : clips) if ((! c->isMuted() || allMuted) && std::abs (c->getVolumeDb() - sameGain) > 0.01f) same = false;
         for (auto c : clips)
         {
             if (c->isMuted() && ! allMuted) continue;
+            const float velGain = same ? 1.0f : Decibels::decibelsToGain (c->getVolumeDb());
             auto from = ts.toBeats (c->getPosition().getStart()).inBeats(), to = ts.toBeats (c->getPosition().getEnd()).inBeats();
             auto content = c->getContentStartBeat().inBeats();
             // a looped clip: every pass of the loop as it plays (not only the first one)
@@ -7588,7 +7789,7 @@ public:
                 auto b0 = content + n->getStartBeat().inBeats();
                 auto b1 = jmin (to, b0 + n->getLengthBeats().inBeats());
                 if (b0 < from - 1.0e-6 || b0 >= to) continue;      // hidden by the clip's edges
-                notes.push_back ({ n->getNoteNumber(), n->getVelocity(), b0, b1 - b0 });
+                notes.push_back ({ n->getNoteNumber(), jlimit (1, 127, roundToInt (n->getVelocity() * velGain)), b0, b1 - b0 });
             }
             // controllers (CC, pitch bend, aftertouch...) and sysex come along too
             for (auto e : seq.getControllerEvents())
@@ -7606,12 +7807,12 @@ public:
         }
         auto name = clips.getFirst()->getName();
         auto col = clips.getFirst()->getColour();
-        edit.getUndoManager().beginNewTransaction ("Glue");
         for (auto c : clips) c->removeFromParent();
         auto mc = at->insertMIDIClip (name, { start, end }, nullptr);
         if (mc == nullptr) return false;
         mc->setColour (col);
         if (allMuted) mc->setMuted (true);
+        if (same && sameGain < 0.0f) mc->setVolumeDb (sameGain);
         auto startBeat = ts.toBeats (start).inBeats();
         for (auto& n : notes)
             mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr);
@@ -7681,7 +7882,17 @@ public:
         return jmax (std::abs (lo0), std::abs (hi0), std::abs (lo1), std::abs (hi1)) < 1.0e-6f;
     }
 
+    struct GluedAudio { te::ClipTrack* track = nullptr; Array<te::Clip::Ptr> clips; te::TimePosition start, end; File file; };
     String glueAudio (te::ClipTrack& ct, Array<te::WaveAudioClip*> clips)
+    {
+        GluedAudio g;
+        auto r = renderGlue (ct, clips, g);
+        if (r.isNotEmpty()) return r;
+        project.getEdit().getUndoManager().beginNewTransaction ("Glue");
+        return placeGlue (g);
+    }
+    // the clips as one file (nothing in the project changes)
+    String renderGlue (te::ClipTrack& ct, Array<te::WaveAudioClip*> clips, GluedAudio& g)
     {
         auto& edit = project.getEdit();
         for (int i = clips.size(); --i >= 0;) if (clips[i]->isMuted()) clips.remove (i);      // (2026-12-24) a muted clip is not in the sound: it stays as it is
@@ -7721,11 +7932,16 @@ public:
         if (! out.existsAsFile()) return "the render failed";
         if (silentFile (out)) { out.deleteFile(); return "the glued sound came out silent, so the clips were left as they are"; }
         fixMonoGlue (out, clips, start, rate);
-
-        auto col = clips.getFirst()->getColour();
-        edit.getUndoManager().beginNewTransaction ("Glue");
-        for (auto c : clips) c->removeFromParent();
-        auto nc = ct.insertWaveClip (name, out, { { start, end }, {} }, false);
+        g.track = &ct; g.start = start; g.end = end; g.file = out;
+        for (auto c : clips) g.clips.add (c);
+        return {};
+    }
+    String placeGlue (GluedAudio& g)
+    {
+        const auto name = g.clips.getFirst()->getName();
+        const auto col = g.clips.getFirst()->getColour();
+        for (auto& c : g.clips) c->removeFromParent();
+        auto nc = g.track->insertWaveClip (name, g.file, { { g.start, g.end }, {} }, false);
         if (nc == nullptr) return "could not add the glued clip";
         nc->setColour (col);
         project.getSelection().selectOnly (nc.get());
@@ -8832,10 +9048,10 @@ public:
             auto beat = AI::Gen::drumBeat (project.getPatterns(), 0, rnd);
             check (beat.startsWith ("AI beat: Trap"), "AI drum beat");
         }
-        // typed values: +3 / -3 change, =-6 sets
+        // typed values: -6 and =-6 set, +3 / --3 change
         {
-            auto a = UI::parseValueEdit ("+3", 0.0, -100, 6), b = UI::parseValueEdit ("-6", -2.0, -100, 6), c = UI::parseValueEdit ("=-6", 0.0, -100, 6);
-            check (a && *a == 3.0 && b && *b == -8.0 && c && *c == -6.0, "typed values (+3, -6, =-6)");
+            auto a = UI::parseValueEdit ("+3", 0.0, -100, 6), b = UI::parseValueEdit ("-6", -2.0, -100, 6), c = UI::parseValueEdit ("=-6", 0.0, -100, 6), d = UI::parseValueEdit ("--3", -2.0, -100, 6);
+            check (a && *a == 3.0 && b && *b == -6.0 && c && *c == -6.0 && d && *d == -5.0, "typed values (+3, -6, =-6, --3)");
         }
         // arrows: Right = the next clip on the track
         {
@@ -11141,15 +11357,14 @@ public:
                 if (Prefs::S().getBool ("a2m.clean") && q > 0)
                 {
                     auto& e0 = project.getEdit();
-                    const double bpm0 = e0.tempoSequence.getTempo (0) != nullptr ? e0.tempoSequence.getTempo (0)->getBpm() : 0.0;
-                    if (bpm0 > 0)
                     {
+                        auto& ts0 = e0.tempoSequence;             // (2026-12-24) the song's tempo map, not its first tempo
                         maxdsp::QuantizeGrid g; g.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; g.strength = 1.0;
                         const double off = c->getPosition().getStart().inSeconds();
                         for (auto& n : notes)
                         {
-                            const double b = (n.start + off) * bpm0 / 60.0;
-                            n.start = jmax (0.0, g.lineFor (b) * 60.0 / bpm0 - off);
+                            const double b = ts0.toBeats (te::TimePosition::fromSeconds (n.start + off)).inBeats();
+                            n.start = jmax (0.0, ts0.toTime (te::BeatPosition::fromBeats (g.lineFor (b))).inSeconds() - off);
                         }
                     }
                 }
@@ -11162,6 +11377,7 @@ public:
         }
         // pitch tracking (the slow part) on a background thread
         const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr - see aiNameTracks)
+        const double offAtStart = c->getPosition().getOffset().inSeconds();      // (2026-12-24: the clip may be trimmed meanwhile)
         auto audio = std::make_shared<std::vector<float>> (std::move (a));
         auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
         const bool neural = NeuralModels::haveNotes();
@@ -11180,13 +11396,16 @@ public:
                              else if (mode == 0) *result = AudioToMidi::melody (*audio, rate);
                              AudioToMidi::velocitiesFromAudio (*result, *audio, rate);     // the dynamics as played
                          },
-                         [this, clipID, result, mode]
+                         [this, clipID, result, mode, offAtStart]
                          {
                              auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                              if (wc == nullptr || wc->getTrack() == nullptr) { a2mAIDone (false, {}, "the clip was removed"); return; }
                              auto notes = *result;
                              auto speed = Tools::fileRate (*wc);
-                             for (auto& n : notes) { n.start /= speed; n.len /= speed; }
+                             const double moved = wc->getPosition().getOffset().inSeconds() - offAtStart, clipLen = wc->getPosition().getLength().inSeconds();
+                             for (auto& n : notes) { n.start = n.start / speed - moved; n.len /= speed; }
+                             notes.erase (std::remove_if (notes.begin(), notes.end(), [clipLen] (auto& n) { return n.start < -0.005 || n.start >= clipLen; }), notes.end());
+                             for (auto& n : notes) n.start = jmax (0.0, n.start);
                              if (notes.empty()) { setStatus ("No notes found in " + wc->getName()); a2mAIDone (false, {}, "no notes found in " + wc->getName()); return; }
                              String what;
                              const auto before = (int) notes.size();
@@ -11363,7 +11582,12 @@ public:
         if (w == nullptr || w->getTrack() == nullptr) { setStatus ("Match to Reference: the clip was removed meanwhile"); return; }
         // the original recording (a matched take may be the one playing now)
         const File orig (w->state.getProperty ("matchOriginal").toString());
-        const File src = orig.existsAsFile() ? orig : w->getOriginalFile();
+        // (2026-12-24) ... only when the clip plays one of its takes: a file made later by the external editor is the source itself
+        const auto playing = w->getOriginalFile();
+        bool matchedTake = playing == orig || playing == File (w->state.getProperty ("matchLive").toString())
+                             || playing.getFileNameWithoutExtension().containsIgnoreCase (" matched");
+        { const auto n = playing.getFileNameWithoutExtension(); if (n.lastIndexOf ("_edit") > n.lastIndexOf (" matched")) matchedTake = false; }
+        const File src = orig.existsAsFile() && matchedTake ? orig : playing;
         const File liveFile (w->state.getProperty ("matchLive").toString());
         const bool reuse = live && liveFile.existsAsFile() && w->getOriginalFile() == liveFile;
         AudioFormatManager fm; fm.registerBasicFormats();
@@ -11516,6 +11740,7 @@ public:
         auto why = std::make_shared<String>();
         stemJobRunning = true;
         const auto songSecs = (double) L->size() / 44100.0;
+        const auto posAtStart = pos;             // (2026-12-24: the clip may be trimmed or moved while this works)
         std::array<bool, 4> needArr { need[0], need[1], need[2], need[3] };
         // the progress window (glass): the clip's own waveform, the parts ticking off; it closes when the job ends
         auto run = std::make_shared<StemUI::Run>();
@@ -11557,7 +11782,7 @@ public:
                 *ok = all;
                 *secs = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             },
-            [this, clipID, outs, ok, secs, why, quality, sumDb]
+            [this, clipID, outs, ok, secs, why, quality, sumDb, posAtStart]
             {
                 auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                 auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
@@ -11568,7 +11793,11 @@ public:
                 }
                 auto& edit = project.getEdit();
                 edit.getUndoManager().beginNewTransaction ("Stem Splitter");
-                auto p = wc->getPosition();
+                // the files hold what the clip played when this began: put where that sound is now
+                const auto p = wc->getPosition();
+                const auto stemStart = p.getStart() - (p.getOffset() - posAtStart.getOffset());
+                const auto visible = te::TimeRange (jmax (te::TimePosition(), p.getStart(), stemStart), jmin (p.getEnd(), stemStart + posAtStart.getLength()));
+                const auto place = visible.getLength().inSeconds() > 0.01 ? visible : te::TimeRange (jmax (te::TimePosition(), stemStart), posAtStart.getLength());
                 te::AudioTrack* after = src;
                 for (auto& o : *outs)
                 {
@@ -11576,7 +11805,7 @@ public:
                     if (t == nullptr) continue;
                     t->setName (src->getName() + " " + o.name);
                     t->setColour (src->getColour());
-                    t->insertWaveClip (o.file.getFileNameWithoutExtension(), o.file, { { p.getStart(), p.getLength() }, {} }, false);
+                    t->insertWaveClip (o.file.getFileNameWithoutExtension(), o.file, { place, place.getStart() - stemStart }, false);
                     after = t.get();
                 }
                 src->setMute (true);
@@ -11914,7 +12143,11 @@ public:
                 if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6)
                     c->setStart (c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift), false, true);
             // (2026-11-14, review Q5) the track's automation closes the same gap, so it stays with the clips that moved
-            const te::TimeRange gap (te::TimePosition::fromSeconds (from - shift), te::TimePosition::fromSeconds (from));
+            // (2026-12-24) a clip that stays over the gap keeps its automation: closed right before the first clip that moved
+            const bool covered = stays > from - shift + 1.0e-6;
+            if (covered && firstMoving > 1.0e8) continue;
+            const double gapEnd = covered ? firstMoving : from;
+            const te::TimeRange gap (te::TimePosition::fromSeconds (gapEnd - shift), te::TimePosition::fromSeconds (gapEnd));
             for (auto* ap : t->getAllAutomatableParams())
                 if (ap != nullptr && ap->getCurve().getNumPoints() > 0)
                     ap->getCurve().removeRegionAndCloseGap (*ap, gap, &project.getEdit().getUndoManager());
@@ -11943,8 +12176,14 @@ public:
             for (auto it = spans.rbegin(); it != spans.rend(); ++it) rippleAfter (nullptr, it->second, it->second - it->first);
             return;
         }
-        std::sort (gaps.begin(), gaps.end(), [] (auto& a, auto& b) { return a.start > b.start; });   // right to left
-        for (auto& g : gaps) rippleAfter (g.track, g.start + g.len, g.len);
+        // per track: joined in the same way, then right to left
+        std::sort (gaps.begin(), gaps.end(), [] (auto& a, auto& b) { return a.track != b.track ? a.track < b.track : a.start < b.start; });
+        std::vector<Gap> joined;
+        for (auto& g : gaps)
+            if (! joined.empty() && joined.back().track == g.track && g.start <= joined.back().start + joined.back().len + 1.0e-6)
+                joined.back().len = jmax (joined.back().len, g.start + g.len - joined.back().start);
+            else joined.push_back (g);
+        for (auto it = joined.rbegin(); it != joined.rend(); ++it) rippleAfter (it->track, it->start + it->len, it->len);
     }
 
     void cutSelection()
@@ -11989,7 +12228,7 @@ public:
             }
             Array<te::Clip::Ptr> doomed;
             for (auto c : t->getClips())
-                if (c->getPosition().getStart() >= s && c->getPosition().getEnd() <= e)
+                if (c->getPosition().getStart().inSeconds() >= s.inSeconds() - 1.0e-6 && c->getPosition().getEnd().inSeconds() <= e.inSeconds() + 1.0e-6)     // (a split's rounding)
                     doomed.add (c);
             for (auto& c : doomed) c->removeFromParent();
         }
@@ -12072,8 +12311,12 @@ public:
             if (auto mc = dynamic_cast<te::MidiClip*> (c))
             {
                 // notes in the clip's own beats: all of them shift (ones that leave the clip are just out of sight)
+                // (2026-12-24) not further left than the first note can go: the notes were pushed together at 0
+                double by = dir * stepBeats;
+                for (auto n : mc->getSequence().getNotes()) by = jmax (by, -n->getStartBeat().inBeats());
+                if (dir < 0 && by > -1.0e-9) { ++atStart; continue; }
                 for (auto n : mc->getSequence().getNotes())
-                    n->setStartAndLength (n->getStartBeat() + te::BeatDuration::fromBeats (dir * stepBeats), n->getLengthBeats(), &e.getUndoManager());
+                    n->setStartAndLength (n->getStartBeat() + te::BeatDuration::fromBeats (by), n->getLengthBeats(), &e.getUndoManager());
                 ++moved;
             }
             else
@@ -12090,7 +12333,7 @@ public:
         }
         arrange.repaintClips();
         setStatus (String (dir < 0 ? "Slipped left" : "Slipped right") + ": " + String (moved) + (moved == 1 ? " clip" : " clips")
-                   + (atStart > 0 ? " (" + String (atStart) + " already at the audio's start)" : String()));
+                   + (atStart > 0 ? " (" + String (atStart) + " already at the start)" : String()));
     }
 
     void clipGain (float deltaDb, bool reset)
@@ -12432,6 +12675,7 @@ public:
         const auto s = ref.toString().trim();
         if (s.equalsIgnoreCase ("new")) return aiNewTrack.get();
         if (s.equalsIgnoreCase ("selected")) return project.selectedTrack.get();
+        if (s.startsWith ("id:")) return te::findTrackForID (project.getEdit(), te::EditItemID::fromString (s.substring (3)));    // (Rebuild Song: exactly this track)
         if (ref.isInt() || ref.isDouble() || (s.isNotEmpty() && s.containsOnly ("0123456789")))
         {
             const int n = s.getIntValue();
@@ -12757,7 +13001,15 @@ public:
     }
     std::function<void (const String&)> aiLearnThen;
 
-    std::vector<AiPreset> aiPresets (te::ExternalPlugin& ext)
+    // (2026-12-24) the preset folders are read once per plug-in in a session (again after 10 minutes)
+    std::map<String, std::pair<Time, std::vector<AiPreset>>> aiPresetsKept;
+    const std::vector<AiPreset>& aiPresets (te::ExternalPlugin& ext)
+    {
+        auto& kept = aiPresetsKept[ext.desc.createIdentifierString() + Prefs::S().getString ("ai.presetFolders")];
+        if (kept.second.empty() || Time::getCurrentTime() - kept.first > RelativeTime::minutes (10)) kept = { Time::getCurrentTime(), readAiPresets (ext) };
+        return kept.second;
+    }
+    std::vector<AiPreset> readAiPresets (te::ExternalPlugin& ext)
     {
         std::vector<AiPreset> out;
         auto normS = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
@@ -13119,10 +13371,12 @@ public:
                 // the clip made `bars` bars long by its speed (audio) or by its notes (MIDI)
                 const double bars = num ("bars", 0);
                 if (bars <= 0) return "stretch needs bars";
-                const double newLen = (barToTime (1.0 + bars) - barToTime (1.0)).inSeconds();
                 for (auto* c : cl)
                 {
                     auto pos = c->getPosition();
+                    // (the bars where the clip stands: another tempo or signature there)
+                    const auto barHere = Tools::barAt (e.tempoSequence, pos.getStart());
+                    const double newLen = (e.tempoSequence.toTime (e.tempoSequence.toBeats (pos.getStart()) + te::BeatDuration::fromBeats (bars * (barHere.end - barHere.start))) - pos.getStart()).inSeconds();
                     const double ratio = newLen / jmax (0.001, pos.getLength().inSeconds());
                     if (auto* ac = dynamic_cast<te::AudioClipBase*> (c))
                     {
@@ -13397,17 +13651,18 @@ public:
             const auto style = st.getProperty ("style", var()).toString().trim();
             auto sounds = std::make_shared<std::vector<DrumKit::Sound>>();
             for (int key : { 36, 38, 42 }) { DrumKit::Sound so; so.key = key; so.drum = DrumKit::drumOf (key); sounds->push_back (so); }
-            te::Track::Ptr keep (t);
+            const auto kitTrack = t->itemID; const auto serial = project.editSerial;       // (2026-12-24: by id - the project may change meanwhile)
             Component::SafePointer<MainComponent> self (this);
-            Thread::launch ([sounds, audio, rate, style, keep, self]
+            Thread::launch ([sounds, audio, rate, style, kitTrack, serial, self]
             {
                 const auto hits = AudioToMidi::drumsByBands (*audio, rate);
                 AudioFormatManager fm; fm.registerBasicFormats();
                 for (auto& so : *sounds) { so.portrait = DrumKit::portrait (*audio, rate, hits, so.key); so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10); }
-                MessageManager::callAsync ([sounds, style, keep, self]
+                MessageManager::callAsync ([sounds, style, kitTrack, serial, self]
                 {
-                    if (self == nullptr) return;
-                    const bool ok = DrumKit::build (self->project.getEdit(), *keep, *sounds, style);
+                    if (self == nullptr || self->project.editSerial != serial) return;
+                    auto* keep = te::findTrackForID (self->project.getEdit(), kitTrack);
+                    const bool ok = keep != nullptr && DrumKit::build (self->project.getEdit(), *keep, *sounds, style);
                     String what;
                     for (auto& so : *sounds) what << (what.isEmpty() ? "" : " / ") << (so.cands.empty() ? String ("built-in") : so.cands[0].file.getFileNameWithoutExtension() + " " + String (DrumKit::matchPercent (so.cands[0].dist)) + " %");
                     const String info = ok ? "DRUM KIT on " + keep->getName() + ": kick / snare / hat = " + what + " (10 candidates each in the Drum Kit window)\n" : String();
@@ -13973,10 +14228,18 @@ public:
         {
             if (c.getResult().existsAsFile())
             {
-                if (project.openProject (c.getResult())) setStatus ("Opened " + c.getResult().getFileName());
-                else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open this project.");
+                if (openOrSay (c.getResult())) setStatus ("Opened " + c.getResult().getFileName());
             }
         });
+    }
+    // opens it, or says that it could not
+    bool openOrSay (const File& f)
+    {
+        if (project.openProject (f)) return true;
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio",
+                                          f.existsAsFile() ? "Could not open \"" + f.getFileName() + "\"."
+                                                           : "\"" + f.getFileName() + "\" is not there:\n" + f.getFullPathName() + "\n\nIs its drive plugged in?");
+        return false;
     }
 
     void openSafeDialog()
@@ -14076,7 +14339,7 @@ public:
     {
         auto* rd = new RenderDialog (project, [this] (const String& m) { setStatus (m); },
                                                   RenderDialog::QueueHooks {
-                                                      [] (const File& f, const String& label, double s, double e, const File& out, int fmt, int bits, double rate) { RenderQueue::addPiece (f, label, s, e, out, fmt, bits, rate); },
+                                                      [] (const File& f, const String& label, double s, double e, const File& out, const String& options) { RenderQueue::addPiece (f, label, s, e, out, 0, 24, 0.0, false, options); },
                                                       [] { return RenderQueue::count(); },
                                                       [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); } });
         if (eachSelectedClip) rd->showEachSelectedClip();
@@ -14260,24 +14523,33 @@ public:
                 autos.push_back (std::move (a));
             }
         te::insertSpaceIntoEdit (e, { at, len });
-        if (src.getStart() >= at) src = src + len;               // the source moved right with everything after `at`
-        const auto shift = at - src.getStart();
-        int copies = 0;
-        for (auto* ct : te::getClipTracks (e))
+        // where the source lies now: moved right with everything after `at`; `at` inside it - in two parts (2026-12-24)
+        struct Part { te::TimeRange src; te::TimeDuration shift; };
+        std::vector<Part> parts;
+        if (src.getStart() >= at)      parts.push_back ({ src + len, at - (src.getStart() + len) });
+        else if (src.getEnd() <= at)   parts.push_back ({ src, at - src.getStart() });
+        else
         {
-            Array<te::Clip*> over;
-            for (auto* c : ct->getClips())
-                if (c->getPosition().time.overlaps (src)) over.add (c);
-            for (auto* c : over)
+            parts.push_back ({ { src.getStart(), at }, at - src.getStart() });
+            parts.push_back ({ { at + len, src.getEnd() + len }, (at + (at - src.getStart())) - (at + len) });
+        }
+        int copies = 0;
+        std::vector<std::pair<te::Clip*, Part>> over;         // (listed before anything is added)
+        for (auto& part : parts)
+            for (auto* ct : te::getClipTracks (e))
+                for (auto* c : ct->getClips())
+                    if (c->getPosition().time.overlaps (part.src)) over.push_back ({ c, part });
+        {
+            for (auto& [c, part] : over)
             {
                 TrackHelpers::captureARAForCopy (*c);
                 auto copy = te::duplicateClip (*c);
                 TrackHelpers::clearARACapture (*c);
                 if (copy == nullptr) continue;
                 // trimmed to the range (the audio stays where it plays), then moved to the new place
-                if (copy->getPosition().getStart() < src.getStart()) copy->setStart (src.getStart(), true, false);
-                if (copy->getPosition().getEnd() > src.getEnd()) copy->setEnd (src.getEnd(), true);
-                copy->setStart (copy->getPosition().getStart() + shift, false, true);
+                if (copy->getPosition().getStart() < part.src.getStart()) copy->setStart (part.src.getStart(), true, false);
+                if (copy->getPosition().getEnd() > part.src.getEnd()) copy->setEnd (part.src.getEnd(), true);
+                copy->setStart (copy->getPosition().getStart() + part.shift, false, true);
                 ++copies;
             }
         }
@@ -14949,6 +15221,8 @@ public:
                 {
                     // two clips: merge into one stereo clip (first = left, second = right)
                     auto a = dynamic_cast<te::WaveAudioClip*> (selClips[0]), b = dynamic_cast<te::WaveAudioClip*> (selClips[1]);
+                    if (a != nullptr && b != nullptr && (std::abs (Tools::fileRate (*a) - 1.0) > 1.0e-4 || std::abs (Tools::fileRate (*b) - 1.0) > 1.0e-4))
+                    { setStatus ("Merge to stereo: a clip is stretched - glue or bounce it first, then merge"); break; }
                     if (a != nullptr && b != nullptr)
                     {
                         e.getUndoManager().beginNewTransaction ("Merge to stereo");
@@ -15198,7 +15472,9 @@ public:
             }
             case Cmd::itemProps:        if (! selClips.isEmpty()) showClipProps (*selClips.getFirst()); break;
             case Cmd::tempoMatch:       tempoMatch(); break;
-            case Cmd::externalEdit:     if (! selClips.isEmpty()) openClip (*selClips.getFirst()); break;
+            case Cmd::externalEdit:
+                for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { ClipProperties::openInEditor (project, c, 0); break; }
+                break;
             case Cmd::undo:             e.getUndoManager().undo(); break;
             case Cmd::redo:             e.getUndoManager().redo(); break;
             case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this); break;
@@ -15213,7 +15489,7 @@ public:
             {
                 e.getUndoManager().beginNewTransaction (info.commandID == Cmd::unsoloAll ? "Unsolo All" : "Unmute All");
                 int n = 0;
-                for (auto t : te::getAudioTracks (e))
+                for (auto t : te::getAllTracks (e))               // (folders too)
                 {
                     if (info.commandID == Cmd::unsoloAll && t->isSolo (false)) { t->setSolo (false); ++n; }
                     if (info.commandID == Cmd::unmuteAll && t->isMuted (false)) { t->setMute (false); ++n; }
@@ -15520,7 +15796,7 @@ public:
                 m.addItem (String (juce::CharPointer_UTF8 ("Startup Window\xe2\x80\xa6")), [this] { if (showStartup) showStartup(); });
                 PopupMenu recent;
                 for (auto& f : project.getRecent())
-                    recent.addItem (File (f).getFileNameWithoutExtension(), [this, f] { confirmDiscard ([this, f] { project.openProject (File (f)); }); });
+                    recent.addItem (File (f).getFileNameWithoutExtension(), [this, f] { confirmDiscard ([this, f] { openOrSay (File (f)); }); });
                 m.addSubMenu ("Open Recent", recent);
                 m.addSeparator();
                 add (Cmd::save); add (Cmd::saveAs); add (Cmd::saveNewVersion); add (Cmd::saveTemplate); add (Cmd::exportMidi); add (Cmd::collectMedia);
@@ -15544,7 +15820,7 @@ public:
                         list.sort (cmp);
                         for (auto& x : list)
                             vers.addItem (x.getFileNameWithoutExtension() + "   " + x.getLastModificationTime().formatted ("%d.%m.%Y %H:%M"), x != f, x == f,
-                                          [this, x] { confirmDiscard ([this, x] { project.openProject (x); }); });
+                                          [this, x] { confirmDiscard ([this, x] { openOrSay (x); }); });
                     }
                     m.addSubMenu ("Versions", vers, vers.getNumItems() > 0);
                 }
@@ -16169,6 +16445,8 @@ private:
         if (src == &project)
         {
             rack.refresh();
+            browser.followProject();
+            if (auto* now = project.getEditPtr(); now != nullptr && now != boundEdit) Groove::fitToSignature (*now);       // (the grooves in this song's signature)
             if (piano.getClip() != nullptr && &piano.getClip()->edit != project.getEditPtr()) piano.setClip (nullptr);
         }
         // (290) a selection that keeps the same track (a clip, a note, more tracks): the strips stay bound and nothing of
@@ -16259,11 +16537,15 @@ private:
         if (Warp::parseKey (key, root, minor) && e.pitchSequence.getNumPitches() > 0)
             if (auto* ps = e.pitchSequence.getPitch (0))
             {
-                ps->setPitch (60 + root);
-                ps->setScaleID (minor ? te::Scale::minor : te::Scale::major);
+                // (2026-12-24) written past Undo and only when it differs: it follows maxKey and is no edit of its own (a new
+                // project counted as changed, and Undo of a key change first took back only this)
+                auto put = [ps] (const Identifier& id, const var& v) { if (ps->state.getProperty (id) != v) ps->state.setProperty (id, v, nullptr); };
+                if (ps->getPitch() != 60 + root) put (te::IDs::pitch, 60 + root);
+                const auto scale = minor ? te::Scale::minor : te::Scale::major;
+                if (ps->getScale() != scale) put (te::IDs::scale, VariantConverter<te::Scale::ScaleType>::toVar (scale));
                 // flats for the flat keys (F, Bb, Eb ... Dm, Gm, Cm ...), as the chord lane names them
                 static const StringArray flatKeys { "F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm" };
-                ps->accidentalsSharp = ! flatKeys.contains (key);
+                if (ps->accidentalsSharp.get() == flatKeys.contains (key)) put (te::IDs::accidentalsSharp, ! flatKeys.contains (key));
             }
         e.sendTempoOrPitchSequenceChangedUpdates();
     }
@@ -16448,7 +16730,7 @@ public:
         a.close = [then] { then ({}); };
         a.newProject = [this, mc, then] { then ([this, mc] { mc->confirmDiscard ([this] { project->newProject (false); }); }); };
         a.openDialog = [this, mc, then] { then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
-        a.open = [this, mc, then] (const File& f) { crashHandled = true; then ([this, mc, f] { mc->confirmDiscard ([this, f] { project->openProject (f); }); }); };
+        a.open = [this, mc, then] (const File& f) { crashHandled = true; then ([mc, f] { mc->confirmDiscard ([mc, f] { mc->openOrSay (f); }); }); };
         a.fromTemplate = [this, mc, then] (const File& f) { then ([this, mc, f] { mc->confirmDiscard ([this, f] { if (f == File()) project->newProject (true); else project->newFromTemplate (f); }); }); };
         // the From Template tile opens the same cards window as File > New from Template (Empty project = New Project with the Start window's settings)
         a.templateWindow = [this, np = a.newProject, ft = a.fromTemplate]
@@ -16616,7 +16898,7 @@ public:
                 if (auto* c = Desktop::getInstance().getComponent (i)) c->repaint();
         };
         MessageManager::callAsync ([] { stage ("message loop running (window on screen)"); });
-        if (askOnStart) MessageManager::callAsync ([this] { showStartupWindow(); });
+        if (askOnStart) MessageManager::callAsync ([this] { if (! openedFromFinder) showStartupWindow(); });      // (a project double-clicked meanwhile: no question)
         if (opened || askOnStart) {}
         else if (project->crashedLastTime())
         {
@@ -16704,8 +16986,11 @@ public:
             // dropped), and never while a render runs
             if (RenderView::busy()) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendering", "A render is running. Open the project when it has finished."); return; }
             const File f (arg);
+            openedFromFinder = true;
+            startupWin = nullptr;                       // (2026-12-24) the project stayed hidden behind the Startup window
+            if (window != nullptr) window->reveal();
             if (window != nullptr && window->main != nullptr)
-                window->main->confirmDiscard ([this, f] { if (project) project->openProject (f); });
+                window->main->confirmDiscard ([this, f] { if (window != nullptr && window->main != nullptr) window->main->openOrSay (f); });
             else
                 project->openProject (f);
         }
@@ -16717,6 +17002,7 @@ private:
     std::unique_ptr<MainWindow> window;
     std::unique_ptr<SplashWindow> splash;
     bool isScanner = false;
+    bool openedFromFinder = false;
     std::unique_ptr<te::Engine> labEngine;        // only in the Plugin Lab helper
 };
 

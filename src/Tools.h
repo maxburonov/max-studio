@@ -1,6 +1,8 @@
 #pragma once
 #include "maxdsp/QuantizeGrid.h"
 #include "Project.h"
+#include "ClipRate.h"
+#include "Resample.h"
 
 //==============================================================================
 // Smaller editing / mixing tools: FX chain presets, mix snapshots,
@@ -129,17 +131,14 @@ namespace Tools
     }
 
     //==============================================================================
-    // (2026-12-24) seconds of the file in one second of the song: the clip's speed or, when it follows the tempo, the
-    // song's tempo over the file's own (the speed stays 1 then and says nothing). A tempo change inside the clip is not
-    // followed: the tempo at its start counts
-    inline double fileRate (te::AudioClipBase& c)
+    // the bar at a time: its number (from 1), its first beat and the next bar's (any time signature)
+    struct BarAt { int number; double start, end; };
+    inline BarAt barAt (te::TempoSequence& ts, te::TimePosition t)
     {
-        if (c.getAutoTempo())
-        {
-            const double own = c.getLoopInfo().getBpm (c.getWaveInfo());
-            if (own > 0) return jmax (0.001, c.edit.tempoSequence.getTempoAt (c.getPosition().getStart()).getBpm() / own);
-        }
-        return jmax (0.001, c.getSpeedRatio());
+        const auto bb = ts.toBarsAndBeats (t);
+        const double a = ts.toBeats (ts.toTime (te::tempo::BarsAndBeats { bb.bars, te::BeatDuration() })).inBeats();
+        const double b = ts.toBeats (ts.toTime (te::tempo::BarsAndBeats { bb.bars + 1, te::BeatDuration() })).inBeats();
+        return { bb.bars + 1, std::round (a * 1.0e6) / 1.0e6, std::round (b * 1.0e6) / 1.0e6 };
     }
 
     // Reads the part of the source file a clip plays (mono-summed peak envelope)
@@ -284,10 +283,17 @@ namespace Tools
 
     // Transients of a clip's whole source file, in seconds of the FILE (not the timeline): what Flex markers stick to.
     // Read once per file (and again when the file changes), then cached.
+    // (2026-12-24) work on a background thread, then `done` on the window's (set by the main window; without it: at once)
+    using BackgroundJob = std::function<void (const String&, std::function<void()>, std::function<void()>)>;
+    inline BackgroundJob& background() { static BackgroundJob b; return b; }
+
+    struct HitEntry { Time mod; std::vector<double> hits; };
+    inline std::map<String, HitEntry>& hitCache() { static std::map<String, HitEntry> c; return c; }
+    inline std::vector<double> findTransients (const File& f);
+
     inline const std::vector<double>& sourceTransients (te::WaveAudioClip& c)
     {
-        struct Entry { Time mod; std::vector<double> hits; };
-        static std::map<String, Entry> cache;
+        auto& cache = hitCache();
         static const std::vector<double> none;
         auto f = c.getOriginalFile();
         if (! f.existsAsFile()) return none;
@@ -296,7 +302,31 @@ namespace Tools
         if (it != cache.end() && it->second.mod == f.getLastModificationTime()) return it->second.hits;
         auto& entry = cache[key];
         entry.mod = f.getLastModificationTime();
-        entry.hits.clear();
+        entry.hits = findTransients (f);
+        return entry.hits;
+    }
+
+    // the same for paint and mouse moves: nothing until a background thread has read the file, then `ready` (a repaint)
+    inline const std::vector<double>& transientsWhenReady (te::WaveAudioClip& c, std::function<void()> ready)
+    {
+        static const std::vector<double> none;
+        const auto f = c.getOriginalFile();
+        const auto key = f.getFullPathName();
+        auto& cache = hitCache();
+        if (auto it = cache.find (key); it != cache.end()) return it->second.hits;
+        if (! background()) return sourceTransients (c);
+        static std::map<String, std::shared_ptr<std::atomic<bool>>> running;
+        if (auto it = running.find (key); it != running.end() && ! it->second->load()) return none;
+        auto over = running[key] = std::make_shared<std::atomic<bool>> (false);
+        auto out = std::make_shared<HitEntry>();
+        background() ("Finding the hits of " + f.getFileName(), [f, out, over] { out->mod = f.getLastModificationTime(); out->hits = findTransients (f); *over = true; },
+                      [key, out, ready] { hitCache()[key] = *out; if (ready) ready(); });
+        return none;
+    }
+
+    inline std::vector<double> findTransients (const File& f)
+    {
+        HitEntry entry;
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
         if (reader == nullptr || reader->lengthInSamples <= 0) return entry.hits;
@@ -438,7 +468,11 @@ namespace Tools
             auto dst = (int) ((p.getStart().inSeconds() - start) * sr);
             auto g = 1.0f / (float) tmp.getNumChannels();
             for (int c = 0; c < tmp.getNumChannels(); ++c)
-                out.addFrom (ch, dst, tmp, c, 0, jmin (len, total - dst), g);
+            {
+                if (std::abs (r.sampleRate - sr) < 0.5) { out.addFrom (ch, dst, tmp, c, 0, jmin (len, total - dst), g); continue; }
+                const auto v = maxresample::convert (tmp.getReadPointer (c), len, r.sampleRate, sr);      // (2026-12-24: a file of another rate)
+                out.addFrom (ch, dst, v.data(), jmin ((int) v.size(), total - dst), g);
+            }
         };
         readInto (*rl, lp, 0);
         readInto (*rr, rp, 1);

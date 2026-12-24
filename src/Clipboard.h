@@ -25,6 +25,11 @@ namespace MaxClipboard
                 if (auto c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, id)))
                     v.setProperty (te::IDs::source, c->getOriginalFile().getFullPathName(), nullptr);
             }
+            else if (v.hasType (te::IDs::TAKE) && v.hasProperty (te::IDs::source))       // (2026-12-24) the takes too: they were looked up beside the other project
+            {
+                if (auto f = te::SourceFileReference::findFileFromString (edit, v[te::IDs::source].toString()); f != File())
+                    v.setProperty (te::IDs::source, f.getFullPathName(), nullptr);
+            }
             for (auto child : v) walk (child);
         };
         walk (copy);
@@ -86,6 +91,18 @@ namespace MaxClipboard
         return tops.size();
     }
 
+    // (2026-12-24) MIDI and clips that follow the tempo are kept in beats: another project's tempo gave them a wrong length and place
+    inline const Identifier beatAtID ("maxClipBeat"), beatLenID ("maxClipBeats"), beatOffID ("maxClipBeatOffset");
+    inline void keepBeats (te::Edit& edit, te::Clip& c, ValueTree copy, double groupStart, double start, double length, double offset)
+    {
+        if (! TempoEdit::isMusical (c)) return;
+        auto& ts = edit.tempoSequence;
+        auto beat = [&ts] (double s) { return ts.toBeats (te::TimePosition::fromSeconds (s)).inBeats(); };
+        copy.setProperty (beatAtID, beat (start) - beat (groupStart), nullptr);
+        copy.setProperty (beatLenID, beat (start + length) - beat (start), nullptr);
+        copy.setProperty (beatOffID, offset * ts.getBeatsPerSecondAt (te::TimePosition::fromSeconds (start)), nullptr);
+    }
+
     inline int copyClips (te::Edit& edit, const Array<te::Clip*>& clips)
     {
         if (clips.isEmpty()) return 0;
@@ -104,6 +121,7 @@ namespace MaxClipboard
             absolutiseSources (copy, edit);
             copy.setProperty (offsetID, c->getPosition().getStart().inSeconds() - first, nullptr);
             copy.setProperty (trackIndexID, tracks.indexOf (dynamic_cast<te::AudioTrack*> (c->getTrack())) - firstTrack, nullptr);
+            keepBeats (edit, *c, copy, first, c->getPosition().getStart().inSeconds(), c->getPosition().getLength().inSeconds(), c->getPosition().getOffset().inSeconds());
             root.appendChild (copy, nullptr);
         }
         put (root);
@@ -133,6 +151,7 @@ namespace MaxClipboard
                 copy.setProperty (te::IDs::length, ne - ns, nullptr);
                 copy.setProperty (te::IDs::offset, (double) copy[te::IDs::offset] + (ns - cs), nullptr);
                 copy.setProperty (offsetID, ns - rs, nullptr);
+                keepBeats (edit, *c, copy, rs, ns, ne - ns, (double) copy[te::IDs::offset]);
                 copy.setProperty (trackIndexID, tracks.indexOf (t) - firstTrack, nullptr);
                 // the clip's fades belong to its own ends: a piece cut from inside keeps none at the cut sides
                 // (a 2 s fade-in on a piece from the middle would fade in sound that was at full level)
@@ -260,10 +279,23 @@ namespace MaxClipboard
             auto ti = (int) v[trackIndexID];
             v.removeProperty (offsetID, nullptr); v.removeProperty (trackIndexID, nullptr);
             te::EditItemID::remapIDs (v, nullptr, edit);
+            // (2026-12-24) no track for this row: a new one (they all landed on the last track, over each other)
+            while (baseIndex + ti >= tracks.size() && ti >= 0 && ti < 1000)
+                if (auto nt = edit.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (edit), nullptr)) tracks.add (nt.get()); else break;
             auto* track = tracks[jlimit (0, tracks.size() - 1, baseIndex + ti)];
             if (track == nullptr) continue;
             auto len = (double) v[te::IDs::length];
             v.setProperty (te::IDs::start, at + offset, nullptr);
+            if (v.hasProperty (beatAtID))
+            {
+                auto& ts = edit.tempoSequence;
+                const double b = ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats() + (double) v[beatAtID];
+                const auto s = ts.toTime (te::BeatPosition::fromBeats (b)), e = ts.toTime (te::BeatPosition::fromBeats (b + (double) v[beatLenID]));
+                v.setProperty (te::IDs::start, s.inSeconds(), nullptr);
+                v.setProperty (te::IDs::length, (e - s).inSeconds(), nullptr);
+                v.setProperty (te::IDs::offset, (double) v[beatOffID] / jmax (0.001, ts.getBeatsPerSecondAt (s)), nullptr);
+                for (auto& id : { beatAtID, beatLenID, beatOffID }) v.removeProperty (id, nullptr);
+            }
             juce::ignoreUnused (len);
             if (auto nc = track->insertClipWithState (v))
             {

@@ -633,6 +633,20 @@ public:
         primeStretcher();
     }
 
+    // Max Studio: the same as setPosition, with the filling left to stepPrime() - a piece in every block, so no single
+    // block has to do all of it
+    void beginPosition (SampleCount t)
+    {
+        readPosition = (double) t;
+
+        source->setPosition (t);
+        timeStretcher.reset();
+        setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
+        inputFifo.reset();
+        outputFifo.reset();
+        beginPrime();
+    }
+
     void setPosition (TimePosition t) override
     {
         setPosition (toSamples (t, getSampleRate()));
@@ -735,6 +749,16 @@ public:
     // to handle the stretcher's startup latency locally
     void primeStretcher()
     {
+        beginPrime();
+        stepPrime (std::numeric_limits<int>::max());
+    }
+
+    int primeLeft = 0;       // Max Studio: output still to be thrown away
+
+    void beginPrime()
+    {
+        primeLeft = 0;
+
         if (latencySamples <= 0)
             return;
 
@@ -746,22 +770,27 @@ public:
         // The stretcher's output lags its input by latencySamples so to line the next
         // output frame up with readPosition, the frames between backupPos and
         // readPosition have to be discarded as well as the latency region itself
-        const auto numToDiscard = timeStretcher.getPrimeDiscard (static_cast<int> (position - backupPos));   // (Max Studio: at the current speed)
-        int outputDiscarded = 0;
+        primeLeft = timeStretcher.getPrimeDiscard (static_cast<int> (position - backupPos));   // (Max Studio: at the current speed)
+    }
 
-        while (outputDiscarded < numToDiscard)
+    void stepPrime (int maxRounds)
+    {
+        while (primeLeft > 0 && --maxRounds >= 0)
         {
             if (! feedAndProcess())
+            {
+                primeLeft = 0;
                 break;
+            }
 
             const int available = outputFifo.getNumReady();
-            const int toDiscard = std::min (numToDiscard - outputDiscarded, available);
+            const int toDiscard = std::min (primeLeft, available);
 
             if (toDiscard > 0)
             {
                 AudioScratchBuffer discardBuf (numChannels, toDiscard);
                 outputFifo.read (discardBuf.buffer, 0, toDiscard);
-                outputDiscarded += toDiscard;
+                primeLeft -= toDiscard;
             }
         }
     }
@@ -1006,10 +1035,19 @@ public:
     WarpReader (std::unique_ptr<AudioReader> input,
                 WarpMap warpMap,
                 TimeStretcher::Mode mode,
-                TimeStretcher::ElastiqueProOptions options)
+                TimeStretcher::ElastiqueProOptions options,
+                std::unique_ptr<AudioReader> secondInput = {})
         : SingleInputAudioReader (std::make_unique<TimeStretchReader> (std::move (input), mode, options)),
           reader (static_cast<TimeStretchReader*> (source.get())), map (std::move (warpMap))
     {
+        // Max Studio (2026-12-24): a second stretcher is filled for the next marker little by little while this one plays,
+        // and they change places at the join: filling one took the whole time of a block, at every marker
+        if (secondInput != nullptr)
+        {
+            second = std::make_unique<TimeStretchReader> (std::move (secondInput), mode, options);
+            standby = second.get();
+        }
+
         joinLength = juce::jmax (16, juce::roundToInt (getSampleRate() * 0.006));
         joined.setSize ((int) source->getNumChannels(), joinLength);
         incoming.setSize ((int) source->getNumChannels(), joinLength);
@@ -1033,11 +1071,20 @@ public:
         readPosition = t;
         joinedLeft = 0;
         joinedInto = -1;
+        standbyFor = -1;
         setSourcePosition (t);
     }
 
+    // Max Studio: the tests measure the longest piece of work of one block here
+    struct Watch
+    {
+        const double start = WarpReaderWatch::on ? juce::Time::getMillisecondCounterHiRes() : 0.0;
+        ~Watch() { if (WarpReaderWatch::on) WarpReaderWatch::longestMs = std::max (WarpReaderWatch::longestMs.load(), juce::Time::getMillisecondCounterHiRes() - start); }
+    };
+
     bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
     {
+        const Watch watch;
         // (2026-12-23) ... and the sound before a marker goes over into it in the last 6 ms before the marker: it was cut
         // hard there, a click at almost every marker (measured: 85-90 % of them on three vocals, now 0-2 %)
         // Max Studio: at every stretch marker the stretcher starts again exactly at the marker's source position
@@ -1046,6 +1093,7 @@ public:
         const auto total = (SampleCount) destBuffer.getNumFrames();
         const auto sampleRate = getSampleRate();
         SampleCount done = 0;
+        prepareStandby (total);
 
         while (done < total)
         {
@@ -1118,8 +1166,55 @@ public:
 
 private:
     TimeStretchReader* reader = nullptr;
+    std::unique_ptr<TimeStretchReader> second;
+    TimeStretchReader* standby = nullptr;      // the one that does not play now
+    int standbyFor = -1;                       // the marker it is filled for
     WarpMap map;
     SampleCount readPosition = 0, joinedInto = -1;
+
+    // where the segment after marker i starts in its source, joinLength before the marker
+    SampleCount joinSourceStart (size_t i, double nextRatio)
+    {
+        return toSamples (map[i].sourceTime, getSampleRate()) - (SampleCount) std::llround (joinLength * nextRatio);
+    }
+
+    // the next join within half a second: the waiting stretcher starts there and is filled a part in every block
+    void prepareStandby (SampleCount blockSize)
+    {
+        if (standby == nullptr || blockSize <= 0)
+            return;
+
+        const auto sampleRate = getSampleRate();
+
+        for (size_t i = 1; i < map.size(); ++i)
+        {
+            const auto ms = toSamples (map[i].warpTime, sampleRate);
+            const auto left = ms - joinLength - readPosition;
+
+            if (left < 0)
+                continue;
+
+            if (left > (SampleCount) (sampleRate * 0.5) || ms - toSamples (map[i - 1].warpTime, sampleRate) <= 2 * joinLength)
+                return;
+
+            if (standbyFor != (int) i)
+            {
+                const auto ratio = warpTime (map, TimePosition::fromSamples (ms + 1, sampleRate)).stretchRatio;
+                const auto start = joinSourceStart (i, ratio);
+
+                if (start < 0)
+                    return;
+
+                standby->setSpeed (ratio);
+                standby->beginPosition (start);
+                standbyFor = (int) i;
+            }
+
+            const auto blocksLeft = std::max ((SampleCount) 1, left / blockSize);
+            standby->stepPrime ((int) std::max ((SampleCount) 1, (SampleCount) (2 * (standby->primeLeft / TimeStretchReader::chunkSize + 1)) / blocksLeft + 1));
+            return;
+        }
+    }
     juce::AudioBuffer<float> joined, incoming;
     int joinLength = 0, joinedLeft = 0;
 
@@ -1133,7 +1228,7 @@ private:
         auto inView  = toBufferView (incoming).getStart (numFrames);
         const auto ms = toSamples (map[i].warpTime, sampleRate);
         const auto next = warpTime (map, TimePosition::fromSamples (ms + 1, sampleRate));
-        const auto start = toSamples (map[i].sourceTime, sampleRate) - (SampleCount) std::llround (joinLength * next.stretchRatio);
+        const auto start = joinSourceStart (i, next.stretchRatio);
 
         if (start < 0)
             return false;
@@ -1143,8 +1238,17 @@ private:
         if (! reader->readSamples (outView))
             joined.clear();
 
-        reader->setSpeed (next.stretchRatio);
-        reader->setPosition (start);
+        if (standby != nullptr && standbyFor == (int) i && std::abs (start - reader->getPosition()) > 10)
+        {
+            standby->stepPrime (std::numeric_limits<int>::max());      // (whatever is left: nothing, as a rule)
+            std::swap (reader, standby);
+            standbyFor = -1;
+        }
+        else
+        {
+            reader->setSpeed (next.stretchRatio);
+            reader->setPosition (start);
+        }
 
         if (! reader->readSamples (inView))
             incoming.clear();
@@ -1187,7 +1291,7 @@ private:
         const auto sourceTime = TimePosition::fromSamples (pos, sampleRate);
         const auto warpedTime = warpTime (map, sourceTime).position;
         const auto warpedSamplePos = toSamples (warpedTime, sampleRate);
-        source->setPosition (warpedSamplePos);
+        reader->setPosition (warpedSamplePos);
     }
 };
 
@@ -2365,7 +2469,13 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     {
         // If we're using a warp map, the looping as to be applied above the warp so the loop times don't get warped
         // This can have performance hits though
-        loopReader = std::make_unique<WarpReader> (std::move (audioFileCacheReader), std::move (*warpMap), timeStretcherMode, elastiqueProOptions);
+        std::unique_ptr<AudioReader> secondInput;      // Max Studio: for the stretcher that is filled ahead of the next marker
+
+        if (! audioFile.getInfo().needsCachedProxy && warpMap->size() > 2 && ! WarpReaderWatch::oneStretcher)
+            if (auto secondFile = audioFile.engine->getAudioFileManager().cache.createReader (audioFile); secondFile != nullptr && secondFile->getSampleRate() > 0.0)
+                secondInput = std::make_unique<AudioFileCacheReader> (std::move (secondFile), isOfflineRender ? 5s : 0ms, destChannels, channelsToUse);
+
+        loopReader = std::make_unique<WarpReader> (std::move (audioFileCacheReader), std::move (*warpMap), timeStretcherMode, elastiqueProOptions, std::move (secondInput));
 
         if (! loopSectionTime.isEmpty())
             loopReader = std::make_unique<LoopReader> (std::move (loopReader), loopSectionTime);

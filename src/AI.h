@@ -67,7 +67,7 @@ namespace AI
         if (has ({ "808", "sub" })) return "bass808";
         if (has ({ "bass", "bs" })) return "bass";
         if (has ({ "backing", "bvs", "bv", "choir", "harmony", "harm" })) return "choir";
-        if (has ({ "vox", "vocal", "vocals", "voc", "vocal", "lead vox", "adlib", "ad lib", "voice", "acapella", "acappella", "hook", "verse" })) return "vocal";
+        if (has ({ "vox", "vocal", "vocals", "voc", "vocal", "lead vox", "adlib", "ad lib", "voice", "acapella", "acappella" }) || StringArray::fromTokens (n, " _-.()[]0123456789", "").contains ("hook") || StringArray::fromTokens (n, " _-.()[]0123456789", "").contains ("verse")) return "vocal";      // ("Reverse Piano" is no verse)
         if (has ({ "gtr", "guitar", "gt", "acoustic" })) return "guitar";
         if (has ({ "piano", "keys", "rhodes", "wurli", "epiano", "ep", "organ" })) return "keys";
         if (has ({ "pad", "atmos", "ambient" })) return "pad";

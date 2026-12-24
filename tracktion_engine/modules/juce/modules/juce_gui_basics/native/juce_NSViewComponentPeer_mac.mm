@@ -1099,6 +1099,21 @@ public:
     void onVBlank (double timestampSec)
     {
         callVBlankListeners (timestampSec);
+       #if JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS
+        // Max Studio (2026-12-24): a picture that could not be put on the screen is drawn again by itself (twice a second at most,
+        // only while the window can be seen): it stayed old until something else changed
+        if (metalRenderer != nullptr && metalRenderer->lastPictureNotShown())
+        {
+            const auto nowMs = Time::getMillisecondCounter();
+
+            if (nowMs - lastPresentRetry > 500 && [view window] != nil
+                 && ([[view window] occlusionState] & NSWindowOcclusionStateVisible) != 0)
+            {
+                lastPresentRetry = nowMs;
+                deferredRepaints.add (Rectangle<float> ((float) view.frame.size.width, (float) view.frame.size.height));
+            }
+        }
+       #endif
         setNeedsDisplayRectangles();
     }
 
@@ -1790,6 +1805,7 @@ public:
 
     Rectangle<float> lastSizeBeforeZoom;
     RectangleList<float> deferredRepaints;
+    uint32 lastPresentRetry = 0;      // Max Studio
     uint32 lastRepaintTime;
 
     std::optional<KeyEventAttributes> lastSeenKeyEvent;

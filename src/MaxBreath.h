@@ -53,6 +53,8 @@ public:
     {
         core.set (settings());
         core.prepare (info.sampleRate, info.blockSizeSamples);
+        for (auto& d : bypassLine) d.assign ((size_t) jmax (1, core.latencySamples()), 0.0f);
+        bypassPos = 0;
     }
     void deinitialise() override {}
     void reset() override { core.reset(); }

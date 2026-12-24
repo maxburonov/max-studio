@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace maxdsp
 {
@@ -291,20 +292,34 @@ namespace maxdsp
         // the Lab measured every other mic with Intensity at 138 (its companion; independent test 2026-11-12): that mic's curve
         // already carries 138, so the knob drives by k(Intensity) / k(138)
         drive = bestC == "Microphone" && knobs.count ("Intensity") ? micDrive (modName, knobs["Intensity"]) / micDrive (modName, 138.0) : 1.0;
-        if (a == curA && b == curB) { curW = w; return; }
-        // a new pair: the old blend fades out while the new chains (primed with the last input) fade in
-        oldA = curA; oldB = curB; oldW = curW;
-        if (a != oldA && a != oldB) prime (a);
-        if (b >= 0 && b != oldA && b != oldB) prime (b);
-        curA = a; curB = b; curW = w; fadeLeft = oldA >= 0 ? fadeLen : 0;
+        wantA = a; wantB = b; wantW = w;
+        if (curA < 0) { curA = a; curB = b; curW = w; return; }        // (not heard yet)
+        if (a == curA && b == curB) curW = w;
     }
 
-    void RackModule::prime (int idx)
+    // a new pair: its chains are first given the last input, then the old blend fades out while they fade in.
+    // (2026-12-24) a few samples of that input at a time: all 4608 at once took up to 3.5 ms inside one audio block
+    // (measured on the server), more than a small buffer has. A pick made meanwhile is taken after this one.
+    void RackModule::followWanted()
     {
-        auto& c = chains[(size_t) idx].c; c.reset();
         const int H = (int) hist[0].size();
-        for (int k = 0; k < H; ++k)
-            for (int ch = 0; ch < 2; ++ch) c.process (hist[ch][(size_t) ((histPos + k) % H)], ch);
+        if (behind <= 0)
+        {
+            if (fadeLeft > 0 || wantA < 0 || (wantA == curA && wantB == curB)) return;
+            nextA = wantA; nextB = wantB; nextW = wantW; behind = H - 8;
+            for (int k : { nextA, nextB }) if (k >= 0 && k != curA && k != curB) chains[(size_t) k].c.reset();
+        }
+        else ++behind;                                                   // this sample came in
+        for (int s = 0; s < 4 && behind > 0; ++s, --behind)
+        {
+            const size_t at = (size_t) ((histPos - behind + 1 + 2 * H) % H);
+            for (int k : { nextA, nextB })
+                if (k >= 0 && k != curA && k != curB) for (int ch = 0; ch < 2; ++ch) chains[(size_t) k].c.process (hist[ch][at], ch);
+        }
+        if (behind > 0) return;
+        oldA = curA; oldB = curB; oldW = curW;
+        curA = nextA; curB = nextB; curW = nextA == wantA && nextB == wantB ? wantW : nextW; fadeLeft = fadeLen;
+        behind = 0; justTaken = true;
     }
 
     void RackModule::updateDyn()
@@ -331,7 +346,8 @@ namespace maxdsp
         for (auto& c : chains) c.c.reset();
         for (auto& h : hist) std::fill (h.begin(), h.end(), 0.0f);
         for (auto& d : dryLine) std::fill (d.begin(), d.end(), 0.0f);
-        histPos = dryPos = 0; fadeLeft = 0; oldA = oldB = -1;
+        histPos = dryPos = 0; fadeLeft = 0; oldA = oldB = -1; behind = 0;
+        if (wantA >= 0) { curA = wantA; curB = wantB; curW = wantW; }
         comp.prepare (sr); gate.prepare (sr); if (eng == Engine::dyn) updateDyn();
         outGainS = outGain; mixS = mix;
         for (auto& e : subs) e->reset();
@@ -403,7 +419,7 @@ namespace maxdsp
                     const int L = chains.empty() ? 0 : chains[0].c.latency(), D = (int) dryLine[0].size();
                     dryLine[c][(size_t) dryPos] = x; const float dry = dryLine[c][(size_t) ((dryPos - L + D) % D)];
                     y = dry + (wet * outGainS - dry) * mixS;
-                    if (c == nc - 1) { histPos = (histPos + 1) % H; dryPos = (dryPos + 1) % D; if (fadeLeft > 0) --fadeLeft; }
+                    if (c == nc - 1) { followWanted(); if (std::exchange (justTaken, false)) ++fadeLeft; histPos = (histPos + 1) % H; dryPos = (dryPos + 1) % D; if (fadeLeft > 0) --fadeLeft; }
                 }
                 ch[c][i] = (float) y;
             }

@@ -542,10 +542,15 @@ public:
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
         ScopedNoDenormals noDenormals;                  // (long decaying tails: no slow denormal maths)
+        // (2026-12-24) the tempo and the beat at the place that plays (it was the cursor's tempo, and seconds x tempo: wrong
+        // after a tempo change, and a render differed from playback)
+        const auto at = rc.editTime.getStart();
+        auto& ts = edit.tempoSequence;
+        bpmNow = ts.getBpmAt (at);
         auto s = settings();
         s.playing = rc.isPlaying;
         const double bpb = bpm() / 60.0;
-        s.beatPos = rc.editTime.getStart().inSeconds() * bpb;
+        s.beatPos = ts.toBeats (at).inBeats() * 4.0 / jmax (1, ts.getTimeSigAt (at).denominator.get());        // quarters
         s.beatsPerSample = bpb / jmax (1.0, sampleRate);
         core.set (s);
         auto& buf = *rc.destBuffer;
@@ -710,7 +715,7 @@ private:
     void timerCallback() override
     {
         auto& tr = edit.getTransport();
-        bpmNow = edit.tempoSequence.getTempoAt (tr.getPosition()).getBpm();
+        if (! edit.isRendering()) bpmNow = edit.tempoSequence.getTempoAt (tr.getPosition()).getBpm();
         parseGateLevels();
     }
 

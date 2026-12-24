@@ -19,7 +19,7 @@
 
 namespace MaxBridge
 {
-    static constexpr int protocolVersion = 5;
+    static constexpr int protocolVersion = 6;
     static constexpr const char* commandLineId = "maxbridge-7f3a";
 
     // ---- control messages
@@ -115,6 +115,8 @@ namespace MaxBridge
 
     struct MidiItem  { int64_t pos; int32_t size; uint8_t data[4]; };       // pos: in stream samples
     struct ParamItem { int32_t index; float value; };
+    // paramsToHost carries where a knob move begins and ends too (value unused): these bits on top of the index
+    static constexpr int32_t gestureBegin = 0x40000000, gestureEnd = 0x20000000, indexMask = 0x1fffffff;
 
     struct Transport
     {

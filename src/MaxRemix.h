@@ -41,6 +41,7 @@ namespace RemixFX
             sr = sampleRate;
             ringLen = (int) (sr * 8.0);
             for (auto& r : ring) r.assign ((size_t) ringLen, 0.0f);
+            for (auto& k : kept) k.assign ((size_t) ringLen, 0.0f);
             wobbleLen = (int) (sr * 0.05) + 4;
             for (auto& w : wob) w.assign ((size_t) wobbleLen, 0.0f);
             reset();
@@ -78,7 +79,7 @@ namespace RemixFX
             if (want != source && want >= 0)          // (let go: the old one fades out first, below)
             {
                 source = want; srcPhase = 0; anchor = write; speed = 1.0;
-                readPos = (double) write;
+                readPos = (double) (write - (source == tapeStop ? 2 : 0));      // (tape stop moves before it reads: not past what is written)
                 sliceLen = jmax (64, (int) (spb * (source == repeat ? 0.5 : syncBeats)));
             }
 
@@ -111,7 +112,10 @@ namespace RemixFX
                     else if (source == repeat)
                     {
                         const int k = srcPhase % sliceLen;
-                        readAt (anchor - sliceLen + k, sl, sr2);
+                        // (2026-12-24) the slice is kept in its own buffer as it is played the first time: the ring comes
+                        // round after 8 s and the pad changed to other audio
+                        if (srcPhase < sliceLen && k < ringLen) { readAt (anchor - sliceLen + k, sl, sr2); kept[0][(size_t) k] = sl; kept[1][(size_t) k] = sr2; }
+                        else { sl = kept[0][(size_t) (k % ringLen)]; sr2 = kept[1][(size_t) (k % ringLen)]; }
                         const float edge = jmin (1.0f, jmin ((float) k, (float) (sliceLen - k)) / (float) (0.002 * sr));
                         sl *= edge; sr2 *= edge;
                     }
@@ -228,7 +232,7 @@ namespace RemixFX
         struct Svf { float ic1 = 0, ic2 = 0; };
         double sr = 48000.0, freeBeat = 0, readPos = 0, speed = 1.0;
         Settings st;
-        std::array<std::vector<float>, 2> ring, wob;
+        std::array<std::vector<float>, 2> ring, wob, kept;
         int ringLen = 0, write = 0, wobbleLen = 0, wobWrite = 0;
         int wantSrc = -1, source = -1, srcPhase = 0, anchor = 0, sliceLen = 1, holdCount = 0;
         float heldL = 0, heldR = 0, filterAmt = 0, gateAmt = 0, gateLevel = 1.0f, gC = 0.1f, kC = 1.0f;

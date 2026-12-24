@@ -121,6 +121,7 @@ void ReadAheadTimeStretcher::initialise (double sourceSampleRate, int samplesPer
     if (! isInitialised())
         return;
 
+    lastFramesNeeded.store (stretcher.getFramesNeeded(), std::memory_order_release);
     processThread->addInstance (this);
     inputFifo.setSize (numChannels, getMaxFramesNeeded() + 1);
     assert (inputFifo.getFreeSpace() >= getMaxFramesNeeded());
@@ -142,6 +143,7 @@ void ReadAheadTimeStretcher::reset()
 
     stretcher.reset();
     tryToSetNewSpeedAndPitch();
+    lastFramesNeeded.store (stretcher.getFramesNeeded(), std::memory_order_release);
 
     hasBeenReset.store (true, std::memory_order_release);
 }
@@ -177,8 +179,12 @@ int ReadAheadTimeStretcher::getMaxFramesNeeded() const
 
 int ReadAheadTimeStretcher::getFramesNeeded() const
 {
-    const std::scoped_lock sl (processMutex);
-    return stretcher.getFramesNeeded();
+    // [Max Studio] the audio threads ask this in every block: they never wait for the thread that stretches at this moment
+    // (it holds the lock for a whole piece of work) - then the count of just before is used
+    if (const std::unique_lock sl (processMutex, std::try_to_lock); sl.owns_lock())
+        lastFramesNeeded.store (stretcher.getFramesNeeded(), std::memory_order_release);
+
+    return lastFramesNeeded.load (std::memory_order_acquire);
 }
 
 int ReadAheadTimeStretcher::getFramesRecomended() const
@@ -303,7 +309,9 @@ int ReadAheadTimeStretcher::processNextBlock (bool block)
         return 0;
 
     tryToSetNewSpeedAndPitch();
-    return stretcher.processData (inputFifo, stretcher.getFramesNeeded(), outputFifo);
+    const auto made = stretcher.processData (inputFifo, stretcher.getFramesNeeded(), outputFifo);
+    lastFramesNeeded.store (stretcher.getFramesNeeded(), std::memory_order_release);
+    return made;
 }
 
 }

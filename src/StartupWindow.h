@@ -233,7 +233,7 @@ public:
             }
         }
         // cards
-        for (size_t i = 0; i < cards.size() && i < cardRects.size(); ++i) paintCard (g, cards[i], cardRects[i], (int) i == hoverCard);
+        for (size_t i = 0; i < cards.size() && i < cardRects.size(); ++i) if (! cardRects[i].isEmpty()) paintCard (g, cards[i], cardRects[i], (int) i == hoverCard);
         if (cards.empty())
         {
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.5f)));
@@ -305,6 +305,16 @@ public:
         setMouseCursor (h >= 0 || newR.contains (e.getPosition()) || openR.contains (e.getPosition()) || templR.contains (e.getPosition()) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
     }
     void mouseExit (const MouseEvent&) override { hoverCard = -1; repaint(); }
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
+    {
+        if (lastFirstRow <= 0) return;
+        wheel -= w.deltaY * 4.0f;
+        const int steps = (int) wheel; wheel -= (float) steps;
+        const int to = jlimit (0, lastFirstRow, firstRow + steps);
+        if (to != firstRow) { firstRow = to; hoverCard = -1; layoutCards(); repaint(); }
+    }
+    int firstRow = 0, lastFirstRow = 0;
+    float wheel = 0;
 
     void mouseUp (const MouseEvent& e) override
     {
@@ -313,7 +323,7 @@ public:
         if (openR.contains (p)) { if (act.openDialog) act.openDialog(); return; }
         if (templR.contains (p)) { if (act.templateWindow) act.templateWindow(); else templateMenu(); return; }
         if (changeR.contains (p)) { if (act.audioSettings) act.audioSettings(); return; }
-        for (int i = 0; i < 3; ++i) if (tabR (i).contains (p)) { tab = i; stopPreview(); rebuild(); repaint(); return; }
+        for (int i = 0; i < 3; ++i) if (tabR (i).contains (p)) { tab = i; firstRow = 0; stopPreview(); rebuild(); repaint(); return; }
         if (showCrash) for (int i = 0; i < 3; ++i) if (crashBtn (i).contains (p)) { if (act.crash) act.crash (i + 1); return; }
         if (moreR.contains (p)) { showAll = true; rebuild(); repaint(); return; }
         for (size_t i = 0; i < cardRects.size(); ++i)
@@ -468,8 +478,14 @@ private:
         const int fit = cols * rows;
         const int n = (int) cards.size();
         const bool more = ! showAll && n > fit;
+        lastFirstRow = more ? 0 : jmax (0, (n + cols - 1) / cols - rows);
+        firstRow = jlimit (0, lastFirstRow, firstRow);
         for (int i = 0; i < jmin (n, more ? fit - 1 : n); ++i)
-            cardRects.push_back ({ a.getX() + (i % cols) * (cw + gap), a.getY() + (i / cols) * (ch + gap), cw, ch });
+        {
+            // (2026-12-24) the wheel moves the rows; a card above or below the window has no place
+            const int row = i / cols - firstRow;
+            cardRects.push_back (row < 0 || row >= rows ? Rectangle<int>() : Rectangle<int> (a.getX() + (i % cols) * (cw + gap), a.getY() + row * (ch + gap), cw, ch));
+        }
         if (more) { const int i = fit - 1; moreR = { a.getX() + (i % cols) * (cw + gap), a.getY() + (i / cols) * (ch + gap), cw, ch }; }
         listCount = n;
     }

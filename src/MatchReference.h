@@ -296,7 +296,7 @@ namespace MatchRef
             for (auto* s : { &howFar, &steady, &nola, &feel }) s->setEnabled (! busy);
             for (auto* b : { &onScale, &harmonies, &formants, &refKey }) b->setEnabled (! busy);
             rebuild.setEnabled (! busy && NeuralModels::haveContentVec());
-            refBox.setEnabled (! busy);
+            refBox.setEnabled (! busy && ! (job != nullptr && job->kind == 2));      // (a take being rendered is not thrown away)
             refKey.setVisible (hasResult() && an.keyShiftCents != 0.0);
             playBtn.setEnabled (vocal->mono.samples.size() > 0 && ! busy);
             stopBtn.setEnabled (! busy);
@@ -633,7 +633,7 @@ namespace MatchRef
                     melodyneAfter = false;
                     if (j.rendered.getNumSamples() > 0 && onMelodyne) onMelodyne (haveCheck ? check.marks : std::vector<mv::CheckMark>());
                 }
-                else message = "Live: the track plays the matched voice";
+                else if (j.kind == 4) message = "Live: the track plays the matched voice";
                 if (j.rebuiltPlaces >= 0) { rebuiltPlaces = j.rebuiltPlaces; updateStats(); }
             }
             enableButtons();

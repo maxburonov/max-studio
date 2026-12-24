@@ -58,6 +58,7 @@ namespace RegionTools
         const double a = loop.getStart().inSeconds(), b = loop.getEnd().inSeconds(), eps = 1.0e-4;
         auto setStart = [&n] (te::Clip& c, double t)
         {
+            if (t >= s1 (c) - 0.01) return;        // (2026-12-24) the wanted start is past the clip's end: left alone, not shrunk to 10 ms
             t = jlimit (jmax (0.0, s0 (c) - c.getPosition().getOffset().inSeconds()), s1 (c) - 0.01, t);
             if (std::abs (t - s0 (c)) > 1.0e-6) { c.setStart (te::TimePosition::fromSeconds (t), true, false); ++n; }
         };
@@ -66,6 +67,7 @@ namespace RegionTools
             // audio cannot be longer than its file (a looped clip and MIDI can)
             if (auto w = dynamic_cast<te::WaveAudioClip*> (&c); w != nullptr && ! w->isLooping())
                 t = jmin (t, s0 (c) + jmax (0.01, w->getMaximumLength().inSeconds() - c.getPosition().getOffset().inSeconds()));
+            if (t <= s0 (c) + 0.01) return;
             t = jmax (t, s0 (c) + 0.01);
             if (std::abs (t - s1 (c)) > 1.0e-6) { c.setEnd (te::TimePosition::fromSeconds (t), true); ++n; }
         };

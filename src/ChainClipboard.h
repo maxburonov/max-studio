@@ -46,6 +46,7 @@ namespace ChainClipboard
         auto* list = TrackHelpers::pluginListFor (edit, track);
         if (list == nullptr) return 0;
         ValueTree v ("MAXCHAIN");
+        v.setProperty ("project", projectToken (edit), nullptr);
         if (track != nullptr)
             if (auto inst = TrackHelpers::findInstrument (track))
             { inst->flushPluginStateToValueTree(); auto s = inst->state.createCopy(); s.removeProperty (te::IDs::id, nullptr); s.setProperty ("maxChainInstrument", true, nullptr); v.appendChild (s, nullptr); }
@@ -87,6 +88,7 @@ namespace ChainClipboard
             {
                 auto s = c.createCopy(); s.removeProperty (te::IDs::id, nullptr);
                 const bool inst = (bool) s.getProperty ("maxChainInstrument", false); s.removeProperty ("maxChainInstrument", nullptr);
+                if (v.hasProperty ("project") && v["project"].toString() != projectToken (edit)) s.removeProperty (te::IDs::sidechainSourceID, nullptr);   // (2026-12-24) another project's track number means another track here
                 prepareForPaste (edit, s);
                 if (inst && ! canHoldInstrument) continue;
                 if (inst && ! replace && TrackHelpers::findInstrument (track) != nullptr) continue;   // add: the target keeps its own instrument

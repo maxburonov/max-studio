@@ -1,4 +1,5 @@
 #pragma once
+#include "ClipRate.h"
 // Max Voice (324): our vocal chain plug-in (design/324_*: deep black body, deep blue detail panel, approved 2026-11-13).
 // DSP: maxdsp::MaxVoice stage 3 (2026-11-16, docs/maxvoice/better.md: better than the reference on measured criteria,
 // no latency). "Learn whole song" learns the level, the low cut, the tone match, the resonances, the de-esser and the
@@ -135,7 +136,11 @@ public:
     double mixPct() const { return num ("mix", 100.0); }
     // the whole chain at another Mix (dry delayed by the latency so they line up)
     // the song's tempo (message thread): the echo follows it
-    void syncTempo() { const double b = edit.tempoSequence.getBpmAt (te::TimePosition()); if (std::abs (b - bpm) > 1e-6) { bpm = b; mv.setTempo (bpm); } }
+    void syncTempo()
+    {
+        if (edit.isRendering() || edit.getTransport().isPlaying()) return;       // (the audio thread takes it at the place it plays)
+        const double b = edit.tempoSequence.getBpmAt (edit.getTransport().getPosition()); if (std::abs (b - bpm.load()) > 1e-6) { bpm = b; mv.setTempo (b); }
+    }
     // what the stage does now, for the display: a copy with the same settings (not the one the audio thread runs)
     const std::array<double, 10>& colorHarmonics() const { return colorHarm; }
     double colorTransfer (double x) const { return colorPreview.transfer (x); }
@@ -162,7 +167,7 @@ public:
     void stopListening()   // the audio thread stops feeding first; the result is made one block later (handleAsyncUpdate)
     {
         if (! listening) return;
-        mv.stopFeeding(); listening = false; finishAfterBlock = blocks.load() + 2; triggerAsyncUpdate();
+        mv.stopFeeding(); listening = false; finishAfterBlock = blocks.load() + 2; finishBy = Time::getMillisecondCounter() + 200; tick.startTimer (50);
     }
     // a reference vocal from a file (an isolated / acapella vocal of a finished song): its spectrum becomes the target
     bool loadReference (const File& f, String& message)
@@ -235,25 +240,31 @@ public:
         mv.prepare (sr, 1024); restoreSpectra(); applyState();
         preparedOnce = true;
     }
-    std::atomic<float> analyseProgress { 0.0f };
+    std::shared_ptr<std::atomic<float>> analyseP = std::make_shared<std::atomic<float>> (0.0f);      // (shared: the worker outlives the plug-in when the project is closed)
+    float analyseProgress() const { return analyseP->load(); }
     String heard (const String& k) const { return state.getProperty ("heard" + k, "").toString(); }
     bool learnWholeSong (std::function<void (const String&)> done)
     {
         if (analysing.load() || listening) return false;
         auto* at = dynamic_cast<te::AudioTrack*> (getOwnerTrack());
         if (at == nullptr) { done ("Max Voice is not on a track."); return false; }
-        struct Seg { File f; double start, len; };
+        struct Seg { File f; double start, len; float gain; double speed; };      // seconds of the file
         std::vector<Seg> segs;
         for (auto* c : at->getClips())
             if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())
-                segs.push_back ({ w->getOriginalFile(), w->getPosition().getOffset().inSeconds(), w->getPosition().getLength().inSeconds() });
+                {
+                    // (2026-12-24) what the clip plays: its speed / tempo, its gain (they were left out: another part of the file, another level)
+                    const double k = Tools::fileRate (*w);
+                    segs.push_back ({ w->getOriginalFile(), w->getPosition().getOffset().inSeconds() * k, w->getPosition().getLength().inSeconds() * k, Decibels::decibelsToGain (w->getGainDB()), k });
+                }
         if (segs.empty()) { done ("There are no audio clips on this track."); return false; }
         ensurePrepared();
-        analysing = true; analyseProgress = 0.0f;
-        te::Plugin::Ptr keep (this);
+        analysing = true; *analyseP = 0.0f;
+        // (2026-12-24) the worker holds no plug-in: one kept alive past its project crashed when it finished
+        auto weak = std::make_shared<te::SafeSelectable<te::Plugin>> (te::makeSafeRef (static_cast<te::Plugin&> (*this)));
         const double intensityNow = intensity();
         const auto refNow = fromText (state.getProperty ("refSpec", "").toString());
-        std::thread ([this, keep, segs, done, intensityNow, refNow]
+        std::thread ([weak, segs, done, intensityNow, refNow, prog = analyseP]
         {
             AudioFormatManager fm; fm.registerBasicFormats();
             std::vector<float> mono; double rate = 0;
@@ -268,10 +279,13 @@ public:
                 if (len <= 0) continue;
                 AudioBuffer<float> b ((int) jmin (2u, r->numChannels), len);
                 r->read (&b, 0, len, start, true, true);
-                for (int i = 0; i < len; ++i) mono.push_back (b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i));
+                auto at = [&] (int i) { i = jlimit (0, len - 1, i); return s.gain * (b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i)); };
+                if (std::abs (r->sampleRate - rate) < 0.5) for (int i = 0; i < len; ++i) mono.push_back (at (i));
+                else       // a file of another rate: to the first one's
+                    for (double q = 0; q < len; q += r->sampleRate / rate) { const int i = (int) q; const float t = (float) (q - i); mono.push_back (at (i) + (at (i + 1) - at (i)) * t); }
                 if (mono.size() / rate >= maxSeconds) break;
             }
-            analyseProgress = 0.3f;
+            *prog = 0.3f;
             String message; bool ok = false;
             std::vector<float> voice;
             MaxVoiceHeard::Result res;
@@ -282,7 +296,7 @@ public:
                 // the playing instance is not touched (stage 3, MaxVoice::learnTake)
                 double p10 = 0;
                 res = MaxVoiceHeard::analyse (mono, rate, {}, {}, &p10);
-                analyseProgress = 0.5f;
+                *prog = 0.5f;
                 const auto l = maxdsp::MaxVoice::learnTake (mono.data(), (int) mono.size(), rate, p10, intensityNow, refNow, voice);
                 ok = l.valid;
                 if (ok)
@@ -294,23 +308,27 @@ public:
                 }
             }
             if (! ok) message = mono.empty() ? "The clips' audio could not be read." : "Too little voice in the clips (needs singing above -50 dBFS).";
-            MessageManager::callAsync ([this, keep, ok, voice, res, message, done, learntText]
+            MessageManager::callAsync ([weak, ok, voice, res, message, done, learntText]
             {
-                analysing = false; analyseProgress = 1.0f;
-                if (ok)
-                {
-                    edit.getUndoManager().beginNewTransaction ("Max Voice Learn whole song");
-                    state.setProperty ("voiceSpec", toText (voice), getUndoManager());
-                    state.setProperty ("learnt", learntText, getUndoManager());
-                    restoreSpectra(); applyState();
-                    for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) state.removeProperty (String ("heard") + k, getUndoManager());
-                    for (auto& k : res.order) state.setProperty ("heard" + k, res.rows[k], getUndoManager());
-                    learnFailed = false;
-                }
+                auto* self = dynamic_cast<MaxVoicePlugin*> (weak->get());
+                if (self == nullptr) return;
+                self->learnt (ok, voice, res, learntText);
                 if (done) done (message);
             });
         }).detach();
         return true;
+    }
+    void learnt (bool ok, const std::vector<float>& voice, const MaxVoiceHeard::Result& res, const String& learntText)
+    {
+        analysing = false; *analyseP = 1.0f;
+        if (! ok) return;
+        edit.getUndoManager().beginNewTransaction ("Max Voice Learn whole song");
+        state.setProperty ("voiceSpec", toText (voice), getUndoManager());
+        state.setProperty ("learnt", learntText, getUndoManager());
+        restoreSpectra(); applyState();
+        for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) state.removeProperty (String ("heard") + k, getUndoManager());
+        for (auto& k : res.order) state.setProperty ("heard" + k, res.rows[k], getUndoManager());
+        learnFailed = false;
     }
     const maxdsp::VoiceMatchEq& matchEq() { return mv.matchEq(); }
     // what the tone stage does now (low cut + tone match + air), for the display; the 3 strongest tone bands
@@ -348,9 +366,11 @@ public:
         auto& b = *rc.destBuffer; const int nch = jmin (2, b.getNumChannels()), n = rc.bufferNumSamples, s0 = rc.bufferStartSample;
         if (nch <= 0) return;
         if (pendingReset.exchange (false)) mv.reset();
+        if (rc.isPlaying || rc.isRendering)       // (2026-12-24: the tempo where it plays, window open or not)
+            if (const double t = edit.tempoSequence.getBpmAt (rc.editTime.getStart()); std::abs (t - bpm.load()) > 1e-6) { bpm = t; mv.setTempo (t); }
         // a mono voice arrives in the left channel only (the right one is empty): it goes to both sides, so the chain
         // works on the centred voice (before, AIR's mid / side kept it on the left)
-        if (nch == 2 && (monoIn.load() || (b.getMagnitude (1, s0, n) == 0.0f && b.getMagnitude (0, s0, n) > 0.0f)))
+        if (nch == 2 && (monoIn.load() || (! stereoSource.load() && b.getMagnitude (1, s0, n) == 0.0f && b.getMagnitude (0, s0, n) > 0.0f)))
             b.copyFrom (1, s0, b, 0, s0, n);
         float in = 0; for (int c = 0; c < nch; ++c) in = jmax (in, b.getMagnitude (c, s0, n)); inPeak = jmax (inPeak.load(), in);
         float* p[2] = { b.getWritePointer (0, s0), nch > 1 ? b.getWritePointer (1, s0) : nullptr };
@@ -359,7 +379,7 @@ public:
             const int m = jmin (1024, n - i); float* q[2] = { p[0] + i, p[1] != nullptr ? p[1] + i : nullptr };
             if (isEnabled())
             {
-                const float mx = (float) jlimit (0.0, 1.0, mixPct() / 100.0);
+                const float mx = (float) jlimit (0.0, 1.0, mixNow.load() / 100.0);
                 if (mx < 0.999f) for (int c = 0; c < nch; ++c) std::copy (q[c], q[c] + m, mixDry[c].begin());
                 mv.process (q, nch, m);
                 if (mx < 0.999f)
@@ -417,7 +437,7 @@ public:
 
 private:
     maxdsp::MaxVoice mv;
-    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {}; double bpm = 0;
+    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {}; std::atomic<double> bpm { 0.0 };
     double sr = 48000.0;
     std::atomic<int> latency { 0 };
     std::atomic<bool> pendingReset { false };
@@ -426,7 +446,7 @@ private:
     AbstractFifo scope { 1 << 15 }; std::vector<float> scopeBuf = std::vector<float> (1 << 15);
     AbstractFifo scopeLR { 1 << 13 }; std::vector<float> lrBuf = std::vector<float> (2 << 13);
     std::vector<float> dry[2]; int dryPos[2] {};
-    std::atomic<bool> monoIn { false };
+    std::atomic<bool> monoIn { false }, stereoSource { false };       // (a stereo file with sound on the left only stays there)
     std::array<std::vector<float>, 2> mixDry { std::vector<float> (1024), std::vector<float> (1024) };
 
     void delayDry (int c, float* x, int n)
@@ -448,8 +468,10 @@ private:
         mv.setLearnt (maxdsp::MaxVoice::Learnt::fromText (state.getProperty ("learnt", "").toString().toStdString()));
         mv.updateTone();
     }
+    std::atomic<float> mixNow { 100.0f };        // (the audio thread does not read the project's state)
     void applyState()
     {
+        mixNow = (float) mixPct();
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
         mv.setTameOn (flag ("tameOn")); mv.setAirOn (flag ("airOn")); mv.setSpaceOn (flag ("spaceOn"));
         mv.setTune (flag ("tuneOn", false), tuneMask(), num ("tuneSpeed", 20), num ("tuneHum", 30), num ("tuneAmt", 100), flag ("tuneVib", true), flag ("tuneForm", true));
@@ -488,6 +510,29 @@ private:
         if (p == Identifier ("voiceSpec") || p == Identifier ("refSpec") || p == Identifier ("learnt")) spectraDirty = true;
         stateDirty = true; triggerAsyncUpdate();
     }
+    juce::uint32 finishBy = 0;
+    // (2026-12-24) in the plug-in, not in its window: the echo and AUTO KEY followed the song only while the window was open
+    struct Tick : public Timer
+    {
+        int round = 0;
+        MaxVoicePlugin& o; explicit Tick (MaxVoicePlugin& p) : o (p) { if (MessageManager::getInstanceWithoutCreating() != nullptr) startTimer (250); }
+        ~Tick() override { stopTimer(); }
+        void timerCallback() override
+        {
+            if (o.finishAfterBlock >= 0) { o.handleAsyncUpdate(); if (o.finishAfterBlock < 0) startTimer (250); return; }
+            if (getTimerInterval() != 250) startTimer (250);
+            if (! o.preparedOnce) return;
+            o.syncTempo();
+            if (++round % 4 == 1)
+            {
+                bool st = false;
+                if (auto* t = dynamic_cast<te::ClipTrack*> (o.getOwnerTrack()))
+                    for (auto* c : t->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) if (w->getWaveInfo().numChannels > 1) { st = true; break; }
+                o.stereoSource = st;
+            }
+            if (o.flag ("tuneOn", false) && o.tuneAuto()) o.refreshTune();
+        }
+    } tick { *this };
     bool applying = false, stateDirty = false, spectraDirty = false, needRestart = false;
     void handleAsyncUpdate() override
     {
@@ -498,7 +543,7 @@ private:
         }
         if (finishAfterBlock >= 0)
         {
-            if (blocks.load() < finishAfterBlock && isEnabled()) { triggerAsyncUpdate(); return; }   // wait for the audio thread
+            if (blocks.load() < finishAfterBlock && isEnabled() && Time::getMillisecondCounter() < finishBy) return;   // wait for the audio thread (the timer asks again; a resting plug-in gets no blocks)
             finishAfterBlock = -1;
             if (mv.finishLearning())
             {
@@ -1196,7 +1241,6 @@ private:
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
         readDots();
-        if (++tempoTick % 30 == 0) { plugin.syncTempo(); plugin.refreshTune(); }   // the echo follows the tempo; auto key follows what was heard
         if (demo) for (int k = 0; k < 6; ++k) { auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots; demoRng = demoRng * 1664525u + 1013904223u; const float r1 = (demoRng >> 8) / 16777216.0f - 0.5f; demoRng = demoRng * 1664525u + 1013904223u; const float r2 = (demoRng >> 8) / 16777216.0f; d.x = 0.35f * r1 * r2; d.y = 0.25f + 0.6f * r2; d.a = 0.9f; }
         // analyser frames from the plug-in's output
         float tmp[4096]; int got; bool scope = false;
@@ -1510,7 +1554,7 @@ private:
         { g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (11.0f));
           g.drawText ("DUCK " + String::fromUTF8 ("\xe2\x88\x92") + String (-plugin.duckNow(), 1) + " dB", right.reduced (14, 12).withTrimmedTop (18).removeFromTop (16), Justification::centredLeft); }
     }
-    float ringPhase = 0; int tempoTick = 0;
+    float ringPhase = 0;
     void spaceControls (Graphics& g)
     {
         static const char* nn[] { "1/4", "1/8 D", "1/8" };

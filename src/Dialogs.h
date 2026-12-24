@@ -24,6 +24,7 @@ inline void showInWindow (const String& title, Component* content, Component* pa
 // block the main window: the arrange, mixer and transport keep working while it is open. One per title (asking again
 // brings it to the front); the main window's key commands still work while it has the focus (keys it does not use
 // go on to them); closed with the project like the dialogs.
+inline std::function<bool()>& toolWindowBlocker() { static std::function<bool()> f; return f; }
 inline void showToolWindow (const String& title, Component* content, Component* parent, bool resizable = true, KeyListener* keys = nullptr)
 {
     for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
@@ -44,12 +45,13 @@ inline void showToolWindow (const String& title, Component* content, Component* 
         ~ToolWindow() override { removeKeyListener (&esc); if (keys != nullptr) removeKeyListener (keys); }
         // (2026-12-23, found by tools/screencheck) Esc belongs to the window: the command "Close Plugin Windows" has the same key and took it
         // first, so Settings, Routing, Render ... never closed with Esc
+        static bool closeBlocked() { return toolWindowBlocker() && toolWindowBlocker()(); }       // (a render is running: its window must stay)
         struct Esc : public KeyListener
         {
             ToolWindow* w = nullptr;
             bool keyPressed (const KeyPress& k, Component*) override { if (k != KeyPress::escapeKey) return false; w->closeButtonPressed(); return true; }
         } esc;
-        void closeButtonPressed() override { MessageManager::callAsync ([sp = SafePointer<Component> (this)] { delete sp.getComponent(); }); }
+        void closeButtonPressed() override { if (closeBlocked()) return; MessageManager::callAsync ([sp = SafePointer<Component> (this)] { delete sp.getComponent(); }); }
         // the place and size it had last time
         void moved() override   { DocumentWindow::moved();   keep(); }
         void resized() override { DocumentWindow::resized(); keep(); }
@@ -164,9 +166,12 @@ public:
             fadeOut.onValueChange = [this, ac] { ac->setFadeOut (te::TimeDuration::fromSeconds (fadeOut.getValue())); };
             rate.onValueChange = [this, ac]
             {
-                auto oldLen = ac->getPosition().getLength().inSeconds() * ac->getSpeedRatio();
+                const double was = Tools::fileRate (*ac), off = ac->getPosition().getOffset().inSeconds();
+                auto oldLen = ac->getPosition().getLength().inSeconds() * was;
+                if (ac->getAutoTempo()) ac->setAutoTempo (false);
                 ac->setSpeedRatio (rate.getValue());
                 ac->setLength (te::TimeDuration::fromSeconds (oldLen / rate.getValue()), true);
+                ac->setOffset (te::TimeDuration::fromSeconds (off * was / rate.getValue()));      // (2026-12-24: a trimmed clip keeps its place in the recording)
             };
             mode.onChange = [this, ac] { applyMode (ac); };
             keepPitch.onClick = [this, ac] { if (keepPitch.getToggleState() && mode.getSelectedId() == 5) mode.setSelectedId (1); else if (! keepPitch.getToggleState()) mode.setSelectedId (5); applyMode (ac); };
@@ -508,8 +513,10 @@ private:
             auto srcLen = af.getLength() - c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
             if (resample.getToggleState()) c->setTimeStretchMode (te::TimeStretcher::disabled);
             else if (c->getTimeStretchMode() == te::TimeStretcher::disabled) c->setTimeStretchMode (StretchModes::preferredFor (*c));
+            const double srcOff = c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
             c->setSpeedRatio (ratio);
-            if (resample.getToggleState()) c->setPitchChange ((float) (12.0 * std::log2 (ratio)));
+            c->setOffset (te::TimeDuration::fromSeconds (srcOff / ratio));
+            if (resample.getToggleState()) c->setPitchChange (0.0f);      // (without the stretcher the pitch goes with the speed; a pitch change here brought the stretcher back)
             auto newLen = srcLen / ratio;
             if (trimBars.getToggleState())
             {

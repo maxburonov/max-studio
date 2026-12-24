@@ -112,12 +112,14 @@ public:
         auto* edit = project.hasEdit() ? &project.getEdit() : nullptr;
         if (edit == nullptr) return;
 
+        // (2026-12-24) a render runs: nothing of the project moves (a touched fader went into the file)
+        if (edit->isRendering()) { if ((m.isNoteOn() || m.isNoteOff()) && m.getNoteNumber() == FP::shift) shiftHeld = m.isNoteOn() && m.getVelocity() > 0; return; }
         if (m.isPitchWheel())
         {
             auto pos = jlimit (0.0f, 1.0f, (float) m.getPitchWheelValue() / 16383.0f);
             if (auto* vp = faderTarget())
             {
-                if (! touched && ! gesture) { vp->volParam->parameterChangeGestureBegin(); gesture = true; gestureTimeout = 6; }
+                if (! touched && ! gesture) { beginGesture (*vp); gestureTimeout = 6; }
                 vp->setSliderPos (pos);
                 lastFaderSent = (int) std::lround (pos * 16383.0f);
                 if (! touched) gestureTimeout = 6;
@@ -142,9 +144,9 @@ public:
             touched = down;
             if (vp != nullptr)
             {
-                if (down && ! gesture) { vp->volParam->parameterChangeGestureBegin(); gesture = true; }
-                if (! down && gesture) { vp->volParam->parameterChangeGestureEnd(); gesture = false; }
+                if (down && ! gesture) beginGesture (*vp);
             }
+            if (! down && gesture) endGesture();
             if (! down) lastFaderSent = -1;      // send the motor to the real value again
             return;
         }
@@ -170,8 +172,8 @@ public:
             case FP::next:    run (shiftHeld ? "redo" : "nextTrack"); break;
             case FP::mute:    if (t != nullptr) t->setMute (! t->isMuted (false)); break;
             case FP::solo:    if (t != nullptr) t->setSolo (! t->isSolo (false)); break;
-            case FP::muteClear: for (auto at : te::getAudioTracks (*edit)) at->setMute (false); break;
-            case FP::soloClear: for (auto at : te::getAudioTracks (*edit)) at->setSolo (false); break;
+            case FP::muteClear: for (auto at : te::getAllTracks (*edit)) at->setMute (false); break;
+            case FP::soloClear: for (auto at : te::getAllTracks (*edit)) at->setSolo (false); break;
             case FP::arm:     if (t != nullptr) toggleArm (*edit, *t); break;
             case FP::bypass:
                 if (t != nullptr)
@@ -223,6 +225,17 @@ private:
     static bool isInsert (te::Plugin& p)
     {
         return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr;
+    }
+
+    // the parameter the touch began on is the one it ends on (the track may be changed while the fader is held)
+    te::EditItemID gestureOn;
+    void beginGesture (te::VolumeAndPanPlugin& vp) { gestureOn = vp.itemID; vp.volParam->parameterChangeGestureBegin(); gesture = true; }
+    void endGesture()
+    {
+        gesture = false;
+        if (! project.hasEdit()) return;
+        for (auto* p : te::getAllPlugins (project.getEdit(), true))
+            if (p->itemID == gestureOn) if (auto* vp = dynamic_cast<te::VolumeAndPanPlugin*> (p)) { vp->volParam->parameterChangeGestureEnd(); return; }
     }
 
     te::VolumeAndPanPlugin* faderTarget()
@@ -367,8 +380,7 @@ private:
         // fader moves without a touch note (some firmware): close the automation gesture after a pause
         if (gesture && ! touched && --gestureTimeout <= 0)
         {
-            if (auto* vp = faderTarget()) vp->volParam->parameterChangeGestureEnd();
-            gesture = false; lastFaderSent = -1;
+            endGesture(); lastFaderSent = -1;
         }
         // Rewind / Fast Forward held: keep moving
         if (held >= 0 && ++heldTicks > 10 && heldTicks % 3 == 0) nudgeBars (held == FP::forward ? 1 : -1);

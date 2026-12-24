@@ -133,7 +133,7 @@ namespace MaxAI
         if (key.isEmpty()) return { {}, "No API key yet: Settings > Max AI > API key (from platform.claude.com)." };
         auto body = std::make_unique<DynamicObject>();
         body->setProperty ("model", Prefs::choice ("ai.model") == 1 ? "claude-opus-5-5" : "claude-sonnet-5-5");
-        body->setProperty ("max_tokens", 4096);
+        body->setProperty ("max_tokens", 16000);
         body->setProperty ("system", system);
         auto msg = std::make_unique<DynamicObject>(); msg->setProperty ("role", "user"); msg->setProperty ("content", user);
         body->setProperty ("messages", Array<var> { var (msg.release()) });
@@ -141,7 +141,7 @@ namespace MaxAI
         const auto url = URL ("https://api.anthropic.com/v1/messages").withPOSTData (JSON::toString (var (body.release()), true));
         auto opts = URL::InputStreamOptions (URL::ParameterHandling::inPostData)
                         .withExtraHeaders ("x-api-key: " + key + "\r\nanthropic-version: 2023-06-01\r\ncontent-type: application/json")
-                        .withConnectionTimeoutMs (30000).withStatusCode (&status);
+                        .withConnectionTimeoutMs (300000).withStatusCode (&status);
         auto s = url.createInputStream (opts);
         if (s == nullptr) return { {}, "No connection to Claude (internet?)" };
         const auto text = s->readEntireStreamAsString();
@@ -154,6 +154,8 @@ namespace MaxAI
         String r;
         if (auto* arr = v.getProperty ("content", var()).getArray())
             for (auto& c : *arr) if (c.getProperty ("type", var()).toString() == "text") r << c.getProperty ("text", var()).toString();
+        if (v.getProperty ("stop_reason", var()).toString() == "max_tokens")
+            return { {}, "The answer was too long and was cut off. Ask for it in smaller parts (one track or a few bars at a time)." };
         return { r, {} };
     }
 
@@ -303,10 +305,20 @@ Rules:
         };
         auto anyNumber = [&] () -> std::optional<double>
         {
-            for (int i = 0; i < s.length(); ++i)
-                if (CharacterFunctions::isDigit (s[i]) || ((s[i] == '-' || s[i] == '+') && i + 1 < s.length() && CharacterFunctions::isDigit (s[i + 1])))
-                    return s.substring (i).initialSectionContainingOnly ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue();
-            return {};
+            // (2026-12-24) not the number in the track's own name ("808 -3 db", "audio 2 -3 db"): the last one of the rest
+            const auto whole = s;
+            const auto rest = track.isNotEmpty() ? whole.replaceFirstOccurrenceOf (track.toLowerCase(), " ") : whole;
+            std::optional<double> last;
+            auto digit = [&] (int i) { return i < rest.length() && CharacterFunctions::isDigit (rest[i]); };
+            for (int i = 0; i < rest.length(); ++i)
+                if (digit (i) || ((rest[i] == '-' || rest[i] == '+') && digit (i + 1)))
+                {
+                    const int sign = digit (i) ? 0 : 1;
+                    const auto num = rest.substring (i + sign).initialSectionContainingOnly ("0123456789.,");
+                    last = (rest[i] == '-' ? -1.0 : 1.0) * num.replaceCharacter (',', '.').getDoubleValue();
+                    i += sign + num.length() - 1;
+                }
+            return last;
         };
         String say;
         if (auto bpm = numberAfter ("tempo")) { step ({ { "do", "tempo" }, { "bpm", *bpm } }); say = "Tempo " + String (*bpm, 1) + " BPM."; }

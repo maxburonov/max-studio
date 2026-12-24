@@ -338,7 +338,7 @@ namespace AudioQuantize
                 g.reduceClipRegion (inner.toNearestInt());
                 g.setColour (ClipLook::ink (col, clip->isMuted()));
                 const double off = pos.getOffset().inSeconds(), speed = Tools::fileRate (*clip);
-                te::TimeRange src (te::TimePosition::fromSeconds (off + (t0 - cs) * speed), te::TimePosition::fromSeconds (off + (t1 - cs) * speed));
+                te::TimeRange src (te::TimePosition::fromSeconds ((off + t0 - cs) * speed), te::TimePosition::fromSeconds ((off + t1 - cs) * speed));
                 NoThumb nt;
                 const float zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (clip->getGainDB(), -100.0f));
                 drawWaveSmooth (g, nt, waveReader.get(), inner.reduced (0.0f, 4.0f), src, 0, zoom, wavePeaks.get());
@@ -382,7 +382,7 @@ namespace AudioQuantize
                 g.setColour (moves ? red : c.text3);
                 g.fillRect (x - 1.0f, inner.getY() + 4.0f, 2.0f, 30.0f);
                 if (! moves) continue;
-                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b, s.strength) : q.target (b))).inSeconds());
+                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b * qpb, s.strength) / qpb : q.target (b))).inSeconds());
                 if (std::abs (tx - x) < 2.0f) continue;
                 const float y = inner.getY() + 19.0f;
                 g.setColour (grn);

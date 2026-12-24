@@ -320,7 +320,7 @@ namespace DrumKit
         OwnedArray<Row> rows;
         UI::FlatButton again { "Pick all again" };
         bool dropHover = false, busy = false;
-        std::atomic<int> generation { 0 };
+        std::shared_ptr<std::atomic<int>> generation = std::make_shared<std::atomic<int>> (0);      // (shared with the worker: the window may be closed before it ends)
 
         File fileOf (int i) const { const int idx = soundOnKey (plugin, sounds[(size_t) i].key); return idx < 0 ? File() : File (plugin.getSoundMedia (idx)); }
 
@@ -409,16 +409,16 @@ namespace DrumKit
         {
             if (busy) return;
             busy = true; status = {}; repaint();
-            const int gen = ++generation;
+            const int gen = ++*generation;
             auto snapshot = std::make_shared<std::vector<Sound>> (sounds);
             const auto st = style;
-            Thread::launch ([snapshot, st, gen, sp = Component::SafePointer<Editor> (this), this]
+            Thread::launch ([snapshot, st, gen, sp = Component::SafePointer<Editor> (this), now = generation]
             {
                 AudioFormatManager fm; fm.registerBasicFormats();
-                for (auto& s : *snapshot) { s.cands = candidates (s.drum, st, s.portrait, fm, 10, [&] { return generation.load() == gen; }); s.pos = 0; }
+                for (auto& s : *snapshot) { s.cands = candidates (s.drum, st, s.portrait, fm, 10, [&] { return now->load() == gen; }); s.pos = 0; }
                 MessageManager::callAsync ([snapshot, gen, sp]
                 {
-                    if (sp == nullptr || sp->generation.load() != gen) return;
+                    if (sp == nullptr || sp->generation->load() != gen) return;
                     sp->sounds = *snapshot; sp->busy = false;
                     for (int i = 0; i < (int) sp->sounds.size(); ++i) if (! sp->sounds[(size_t) i].cands.empty()) sp->use (i, sp->sounds[(size_t) i].cands[0].file);
                     sp->refreshRows();

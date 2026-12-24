@@ -384,7 +384,7 @@ private:
     }
 
     // the loudness of a clip, measured in the background (cached by its file, range and gain)
-    struct Req { File file; double offset = 0, length = 0, speed = 1; float gain = 1; String key; };
+    struct Req { File file; double offset = 0, length = 0, speed = 1; bool reversed = false; float gain = 1; String key; };
     struct Loud { double lufs = -200, peak = -200; bool done = false; };
     static std::map<String, Loud>& loudCache() { static std::map<String, Loud> m; return m; }
     static std::map<String, Warp::Info>& keyCache() { static std::map<String, Warp::Info> m; return m; }
@@ -394,11 +394,13 @@ private:
     {
         Req q;
         q.file = c.getOriginalFile();
-        q.speed = c.getSpeedRatio();
+        q.speed = Tools::fileRate (c);      // (2026-12-24: also right for a clip that follows the tempo)
         q.offset = c.getPosition().getOffset().inSeconds() * q.speed;
         q.length = c.getPosition().getLength().inSeconds() * q.speed;
+        if (c.isLooping()) { const auto lr = c.getLoopRange(); q.offset = lr.getStart().inSeconds() * q.speed; q.length = jmin (q.length, lr.getLength().inSeconds() * q.speed); }
+        q.reversed = c.getIsReversed();
         q.gain = Decibels::decibelsToGain (c.getGainDB());
-        q.key = q.file.getFullPathName() + "|" + String (q.offset, 3) + "|" + String (q.length, 3) + "|" + String (c.getGainDB(), 2)
+        q.key = q.file.getFullPathName() + "|" + String (q.offset, 3) + "|" + String (q.length, 3) + (q.reversed ? "r|" : "|") + String (c.getGainDB(), 2)
                 + "|" + String (fileTime);
         return q;
     }
@@ -410,7 +412,7 @@ private:
         std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (q.file));
         if (r == nullptr || r->sampleRate <= 0) return out;
         const double fs = r->sampleRate;
-        const int64 a = (int64) (q.offset * fs), n = jmin ((int64) (q.length * fs), r->lengthInSamples - a);
+        const int64 a = q.reversed ? jmax ((int64) 0, r->lengthInSamples - (int64) ((q.offset + q.length) * fs)) : (int64) (q.offset * fs), n = jmin ((int64) (q.length * fs), r->lengthInSamples - a);
         if (n <= 0) return out;
         const int ch = jmin (2, (int) r->numChannels);
         // K-weighting: a high shelf (+4 dB, 1681.97 Hz) and a high-pass (38.14 Hz), for this rate

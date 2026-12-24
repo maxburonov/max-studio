@@ -435,8 +435,10 @@ namespace Neural
                 evs.swap (kept);
             }
             // frame -> seconds (basic_pitch model_frames_to_time)
-            const double offset = (double) hop / sr * (nFrames - (double) nSamples / hop) + 0.0018;
-            auto timeOf = [&] (size_t f) { return (double) f * hop / sr - offset * std::floor ((double) f / nFrames); };
+            // (2026-12-24) the windows are joined every nFrames - overlap frames, each hopSize samples further: the time is taken
+            // from the window a frame came from (the published decoder corrects once per nFrames: up to 10 ms uneven)
+            constexpr size_t joined = nFrames - overlap;
+            auto timeOf = [&] (size_t f) { return ((double) (f / joined) * hopSize + (double) (f % joined) * hop) / sr; };
             for (auto& e : evs)
             {
                 float amp = 0;
