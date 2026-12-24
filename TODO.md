@@ -1303,3 +1303,4 @@
   jobs-21, second half (closing the Match window while a take renders still waits for the render); plugins-10, the last part (small memory requests per knob move of the rack, 65 us at most)
 - [ ] small steps of an earlier open point (jobs-5): stretched / looped clips in Strip Silence, Audio Quantize, Audio to MIDI
 - [ ] left of jobs-5: warped / looped clips in Strip Silence, Audio Quantize, Audio to MIDI; a tempo change inside a following clip
+- [ ] (2026-12-24 19:14, from the logs) stops of 1.4-2.4 s when the playback graph is made: fill the stretchers of tempo-following clips off the window's thread; the second stretcher of a warped clip (0.1.171) must not fill itself in the constructor
