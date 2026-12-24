@@ -442,7 +442,16 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
 
     // Max Studio: a clip with stretch markers (warp / Flex Time) is always played through the warp reader -
     // the proxy file has no warp in it, so playback ignored the markers (only an offline render heard them)
-    if (clip.canUseProxy() && ! clip.getWarpTime())
+    // Max Studio (2026-12-24): WaveNode always converts the rate with juce's Lagrange interpolator, block by block, whatever
+    // the clip's resampling quality says. A plain clip whose file has another rate than the session goes through the
+    // real-time reader instead, with its own quality and no stretcher
+    const bool rateDiffers = clip.canUseProxy() && ! clip.getWarpTime() && ! clip.usesTimeStretchedProxy()
+                              && role != ClipRole::launcher && ! clipTimeRangeToUse.isBeats()
+                              && std::abs (clip.getSpeedRatio() - 1.0) < 1.0e-6 && ! clip.isLooping()
+                              && clip.getFadeInBehaviour() != AudioClipBase::speedRamp && clip.getFadeOutBehaviour() != AudioClipBase::speedRamp
+                              && playFile.getSampleRate() > 0 && std::abs (playFile.getSampleRate() - params.sampleRate) > 0.5;
+
+    if (clip.canUseProxy() && ! clip.getWarpTime() && ! rateDiffers)
     {
         assert (role != ClipRole::launcher);
         assert (! clipTimeRangeToUse.isBeats());
@@ -622,6 +631,8 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
             auto modeToUse = timeStretcherMode;
             if (warpMap && modeToUse == TimeStretcher::Mode::disabled)
                 modeToUse = TimeStretcher::defaultMode;
+            if (rateDiffers)
+                modeToUse = TimeStretcher::Mode::disabled;
             node = makeNode<WaveNodeRealTime> (playFile,
                                                toTime (clipTimeRangeToUse, clip.edit.tempoSequence),
                                                clip.getPosition().getOffset(),

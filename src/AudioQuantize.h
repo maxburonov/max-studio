@@ -337,7 +337,7 @@ namespace AudioQuantize
                 Graphics::ScopedSaveState sss (g);
                 g.reduceClipRegion (inner.toNearestInt());
                 g.setColour (ClipLook::ink (col, clip->isMuted()));
-                const double off = pos.getOffset().inSeconds(), speed = jmax (0.001, clip->getSpeedRatio());
+                const double off = pos.getOffset().inSeconds(), speed = Tools::fileRate (*clip);
                 te::TimeRange src (te::TimePosition::fromSeconds (off + (t0 - cs) * speed), te::TimePosition::fromSeconds (off + (t1 - cs) * speed));
                 NoThumb nt;
                 const float zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (clip->getGainDB(), -100.0f));

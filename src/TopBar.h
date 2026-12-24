@@ -948,7 +948,7 @@ public:
         recB.onClick  = [this]
         {
             auto& t = project.getEdit().getTransport();
-            if (t.isRecording()) { t.stop (true, false); return; }
+            if (t.isRecording()) { t.stop (false, false); return; }        // (2026-12-24: "true" threw the recording away)
             startRecording();
         };
         recB.setTooltip ("Record (right-click: count-in, punch, loop takes)");
@@ -1409,7 +1409,7 @@ public:
     {
         auto& e = project.getEdit();
         auto& t = e.getTransport();
-        if (t.isRecording()) { t.stop (true, false); return; }
+        if (t.isRecording()) { t.stop (false, false); return; }        // (2026-12-24: "true" threw the recording away)
         if (e.isRendering())
         {
             whenNotRendering ([this] { startRecording(); });

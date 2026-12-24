@@ -25,6 +25,7 @@ public:
     static const char* xmlTypeName;
 
     static inline std::atomic<bool> mono { false }, polarity { false };
+    static inline std::atomic<float> dimGain { 1.0f };               // DIM: only what is heard, never the fader or a render
     static inline std::atomic<bool> silenceForReference { false };   // B (reference) is playing
 
     MonitorPlugin (te::PluginCreationInfo info) : Plugin (info) {}
@@ -66,6 +67,7 @@ public:
         AudioTap::get().push (b.getReadPointer (0, rc.bufferStartSample),
                               b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr, rc.bufferNumSamples);
         if (silenceForReference) { b.clear (rc.bufferStartSample, rc.bufferNumSamples); return; }
+        if (const float to = dimGain.load(); to != 1.0f || dimNow != 1.0f) { b.applyGainRamp (rc.bufferStartSample, rc.bufferNumSamples, dimNow, to); dimNow = to; }
         if (b.getNumChannels() < 2) return;
         auto* l = b.getWritePointer (0, rc.bufferStartSample);
         auto* r = b.getWritePointer (1, rc.bufferStartSample);
@@ -75,6 +77,8 @@ public:
             for (int i = 0; i < rc.bufferNumSamples; ++i) { l[i] = -l[i]; }
     }
 
+private:
+    float dimNow = 1.0f;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MonitorPlugin)
 };
 inline const char* MonitorPlugin::xmlTypeName = "MaxMonitor";

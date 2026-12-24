@@ -155,6 +155,9 @@ public:
         const int nch = jmin (2, b.getNumChannels());
         // hand-over: a module built on the message thread takes its slot here
         for (int i = 0; i < numSlots; ++i)
+            if (clearSlot[i].exchange (false))                 // (2026-12-24) a removed module: a null hand-over alone was not seen and it played on
+            { auto* old = live[i].exchange (nullptr); if (old != nullptr) if (auto* r = retired[i].exchange (old)) delete r; }
+        for (int i = 0; i < numSlots; ++i)
             if (auto* inc = incoming[i].exchange (nullptr))
             { liveGen[i] = incomingGen[i].load(); auto* old = live[i].exchange (inc); if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
         // knob moves (a move made before its slot's module was built is already in that module: skipped - independent test 2026-11-12)
@@ -194,6 +197,7 @@ public:
     void preview (AudioBuffer<float>& b, double rate)
     {
         if (std::abs (rate - sr) > 0.5) { sr = rate; for (int i = 0; i < numSlots; ++i) rebuild (i); clearDry(); }
+        for (int i = 0; i < numSlots; ++i) if (clearSlot[i].exchange (false)) delete live[i].exchange (nullptr);
         for (int i = 0; i < numSlots; ++i) if (auto* inc = incoming[i].exchange (nullptr)) { delete live[i].exchange (inc); }
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i), true);
     }
@@ -215,6 +219,7 @@ public:
 private:
     double sr = 48000.0;
     std::atomic<maxdsp::RackModule*> live[numSlots] {}, incoming[numSlots] {}, retired[numSlots] {};
+    std::atomic<bool> clearSlot[numSlots] {};
     std::atomic<bool> powerFlag[numSlots], soloFlag[numSlots];
     std::atomic<float> outDb[numSlots];
     std::atomic<bool> pendingReset { false };
@@ -281,6 +286,7 @@ private:
         slotLatency[i] = m ? m->latency() : 0;
         if (auto* r = retired[i].exchange (nullptr)) delete r;
         incomingGen[i] = ++buildGen[i];
+        clearSlot[i] = m == nullptr;
         if (auto* old = incoming[i].exchange (m.release())) delete old;
         int total = 0; for (int k = 0; k < numSlots; ++k) total += slotLatency[k];
         if (total != latencySamples.load()) { latencySamples = total; triggerAsyncUpdate(); }
@@ -306,7 +312,18 @@ private:
         if (n == "outDb") { outDb[i] = outDbOf (i); return; }
         if (n.startsWith ("k_") || n.startsWith ("c_"))
         {
-            if (! t.hasProperty (p)) return;   // removed (a module change): the new module starts at its defaults, no 0 pushed
+            if (! t.hasProperty (p))           // removed (an Undo back to "never touched"; 2026-12-24): the control goes to its default
+            {
+                for (auto& k : maxdsp::RackModule::controlsOf (moduleOf (i).toStdString()))
+                    if (n.substring (2) == String (k.name))
+                    {
+                        Change c; c.slot = i; c.gen = buildGen[i]; c.isChoice = k.isSwitch;
+                        n.substring (2).copyToUTF8 (c.name, sizeof (c.name));
+                        if (k.isSwitch) choiceOf (i, k).copyToUTF8 (c.word, sizeof (c.word)); else c.value = knobOf (i, k);
+                        pushChange (c); break;
+                    }
+                return;
+            }
             Change c; c.slot = i; c.gen = buildGen[i]; c.isChoice = n.startsWith ("c_");
             n.substring (2).copyToUTF8 (c.name, sizeof (c.name));
             if (c.isChoice) t.getProperty (p).toString().copyToUTF8 (c.word, sizeof (c.word)); else c.value = (double) t.getProperty (p);

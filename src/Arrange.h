@@ -2235,7 +2235,7 @@ public:
                 g.setColour (ink);
                 auto pos = wac->getPosition();
                 auto off = pos.getOffset().inSeconds();
-                auto speed = wac->getSpeedRatio();
+                auto speed = Tools::fileRate (*wac);
                 auto len = pos.getLength().inSeconds();
                 te::TimeRange src (te::TimePosition::fromSeconds (off * speed), te::TimePosition::fromSeconds ((off + len) * speed));
                 // reversed: the clip plays the file backwards from its end, so show that part, mirrored
@@ -2629,7 +2629,7 @@ public:
                     auto& wtm = wac->getWarpTimeManager();
                     auto& ms = wtm.getMarkers();
                     auto off = wac->getPosition().getOffset().inSeconds();
-                    auto w = t - start + off;
+                    auto w = (t - start + off) * Tools::fileRate (*wac);
                     if (warpDrag > 0 && warpDrag < ms.size()) w = jmax (w, ms[warpDrag - 1]->warpTime.inSeconds() + 0.005);
                     if (warpDrag + 1 < ms.size()) w = jmin (w, ms[warpDrag + 1]->warpTime.inSeconds() - 0.005);
                     wtm.moveMarker (warpDrag, te::TimePosition::fromSeconds (w));
@@ -2921,6 +2921,20 @@ public:
             for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start), te::BeatDuration::fromBeats (sn.length), nullptr);
             for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start + slipBeats), te::BeatDuration::fromBeats (sn.length), &um);
         }
+        // (2026-12-24) the same for MIDI notes stretched with the clip's edge: Undo put the clip back but not its notes
+        if (mode == Mode::stretchEnd && std::abs (stretchRatio - 1.0) > 1.0e-9)
+            if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
+            {
+                auto notes = mc->getSequence().getNotes();
+                auto* um2 = &project.getEdit().getUndoManager();
+                auto put = [&] (double k, UndoManager* u)
+                {
+                    for (int i = 0; i < notes.size() && i < (int) stretchNotes.size(); ++i)
+                        notes[i]->setStartAndLength (te::BeatPosition::fromBeats (stretchNotes[(size_t) i].first * k),
+                                                     te::BeatDuration::fromBeats (k == 1.0 ? stretchNotes[(size_t) i].second : jmax (0.01, stretchNotes[(size_t) i].second * k)), u);
+                };
+                put (1.0, nullptr); put (stretchRatio, um2);
+            }
         slipNotes.clear(); slipBeats = 0.0;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
@@ -3057,14 +3071,14 @@ private:
 
     // stretch markers: lines over the waveform (drag = move on the grid, Shift = free, double-click / Option-click = remove)
     float warpMarkerX (te::WaveAudioClip& w, const te::WarpMarker& m) const { return contentToX (w, m.warpTime.inSeconds()); }
-    // "content time": the clip's own time line (warp time), offset included
-    float contentToX (te::WaveAudioClip& w, double c) const { return (float) ((c - w.getPosition().getOffset().inSeconds()) * view.pxPerSec); }
-    double xToContent (te::WaveAudioClip& w, float x) const { return w.getPosition().getOffset().inSeconds() + x / view.pxPerSec; }
+    // "content time": the clip's own time line (warp time = the file's seconds; 2026-12-24 also right when the clip follows the tempo or runs at another speed), offset included
+    float contentToX (te::WaveAudioClip& w, double c) const { return (float) ((c / Tools::fileRate (w) - w.getPosition().getOffset().inSeconds()) * view.pxPerSec); }
+    double xToContent (te::WaveAudioClip& w, float x) const { return (w.getPosition().getOffset().inSeconds() + x / view.pxPerSec) * Tools::fileRate (w); }
     double markerTimelineSec (int idx) const
     {
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
         if (w == nullptr || ! isPositiveAndBelow (idx, w->getWarpTimeManager().getMarkers().size())) return 0.0;
-        return w->getPosition().getStart().inSeconds() + w->getWarpTimeManager().getMarkers()[idx]->warpTime.inSeconds() - w->getPosition().getOffset().inSeconds();
+        return w->getPosition().getStart().inSeconds() + w->getWarpTimeManager().getMarkers()[idx]->warpTime.inSeconds() / Tools::fileRate (*w) - w->getPosition().getOffset().inSeconds();
     }
 
     static bool flexView() { return Settings::get().getBoolValue ("flexView", false); }
@@ -3126,9 +3140,10 @@ private:
         double gapSec = 0.25;
         {
             auto& ts = project.getEdit().tempoSequence;
-            auto at = w->getPosition().getStart().inSeconds() + click - w->getPosition().getOffset().inSeconds();
+            auto at = w->getPosition().getStart().inSeconds() + click / Tools::fileRate (*w) - w->getPosition().getOffset().inSeconds();
             auto b = ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats();
             gapSec = ts.toTime (te::BeatPosition::fromBeats (b + jmax (1.0, view.gridBeats))).inSeconds() - at;
+            gapSec *= Tools::fileRate (*w);
         }
         auto idx = StretchMarkers::flexInsert (*w, click, flexTransients (*w), gapSec);
         auto& wtm = w->getWarpTimeManager();
@@ -3153,7 +3168,7 @@ private:
         auto grid = ts.toTime (te::BeatPosition::fromBeats (std::round (b / view.gridBeats) * view.gridBeats)).inSeconds();
         auto& wtm = w->getWarpTimeManager();
         auto& ms = wtm.getMarkers();
-        auto c = grid - w->getPosition().getStart().inSeconds() + w->getPosition().getOffset().inSeconds();
+        auto c = (grid - w->getPosition().getStart().inSeconds() + w->getPosition().getOffset().inSeconds()) * Tools::fileRate (*w);
         if (warpDrag > 0) c = jmax (c, ms[warpDrag - 1]->warpTime.inSeconds() + 0.005);
         if (warpDrag + 1 < ms.size()) c = jmin (c, ms[warpDrag + 1]->warpTime.inSeconds() - 0.005);
         wtm.moveMarker (warpDrag, te::TimePosition::fromSeconds (c));

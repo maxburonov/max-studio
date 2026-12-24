@@ -1066,6 +1066,7 @@ public:
                 for (auto in : project.getEdit().getAllInputDevices())
                 {
                     auto& dev = in->getInputDevice();
+                    k.add ((int64) (pointer_sized_int) in);       // (2026-12-24) a restarted device makes new ones under the same names
                     k.add (dev.getName()).add ((int) dev.getDeviceType()).add (te::isOnTargetTrack (*in, *currentTrack, 0))
                      .add ((int) dev.getMonitorMode());
                 }
@@ -1102,6 +1103,7 @@ public:
         if (currentTrack == nullptr) return;
         auto& edit = project.getEdit();
         auto idx = inputBox.getSelectedId() - 2;
+        if (! inputsAlive()) { inputsKey = 0; refreshInputs(); return; }
         // detach every input currently feeding this track, then attach the chosen one
         for (auto in : inputChoices)
             if (te::isOnTargetTrack (*in, *currentTrack, 0))
@@ -1112,9 +1114,18 @@ public:
         refreshInputs();
     }
 
+    // (2026-12-24) the listed inputs are plain pointers: after a device restart they may be gone until the next refresh
+    bool inputsAlive()
+    {
+        const auto all = project.getEdit().getAllInputDevices();
+        for (auto in : inputChoices) if (! all.contains (in)) return false;
+        return true;
+    }
+
     void toggleMonitoring()
     {
         if (currentTrack == nullptr) return;
+        if (! inputsAlive()) { inputsKey = 0; refreshInputs(); }
         for (auto in : inputChoices)
             if (te::isOnTargetTrack (*in, *currentTrack, 0))
             {
@@ -2308,29 +2319,24 @@ private:
         if (volume) dbLabel.setText (UI::dbToString (volume->getVolumeDb()), dontSendNotification);
     }
 
+public:
+    void shotDim() { setMonitorMode (dimB, 3); }      // (logictest)
+private:
     void setMonitorMode (UI::FlatButton& b, int mode)
     {
         b.setToggleState (! b.getToggleState(), dontSendNotification);
         auto& edit = project.getEdit();
         auto& list = edit.getMasterPluginList();
         // monitoring utilities live in a dedicated, non-rendered utility plugin
-        if (mode == 3)
         {
-            if (auto vp = edit.getMasterVolumePlugin())
-            {
-                static float preDim = 0.0f;
-                if (b.getToggleState()) { preDim = vp->getVolumeDb(); vp->setVolumeDb (preDim - (float) Prefs::number ("mix.dimDb")); }
-                else vp->setVolumeDb (preDim);
-            }
-        }
-        else
-        {
-            // Mono / phase live in a monitor-only plugin at the very end of the master chain
+            // Mono / phase / dim live in a monitor-only plugin at the very end of the master chain
             if (list.findFirstPluginOfType<MonitorPlugin>() == nullptr)
                 if (auto mp = edit.getPluginCache().createNewPlugin (MonitorPlugin::xmlTypeName, {}))
                     list.insertPlugin (mp, -1, nullptr);
             if (mode == 1) MonitorPlugin::mono = b.getToggleState();
             if (mode == 2) MonitorPlugin::polarity = b.getToggleState();
+            // (2026-12-24) it moved the master fader itself: saved with the song, rendered 20 dB down, and a fader touched while dimmed jumped back
+            if (mode == 3) MonitorPlugin::dimGain = b.getToggleState() ? Decibels::decibelsToGain (-(float) Prefs::number ("mix.dimDb")) : 1.0f;
         }
         updateDb();
     }

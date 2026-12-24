@@ -136,9 +136,11 @@ public:
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
         if (selected.count (t->itemID) > 0 && selected.size() > 1)
         {
-            for (auto& o : listed) if (selected.count (o->itemID) > 0) set (*o, col, v);
+            Array<te::Track::Ptr> targets;       // (2026-12-24) a copy: freezing runs the message loop and the list is made again meanwhile
+            for (auto& o : listed) if (selected.count (o->itemID) > 0) targets.add (o);
+            for (auto& o : targets) set (*o, col, v);
         }
-        else set (*t, col, v);
+        else { te::Track::Ptr keep (t); set (*keep, col, v); }
         refresh();
     }
 
@@ -147,12 +149,12 @@ public:
     {
         if (listedStale()) { refresh(); return; }
         if (col < cArrange || col > cFreeze || listed.isEmpty()) return;
-        Array<te::Track*> targets;
-        for (auto& t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t.get());
+        Array<te::Track::Ptr> targets;
+        for (auto& t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t);
         if (targets.isEmpty()) return;
         const bool v = ! get (*targets.getFirst(), col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
-        for (auto* t : targets) set (*t, col, v);
+        for (auto& t : targets) set (*t, col, v);
         refresh();
     }
 

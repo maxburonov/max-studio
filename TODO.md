@@ -1297,3 +1297,6 @@
 - [ ] after his FEEL log lines: mixer opening, select all, native plug-ins at open (Key Detector 15 s), tracks computed ahead (needs his yes)
 - [x] (09:11) his project: stems are on the grid; bass MIDI 10 ms early, old and new drums together (answered)
 - [ ] lost buffers while playing (4.5 a minute in 0.1.168): read the new drop lines after his next session
+- [x] (2026-12-24 12:41) the whole code of the DAW through a logic tester: 9 reports in docs/review/2026-12-24; the 27 HIGH fixed in 0.1.170 (his check on the Mac is pending)
+- [ ] the MEDIUM (about 120) and LOW (about 50) findings of docs/review/2026-12-24, in the order he would meet them. Fixed already: engine-2, main1-3, main1-4, main2-4, render-3, render-7, project-6 (after saving; a change of project is left)
+- [ ] left of jobs-5: warped / looped clips in Strip Silence, Audio Quantize, Audio to MIDI; a tempo change inside a following clip

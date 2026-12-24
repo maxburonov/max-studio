@@ -255,6 +255,48 @@ struct PluginChoice
 // Helpers working on Tracktion objects
 namespace TrackHelpers
 {
+    // (2026-12-24) For a render of tracks on their own: a track that plays into another track (or into nothing) is not
+    // built by the engine's render, so its file came out silent. While this lives such tracks play straight to the output;
+    // put back after, no undo step.
+    struct DirectOut
+    {
+        DirectOut (te::Edit& e, const juce::BigInteger& tracks)
+        {
+            auto all = te::getAllTracks (e);
+            for (int i = 0; i < all.size(); ++i)
+            {
+                auto* at = tracks[i] ? dynamic_cast<te::AudioTrack*> (all[i]) : nullptr;
+                if (at == nullptr) continue;
+                auto* dst = at->getOutput().getDestinationTrack();
+                if (dst != nullptr ? tracks[all.indexOf (dst)] : ! at->getOutput().outputsToNone()) continue;    // (its destination is in the render too, or it is heard already)
+                auto dev = at->state.getChildWithName (te::IDs::OUTPUTDEVICES).getChildWithName (te::IDs::DEVICE);
+                if (! dev.isValid()) continue;
+                saved.push_back ({ dev, dev[te::IDs::name] });
+                dev.setProperty (te::IDs::name, te::DeviceManager::getDefaultAudioOutDeviceName (false), nullptr);
+            }
+        }
+        ~DirectOut() { for (auto& [v, name] : saved) v.setProperty (te::IDs::name, name, nullptr); }
+        std::vector<std::pair<ValueTree, var>> saved;
+        JUCE_DECLARE_NON_COPYABLE (DirectOut)
+    };
+
+    // one track rendered as if it were alone: its mute (and its folders'), other tracks' solo and its routing do not count
+    struct HeardAlone
+    {
+        HeardAlone (te::Edit& e, te::Track& t) : tracks (withFolders (t)), iso (e, tracks), direct (e, bitOf (e, t)) { e.updateMuteSoloStatuses(); }      // (at once: the engine does it a message later, and the file began with silence)
+        static te::Track::Array withFolders (te::Track& t)
+        {
+            te::Track::Array a; a.add (&t);
+            for (auto* f = t.getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) a.add (f);
+            return a;
+        }
+        static juce::BigInteger bitOf (te::Edit& e, te::Track& t) { juce::BigInteger b; if (auto i = te::getAllTracks (e).indexOf (&t); i >= 0) b.setBit (i); return b; }
+        te::Track::Array tracks;
+        te::FreezePointPlugin::ScopedTrackSoloIsolator iso;
+        DirectOut direct;
+        JUCE_DECLARE_NON_COPYABLE (HeardAlone)
+    };
+
     // Track > Re-colour Tracks by Type: every track gets its category's colour (Undo puts the old ones back);
     // clips that had the track's colour follow it
     inline int recolourByType (te::Edit& e)

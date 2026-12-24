@@ -971,7 +971,7 @@ private:
         if (mode == 1)
         {
             for (auto t : te::getAudioTracks (edit))
-                if (! t->getClips().isEmpty() || TrackHelpers::roleOf (*t) == "bus") out.add (t);
+                if (! t->isMuted (true) && (! t->getClips().isEmpty() || TrackHelpers::roleOf (*t) == "bus")) out.add (t);      // (2026-12-24: a muted track gave a silent file)
         }
         else if (mode == 2 || mode == 3)
         {
@@ -1192,6 +1192,11 @@ private:
         auto f = fmt();
         int done = 0;
         notes.clear();
+        if (sourceBox.getSelectedItemIndex() == 1)
+        {
+            StringArray muted; for (auto t : te::getAudioTracks (edit)) if (t->isMuted (true) && ! t->getClips().isEmpty()) muted.add (t->getName());
+            if (! muted.isEmpty()) notes.add ("Muted, so no stem was made: " + muted.joinIntoString (", "));
+        }
         lastError.clear();
         File last;
         // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered).
@@ -1234,11 +1239,14 @@ private:
             // so the range itself is made that much longer; only the wrap-around (loops) still needs the allowance
             p.time = p.wrapRemainder ? j.range : te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
             p.endAllowance = te::TimeDuration::fromSeconds (p.wrapRemainder ? tailSec : 0.0);
-            p.trimSilenceAtEnds = trimT.getToggleState();
+            p.trimSilenceAtEnds = trimT.getToggleState() && ! (addT.getToggleState() && ! convert);      // (2026-12-24) added to the project it must keep its place: not trimmed then
             p.realTimeRender = realT.getToggleState();
             // a bus (a track with a return) has no sound of its own: what it plays comes in through the sends of
             // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
             // file holds the bus alone (it said "no audio" before)
+            std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;       // (2026-12-24) a Solo left on made every other stem silent
+            if (! j.master) { noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (edit); edit.updateMuteSoloStatuses(); }
+            TrackHelpers::DirectOut direct (edit, j.master ? juce::BigInteger() : j.tracks);    // (2026-12-24: a stem that plays into another track was not written)
             BusFeed feed (edit, j.master ? juce::BigInteger() : j.tracks);
             p.tracksToDo = j.tracks | feed.extra;
             p.usePlugins = true;

@@ -211,8 +211,8 @@ namespace GridToAudio
     {
         bpm = jlimit (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, bpm);     // the engine's own limits (20 - 300)
         for (int i = 0; i < ts.getNumTempos(); ++i)
-            if (auto* t = ts.getTempo (i); t != nullptr && std::abs (t->getStartBeat().inBeats() - beat) < 1.0e-6) { TempoEdit::rawBpm (*t, bpm); return; }
-        ts.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 0.0f);
+            if (auto* t = ts.getTempo (i); t != nullptr && std::abs (t->getStartBeat().inBeats() - beat) < 1.0e-6) { t->set (t->getStartBeat(), bpm, 1.0f, false); return; }
+        ts.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 1.0f);      // (2026-12-24) 1 = holds to the next point; 0 was a ramp, so the lines missed the hits
     }
 
     // the line's length in the time signature's beats -> as a whole-note fraction (for Grid Line to Playhead)
@@ -327,6 +327,8 @@ namespace GridToAudio
         const double after = ts.getTempoAt (te::BeatPosition::fromBeats (b + step)).getBpm();
         TempoEdit::change (e, [&]
         {
+            // (points between the three lines would bend the two parts)
+            ts.removeTemposBetween ({ te::TimePosition::fromSeconds (ta + 1.0e-4), te::TimePosition::fromSeconds (tc - 1.0e-4) }, false);
             tempoAt (ts, b - step, bpmFor (e, (t - ta) / step));
             tempoAt (ts, b, bpmFor (e, (tc - t) / step));
             tempoAt (ts, b + step, after);

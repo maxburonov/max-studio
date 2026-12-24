@@ -368,6 +368,7 @@ namespace ChannelEQ
         // message thread: the impulse response (one per channel) -> partition spectra -> handed over (returns false if busy)
         bool setImpulse (const AudioBuffer<float>& ir)
         {
+            if (pending == nullptr) return false;                    // (2026-12-24) not prepared yet (a bypassed or just loaded EQ)
             int expected = 1;
             handover.compare_exchange_strong (expected, 0);          // a newer one replaces one not taken yet
             if (handover.load() != 0) return false;                   // being taken right now: try again on the next tick

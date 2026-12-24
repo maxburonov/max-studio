@@ -219,8 +219,9 @@ namespace Warp
             c.setTimeStretchMode (StretchModes::preferredFor (c));
         auto start = c.getPosition().getStart();
         auto startBeat = ts.toBeats (start);
-        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * c.getSpeedRatio();
-        auto beats = jmax (0.25, visibleSourceSec * info.bpm / 60.0);
+        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * Tools::fileRate (c);
+        // (2026-12-24) the engine's beat follows the time signature (in 6/8 an eighth), the bpm counts quarters
+        auto beats = jmax (0.25, visibleSourceSec * info.bpm / 60.0 * ts.getTimeSigAt (start).denominator.get() / 4.0);
         c.setAutoTempo (true);
         auto end = ts.toTime (startBeat + te::BeatDuration::fromBeats (beats));
         c.setPosition ({ { start, end }, c.getPosition().getOffset() });
@@ -371,14 +372,15 @@ namespace Warp
         const bool haveAudio = readMono (edit.engine, c.getOriginalFile(), mono, rate);
         const double fileLen = haveAudio && rate > 0 ? (double) mono.size() / rate : 0.0;
         const double clipStartBeat = ts.toBeats (c.getPosition().getStart()).inBeats();
+        const double rateOf = Tools::fileRate (c);
         auto sourceSeconds = [&] (double songSec)
         {
             double t;
             if (c.getAutoTempo() && info.bpm > 0)
-                t = (ts.toBeats (te::TimePosition::fromSeconds (songSec)).inBeats() - clipStartBeat) * 60.0 / info.bpm;
+                t = (ts.toBeats (te::TimePosition::fromSeconds (songSec)).inBeats() - clipStartBeat) * 4.0 / ts.getTimeSigAt (c.getPosition().getStart()).denominator.get() * 60.0 / info.bpm;
             else
-                t = songSec - s;
-            t += c.getPosition().getOffset().inSeconds();
+                t = (songSec - s) * rateOf;
+            t += c.getPosition().getOffset().inSeconds() * rateOf;
             return fileLen > 0 ? std::fmod (std::fmod (t, fileLen) + fileLen, fileLen) : t;
         };
 
@@ -430,9 +432,10 @@ namespace Warp
         auto& wtm = c.getWarpTimeManager();
         auto start = c.getPosition().getStart().inSeconds();
         auto offset = c.getPosition().getOffset().inSeconds();
+        const double rate = Tools::fileRate (c);       // (2026-12-24) markers are in the file's seconds, hits and lines in the song's
         // keep the two end markers (and, with a range, the markers outside it), rebuild the rest
         for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
-            if (range.contains (start + wtm.getMarkers()[i]->warpTime.inSeconds() - offset)) wtm.removeMarker (i);
+            if (range.contains (start + wtm.getMarkers()[i]->warpTime.inSeconds() / rate - offset)) wtm.removeMarker (i);
         double prev = -1.0;
         int n = 0;
         for (auto h : hits)
@@ -444,9 +447,9 @@ namespace Warp
             if (q.leftAlone (b)) continue;
             auto target = ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds();
             if (target <= prev + 0.03) continue;
-            auto src = te::TimePosition::fromSeconds (h + offset);
+            auto src = te::TimePosition::fromSeconds ((h + offset) * rate);
             auto idx = wtm.insertMarker (te::WarpMarker (src, src));
-            wtm.moveMarker (idx, te::TimePosition::fromSeconds (target - start + offset));
+            wtm.moveMarker (idx, te::TimePosition::fromSeconds ((target - start + offset) * rate));
             prev = target;
             ++n;
         }
@@ -622,14 +625,15 @@ namespace StretchMarkers
         enable (clip);
         auto& wtm = clip.getWarpTimeManager();
         auto off = clip.getPosition().getOffset().inSeconds();
-        auto warpPos = te::TimePosition::fromSeconds (atSec + off);
+        const double rate = Tools::fileRate (clip);
+        auto warpPos = te::TimePosition::fromSeconds ((atSec + off) * rate);
         auto src = wtm.warpTimeToSourceTime (warpPos);
         auto idx = wtm.insertMarker (te::WarpMarker (src, warpPos));
         auto& ms = wtm.getMarkers();
         if (! isPositiveAndBelow (idx, ms.size())) return idx;
         double lo = idx > 0 ? ms[idx - 1]->warpTime.inSeconds() + 0.01 : 0.0;
         double hi = idx + 1 < ms.size() ? ms[idx + 1]->warpTime.inSeconds() - 0.01 : 1.0e9;
-        auto to = jlimit (lo, jmax (lo, hi), targetSec + off);
+        auto to = jlimit (lo, jmax (lo, hi), (targetSec + off) * rate);
         wtm.moveMarker (idx, te::TimePosition::fromSeconds (to));
         return idx;
     }
@@ -672,7 +676,7 @@ namespace Warp
         else
         {
             const double sp = jmax (1.0e-6, c.getSpeedRatio());
-            q = songQuarter * sp; fileAtStart = off;
+            q = songQuarter * sp; fileAtStart = off * sp;
             songOf = [=] (double f) { return cs + (f - fileAtStart) / sp; };
         }
         auto& ms = wtm.getMarkers();

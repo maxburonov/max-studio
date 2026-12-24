@@ -1,4 +1,5 @@
 #pragma once
+#include "Tools.h"
 #include "ChordAI.h"
 #include "ChordPlay.h"
 #include "NeuralModels.h"
@@ -105,7 +106,7 @@ namespace Chords
             Source s;
             s.file = c->getOriginalFile();
             s.start = pos.getStart().inSeconds(); s.length = pos.getLength().inSeconds();
-            s.offset = pos.getOffset().inSeconds(); s.speed = jmax (0.001, c->getSpeedRatio());
+            s.offset = pos.getOffset().inSeconds(); s.speed = Tools::fileRate (*c);
             s.gain = Decibels::decibelsToGain ((float) c->getGainDB());
             if (s.file.existsAsFile() && s.length > 0) { j.sources.push_back (s); end = jmax (end, s.start + s.length); }
         }

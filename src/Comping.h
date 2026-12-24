@@ -217,7 +217,7 @@ private:
         {
             auto* l = pieces[i]; auto* r = pieces[i + 1];
             if (std::abs ((l->getPosition().getEnd() - r->getPosition().getStart()).inSeconds()) > 1.0e-4) continue;
-            if (l->getCurrentTake() == r->getCurrentTake())
+            if (TrackHelpers::currentTake (*l) == TrackHelpers::currentTake (*r))      // (2026-12-24: the engine's own call is always -1 here, so no seam was cross-faded)
             {
                 l->setFadeOut (te::TimeDuration()); r->setFadeIn (te::TimeDuration());
             }

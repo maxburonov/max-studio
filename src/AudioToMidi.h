@@ -17,7 +17,7 @@ namespace AudioToMidi
         std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (c.getOriginalFile()));
         if (r == nullptr) return false;
         rate = r->sampleRate;
-        auto speed = jmax (0.001, c.getSpeedRatio());
+        auto speed = Tools::fileRate (c);
         auto s0 = (int64) (c.getPosition().getOffset().inSeconds() * speed * rate);
         auto n = jmin ((int64) (c.getPosition().getLength().inSeconds() * speed * rate), r->lengthInSamples - s0);
         if (n <= 0) return false;
@@ -95,7 +95,7 @@ namespace AudioToMidi
     {
         std::vector<Note> out;
         auto hits = Tools::clipTransients (c, 0.55f);
-        auto speed = jmax (0.001, c.getSpeedRatio());
+        auto speed = Tools::fileRate (c);
         // simple band energies with one-pole filters
         double lastHit = -1.0;
         for (auto h : hits)

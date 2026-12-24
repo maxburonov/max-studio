@@ -125,7 +125,7 @@ public:
     void refreshTune()   // message thread: the key may follow what was heard
     {
         mv.setTune (flag ("tuneOn", false), tuneMask(), num ("tuneSpeed", 20), num ("tuneHum", 30), num ("tuneAmt", 100), flag ("tuneVib", true), flag ("tuneForm", true));
-        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
+        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; needRestart = true; triggerAsyncUpdate(); }
     }
     double toneCurveNow (double hz) const { return mv.toneCurveDb (hz); }
     double opt (const char* k) const { return state.hasProperty (k) ? (double) state[k] : std::numeric_limits<double>::quiet_NaN(); }
@@ -146,7 +146,7 @@ public:
     {
         if (state.getProperty (id) == v) return;
         if (undoName.isNotEmpty()) edit.getUndoManager().beginNewTransaction (undoName);
-        state.setProperty (id, v, getUndoManager());
+        { const ScopedValueSetter<bool> ours (applying, true); state.setProperty (id, v, getUndoManager()); }
         applyState();
     }
     // the Match EQ's effective amount (it follows Intensity until it is set by hand)
@@ -335,7 +335,7 @@ public:
         mv.prepare (sr, jmax (512, info.blockSizeSamples));
         preparedOnce = true;
         restoreSpectra(); applyState();
-        if (mv.latency() != latency.load()) { latency = mv.latency(); triggerAsyncUpdate(); }
+        if (mv.latency() != latency.load()) { latency = mv.latency(); needRestart = true; triggerAsyncUpdate(); }
         dry[0].assign (8192, 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;   // the bypass delay: the longest latency
     }
     void deinitialise() override {}
@@ -444,7 +444,7 @@ private:
         const auto ref = fromText (state.getProperty ("refSpec", "").toString());
         if ((int) ref.size() == maxdsp::VoiceMatchEq::kGridN) m.setReferenceSpectrum (ref); else m.clearReference();
         const auto voice = fromText (state.getProperty ("voiceSpec", "").toString());
-        if ((int) voice.size() == maxdsp::VoiceMatchEq::kGridN) m.setVoiceSpectrum (voice);
+        if ((int) voice.size() == maxdsp::VoiceMatchEq::kGridN) m.setVoiceSpectrum (voice); else m.clearVoice();   // (Undo of a Listen)
         mv.setLearnt (maxdsp::MaxVoice::Learnt::fromText (state.getProperty ("learnt", "").toString().toStdString()));
         mv.updateTone();
     }
@@ -476,12 +476,26 @@ private:
             mv.setEchoFilter (echoLo(), echoHi()); mv.setReverbFilter (revLo(), revHi());
             syncTempo();
         }
-        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
+        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; needRestart = true; triggerAsyncUpdate(); }
         mv.setIntensity (intensity());
         if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
     }
+    // (2026-12-24) Undo / Redo changes the state only: the sound follows it here (the setters above apply it at once themselves)
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& p) override
+    {
+        te::Plugin::valueTreePropertyChanged (v, p);
+        if (applying || v != state || p == te::IDs::enabled || p.toString().startsWith ("window") || p.toString().startsWith ("heard")) return;
+        if (p == Identifier ("voiceSpec") || p == Identifier ("refSpec") || p == Identifier ("learnt")) spectraDirty = true;
+        stateDirty = true; triggerAsyncUpdate();
+    }
+    bool applying = false, stateDirty = false, spectraDirty = false, needRestart = false;
     void handleAsyncUpdate() override
     {
+        if (std::exchange (stateDirty, false))
+        {
+            if (std::exchange (spectraDirty, false)) restoreSpectra();
+            applyState();
+        }
         if (finishAfterBlock >= 0)
         {
             if (blocks.load() < finishAfterBlock && isEnabled()) { triggerAsyncUpdate(); return; }   // wait for the audio thread
@@ -495,7 +509,7 @@ private:
             else learnFailed = true;
             return;
         }
-        edit.restartPlayback();   // a new latency
+        if (std::exchange (needRestart, false)) edit.restartPlayback();   // a new latency
     }
 public:
     bool learnFailed = false;   // the last listen heard too little voice (the window says so)

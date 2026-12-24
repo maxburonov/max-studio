@@ -764,6 +764,20 @@ Rules:
             send();
         }
 
+        // (2026-12-24) another project is opened: an answer still on its way and the steps left belong to the old one
+        void projectChanged()
+        {
+            ++askSerial; pending.clear(); looked.clear(); outcomes.clear(); sideTracks.clear(); showSide = false;
+            next = 0; waiting = false; wantMore = false; undone = true;
+            if (busy)
+            {
+                busy = false;
+                msgs.push_back ({ false, "Stopped: another project was opened.", {}, {}, true, 0.0f });
+                if (host().state) host().state (isVisible(), false);
+            }
+            list.relayout(); scrollToEnd(); repaint();
+        }
+
         // the request to the brain (again after "inspect" steps, with what they read: up to 12 rounds)
         void send()
         {
@@ -784,18 +798,19 @@ Rules:
                 user << "\n\nNow give the next plan for the same request (the steps still to do; \"continue\": true while more rounds are needed). If nothing is left, \"steps\": [] and the report in \"say\".";
             }
             Component::SafePointer<Panel> safe (this);
+            const int mine = askSerial;
             if (b == Brain::simple)
             {
                 const auto plan = simplePlan (request, project);
-                MessageManager::callAsync ([safe, plan] { if (safe != nullptr) safe->gotPlan (plan, {}); });
+                MessageManager::callAsync ([safe, plan, mine] { if (safe != nullptr && safe->askSerial == mine) safe->gotPlan (plan, {}); });
                 return;
             }
-            std::thread ([safe, b, user]
+            std::thread ([safe, b, user, mine]
             {
                 const auto ans = b == Brain::claude ? askClaudeCode (systemPrompt(), user) : askApi (systemPrompt(), user);
                 const auto plan = ans.error.isEmpty() ? parsePlan (ans.text) : var();
                 const String err = ans.error.isNotEmpty() ? ans.error : plan.isObject() ? String() : "The answer was not a plan: " + ans.text.substring (0, 300);
-                MessageManager::callAsync ([safe, plan, err] { if (safe != nullptr) safe->gotPlan (plan, err); });
+                MessageManager::callAsync ([safe, plan, err, mine] { if (safe != nullptr && safe->askSerial == mine) safe->gotPlan (plan, err); });
             }).detach();
         }
 
@@ -1356,6 +1371,7 @@ Rules:
         String planTitle, chipsLabel { "TRY" };
         Colour ctxColour;
         bool busy = false, undone = false;
+        int askSerial = 0;                                        // an answer for an older one is dropped
         double started = 0;
         int round = 0; String request; StringArray looked, outcomes; bool wantMore = false;   // outcomes: every step's result this round, for the next round
         bool waiting = false;                                     // an async step (listen) is running

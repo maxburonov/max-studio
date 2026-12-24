@@ -3025,3 +3025,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   automation, so this does NOT explain its lost buffers. (2) many small places redrawn at once are joined to rows first (his log: 207000 paint calls, 150 - 250 ms). (3) open: 148 lost buffers in
   33 min of playing in 0.1.168, 3 in 21 min in 0.1.164 / 165, other projects; cause not known; the drop line now says whether the device called late, a lock was waited for or the block was long.
   Linux: selftest failed=0; the Mac drawing code only tested apart (joinIntoRows), not compiled on a Mac.
+
+- 2026-12-24 12:41 User: "hand the whole code of the DAW to a logic tester".
+- 9 read-only testers, each a part of the code; every HIGH finding read again in the code by me before fixing. Reports: docs/review/2026-12-24.
+- 0.1.170: the 27 HIGH findings fixed: glue / bounce / stems of muted, not soloed or routed tracks; bounce no longer mutes a neighbour clip; Record pressed while recording kept nothing; Start window asks about unsaved
+  changes; previous / next track keys; template not overwritten after a crash; Intel plug-ins in renders wait by the clock; Dim no longer moves the master fader; inputs after a device restart; Track Manager list; Transpose
+  rounding; Max Rack removed module and undone knob; Max Voice undo; EQ linear phase before it was prepared; comp seams; MIDI stretch undo; tempo points hold instead of ramp; loops that follow the tempo (quantize, warp, markers,
+  strip silence, audio to MIDI); 6/8 follow; Max AI and Learn my sounds stop with their project; Undo all; Rebuild Song. And MEDIUM: engine-2, main1-3, main1-4, main2-4, render-3, render-7, project-6 in part.
+- measured (logictest, 5 kHz sine in a 44.1 kHz file, 48 kHz render): error -13.8 dB with the Lagrange setting -> -136.9 dB with sincMedium through the real-time reader, time error under 0.001 ms. 500 short clips: render 4.05 s (48 kHz files), 4.24 s (44.1 kHz).
+- new hook MAXSTUDIO_SHOT=logictest (failed=0); selftest, holdertest, idletest, settingstest failed=0. Not run by a test, only read and compiled: Record twice, Start window, stems in the Render window, Rebuild Song, Max AI, Bridge, input list, Track Manager.
+- the server's 8 GB are no longer enough for Main.cpp at -O3: a 6 GB swap file (/swapf) is used.

@@ -596,6 +596,7 @@ public:
         waitForWrites();                                  // an older queued write of the same file goes first
         tidyPeaks();
         const bool ok = writeTo (file, true, takePreview (true, true));
+        if (ok) recoveryFile().deleteFile();              // (2026-12-24: older than what was just saved)
         lastSaveFailed = ! ok;
         if (! ok) { edit->markAsChanged(); sendChangeMessage(); }
         return ok;
@@ -718,6 +719,7 @@ public:
             return false;
         }
         file = target;
+        recoveryFile().deleteFile();      // (2026-12-24) it belonged to the old name: after a crash it was offered over this newer file
         takeProjectLock();
         tidyPeaks();
         addRecent (file);
@@ -819,7 +821,8 @@ public:
     {
         auto st = te::loadEditFromFile (const_cast<te::Engine&> (engine), recoveryFile(), te::ProjectItemID {});
         auto b = baseFileOf (st);
-        return b.existsAsFile() && ! b.isAChildOf (const_cast<te::Engine&> (engine).getTemporaryFileManager().getTempDirectory()) ? b : File();
+        // (2026-12-24: a song started from a template is still untitled - saving it must not write over the template)
+        return b.existsAsFile() && ! b.isAChildOf (const_cast<te::Engine&> (engine).getTemporaryFileManager().getTempDirectory()) && ! b.isAChildOf (Settings::templatesDir()) ? b : File();
     }
     bool openRecovery()
     {

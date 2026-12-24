@@ -60,6 +60,8 @@ NodeRenderContext::NodeRenderContext (Renderer::RenderTask& owner_, Renderer::Pa
     nodePlayer = std::make_unique<TracktionNodePlayer> (std::move (n), *processState, r.sampleRateForAudio, r.blockSizeForAudio,
                                                         getPoolCreatorFunction (static_cast<tracktion::graph::ThreadPoolStrategy> (EditPlaybackContext::getThreadPoolStrategy())));
     nodePlayer->setNumThreads ((size_t) p.engine->getEngineBehaviour().getNumberOfCPUsToUseForAudio() - 1);
+    // Max Studio (2026-12-24): known from here on, so a render that ends early below also puts them back to real time
+    plugins = findAllPlugins (*nodePlayer->getNode());
 
     numLatencySamplesToDrop = nodePlayer->getNode()->getNodeProperties().latencyNumSamples;
     r.time = r.time.withEnd (r.time.getEnd() + TimeDuration::fromSamples (numLatencySamplesToDrop, r.sampleRateForAudio));
@@ -161,8 +163,6 @@ NodeRenderContext::NodeRenderContext (Renderer::RenderTask& owner_, Renderer::Pa
 
     precount = numPreRenderBlocks;
     streamTime = streamTime - (blockLength * precount);
-
-    plugins = findAllPlugins (*nodePlayer->getNode());
 
     // Set the realtime property before preparing to play
     Renderer::RenderTask::setAllPluginsRealtime (plugins, r.realTimeRender);

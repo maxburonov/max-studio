@@ -376,7 +376,7 @@ private:
                 Row t { "Transpose", Kind::number, -48, 48, 1, {}, {}, {} };
                 t.get = [self, fa]
                 {
-                    if (fa != nullptr) return (double) std::trunc (fa->getPitchChange());
+                    if (fa != nullptr) return (double) std::round (fa->getPitchChange());
                     return (double) (int) self->first().state.getProperty ("maxTranspose", 0);
                 };
                 t.set = [self, &um] (double v)
@@ -384,7 +384,7 @@ private:
                     for (auto a : self->all<te::AudioClipBase>())
                     {
                         if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (StretchModes::preferredFor (*a));
-                        auto fine = a->getPitchChange() - std::trunc (a->getPitchChange());
+                        auto fine = a->getPitchChange() - std::round (a->getPitchChange());
                         a->setPitchChange ((float) (v + fine));
                     }
                     for (auto m : self->all<te::MidiClip>())
@@ -402,13 +402,13 @@ private:
             {
                 Row f { "Fine Tune", Kind::number, -50, 50, 1, {}, {}, {} };
                 f.enabled = fa != nullptr;
-                f.get = [fa] { return fa != nullptr ? std::round ((fa->getPitchChange() - std::trunc (fa->getPitchChange())) * 100.0) : 0.0; };
+                f.get = [fa] { return fa != nullptr ? std::round ((fa->getPitchChange() - std::round (fa->getPitchChange())) * 100.0) : 0.0; };
                 f.set = [self] (double v)
                 {
                     for (auto a : self->all<te::AudioClipBase>())
                     {
                         if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (StretchModes::preferredFor (*a));
-                        a->setPitchChange ((float) (std::trunc (a->getPitchChange()) + v / 100.0));
+                        a->setPitchChange ((float) (std::round (a->getPitchChange()) + v / 100.0));
                     }
                 };
                 f.text = [f] { return signedText (f.get(), 0, " ct"); };

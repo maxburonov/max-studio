@@ -154,7 +154,7 @@ public:
                 else drawWaveSmooth (g, *thumb, waveReader.get(), r, range, 0, zoom, wavePeaks.get());
             };
             auto off = pos.getOffset().inSeconds();
-            auto speed = jmax (0.001, clip->getSpeedRatio());
+            auto speed = Tools::fileRate (*clip);
             auto drawPart = [&] (double srcA, double srcB, double tA, double tB)
             {
                 auto r = Rectangle<float> ((float) timeToX (tA), clipRect.getY() + 3.0f, (float) (timeToX (tB) - timeToX (tA)), clipRect.getHeight() - 6.0f);
@@ -295,7 +295,7 @@ public:
         if (clip == nullptr || dragMarker < 0) return;
         auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
         auto t = snap (xToTime (e.x), MouseActions::resolve ("marker", e.mods).mods.isShiftDown());
-        clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds (t - cs + off));
+        clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds ((t - cs + off) * Tools::fileRate (*clip)));
         repaint();
     }
 
@@ -374,7 +374,7 @@ private:
     float markerX (int i) const
     {
         auto& ms = clip->getWarpTimeManager().getMarkers();
-        return (float) timeToX (clip->getPosition().getStart().inSeconds() + ms[i]->warpTime.inSeconds() - clip->getPosition().getOffset().inSeconds());
+        return (float) timeToX (clip->getPosition().getStart().inSeconds() + ms[i]->warpTime.inSeconds() / Tools::fileRate (*clip) - clip->getPosition().getOffset().inSeconds());
     }
 
     int markerAt (Point<float> p) const

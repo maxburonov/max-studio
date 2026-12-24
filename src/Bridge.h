@@ -423,7 +423,8 @@ public:
         // offline render: wait for this block (exact); real time: never wait, take what is there
         if (isNonRealtime())
         {
-            for (int tries = 0; tries < 200 && shm->outAvail() < n && connection.isAlive(); ++tries)
+            const auto t0 = Time::getMillisecondCounter();     // (2026-12-24) by the clock: signals left over from earlier blocks used up the 200 tries at once
+            while (shm->outAvail() < n && connection.isAlive() && Time::getMillisecondCounter() - t0 < 4000)
                 channel.waitDone (20);
             // (2026-11-14, review H3) 4 s without one block: the helper hangs - bypassed from here on (it waited 4 s per block)
             if (shm->outAvail() < n && connection.isAlive()) markHung ("render block");

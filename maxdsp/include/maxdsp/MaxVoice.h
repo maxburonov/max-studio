@@ -53,6 +53,7 @@ namespace maxdsp
         const std::vector<float>& voiceDb() const { return ltasDb; }
         const std::vector<float>& referenceDb() const { return refDb; }
         std::vector<float> targetDb() const;   // the measured target, or the reference's spectrum
+        void clearVoice() { hasLearnt = false; }                    // nothing learnt: the match does nothing
         void setVoiceSpectrum (const std::vector<float>& db);       // restore (message thread)
         void setReferenceSpectrum (const std::vector<float>& db);
         // the 100 % curve in dB at hz (display)

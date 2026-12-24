@@ -144,7 +144,7 @@ namespace Rebuild
     private:
         struct Row : public Component
         {
-            te::AudioTrack* track = nullptr; File file; String kind, label;
+            te::EditItemID trackID; File file; String kind, label;
             ComboBox mode, inst, orig; Slider human; TextEditor preset; Colour colour;
             Row() { for (auto* c : std::initializer_list<Component*> { &mode, &inst, &orig, &human, &preset }) addAndMakeVisible (c); human.setSliderStyle (Slider::LinearHorizontal); human.setTextBoxStyle (Slider::TextBoxRight, false, 30, 18); human.setRange (0, 100, 1); }
             void paint (Graphics& g) override
@@ -180,7 +180,7 @@ namespace Rebuild
                 if (wc == nullptr) continue;
                 auto h = std::make_unique<RowHolder>(); h->box = std::make_unique<Row>();
                 auto& r = *h->box;
-                r.track = at; r.file = wc->getOriginalFile(); r.colour = TrackHelpers::colourOf (*at);
+                r.trackID = at->itemID; r.file = wc->getOriginalFile(); r.colour = TrackHelpers::colourOf (*at);
                 const auto res = AI::classify (e.engine, r.file);
                 r.kind = res.kind; r.label = at->getName();
                 r.mode.addItemList ({ "Keep as audio", "Drums -> MIDI", "Melody -> MIDI", "Chords -> MIDI", "Chords -> Pad" }, 1);
@@ -237,19 +237,21 @@ namespace Rebuild
             if (project.getEdit().getTransport().isPlaying()) project.getEdit().getTransport().stop (false, false);
             jobs.clear(); at = 0; failedGroups.clear(); notes.clear(); liveTracks = 0;
             int group = 0;
+            std::vector<Job> after;
             for (auto& h : rows)
             {
                 auto& r = *h->box;
                 const int m = r.mode.getSelectedItemIndex();
                 if (m != 0) planRow (r, m, r.inst.getText(), r.preset.getText(), (int) r.human.getValue(), group++);
                 const int o = r.orig.getSelectedItemIndex();
-                if (m != 0 && o == 0) jobs.push_back ({ "Mute " + r.label, stepFor ("mute", r.label, { { "on", true } }) });
-                if (m != 0 && o == 2) jobs.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", r.label, {}) });
+                if (m != 0 && o == 0) after.push_back ({ "Mute " + r.label, stepFor ("mute", r.label, { { "on", true } }), nullptr, false, group - 1 });
+                if (m != 0 && o == 2) after.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", r.label, {}), nullptr, false, group - 1 });
             }
             if (instrumentalT.getToggleState())
                 for (auto& h : rows)
                     if (h->box->kind == "vocal" && h->box->mode.getSelectedItemIndex() == 0)
                     { planRow (*h->box, 2, leadBox.getText(), leadPreset.getText(), 80, group++, " (lead instrument)"); break; }
+            for (auto& j : after) jobs.push_back (std::move (j));     // (2026-12-24) the originals go last: a later row may still read them, and a row that failed keeps its original
             if (listenT.getToggleState())
             {
                 jobs.push_back ({ "Balance", stepFor ("balance", {}, {}) });
@@ -262,6 +264,14 @@ namespace Rebuild
             running = true; stopAsked = false; goB.setEnabled (false); cancelB.setButtonText ("Stop");
             for (auto& h : rows) h->box->setEnabled (false);
             next();
+        }
+
+        // the row's clips now (by the track's id: a stem deleted by an earlier step is simply empty)
+        Array<te::Clip*> clipsOf (const Row& r)
+        {
+            Array<te::Clip*> out;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), r.trackID))) for (auto* c : at->getClips()) out.add (c);
+            return out;
         }
 
         static var stepFor (const String& d, const String& track, std::initializer_list<std::pair<const char*, var>> more)
@@ -286,9 +296,9 @@ namespace Rebuild
                 {
                     auto& e = project.getEdit();
                     Array<te::WaveAudioClip*> clips;
-                    for (auto* c : row->track->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
+                    for (auto* c : clipsOf (*row)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
                     for (auto& h : rows) if (h->box.get() != row && (h->box->kind == "bass" || h->box->kind == "bass808" || h->box->label.containsIgnoreCase ("bass")))
-                        for (auto* c : h->box->track->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
+                        for (auto* c : clipsOf (*h->box)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
                     if (clips.isEmpty()) { finish ("no audio clip on " + row->label); return; }
                     auto job = std::make_shared<Chords::Job> (Chords::prepare (e, clips));
                     auto out = std::make_shared<ChordAI::Analysis>();
@@ -340,7 +350,7 @@ namespace Rebuild
                     }
                     // the stem's hits for the portraits (what Audio to MIDI found, found again here: cheap)
                     te::WaveAudioClip* wc = nullptr;
-                    for (auto* c : row->track->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+                    for (auto* c : clipsOf (*row)) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
                     auto audio = std::make_shared<std::vector<float>>(); double rate = 0;
                     if (wc == nullptr || ! AudioToMidi::readUsed (*wc, *audio, rate)) { finish ("could not read " + row->label); return; }
                     te::Track::Ptr keep (t);

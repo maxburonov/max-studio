@@ -129,6 +129,19 @@ namespace Tools
     }
 
     //==============================================================================
+    // (2026-12-24) seconds of the file in one second of the song: the clip's speed or, when it follows the tempo, the
+    // song's tempo over the file's own (the speed stays 1 then and says nothing). A tempo change inside the clip is not
+    // followed: the tempo at its start counts
+    inline double fileRate (te::AudioClipBase& c)
+    {
+        if (c.getAutoTempo())
+        {
+            const double own = c.getLoopInfo().getBpm (c.getWaveInfo());
+            if (own > 0) return jmax (0.001, c.edit.tempoSequence.getTempoAt (c.getPosition().getStart()).getBpm() / own);
+        }
+        return jmax (0.001, c.getSpeedRatio());
+    }
+
     // Reads the part of the source file a clip plays (mono-summed peak envelope)
     inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
     {
@@ -138,7 +151,7 @@ namespace Tools
         if (reader == nullptr) return false;
         rate = reader->sampleRate;
         auto pos = c.getPosition();
-        auto speed = c.getSpeedRatio();
+        auto speed = fileRate (c);
         auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
         auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
         // a reversed clip plays the file backwards from its end: the offset counts from the end of the file
@@ -178,7 +191,7 @@ namespace Tools
         std::vector<float> a; double rate = 0;
         if (! readClipAudio (c, a, rate)) return 0;
         auto thr = Decibels::decibelsToGain (thresholdDb);
-        auto speed = c.getSpeedRatio();
+        auto speed = fileRate (c);
         const int hop = (int) (rate * 0.01);
         // 10 ms windows: loud or quiet
         std::vector<bool> loud;
@@ -250,7 +263,7 @@ namespace Tools
         const int win = 24;
         const float mult = jmap (sensitivity, 2.4f, 1.2f), floorDb = jmap (sensitivity, -3.5f, -5.5f);
         double last = -1.0;
-        auto speed = jmax (0.001, c.getSpeedRatio());
+        auto speed = fileRate (c);
         for (size_t i = 1; i + 1 < flux.size(); ++i)
         {
             float mean = 0; int n = 0;
@@ -390,7 +403,7 @@ namespace Tools
             if (left == nullptr || right == nullptr) continue;
             auto lp = left->getPosition();
             auto want = right->getPosition().getStart().inSeconds() + xf - lp.getStart().inSeconds();
-            auto speed = jmax (0.001, left->getSpeedRatio());
+            auto speed = fileRate (*left);
             auto room = left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds();
             auto len = jlimit (0.01, jmax (0.01, room), want);
             left->setLength (te::TimeDuration::fromSeconds (len), true);
