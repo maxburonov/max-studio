@@ -1312,3 +1312,4 @@
 - [ ] (2026-12-25 00:54) Rebuild Song, new way proposed: grid -> sections -> chord loop -> parts written again -> snapped to the stem -> hook melody -> kit -> levels. First by hand on ONE Suno song outside the app (he listens), then the program
 - [ ] (2026-12-25 00:57) Test song: re-arranged by the direction he writes (vocal kept; key, chords, hook kept unless he says otherwise); outside the app, he listens first. Waiting for files
 - [ ] (2026-12-25) Rebuild test "Pourquoi tu mens": waiting for his ear; if he likes it -> plan the way of tools/rebuild into Rebuild Song
+- [ ] (2026-12-25 01:22) Rebuild test v2: intro 1-8, hook 41-48 (and 107-114), breakdown 81-90 read note by note, layers + echoes + percussion; then he listens
