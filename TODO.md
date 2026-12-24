@@ -1327,3 +1327,4 @@
 - [x] (0.1.175, 2026-12-25 03:05) Max AI live bridge: src/MaxAIBridge.h (local MCP server, 11 tools, one Claude Code session, stop button); 64 KB stall, 3-minute and 12-round limits gone
 - [ ] Max AI live bridge: how much of the Max plan's limit one song takes (measure on the first real track, then show it in the panel)
 - [ ] Max AI live bridge from the Claude desktop app (.mcpb extension) - later, after the panel's way is proven on a real track
+- [ ] (2026-12-25 03:51) Max AI: show the real reason next to "Claude is not signed in" (the text match "authenticat" is too wide). First real run on the Mac: 03:48 said not signed in, 03:51 user: "ishladi menimcha"
