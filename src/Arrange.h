@@ -1410,15 +1410,33 @@ public:
                 for (auto k : { "vocal", "drums", "kick", "keys", "synth", "bass808", "guitar", "fx", "pad", "folder", "bus", "audio", "strings", "brass" })
                     if (! keys.contains (k) && keys.size() < 16) keys.add (k);
             }
-            else cols = trackColours();
+            else
+            {
+                // the track's own colour in the palette: its hue and its strength are the ones shown
+                for (int r = 0; r < TrackPalette::wideRows; ++r) for (int h2 = 0; h2 < TrackPalette::wideHues; ++h2)
+                    if (owner.track->getColour() == TrackPalette::wide (h2, r)) { hue = h2; shade = r; }
+                fill();
+            }
+        }
+        // (user 2026-12-24 20:39: "the same track colours, and more of them") the whole palette in the menu - it had 16 of them: 24 hues,
+        // 6 greys, "+" for any other; under them the 4 strengths of the hue
+        static constexpr int numGreys = 6;
+        void fill()
+        {
+            cols.clear();
+            for (int i = 0; i < TrackPalette::wideHues; ++i) cols.add (TrackPalette::wide (i, shade));
+            for (auto c : { 0xff5e6f8cu, 0xff7b8796u, 0xff4e545eu, 0xffa6a6a6u, 0xff737373u, 0xff3f3f3fu }) cols.add (Colour (c));
         }
         int count() const { return isIcons ? keys.size() : cols.size() + 1; }
-        int perRow() const { return isIcons ? 8 : 9; }
-        void getIdealSize (int& w, int& h) override { w = 300; h = 22 + ((count() + perRow() - 1) / perRow()) * (isIcons ? 34 : 31) + 4; }
+        int perRow() const { return isIcons ? 8 : 12; }
+        static constexpr float dot = 23.0f;
+        void getIdealSize (int& w, int& h) override { w = 300; h = isIcons ? 22 + ((count() + perRow() - 1) / perRow()) * 34 + 4 : 22 + 3 * (int) dot + 30; }
+        // the strength bar (0 the brightest)
+        Rectangle<float> shadeCell (int i) const { return { 13.0f + (float) i * 68.5f, 22.0f + 3.0f * dot + 6.0f, 68.5f, 16.0f }; }
         Rectangle<float> cell (int i) const
         {
-            const float step = isIcons ? 34.5f : 30.7f, sz = isIcons ? 30.0f : 28.0f;
-            return { 12.0f + (i % perRow()) * step, 22.0f + (i / perRow()) * (isIcons ? 34.0f : 31.0f), sz, sz };
+            if (! isIcons) return { 12.0f + (float) (i % 12) * dot, 22.0f + (float) (i / 12) * dot, dot, dot };
+            return { 12.0f + (i % perRow()) * 34.5f, 22.0f + (i / perRow()) * 34.0f, 30.0f, 30.0f };
         }
         void paint (Graphics& g) override
         {
@@ -1438,22 +1456,49 @@ public:
                 }
                 else if (i == cols.size())
                 {
-                    g.setColour (Colours::white.withAlpha (hot ? 0.16f : 0.08f)); g.fillEllipse (c.reduced (5.0f));
-                    g.setColour (P().text2); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
+                    g.setColour (Colours::white.withAlpha (hot ? 0.16f : 0.08f)); g.fillEllipse (c.reduced (3.0f));
+                    g.setColour (P().text2); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
                     g.drawText ("+", c, Justification::centred);
                 }
                 else
                 {
                     const bool cur = owner.track->getColour() == cols[i];
-                    g.setColour (cols[i]); g.fillEllipse (c.reduced (hot ? 4.0f : 5.0f));
+                    g.setColour (cols[i]); g.fillEllipse (c.reduced (hot || cur ? 2.0f : 3.0f));
                     if (cur) { g.setColour (Colours::white); g.drawEllipse (c.reduced (2.0f), 2.0f); }
                 }
             }
+            if (! isIcons)
+                for (int r = 0; r < TrackPalette::wideRows; ++r)
+                {
+                    auto c = shadeCell (r);
+                    Path p; p.addRoundedRectangle (c.getX(), c.getY(), c.getWidth(), c.getHeight(), 4.0f, 4.0f, r == 0, r == 3, r == 0, r == 3);
+                    g.setColour (TrackPalette::wide (hue, r)); g.fillPath (p);
+                    if (r == shade) { g.setColour (Colours::white); g.drawRoundedRectangle (c.reduced (1.0f), 4.0f, 2.0f); }
+                }
         }
         void mouseMove (const MouseEvent&) override { repaint(); }
         void mouseExit (const MouseEvent&) override { repaint(); }
+        void apply (Colour col)
+        {
+            // the selection too, when this track is part of it
+            Array<te::Track*> targets;
+            if (owner.project.getSelection().isSelected (owner.track.get()))
+                for (auto st : owner.project.getSelection().getItemsOfType<te::Track>()) targets.add (st);
+            if (targets.isEmpty()) targets.add (owner.track.get());
+            for (auto* t : targets) applyColourTo (*t, col);
+            if (auto* p = owner.getParentComponent()) p->repaint();
+        }
+        int hue = 8, shade = 1;
         void mouseUp (const MouseEvent& e) override
         {
+            if (! isIcons)
+                for (int r = 0; r < TrackPalette::wideRows; ++r)
+                    if (shadeCell (r).contains (e.position))
+                    {
+                        shade = r; fill(); apply (TrackPalette::wide (hue, shade));
+                        if (auto* p = getParentComponent()) p->repaint();
+                        return;
+                    }
             for (int i = 0; i < count(); ++i)
                 if (cell (i).contains (e.position))
                 {
@@ -1461,13 +1506,8 @@ public:
                     else if (i == cols.size()) { auto* o = &owner; triggerMenuItem(); MessageManager::callAsync ([sp = Component::SafePointer<TrackHeader> (o)] { if (sp != nullptr) sp->showPalette(); }); return; }
                     else
                     {
-                        // the selection too, when this track is part of it
-                        Array<te::Track*> targets;
-                        if (owner.project.getSelection().isSelected (owner.track.get()))
-                            for (auto st : owner.project.getSelection().getItemsOfType<te::Track>()) targets.add (st);
-                        if (targets.isEmpty()) targets.add (owner.track.get());
-                        for (auto* t : targets) applyColourTo (*t, cols[i]);
-                        if (auto* p = owner.getParentComponent()) p->repaint();
+                        if (i < TrackPalette::wideHues) hue = i;
+                        apply (cols[i]);
                     }
                     if (auto* p = getParentComponent()) p->repaint();     // the card above shows it at once
                     return;

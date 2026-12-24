@@ -1306,3 +1306,4 @@
 - [ ] (2026-12-24 19:14, from the logs) stops of 1.4-2.4 s when the playback graph is made: fill the stretchers of tempo-following clips off the window's thread
 - [ ] (2026-12-24 20:10) input on another device than the output: the sound breaks up. Say it on the screen and offer "input off", or open the second device only for recording
 - [x] (2026-12-24 20:14) clips that touch drawn without gaps, clips and waveforms on whole pixels, on the grid (0.1.172; his look on the Mac is pending)
+- [x] (2026-12-24 20:39) the whole track palette (24 x 4 + 6 greys) in the track menu (0.1.173; his look on the Mac is pending)
