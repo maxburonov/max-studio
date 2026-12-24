@@ -1308,3 +1308,4 @@
 - [x] (2026-12-24 20:14) clips that touch drawn without gaps, clips and waveforms on whole pixels, on the grid (0.1.172; his look on the Mac is pending)
 - [x] (2026-12-24 20:39) the whole track palette (24 x 4 + 6 greys) in the track menu (0.1.173; his look on the Mac is pending)
 - [x] (2026-12-24 21:13) text starts on a whole pixel, ruler times free of the ticks and brighter (0.1.174)
+- [ ] (2026-12-25 00:51) Rebuild Song: options given (dettato / Beat This! / Nexus preset by ear / check window); waiting for his choice and one Suno song with its stems
