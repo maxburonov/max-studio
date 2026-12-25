@@ -239,7 +239,12 @@ private:
             {
                 s = new ChannelStrip (project, ChannelStrip::Style::mixer);
                 s->setTrack (t, false);
-                s->onSelect = [this] (te::Track* tr) { project.selectTrack (tr); };
+                // (2026-12-26, commands-2) the strip is what is selected now, not the clips in the arrange behind the mixer
+                s->onSelect = [this] (te::Track* tr)
+                {
+                    if (auto& sel = project.getSelection(); tr != nullptr && ! sel.isSelected (tr)) sel.selectOnly (tr);
+                    project.selectTrack (tr);
+                };
                 s->onEmptySlotClicked = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
                 content.addAndMakeVisible (s);
             }

@@ -341,6 +341,64 @@ namespace FinderSel
         p.selectTrack (next);
         return next;
     }
+
+    //==========================================================================
+    // (2026-12-26, commands-8) what a track command works on (M, S, Delete, Duplicate, the header's menu): every selected
+    // track when the one clicked / chosen is one of them, else only that one; nothing while the master strip is chosen
+    inline Array<te::Track::Ptr> chosenTracks (Project& p, te::Track* clicked = nullptr)
+    {
+        Array<te::Track::Ptr> out;
+        if (! p.hasEdit()) return out;
+        auto* lead = clicked != nullptr ? clicked : p.masterSelected ? nullptr : p.selectedTrack.get();
+        if (lead == nullptr || ! lead->state.getParent().isValid()) return out;
+        if (p.getSelection().isSelected (lead))
+            for (auto* t : te::getAllTracks (p.getEdit()))
+                if ((t->isAudioTrack() || t->isFolderTrack()) && p.getSelection().isSelected (t)) out.add (t);
+        if (out.isEmpty()) out.add (lead);
+        return out;
+    }
+    // ... without the tracks inside a folder that is in the list too (they go with it)
+    inline Array<te::Track::Ptr> withoutInner (const Array<te::Track::Ptr>& list)
+    {
+        Array<te::Track::Ptr> out;
+        for (auto& t : list)
+        {
+            bool inner = false;
+            for (auto* f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack())
+                for (auto& o : list) inner = inner || o.get() == f;
+            if (! inner) out.add (t);
+        }
+        return out;
+    }
+    inline int deleteTracks (Project& p, const Array<te::Track::Ptr>& chosen)
+    {
+        if (! p.hasEdit()) return 0;
+        auto& e = p.getEdit();
+        Array<te::Track::Ptr> list;
+        for (auto& t : withoutInner (chosen)) if (&t->edit == &e && t->state.getParent().isValid()) list.add (t);
+        if (list.isEmpty()) return 0;
+        e.getUndoManager().beginNewTransaction (list.size() > 1 ? "Delete tracks" : "Delete track");
+        p.selectTrack (nullptr);
+        for (auto& t : list) e.deleteTrack (t.get());
+        return list.size();
+    }
+    inline int duplicateTracks (Project& p, const Array<te::Track::Ptr>& chosen)
+    {
+        if (! p.hasEdit()) return 0;
+        auto& e = p.getEdit();
+        const auto list = withoutInner (chosen);
+        if (list.isEmpty()) return 0;
+        e.getUndoManager().beginNewTransaction (list.size() > 1 ? "Duplicate tracks" : "Duplicate track");
+        Array<te::Track::Ptr> made;
+        for (auto& t : list) if (auto c = e.copyTrack (t, te::TrackInsertPoint (*t, false))) made.add (c);
+        if (made.isEmpty()) return 0;
+        auto& sel = p.getSelection();                        // the copies are selected (a second press goes on from them)
+        sel.deselectAll();
+        for (auto& c : made) sel.addToSelection (c.get());
+        setTrackAnchor (p, *made.getLast(), true);
+        p.selectTrack (made.getLast().get());
+        return made.size();
+    }
 }
 
 inline int depthOf (te::Track& t)
@@ -1318,6 +1376,30 @@ public:
 
     void mouseDoubleClick (const MouseEvent&) override { rename(); }
 
+    // (2026-12-26, commands-35) Tab / Shift+Tab while naming: this name is kept and the next / previous track's opens
+    struct RenameTab : public KeyListener
+    {
+        TrackHeader& h;
+        RenameTab (TrackHeader& x) : h (x) {}
+        bool keyPressed (const KeyPress& k, Component*) override
+        {
+            if (! k.isKeyCode (KeyPress::tabKey)) return false;
+            Array<TrackHeader*> all;
+            if (auto* p = h.getParentComponent()) for (auto* c : p->getChildren()) if (auto* t = dynamic_cast<TrackHeader*> (c); t != nullptr && t->isVisible()) all.add (t);
+            std::sort (all.begin(), all.end(), [] (TrackHeader* a, TrackHeader* b) { return a->getY() < b->getY(); });
+            auto* next = all[all.indexOf (&h) + (k.getModifiers().isShiftDown() ? -1 : 1)];
+            if (next == nullptr) return true;
+            MessageManager::callAsync ([sp = SafePointer<TrackHeader> (next)]
+            {
+                if (sp == nullptr) return;
+                if (sp->onShow) sp->onShow (*sp->track);
+                sp->rename();                                // (takes the keyboard: the name before is kept by its onFocusLost)
+            });
+            return true;
+        }
+    } renameTab { *this };
+    static inline std::function<void (te::Track&)> onShow;       // scrolls to a track (set by the main window)
+
     void rename()
     {
         auto* ed = new TextEditor();
@@ -1327,6 +1409,7 @@ public:
         ed->grabKeyboardFocus(); ed->selectAll();
         auto commit = [this, ed] { track->setName (ed->getText()); MessageManager::callAsync ([ed] { delete ed; }); };
         ed->onReturnKey = commit; ed->onFocusLost = commit;
+        ed->addKeyListener (&renameTab);
         ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
     }
 
@@ -1547,10 +1630,10 @@ public:
         m.addSeparator();
 
         item ("Rename", "pen", {}, [this] { rename(); });
-        item ("Duplicate track", "dup", {}, [this]
+        const int several = FinderSel::withoutInner (FinderSel::chosenTracks (project, track.get())).size();       // (commands-8: the whole selection)
+        item (several > 1 ? "Duplicate " + String (several) + " tracks" : String ("Duplicate track"), "dup", "duplicate", [this]
         {
-            auto& edit = project.getEdit();
-            juce::ignoreUnused (edit.copyTrack (track.get(), te::TrackInsertPoint (*track, false)));
+            FinderSel::duplicateTracks (project, FinderSel::chosenTracks (project, track.get()));
         });
         item (String (CharPointer_UTF8 ("New track below\xe2\x80\xa6")), "plus", "newBelow", act ("newBelow"));
         {
@@ -1670,11 +1753,11 @@ public:
         item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
         m.addSeparator();
-        item ("Delete track", "trash", "delete", [this]
+        item (several > 1 ? "Delete " + String (several) + " tracks" : String ("Delete track"), "trash", "delete", [this]
         {
-            auto t = track;
+            auto list = FinderSel::chosenTracks (project, track.get());
             auto* pr = &project;
-            MessageManager::callAsync ([t, pr] { pr->selectTrack (nullptr); if (pr->getEditPtr() != nullptr && t->state.getParent().isValid()) pr->getEdit().deleteTrack (t.get()); });
+            MessageManager::callAsync ([list, pr] { FinderSel::deleteTracks (*pr, list); });
         }, true);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
     }

@@ -1,5 +1,6 @@
 #pragma once
 #include "Dialogs.h"
+#include "ActionIds.h"
 
 //==============================================================================
 // Action List: every command in one searchable list. Run it, give it a
@@ -48,6 +49,46 @@ namespace KeyImport
         }
         if (k.length() == 1 && k[0] > 32 && k[0] < 127) return KeyPress ((int) k[0], m, 0);
         return {};
+    }
+
+    // (2026-12-26, commands-24) the words of a search box; "cmd + k" is one word
+    inline StringArray searchWords (const String& text)
+    {
+        auto w = StringArray::fromTokens (text.toLowerCase().replace (" + ", "+"), " ", {});
+        w.removeEmptyStrings();
+        return w;
+    }
+    // a word typed as a shortcut, in any order and with any of the usual names: "cmd+shift+k", "opt+w", "alt+w", "f7", "shift"
+    inline bool matchesKeys (const Array<KeyPress>& keys, const String& word)
+    {
+        int flags = 0;
+        String key;
+        auto parts = StringArray::fromTokens (word.endsWith ("++") ? word.dropLastCharacters (2) : word, "+", {});
+        if (word.endsWith ("++")) key = "+";
+        for (auto& p : parts)
+        {
+            if (p == "cmd" || p == "command")      flags |= ModifierKeys::commandModifier;
+            else if (p == "opt" || p == "option" || p == "alt") flags |= ModifierKeys::altModifier;
+            else if (p == "ctrl" || p == "control") flags |= ModifierKeys::ctrlModifier;
+            else if (p == "shift")                 flags |= ModifierKeys::shiftModifier;
+            else if (p.isNotEmpty())               key = p;
+        }
+        if (key.isEmpty() && flags == 0) return false;
+        if (flags == 0 && key.length() == 1) return false;                  // (a letter: part of a name)
+        int code = 0;
+        if (key.isNotEmpty())
+        {
+            const auto name = key == "spacebar" ? String ("space") : key == "pageup" ? String ("page up") : key == "pagedown" ? String ("page down") : key;
+            code = parseKeyText (name).getKeyCode();
+            if (code == 0) return false;
+        }
+        auto low = [] (int c) { return c < 128 ? (int) CharacterFunctions::toLowerCase ((juce_wchar) c) : c; };
+        for (auto& k : keys)
+        {
+            const int have = k.getModifiers().getRawFlags() & ModifierKeys::allKeyboardModifiers;
+            if (key.isEmpty() ? (have & flags) == flags : have == flags && low (k.getKeyCode()) == low (code)) return true;
+        }
+        return false;
     }
 
     // KEY <flags> <key> <action> <section>; flags follow the Windows accelerator bits.
@@ -209,6 +250,13 @@ namespace ContextKeys
         return s;
     }
 
+    inline Array<KeyPress> keysFor (CommandID id)
+    {
+        Array<KeyPress> k;
+        for (auto& e : all()) if (e.id == id) k.add (e.key);
+        return k;
+    }
+
     // which place a component is in (set by the main window, which knows its editors)
     inline std::function<int (Component*)> contextOf;
 
@@ -263,6 +311,7 @@ public:
             {
                 commands.getKeyMappings()->clearAllKeyPresses (id);
                 ContextKeys::clearCommand (id);
+                commands.getKeyMappings()->sendChangeMessage();       // (the shortcut sheet, when it is open)
                 rebuild();
                 setStatus ("Shortcuts removed from \"" + commands.getNameOfCommand (id) + "\"");
             }
@@ -272,10 +321,17 @@ public:
         exportB.onClick = [this] { exportKeyMap(); };
         resetB.onClick = [this]
         {
-            commands.getKeyMappings()->resetToDefaultMappings();
-            ContextKeys::clearAll();
-            rebuild();
-            setStatus ("All shortcuts reset to defaults");
+            // (2026-12-26, commands-18) asked first: there is no way back but an exported key map
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Reset all shortcuts?",
+                                          "Your own shortcuts are replaced by the standard ones. Export keeps a copy of yours.", "Reset", "Cancel", this,
+                ModalCallbackFunction::create ([sp = SafePointer<ActionList> (this)] (int r)
+                {
+                    if (r == 0 || sp == nullptr) return;
+                    sp->commands.getKeyMappings()->resetToDefaultMappings();
+                    ContextKeys::clearAll();
+                    sp->rebuild();
+                    sp->setStatus ("All shortcuts reset to defaults");
+                }));
         };
         commands.getKeyMappings()->addChangeListener (this);
         rebuild();
@@ -373,13 +429,15 @@ private:
     {
         auto keep = selected();
         ids.clear();
-        auto words = StringArray::fromTokens (search.getText().toLowerCase(), " ", {});
+        const auto words = KeyImport::searchWords (search.getText());
         for (auto& cat : commands.getCommandCategories())
             for (auto id : commands.getCommandsInCategory (cat))
             {
                 auto hay = (cat + " " + commands.getNameOfCommand (id) + " " + shortcutText (id)).toLowerCase();
                 bool ok = true;
-                for (auto& w : words) if (! hay.contains (w)) { ok = false; break; }
+                Array<KeyPress> keys;
+                if (! words.isEmpty()) { keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id); keys.addArray (ContextKeys::keysFor (id)); }
+                for (auto& w : words) if (! hay.contains (w) && ! KeyImport::matchesKeys (keys, w)) { ok = false; break; }
                 if (ok) ids.add (id);
             }
         list.updateContent();
@@ -406,12 +464,17 @@ private:
         }
     }
 
+public:
+    // (2026-12-26, commands-29) a key is being caught: the app's key monitor leaves Space, Cmd+S, Cmd+Z ... to the window
+    static bool& catching() { static bool b = false; return b; }
+private:
     // A small window that waits for the next key combination.
     struct KeyCatcher : public Component
     {
         std::function<void (const KeyPress&)> onKey;
         KeyPress current;
-        KeyCatcher() { setWantsKeyboardFocus (true); setSize (320, 110); }
+        KeyCatcher() { catching() = true; setWantsKeyboardFocus (true); setSize (320, 110); }
+        ~KeyCatcher() override { catching() = false; }
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
@@ -446,6 +509,7 @@ private:
         {
             if (where == ContextKeys::everywhere) { assign (id, k, true); return; }
             ContextKeys::set (where, k, id);
+            commands.getKeyMappings()->sendChangeMessage();
             rebuild();
             setStatus (k.getTextDescriptionWithIcons() + "  ->  " + commands.getNameOfCommand (id) + "  (only in the " + ContextKeys::names()[where] + ")");
         };
@@ -482,6 +546,7 @@ private:
             if (f == File() || commands.getKeyMappings() == nullptr) return;
             if (auto xml = commands.getKeyMappings()->createXml (false))
             {
+                xml->setAttribute ("actionIds", 2);         // (commands-4: the numbers in it are the lasting ones)
                 for (auto& en : ContextKeys::all())         // (307) the place-only shortcuts too
                 {
                     auto* c = xml->createNewChildElement ("MAXCONTEXT");
@@ -503,14 +568,19 @@ private:
             if (! f.existsAsFile()) return;
             if (f.hasFileExtension ("xml"))                    // one of ours (Export): taken over as it is
             {
-                if (auto xml = parseXML (f); xml != nullptr && commands.getKeyMappings() != nullptr && commands.getKeyMappings()->restoreFromXml (*xml))
+                auto xml = parseXML (f);
+                const bool old = xml != nullptr && xml->getIntAttribute ("actionIds", 1) < 2;       // written by 0.1.177 or before
+                if (old) ActionIds::fixOldKeyMap (*xml, false);
+                if (xml != nullptr && commands.getKeyMappings() != nullptr && commands.getKeyMappings()->restoreFromXml (*xml))
                 {
+                    ActionIds::ownKeysFirst (*commands.getKeyMappings(), commands, *xml);
                     bool anyContext = false;
                     for (auto* c : xml->getChildWithTagNameIterator ("MAXCONTEXT"))
                     {
                         auto k = KeyPress::createFromDescription (c->getStringAttribute ("key"));
                         if (! anyContext) { ContextKeys::clearAll(); anyContext = true; }
-                        if (k.isValid()) ContextKeys::set (jlimit (1, 4, c->getIntAttribute ("where")), k, c->getIntAttribute ("command"));
+                        const int id = old ? ActionIds::fromOldNumber (c->getIntAttribute ("command")) : c->getIntAttribute ("command");
+                        if (k.isValid() && id != 0) ContextKeys::set (jlimit (1, 4, c->getIntAttribute ("where")), k, id);
                     }
                     if (auto x2 = commands.getKeyMappings()->createXml (true)) Settings::get().setValue ("keyMappings", x2.get());
                     status = "Key map imported: " + f.getFileName();

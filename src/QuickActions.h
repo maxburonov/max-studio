@@ -8,7 +8,19 @@
 // in the Action List ("Quick Action 1"...) and can get a shortcut.
 namespace QuickMacros
 {
-    struct Macro { String name; StringArray steps; };
+    // id: its own number (the command is macroBase + id), kept when others are deleted (2026-12-26, commands-17: it was the
+    // place in the list, so deleting one moved the shortcuts of all after it)
+    struct Macro { String name; StringArray steps; int id = -1; };
+
+    inline int freeId (const Array<Macro>& ms)
+    {
+        for (int n = 0;; ++n)
+        {
+            bool used = false;
+            for (auto& m : ms) used = used || m.id == n;
+            if (! used) return n;
+        }
+    }
 
     inline Array<Macro> load()
     {
@@ -16,7 +28,7 @@ namespace QuickMacros
         if (auto xml = parseXML (Settings::get().getValue ("quickMacros")))
             for (auto* m : xml->getChildIterator())
             {
-                Macro mac { m->getStringAttribute ("name"), {} };
+                Macro mac { m->getStringAttribute ("name"), {}, m->getIntAttribute ("id", out.size()) };      // (saved before: its place, as its shortcut has it)
                 for (auto* st : m->getChildIterator()) mac.steps.add (st->getStringAttribute ("action"));
                 out.add (mac);
             }
@@ -26,17 +38,21 @@ namespace QuickMacros
     inline void save (const Array<Macro>& ms)
     {
         XmlElement x ("MACROS");
+        int place = 0;
         for (auto& m : ms)
         {
             auto* e = x.createNewChildElement ("MACRO");
             e->setAttribute ("name", m.name);
+            e->setAttribute ("id", m.id >= 0 ? m.id : place);
+            ++place;
             for (auto& s : m.steps) e->createNewChildElement ("STEP")->setAttribute ("action", s);
         }
         Settings::get().setValue ("quickMacros", x.toString());
     }
 
-    inline CommandID idForName (ApplicationCommandManager& cm, const String& name)
+    inline CommandID idForName (ApplicationCommandManager& cm, String name)
     {
+        if (name == "Close Plugin Windows") name = "Close Plug-in Window";        // (renamed 2026-12-26: a step saved before)
         for (auto& cat : cm.getCommandCategories())
             for (auto id : cm.getCommandsInCategory (cat))
                 if (cm.getNameOfCommand (id) == name) return id;
@@ -63,7 +79,7 @@ public:
     {
         auto ms = QuickMacros::load();
         if (isPositiveAndBelow (index, ms.size())) macro = ms[index];
-        else macro.name = "Macro " + String (ms.size() + 1);
+        else { macro.name = "Macro " + String (ms.size() + 1); macro.id = QuickMacros::freeId (ms); }
         addAndMakeVisible (nameEd); nameEd.setText (macro.name, dontSendNotification);
         addAndMakeVisible (steps); steps.setModel (&stepModel); stepModel.owner = this; steps.setRowHeight (22);
         addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions", P().text3);
@@ -342,14 +358,29 @@ private:
                 int i = b->getProperties()["macro"];
                 PopupMenu m;
                 m.addItem ("Edit macro...", [this, i] { editMacro (i); });
-                m.addItem ("Delete macro", [this, i]
-                {
-                    auto ms = QuickMacros::load(); ms.remove (i); QuickMacros::save (ms);
-                    if (onMacrosChanged) onMacrosChanged();
-                    rebuild();
-                });
+                m.addItem ("Delete macro", [this, i] { deleteMacro (i); });
                 m.showMenuAsync ({});
             }
+    }
+
+    void deleteMacro (int i)
+    {
+        auto ms = QuickMacros::load();
+        if (! isPositiveAndBelow (i, ms.size())) return;
+        const int id = ms[i].id;
+        AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Delete \"" + ms[i].name + "\"?", "The macro and its shortcut are deleted. There is no undo for this.", "Delete", "Cancel", nullptr,
+            ModalCallbackFunction::create ([sp = SafePointer<QuickActionsPalette> (this), &cm = commands, changed = onMacrosChanged, id] (int r)
+            {
+                if (r == 0) return;
+                auto list = QuickMacros::load();
+                list.removeIf ([id] (const QuickMacros::Macro& x) { return x.id == id; });
+                QuickMacros::save (list);
+                cm.getKeyMappings()->clearAllKeyPresses (ActionIds::macroBase + id);        // (its number may be given to a new one)
+                ContextKeys::clearCommand (ActionIds::macroBase + id);
+                cm.removeCommand (ActionIds::macroBase + id);                               // (an empty slot is listed again by `changed`)
+                if (changed) changed();
+                if (sp != nullptr) sp->rebuild();
+            }));
     }
 
     void editMacro (int i)
