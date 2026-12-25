@@ -23,17 +23,18 @@ namespace ChordPlay
     // the chord's own interval for a degree of the C major pattern (pc relative to C)
     inline int intervalFor (int patternPc, int quality)
     {
-        const auto& iv = ChordAI::qualities()[(size_t) quality].iv;
+        const auto& iv = ChordAI::allQualities()[(size_t) quality].iv;
         auto has = [&] (int i) { return std::find (iv.begin(), iv.end(), i) != iv.end(); };
-        const int third = has (4) ? 4 : has (3) ? 3 : has (5) ? 5 : 2;   // sus chords: their 4th / 2nd stands in
-        const int fifth = has (7) ? 7 : has (6) ? 6 : 7;
+        const int third = has (4) ? 4 : has (3) ? 3 : has (5) ? 5 : has (2) ? 2 : 7;   // sus chords: their 4th / 2nd stands in; a power chord: its fifth
+        const int fifth = has (7) ? 7 : has (6) ? 6 : has (8) ? 8 : 7;
+        const bool sixth = has (9) && ! has (10) && ! has (11);         // (2026-12-26, midi-21) 6, m6, dim7: the sixth where the pattern has a seventh
         const bool minorish = has (3);
         switch (((patternPc % 12) + 12) % 12)
         {
             case 0:  return 0;
             case 3: case 4: return third;
             case 7:  return fifth;
-            case 10: case 11: return has (10) ? 10 : has (11) ? 11 : (minorish ? 10 : (patternPc % 12 == 11 ? 11 : 10));
+            case 10: case 11: return sixth ? 9 : has (10) ? 10 : has (11) ? 11 : (minorish ? 10 : (patternPc % 12 == 11 ? 11 : 10));
             case 2:  return 2;                       // ninth
             case 5:  return has (5) ? 5 : 5;         // fourth (passing)
             case 9:  return fifth == 6 ? 9 : 9;      // sixth
@@ -131,9 +132,10 @@ namespace ChordPlay
     inline std::vector<int> voiceChord (const Span& c, const std::vector<int>& previous, int low, int high, int count)
     {
         std::vector<int> pcs;
-        for (auto i : ChordAI::qualities()[(size_t) c.quality].iv) pcs.push_back ((c.root + i) % 12);
+        for (auto i : ChordAI::allQualities()[(size_t) c.quality].iv) pcs.push_back ((c.root + i) % 12);
         while ((int) pcs.size() < count) pcs.push_back (pcs[0]);                   // doubling the root
         if ((int) pcs.size() > count) pcs.erase (pcs.begin() + 2);                 // 4-note chord in 3 voices: drop the fifth
+        while ((int) pcs.size() > count && count > 0) pcs.pop_back();              // (a ninth chord has five notes: root, third and seventh stay)
         const int centre = previous.empty() ? (low + high) / 2 : std::accumulate (previous.begin(), previous.end(), 0) / (int) previous.size();
         std::vector<int> best; int bestCost = 1 << 30;
         // every inversion, every octave placement of the bottom note

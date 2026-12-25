@@ -299,10 +299,9 @@ private:
         return (v > 0 ? "+" : "") + String (v, decimals) + unit;
     }
 
-    // musical quantize values -> engine names (quarter note = 1 beat)
-    static const StringArray& qNames()  { static StringArray s { "Off", "1/4", "1/8", "1/16", "1/32", "1/8 T", "1/16 T", "1/32 T" }; return s; }
-    static const StringArray& qEngine() { static StringArray s { "(none)", "1 beat", "1/2 beat", "1/4 beat", "1/8 beat", "1/3 beat", "1/6 beat", "1/12 beat" }; return s; }
-    static double qBeats (int i)        { const double b[] = { 0, 1, 0.5, 0.25, 0.125, 1.0 / 3, 1.0 / 6, 1.0 / 12 }; return b[jlimit (0, 7, i)]; }
+    // musical quantize values (2026-12-26, midi-7: a 1/8 is an eighth note in 6/8 too, whatever the engine's beat is)
+    static const StringArray& qNames()  { return Tools::clipQuantNames(); }
+    static double qPer (te::Clip& c)    { return Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); }
 
     std::vector<Row> rowsFor (bool more) const
     {
@@ -343,22 +342,22 @@ private:
                 q.choices = qNames();
                 q.get = [self, fm, fa]
                 {
-                    if (fm != nullptr) return (double) jmax (0, qEngine().indexOf (fm->getQuantisation().getType (false)));
+                    if (fm != nullptr) return (double) jmax (0, Tools::clipQuantIndex (*fm));
                     if (fa != nullptr) return (double) (int) fa->state.getProperty ("maxAudioQ", 0);
                     return 0.0;
                 };
                 q.set = [self] (double v)
                 {
                     auto i = (int) v;
-                    for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setType (qEngine()[i]);
+                    for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setType (Tools::clipQuantType (i, qPer (*m)));
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
                         a->state.setProperty ("maxAudioQ", i, &a->edit.getUndoManager());
                         if (i == 0) { a->getWarpTimeManager().removeAllMarkers(); a->setWarpTime (false); }
-                        else Warp::warpToGrid (*a, qBeats (i), (float) (double) a->state.getProperty ("maxAudioQStrength", 1.0));
+                        else Warp::warpToGrid (*a, Tools::clipQuantBeats (i, 1.0), (float) (double) a->state.getProperty ("maxAudioQStrength", 1.0));
                     }
                 };
-                q.text = [q] { return qNames()[(int) q.get()]; };
+                q.text = [q, fm] { return fm != nullptr && Tools::clipQuantIndex (*fm) < 0 ? fm->getQuantisation().getType (false) : qNames()[(int) q.get()]; };
                 rows.push_back (q);
             }
             {
@@ -375,7 +374,7 @@ private:
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
                         a->state.setProperty ("maxAudioQStrength", v / 100.0, &a->edit.getUndoManager());
-                        if (int qi = a->state.getProperty ("maxAudioQ", 0); qi > 0) Warp::warpToGrid (*a, qBeats (qi), (float) (v / 100.0));
+                        if (int qi = a->state.getProperty ("maxAudioQ", 0); qi > 0) Warp::warpToGrid (*a, Tools::clipQuantBeats (qi, 1.0), (float) (v / 100.0));
                     }
                 };
                 s.text = [s] { return String ((int) s.get()) + " %"; };

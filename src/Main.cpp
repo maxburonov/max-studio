@@ -356,6 +356,7 @@ public:
         addChildComponent (piano);
         addChildComponent (smart);
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
+        piano.onStatus = [this] (const String& m) { setStatus (m); };
         addChildComponent (audioEd);
         audioEd.onClose = [this] { closeAudioEditor(); };
         audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
@@ -417,6 +418,20 @@ public:
         TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
         Tools::background() = [sp = Component::SafePointer<MainComponent> (this)] (const String& what, std::function<void()> work, std::function<void()> done)
         { if (sp != nullptr) sp->runInBackground (what, std::move (work), std::move (done)); };
+        // (2026-12-26, midi-46) Max Sampler's slices at the hits
+        MaxSamp::hitFinder() = [sp = Component::SafePointer<MainComponent> (this)] (const File& f, std::function<void (const std::vector<double>&)> done)
+        {
+            if (sp == nullptr) { done ({}); return; }
+            auto hits = std::make_shared<std::vector<double>>();
+            sp->runInBackground ("Finding the hits of " + f.getFileName(), [hits, f] { *hits = Tools::findTransients (f); }, [hits, done] { done (*hits); });
+        };
+        // (2026-12-26, midi-27) Max Sampler's "Sync to tempo" for a loop without a tempo in its name
+        MaxSamp::tempoFinder() = [sp = Component::SafePointer<MainComponent> (this)] (const File& f, std::function<void (double)> done)
+        {
+            if (sp == nullptr) { done (0); return; }
+            auto bpm = std::make_shared<double> (0.0);
+            sp->runInBackground ("Finding the tempo of " + f.getFileName(), [bpm, f, &engine = sp->project.engine] { const auto i = Warp::analyse (engine, f); *bpm = i.oneShot ? 0.0 : i.bpm; }, [bpm, done] { done (*bpm); });
+        };
         arrange.runInBackground = [this] (const String& what, std::function<void()> work, std::function<void()> done) { runInBackground (what, std::move (work), std::move (done)); };
         arrange.listenTo = [&engine = project.engine] (const File& f) { AI::classify (engine, f); };
         arrange.onTrackFromDrop = [this] (te::AudioTrack& t)
@@ -492,6 +507,7 @@ public:
         };
         arrange.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onNewInstrumentTrack = [this] (const String& n) { return addTrack (true, n, true); };
+        arrange.onNewPartTrack = [this] (const String& n) { return addTrack (true, n, false); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
         arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
@@ -536,8 +552,9 @@ public:
             sideFolder.reset();
             if (kk != nullptr) kk->releaseEdit();
             masterStrip.setTrack (nullptr, false);
+            grooveWatcher.follow (nullptr);
             piano.setClip (nullptr);
-            audioEd.setClip (nullptr);          // (it kept the old project's clip alive: crash on New Project)
+            audioEd.setClip (nullptr);         // (it kept the old project's clip alive: crash on New Project)
             closeAllDialogs();                  // clip properties, comp editor... (they hold clips too)
             ClipProperties::ExternalEditWatcher::stopAll();
             araPanel.release();
@@ -5788,10 +5805,22 @@ public:
                     // bar late, with the hidden notes too) and only inside the clip
                     const double clipStart = mc->getStartBeat().inBeats(), clipEnd = mc->getEndBeat().inBeats();
                     const double offset = ts.toBeats (mc->getTimeOfContentBeat (te::BeatPosition())).inBeats();
-                    for (auto n : (mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence()).getNotes())      // (every pass of a looped clip)
+                    auto& played = mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence();      // (every pass of a looped clip)
+                    // (2026-12-26, midi-12) pedal, mod wheel, pitch bend, aftertouch: were left out
+                    for (auto ev : played.getControllerEvents())
                     {
-                        auto s = jmax (clipStart, n->getStartBeat().inBeats() + offset);
-                        auto en = jmin (clipEnd, n->getEndBeat().inBeats() + offset);
+                        const double b = ev->getBeatPosition().inBeats() + offset;
+                        MidiMessage m;
+                        if (b < clipStart - 1.0e-6 || b >= clipEnd || ! Tools::controllerMessage (*ev, ch, m)) continue;
+                        m.setTimeStamp (ticks (jmax (clipStart, b)));
+                        seq.addEvent (m);
+                    }
+                    for (auto n : played.getNotes())
+                    {
+                        if (n->isMute()) continue;
+                        const auto at = Tools::playedAt (*mc, *n, offset);           // (midi-12: with the clip's Quantize and swing, as it is heard)
+                        auto s = jmax (clipStart, at.start);
+                        auto en = jmin (clipEnd, at.end);
                         if (en <= s) continue;
                         auto on = MidiMessage::noteOn (ch, n->getNoteNumber(), (uint8) jlimit (1, 127, n->getVelocity()));
                         on.setTimeStamp (ticks (s));
@@ -6164,6 +6193,12 @@ public:
                                 if (auto dest = copyIn (tf); dest != File()) point (take, dest);
                         }
                 }
+        // (2026-12-26, midi-8) the samplers' sounds too: they were left on the other drive, and the track was silent without it
+        Project::eachSamplerFile (e, [&] (const File& f, const std::function<void (const File&)>& to)
+        {
+            if (f.existsAsFile() && ! f.isAChildOf (folder))
+                if (auto dest = copyIn (f); dest != File()) to (dest);
+        });
         return n;
     }
 
@@ -6205,6 +6240,7 @@ public:
                     for (auto take : w->state.getChildWithName (te::IDs::TAKES))
                         if (take.hasProperty (te::IDs::source)) add (te::SourceFileReference (e, take, te::IDs::source).getFile());
                 }
+        Project::eachSamplerFile (e, [&] (const File& f, const std::function<void (const File&)>&) { add (f); });       // (2026-12-26, midi-8: copied in the background too)
         return out;
     }
 
@@ -7335,6 +7371,7 @@ public:
         auto applySnap   = [this] { arrange.view.snap = Prefs::flag ("edit.snap"); arrange.view.changed(); };
         auto applyGrid   = [this] { arrange.view.gridBeats = Prefs::gridBeatsFor (Prefs::choice ("edit.grid")); arrange.view.changed(); };
         applyFollow(); applyHeight(); applySnap(); applyGrid();
+        st.listen ("rec.midiOver", [this] { project.applyMidiRecordMode(); });      // (midi-44)
         st.listen ("view.follow", applyFollow); st.listen ("track.height", applyHeight);
         st.listen ("edit.snap", applySnap); st.listen ("edit.grid", applyGrid);
         auto applyTips = [this]
@@ -8108,10 +8145,13 @@ public:
         {
             if (auto* mc = dynamic_cast<te::MidiClip*> (c))
             {
-                const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats();
+                // (2026-12-26, midi-3 / 6 / 7) from the loop's own start, and the grid in the bars of the time signature
+                const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats() - (mc->isLooping() ? mc->getLoopStartBeats().inBeats() : 0.0);
+                if (mc->state.hasProperty (Players::playerID)) mc->state.removeProperty (Players::playerID, &um);      // (midi-25: his notes now)
+                const double step = gb >= 4.0 - 1.0e-6 ? 0.0 : gb * Tools::beatsPerQuarter (e.tempoSequence, mc->getPosition().getStart());
                 for (auto* n : mc->getSequence().getNotes())
                 {
-                    const double start = std::round ((n->getStartBeat().inBeats() + off) / gb) * gb - off;
+                    const double start = Tools::snapInBar (e.tempoSequence, n->getStartBeat().inBeats() + off, step, false) - off;
                     if (std::abs (start - n->getStartBeat().inBeats()) > 1.0e-6) { n->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um); ++notes; }
                 }
             }
@@ -8204,7 +8244,19 @@ public:
         auto start = clips.getFirst()->getPosition().getStart();
         auto end = start;
         for (auto c : clips) end = jmax (end, c->getPosition().getEnd());
-        struct N { int pitch, vel; double beat, len; };
+        // (2026-12-26, midi-12) Quantize and swing: all the same - the glued clip gets them; different - the notes are written where they were heard
+        auto* first = clips.getFirst();
+        bool sameQuant = true, sameGroove = true;
+        for (auto c : clips)
+        {
+            const auto& a = c->getQuantisation(); const auto& b = first->getQuantisation();
+            if (a.getType (false) != b.getType (false) || std::abs (a.getProportion() - b.getProportion()) > 0.001f) sameQuant = false;
+            if (c->getGrooveTemplate() != first->getGrooveTemplate() || std::abs (c->getGrooveStrength() - first->getGrooveStrength()) > 0.001f) sameGroove = false;
+        }
+        const auto quantType = first->getQuantisation().getType (false); const float quantAmount = first->getQuantisation().getProportion();
+        const auto grooveName = first->getGrooveTemplate(); const float grooveAmount = first->getGrooveStrength();
+        if (! sameGroove) sameQuant = false;                   // (the swing counts from the quantized places)
+        struct N { int pitch, vel; double beat, len; bool mute; };
         struct CC { int type, value, meta; double beat; };
         std::vector<N> notes;
         std::vector<CC> ccs;
@@ -8228,10 +8280,11 @@ public:
             auto& seq = c->isLooping() ? c->getSequenceLooped() : c->getSequence();
             for (auto n : seq.getNotes())
             {
-                auto b0 = content + n->getStartBeat().inBeats();
-                auto b1 = jmin (to, b0 + n->getLengthBeats().inBeats());
+                const auto at = Tools::playedAt (*c, *n, content, ! sameQuant, ! sameGroove);
+                auto b0 = at.start;
+                auto b1 = jmin (to, at.end);
                 if (b0 < from - 1.0e-6 || b0 >= to) continue;      // hidden by the clip's edges
-                notes.push_back ({ n->getNoteNumber(), jlimit (1, 127, roundToInt (n->getVelocity() * velGain)), b0, b1 - b0 });
+                notes.push_back ({ n->getNoteNumber(), jlimit (1, 127, roundToInt (n->getVelocity() * velGain)), b0, b1 - b0, n->isMute() });
             }
             // controllers (CC, pitch bend, aftertouch...) and sysex come along too
             for (auto e : seq.getControllerEvents())
@@ -8256,8 +8309,12 @@ public:
         if (allMuted) mc->setMuted (true);
         if (same && sameGain < 0.0f) mc->setVolumeDb (sameGain);
         auto startBeat = ts.toBeats (start).inBeats();
+        if (sameQuant) { mc->getQuantisation().setType (quantType); mc->getQuantisation().setProportion (quantAmount); }
+        if (sameGroove) { mc->setGrooveTemplate (grooveName); mc->setGrooveStrength (grooveAmount); }
+        else mc->state.setProperty ("maxOwnGroove", true, nullptr);           // (the swing is in the notes: Groove::Watcher adds none)
         for (auto& n : notes)
-            mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr);
+            if (auto* nn = mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr))
+                if (n.mute) nn->setMute (true, nullptr);
         for (auto& e : ccs)
             mc->getSequence().addControllerEvent (te::BeatPosition::fromBeats (e.beat - startBeat), e.type, e.value, e.meta, nullptr);
         for (auto& [b, m] : sysex)
@@ -10453,7 +10510,7 @@ public:
                             AudioQuantize::Settings s; s.grid = 1; s.triplet = true; s.onlyRange = false;
                             Settings::get().setValue ("audioQuantize.last", s.toString());
                             AudioQuantize::Dialog d (project, { c.get() }, {});
-                            d.setSize (760, 600);
+                            d.setSize (760, 600); d.findHitsNow();
                             Image img (Image::ARGB, 760, 600, true); Graphics gi (img); d.paintEntireComponent (gi, false);
                             for (auto& [from, to] : d.previewMoves())
                             {
@@ -11792,6 +11849,8 @@ public:
     }
     struct A2MResult { bool ok = false; int notes = 0, before = 0, lowest = 0, highest = 0; String clip; };
     A2MResult lastA2M;        // what the last conversion gave (Max AI reads it)
+    std::shared_ptr<std::vector<AudioToMidi::Note>> a2mHeard; te::EditItemID a2mHeardClip;      // (midi-29: the drum hits found in the background)
+    bool a2mDrumsNow = false;                                                                   // (Max AI's step needs the answer at once)
     // the notes of a conversion after the clean-up settings (Settings > Editing > Audio to MIDI)
     std::vector<AudioToMidi::Note> a2mFinish (const std::vector<AudioToMidi::Note>& notes, te::WaveAudioClip& wc, bool mono, String* what = nullptr)
     {
@@ -11815,12 +11874,38 @@ public:
         te::WaveAudioClip* c = nullptr;
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Select an audio clip (a vocal / bass line, or a drum loop)"); return; }
+        if (drums && ! a2mDrumsNow && a2mHeard == nullptr)
+        {
+            // (2026-12-26, midi-29) the drums are listened to in the background; then this again, with what was heard
+            struct Heard { std::vector<AudioToMidi::Note> notes; bool read = false; };
+            auto heard = std::make_shared<Heard>();
+            const auto part = Tools::partOf (*c);
+            runInBackground ("Audio to MIDI: " + c->getName(), [heard, part]
+            {
+                std::vector<float> x; double sr = 0;
+                heard->read = AudioToMidi::readUsed (part, x, sr);
+                if (heard->read) heard->notes = AudioToMidi::drumsByBands (x, sr);
+            },
+            [this, heard, part, id = c->itemID, name = c->getName()]
+            {
+                auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), id));
+                if (wc == nullptr || wc->getTrack() == nullptr) { setStatus ("Audio to MIDI: the clip was removed"); return; }
+                if (! heard->read) { setStatus ("Could not read " + name); return; }
+                if (Tools::partOf (*wc).key (0) != part.key (0)) { setStatus ("Audio to MIDI: " + name + " was changed meanwhile - do it once more"); return; }
+                a2mHeard = std::make_shared<std::vector<AudioToMidi::Note>> (heard->notes); a2mHeardClip = id;
+                audioToMidi (1);
+                a2mHeard = nullptr;
+            });
+            return;
+        }
+        if (a2mHeard != nullptr) c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), a2mHeardClip));
+        if (c == nullptr) return;
         std::vector<float> a; double rate = 0;
-        if (! AudioToMidi::readUsed (*c, a, rate)) { setStatus ("Could not read " + c->getName()); return; }
+        if (a2mHeard == nullptr && ! AudioToMidi::readUsed (*c, a, rate)) { setStatus ("Could not read " + c->getName()); return; }
         if (drums)
         {
             // kick / snare / hi-hat each by its own band (2026-11-09; the hits found in the clip's own audio)
-            auto notes = AudioToMidi::drumsByBands (a, rate);
+            auto notes = a2mHeard != nullptr ? *a2mHeard : AudioToMidi::drumsByBands (a, rate);
             const auto speed = Tools::fileRate (*c);
             for (auto& n : notes) { n.start /= speed; n.len /= speed; }
             if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
@@ -11833,6 +11918,7 @@ public:
                     {
                         auto& ts0 = e0.tempoSequence;             // (2026-12-24) the song's tempo map, not its first tempo
                         maxdsp::QuantizeGrid g; g.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; g.strength = 1.0;
+                        g.gridBeats *= Tools::beatsPerQuarter (ts0, c->getPosition().getStart());      // (midi-7)
                         const double off = c->getPosition().getStart().inSeconds();
                         for (auto& n : notes)
                         {
@@ -13105,19 +13191,22 @@ public:
         {
             auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));
             Jobs::finish (pj);
-            MessageManager::callAsync ([safe, result, editAtStart]
+            MessageManager::callAsync ([safe, result, editAtStart, from = job.fromBeat, to = job.toBeat]
             {
                 if (safe == nullptr) return;
                 auto& self = *safe;
                 self.chordJobRunning = false;
                 if (self.project.editSerial != editAtStart) return;   // another project was opened meanwhile
-                auto n = Chords::apply (self.project.getEdit(), *result);
+                // (2026-12-26, midi-20) only where the clips are; a key that is set stays, another one that is heard is said
+                const auto heardKey = Chords::keyOf (*result);
+                auto n = Chords::apply (self.project.getEdit(), *result, from, to);
+                if (n == 0) { self.setStatus ("No chords found there - the chord track is as it was"); return; }
                 auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
                 auto k = self.project.getEdit().state.getProperty ("maxKey").toString();
                 self.top.lcd.keyName = k; self.top.lcd.repaint();
                 if (! (self.arrange.showChords && GlobalLanes::isOpen())) self.arrange.setShowChords (true);
                 self.arrange.chordLane.repaint();
-                self.setStatus (String (n) + " chords found, key " + k + (std::abs (result->tuningCents) >= 10
+                self.setStatus (String (n) + " chords found, key " + k + (heardKey.isNotEmpty() && heardKey != k ? " (the audio sounds like " + heardKey + ")" : String()) + (std::abs (result->tuningCents) >= 10
                                 ? ", tuning " + String (result->tuningCents, 0) + " ct" : String())
                                 + (players > 0 ? ", " + String (players) + " player(s) updated" : String()));
             });
@@ -14220,7 +14309,7 @@ public:
             if (mode.startsWith ("drum"))
             {
                 lastA2M = {};
-                audioToMidi (1);
+                { const ScopedValueSetter<bool> now (a2mDrumsNow, true); audioToMidi (1); }
                 if (! lastA2M.ok) return "no drum hits found in " + wc->getName();
                 done.to = String (lastA2M.notes) + (onto != nullptr ? " drum hits" : " drum hits on a new track"); return {};
             }
@@ -15540,8 +15629,8 @@ public:
         add ("Warp Transients to Grid", "Item", audio ("Warp to grid", [this] (te::WaveAudioClip& c) { Warp::warpToGrid (c, arrange.view.gridBeats, 1.0f); }));
         // (308) a straight 4/4 played in 6/8 / 12/8 feel: the hits onto 1/8 triplets (stretched between, or cut)
         add ("Warp to 6/8 Feel (by the beat)", "Item", audio ("Warp to 6/8 feel", [] (te::WaveAudioClip& c) { Warp::toSixEightFeel (c); }));
-        add ("Warp Transients to 1/8 Triplets", "Item", audio ("Warp to triplets", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Warp::warpToGrid (c, q); }));
-        add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Tools::quantizeAudio (c, q); }));
+        add ("Warp Transients to 1/8 Triplets", "Item", audio ("Warp to triplets", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5 * Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); q.triplet = true; Warp::warpToGrid (c, q); }));
+        add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5 * Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); q.triplet = true; Tools::quantizeAudio (c, q); }));
         add ("Follow Project Tempo", "Item", audio ("Follow tempo", [] (te::WaveAudioClip& c) { Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Project Key", "Item", audio ("Follow key", [] (te::WaveAudioClip& c) { Warp::followKey (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Chord Track", "Item", audio ("Follow chords", [] (te::WaveAudioClip& c) { Warp::followChords (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
@@ -17395,6 +17484,7 @@ private:
         }
     }
     MediaBrowser browser;
+    Groove::Watcher grooveWatcher;
     PianoRoll piano;
     GroupLinker groupLinker { project };
     RegionInspector regionInspector { project };
@@ -17563,6 +17653,7 @@ private:
             // (2026-12-26, tools-62) clips open in the external editor follow its saves after the project is opened again, too
             if (project.getEditPtr() != nullptr && std::exchange (watchedSerial, project.editSerial) != project.editSerial) ClipProperties::ExternalEditWatcher::resume (project);
             if (auto* now = project.getEditPtr(); now != nullptr && now != boundEdit) Groove::fitToSignature (*now);       // (the grooves in this song's signature)
+            if (grooveWatcher.following() != project.getEditPtr()) grooveWatcher.follow (project.getEditPtr());                  // (midi-23)
             if (piano.getClip() != nullptr && &piano.getClip()->edit != project.getEditPtr()) piano.setClip (nullptr);
         }
         // (290) a selection that keeps the same track (a clip, a note, more tracks): the strips stay bound and nothing of

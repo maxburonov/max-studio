@@ -59,7 +59,13 @@ namespace ChordPad
             setSize (1040, 470);
             startTimerHz (30);
         }
-        ~Keyboard() override { allOff(); }
+        ~Keyboard() override
+        {
+            allOff();
+            if (! inputAsked) return;
+            Project::chordPadsOpen() = false;
+            if (auto* d = input(); d != nullptr && ! (project.getEditPtr() != nullptr && project.getEdit().getTransport().isRecording())) d->setEnabled (false);
+        }
 
         // tests / hooks
         Array<int> soundingNotes() const { Array<int> a; for (int i = 0; i < 128; ++i) if (down[(size_t) i] > 0) a.add (i); return a; }
@@ -89,12 +95,55 @@ namespace ChordPad
             if (auto t = dynamic_cast<te::AudioTrack*> (playing.get()))
             {
                 project.getEdit().getTransport().ensureContextAllocated();
-                t->injectLiveMidiMessage (m, te::MidiMessageArray::notMPE);
+                // (2026-12-26, midi-22) through the window's own MIDI input, so it is recorded; straight to the track (as before) while
+                // that input is not on this track. A note-off goes both ways: the notes held may have come by the other one
+                if (throughInput) if (auto* d = input()) d->handleIncomingMidiMessage (m, d->getMPESourceID());
+                if (! throughInput || m.isNoteOff()) t->injectLiveMidiMessage (m, te::MidiMessageArray::notMPE);
             }
         }
+        // the window's MIDI input: made once, switched on while the window is open
+        bool throughInput = false, inputAsked = false;
+        int ticks = 0;
+        te::MidiInputDevice* input() const
+        {
+            auto& dm = project.engine.getDeviceManager();
+            for (int i = 0; i < dm.getNumMidiInDevices(); ++i)
+                if (auto d = dm.getMidiInDevice (i); d != nullptr && d->getName() == Project::chordPadsInput()) return dynamic_cast<te::MidiInputDevice*> (&*d);
+            return nullptr;
+        }
+        bool inputIsOn (te::AudioTrack* t) const
+        {
+            if (t == nullptr) return false;
+            for (auto in : project.getEdit().getAllInputDevices())
+                if (in->getInputDevice().getName() == Project::chordPadsInput() && in->getInputDevice().isEnabled() && te::isOnTargetTrack (*in, *t, 0)) return true;
+            return false;
+        }
+        void followInput()
+        {
+            // (never under a recording: a new input makes the engine build its devices again)
+            if (! isShowing() || project.getEditPtr() == nullptr || project.getEdit().getTransport().isRecording()) return;
+            Project::chordPadsOpen() = true;
+            auto* d = input();
+            if (! inputAsked)
+            {
+                inputAsked = true;
+                if (d == nullptr) { [[maybe_unused]] auto r = project.engine.getDeviceManager().createVirtualMidiDevice (Project::chordPadsInput()); return; }
+            }
+            if (d == nullptr) return;
+            if (! d->isEnabled()) { d->setEnabled (true); return; }
+            if (d->getMonitorMode() != te::InputDevice::MonitorMode::on) { d->setMonitorMode (te::InputDevice::MonitorMode::on); project.applyMidiRecordMode(); }
+            if (auto* t = target(); t != nullptr && TrackHelpers::findInstrument (t) != nullptr && ! inputIsOn (t))
+            {
+                if (triedFor != t->itemID) { triedFor = t->itemID; tries = 0; }
+                if (++tries <= 3) project.routeMidiTo (t);          // (a few times, not for ever: each one builds the playback again)
+            }
+            else tries = 0;
+        }
+        te::EditItemID triedFor; int tries = 0;
         void noteOn (int n)
         {
             if (! isPositiveAndBelow (n, 128)) return;
+            if (soundingNotes().isEmpty()) throughInput = inputIsOn (dynamic_cast<te::AudioTrack*> (playing != nullptr ? playing.get() : target()));
             if (down[(size_t) n]++ == 0) send (MidiMessage::noteOn (1, n, (uint8) jlimit (1, 127, roundToInt (velocity * 127.0f))));
             repaint();
         }
@@ -107,8 +156,22 @@ namespace ChordPad
         void allOff()
         {
             for (int i = 0; i < 128; ++i) if (down[(size_t) i] > 0) { down[(size_t) i] = 0; send (MidiMessage::noteOff (1, i)); }
-            padNotes.clear(); padCol = padRow = -1; keyNote = -1;
+            padNotes.clear(); padCol = padRow = -1; keyNote = -1; heldKeys.clear();
         }
+        // (2026-12-26, midi-39) Sustain holds the keys too, until it is switched off
+        Array<int> heldKeys;
+        void keyDown (int n)
+        {
+            if (heldKeys.contains (n)) { heldKeys.removeFirstMatchingValue (n); noteOff (n); }      // (struck again)
+            keyNote = n;
+            if (n >= 0) noteOn (n);
+        }
+        void keyUp()
+        {
+            if (keyNote >= 0) { if (sustain) heldKeys.addIfNotAlreadyThere (keyNote); else noteOff (keyNote); }
+            keyNote = -1;
+        }
+        void sustainOff() { sustain = false; for (auto n : heldKeys) noteOff (n); heldKeys.clear(); padUp(); }
 
         String keyName() const { return project.getEdit().state.getProperty ("maxKey", "Cm").toString(); }   // (the top bar's default)
         int keyRoot() const { int r, q, b; if (ChordAI::parseChord (keyName().toStdString(), r, q, b)) return r; return -1; }
@@ -191,7 +254,7 @@ namespace ChordPad
             pill (sustainB, "Sustain", sustain);
             pill (octDown, "-", false); pill (octUp, "+", false);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
-            g.drawText ("C" + String (octave), octDown.getRight() + 4.0f, octDown.getY(), 64.0f, octDown.getHeight(), Justification::centred);
+            g.drawText ("C" + String (octave - 4 + Prefs::middleC()), octDown.getRight() + 4.0f, octDown.getY(), 64.0f, octDown.getHeight(), Justification::centred);
             // velocity
             {
                 auto v = velArea;
@@ -272,7 +335,7 @@ namespace ChordPad
             auto p = e.position;
             for (size_t i = 0; i < setBs.size(); ++i)
                 if (setBs[i].contains (p)) { allOff(); set = (int) i; Settings::get().setValue ("chordPadSet", set); repaint(); return; }
-            if (sustainB.contains (p)) { sustain = ! sustain; if (! sustain) padUp(); repaint(); return; }
+            if (sustainB.contains (p)) { if (sustain) sustainOff(); else sustain = true; repaint(); return; }
             if (octDown.contains (p) || octUp.contains (p))
             {
                 allOff(); octave = jlimit (1, 6, octave + (octUp.contains (p) ? 1 : -1));
@@ -287,7 +350,7 @@ namespace ChordPad
                 padDown ((int) ((p.x - padArea.getX()) / (padArea.getWidth() / 12.0f)), (int) ((p.y - padArea.getY()) / (padArea.getHeight() / rows)));
                 return;
             }
-            if (auto n = noteAt (p); n >= 0) { keyNote = n; noteOn (n); }
+            if (auto n = noteAt (p); n >= 0) keyDown (n);
         }
         void mouseDrag (const MouseEvent& e) override
         {
@@ -299,14 +362,14 @@ namespace ChordPad
             if (keyNote >= 0)
             {
                 auto n = noteAt (p);
-                if (n != keyNote) { noteOff (keyNote); keyNote = n; if (n >= 0) noteOn (n); }
+                if (n != keyNote) { keyUp(); keyDown (n); }
             }
         }
         void mouseUp (const MouseEvent&) override
         {
             if (draggingBend) { bend = 0.5f; send (MidiMessage::pitchWheel (1, 8192)); }
             draggingMod = draggingBend = draggingVel = false;
-            if (keyNote >= 0) { noteOff (keyNote); keyNote = -1; }
+            keyUp();
             if (padCol >= 0) padUp();
             repaint();
         }
@@ -319,6 +382,7 @@ namespace ChordPad
         {
             // the selected track can change while the window is open
             if (target() != playing.get()) { allOff(); playing = target(); repaint(); }
+            if (++ticks % 10 == 0 && soundingNotes().isEmpty()) followInput();
         }
     };
 }

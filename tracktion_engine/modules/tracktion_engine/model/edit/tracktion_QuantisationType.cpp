@@ -32,7 +32,12 @@ static const QuantisationTypeInfo quantisationTypes[] =
     { NEEDS_TRANS("1/4 beat"),    1.0 / 4.0,    7,  false },
     { NEEDS_TRANS("1/3 beat"),    1.0 / 3.0,    8,  true  },
     { NEEDS_TRANS("1/2 beat"),    1.0 / 2.0,    8,  false },
-    { NEEDS_TRANS("1 beat"),      1.0,          9,  false }
+    { NEEDS_TRANS("1 beat"),      1.0,          9,  false },
+    // Max Studio 2026-12-26 (midi-7): in 6/8 (a beat is an eighth) a quarter note is two beats, a 1/8 triplet two thirds of one
+    { NEEDS_TRANS("2/3 beat"),    2.0 / 3.0,    9,  true  },
+    { NEEDS_TRANS("4/3 beat"),    4.0 / 3.0,    9,  true  },
+    { NEEDS_TRANS("2 beats"),     2.0,          9,  false },
+    { NEEDS_TRANS("4 beats"),     4.0,          9,  false }
 };
 
 

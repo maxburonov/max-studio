@@ -257,6 +257,8 @@ namespace Prefs
         add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
         add (choice ("rec.preRoll", "Recording", "Count-in", "Pre-roll for new projects", "Play starts this much before the playhead when recording (Record > Pre-roll changes it per project)",
                      { "Off", "1 bar", "2 bars", "4 bars" }, 0));
+        add (choice ("rec.midiOver", "Recording", "MIDI", "MIDI in a cycle or over a clip", "Merge: every pass goes into the same clip. New take: each pass of a cycle is a take (Piano Roll > Notes > Takes), over a clip a clip of its own. Replace: the last pass takes the place of what was there",
+                     { "Merge", "New take", "Replace" }, 0));
         {
             auto d = choice ("rec.bits", "Recording", "Recording files", "Bit depth of recorded audio", "24-bit is plenty; 32-bit float can not clip in the file", { "16-bit", "24-bit", "32-bit float" }, 1);
             add (d);
