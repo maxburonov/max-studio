@@ -238,19 +238,26 @@ namespace ChannelEQ
             t = 0;
         }
 
-        // weights: how much of each bin each Spectral band covers (0..1), made again when the bands change
+        SpectralStage() { for (auto& b : active) b.weight.resize ((size_t) (N / 2 + 1), 0.0f); }
+
+        // weights: how much of each bin each Spectral band covers (0..1), made again when the band's shape changes
+        // (2026-12-26, plugins-25: room for all bands from the start - this runs on the audio thread too)
         void setBands (const std::array<BandParams, numBands>& bands)
         {
-            active.clear();
+            anyOn = false;
             for (int b = 0; b < numBands; ++b)
             {
                 const auto& p = bands[(size_t) b];
-                if (! p.on || p.mode != spectralMode || ! hasGain (p.shape)) continue;
-                Band sb; sb.threshold = p.threshold; sb.range = p.range; sb.place = p.stereo;
-                auto shapeP = p; shapeP.gainDb = 12.0f; shapeP.mode = staticMode;
+                auto& sb = active[(size_t) b];
+                sb.on = p.on && p.mode == spectralMode && hasGain (p.shape);
+                if (! sb.on) continue;
+                anyOn = true;
+                sb.threshold = p.threshold; sb.range = p.range; sb.place = p.stereo;
+                auto shapeP = p; shapeP.gainDb = 12.0f; shapeP.mode = staticMode; shapeP.threshold = 0; shapeP.range = 0; shapeP.stereo = stereo;
+                if (sb.madeAt == sr && sb.made == shapeP) continue;
+                sb.made = shapeP; sb.madeAt = sr;
                 std::array<BandParams, numBands> one; for (auto& o : one) o.on = false;
                 one[0] = shapeP;
-                sb.weight.resize ((size_t) (N / 2 + 1));
                 for (int k = 0; k <= N / 2; ++k)
                 {
                     const double f = jmax (1.0, (double) k * sr / N);
@@ -258,10 +265,10 @@ namespace ChannelEQ
                     if (p.shape == tiltShelf) w = std::abs (w) * 2.0;
                     sb.weight[(size_t) k] = (float) jlimit (0.0, 1.0, w);
                 }
-                active.push_back (std::move (sb));
             }
         }
-        bool isActive() const { return ! active.empty(); }
+        bool isActive() const { return anyOn; }
+        bool monoAll = true;            // (plugins-33) on a mono track every band works, whatever its placement (false: projects saved before)
 
         void process (float* const* ch, int nch, int n)
         {
@@ -277,7 +284,7 @@ namespace ChannelEQ
                     {
                         analyse (0, 0); analyse (1, 1);
                         turn (0, 0, false); turn (1, 1, false);
-                        bool anyMS = false; for (auto& b : active) anyMS = anyMS || b.place == mid || b.place == side;
+                        bool anyMS = false; for (auto& b : active) anyMS = anyMS || (b.on && (b.place == mid || b.place == side));
                         if (anyMS)
                         {
                             auto swap = [this] (float k) { auto &x = spec[0], &y = spec[1]; for (int i = 0; i < N + 2; ++i) { const float p = x[(size_t) i], q = y[(size_t) i]; x[(size_t) i] = (p + q) * k; y[(size_t) i] = (p - q) * k; } };
@@ -296,7 +303,7 @@ namespace ChannelEQ
         std::array<std::atomic<float>, 64> displayMove {};
 
     private:
-        struct Band { float threshold = -24, range = -6; int place = stereo; std::vector<float> weight; };
+        struct Band { float threshold = -24, range = -6; int place = stereo; bool on = false; std::vector<float> weight; BandParams made; double madeAt = 0; };
         double sr = 44100.0;
         dsp::FFT fft { order };
         std::array<float, N> win {};
@@ -304,7 +311,7 @@ namespace ChannelEQ
         std::array<std::array<float, ringSize>, 2> out {};
         std::array<std::array<float, N / 2 + 1>, 4> level {};     // left, right, mid, side
         std::array<std::vector<float>, 2> spec { std::vector<float> ((size_t) N * 2), std::vector<float> ((size_t) N * 2) };
-        std::vector<Band> active;
+        std::array<Band, numBands> active; bool anyOn = false;
         int64 t = 0;
         float scale = 1.0f;
 
@@ -323,9 +330,9 @@ namespace ChannelEQ
             auto& buf = spec[(size_t) s];
             const float norm = 2.0f / (N * 0.5f);         // a full-scale sine reads 0 dB
             auto& lv = level[(size_t) who];
-            auto here = [who, one] (int place)
+            auto here = [who, one, all = monoAll] (int place)
             {
-                if (one) return place == stereo || place == left || place == mid;
+                if (one) return all || place == stereo || place == left || place == mid;
                 return who == 0 ? place == stereo || place == left : who == 1 ? place == stereo || place == right : who == 2 ? place == mid : place == side;
             };
             for (int k = 0; k <= N / 2; ++k)
@@ -341,7 +348,7 @@ namespace ChannelEQ
                 for (auto& b : active)
                 {
                     const float w = b.weight[(size_t) k];
-                    if (w > 0.001f && here (b.place)) moveDb += w * dynamicMove (l, b.threshold, b.range, 0.75f);
+                    if (b.on && w > 0.001f && here (b.place)) moveDb += w * dynamicMove (l, b.threshold, b.range, 0.75f);
                 }
                 const float g = moveDb != 0.0f ? std::pow (10.0f, moveDb / 20.0f) : 1.0f;
                 buf[(size_t) (2 * k)] = re * g; buf[(size_t) (2 * k + 1)] = im * g;
@@ -833,7 +840,8 @@ public:
     String getSelectableDescription() override          { return getName(); }
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
     // as many channels out as in: a mono track stays mono (2 outputs would leave the right channel silent)
-    int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
+    int getNumOutputChannelsGivenInputs (int numInputs) override { monoIn = numInputs == 1; return jlimit (1, 2, numInputs); }
+    std::atomic<bool> monoIn { false };
     bool needsConstantBufferSize() override             { return false; }
     double getLatencySeconds() override                 { return latencyNow() / sampleRate; }
     double getTailLength() const override               { return latencyNow() / sampleRate; }
@@ -856,6 +864,7 @@ public:
     void initialise (const te::PluginInitialisationInfo& info) override
     {
         sampleRate = info.sampleRate;
+        core.spectral.monoAll = MaxState::fixed (state);
         pull();
         core.prepare (info.sampleRate);
         core.lin.prepare (info.sampleRate, info.blockSizeSamples);
@@ -994,6 +1003,8 @@ public:
         if (index < 0 || index >= (int) ps.size()) return;
         MaxUndo::begin (*this, String ("Max EQ Preset: ") + ps[(size_t) index].name);
         for (int b = 0; b < ChannelEQ::numBands; ++b) removeBand (b);
+        // (2026-12-26, plugins-21) a preset is the whole sound: Output, Auto Gain and Linear go to their defaults
+        outputParam->setParameter (0.0f, sendNotification); autoGainValue = false; linearValue = false;
         for (auto& pb : ps[(size_t) index].bands)
         {
             const int b = addBand (pb.freq, pb.gain);
@@ -1003,6 +1014,7 @@ public:
             params[(size_t) b].q->setParameter (pb.q, sendNotification);
         }
         state.setProperty ("presetName", ps[(size_t) index].name, getUndoManager());
+        MaxPresets::mark (*this);
     }
 
     // A / B: two settings to compare; switching keeps the other one
@@ -1100,7 +1112,10 @@ public:
                 h = h * 31 + b.slope; h = h * 31 + b.stereo;
                 anyMS = anyMS || b.stereo == ChannelEQ::mid || b.stereo == ChannelEQ::side;
             }
-        h = h * 31 + (int64) sampleRate;
+        // (2026-12-26, plugins-33) a mono track has one channel: every band works on it, as in Natural (Right and Side bands did nothing)
+        const bool one = monoIn.load() && MaxState::fixed (state);
+        if (one) anyMS = false;
+        h = (h * 31 + (int64) sampleRate) * 31 + (one ? 1 : 0);
         if (! force && h == linearHash && core.lin.ready.load()) return;
         linearHash = h;
         auto taken = [&] { for (int b = 0; b < ChannelEQ::numBands; ++b) core.moving[(size_t) b] = moves[(size_t) b]; };
@@ -1115,7 +1130,7 @@ public:
             ChannelEQ::Coeffs c[4];
             const int ns = ChannelEQ::sectionsFor (b, sampleRate, c);
             if (ns == 0) continue;
-            const int targets[4] = { b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::left, b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::right,
+            const int targets[4] = { one || b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::left, b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::right,
                                      b.stereo == ChannelEQ::mid, b.stereo == ChannelEQ::side };
             for (int k = 0; k <= N / 2; ++k)
             {
@@ -1220,7 +1235,7 @@ public:
         MaxLook::iconButton (g, nextB, MaxLook::Icon::next, false, teal, hoverOf (nextB));
         cardFill (g, presetB, 10.0f, Colour (0x0affffff));
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f)));
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (12, 0), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetB.reduced (12, 0), Justification::centredLeft, true);
         g.setColour (dim); g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")), presetB.reduced (10, 0), Justification::centredRight);
         abRects = segmented (g, abBox, { "A", "B" }, (int) plugin.state.getProperty ("abSlot", 0));
         {
@@ -1236,6 +1251,7 @@ public:
         anRects = segmented (g, analyzerBox, { "Off", "Pre", "Post" }, am == 0 ? 0 : (am == 2 ? 1 : 2));
         phaseRects = segmented (g, phaseBox, { "Natural", "Linear" }, plugin.linearValue.get() ? 1 : 0);
         MaxUndo::buttons (g, plugin, undoB, redoB, teal, hoverOf (undoB), hoverOf (redoB));
+        undoWatch.moved (plugin);
         MaxLook::iconButton (g, powerB, MaxLook::Icon::power, plugin.isEnabled(), teal, hoverOf (powerB));
 
         // ---- graph
@@ -1505,7 +1521,7 @@ public:
                 struct K { const char* l; te::AutomatableParameter* p; bool en; Colour c; };
                 const K ks[] = { { "FREQ", pr.freq.get(), true, col },
                                  { isCut ? "SLOPE" : "GAIN", isCut ? pr.slope.get() : pr.gain.get(), isCut || canDyn || ChannelEQ::hasGain (bp.shape), col },
-                                 { "Q", pr.q.get(), ChannelEQ::hasQ (bp.shape), col },
+                                 { "Q", pr.q.get(), ChannelEQ::hasQ (bp.shape) && ! (isCut && bp.slope == 0), col },       // (6 dB/oct has no Q)
                                  { "THRESH", pr.threshold.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) },
                                  { "RANGE", pr.range.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) } };
                 auto kr = in;
@@ -1627,6 +1643,7 @@ public:
         }
         if (auto* prm = knobAt (pos))
         {
+            if (e.mods.isCommandDown()) { MaxType::open (*this, plugin, prm, pos, "Max EQ " + prm->getParameterName()); return; }      // (2026-12-26, plugins-41)
             MaxUndo::begin (plugin, "Max EQ");
             drag.param = prm; drag.startNorm = prm->getCurrentNormalisedValue(); drag.startY = pos.y;
             prm->parameterChangeGestureBegin();
@@ -1644,7 +1661,10 @@ public:
                 drag.band = best; drag.qMode = e.mods.isAltDown(); drag.startY = pos.y;
                 auto& pr = plugin.params[(size_t) best];
                 drag.startNorm = pr.q->getCurrentNormalisedValue();
-                if (pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
+                // (2026-12-26, plugins-18 / 33) a click only looks: a band that is off goes on when it is really dragged; the point
+                // is moved by the way of the mouse from where it is, it does not jump to the pointer
+                const bool tilt = plugin.values[(size_t) best].shape.get() == ChannelEQ::tiltShelf;
+                drag.last = pos; drag.at = { (float) freqToX (pr.freq->getCurrentValue()), (float) dbToY (pr.gain->getCurrentValue() * (tilt ? 0.5 : 1.0)) };
                 for (auto* x : { pr.freq.get(), pr.gain.get(), pr.q.get() }) x->parameterChangeGestureBegin();
             }
             repaint();
@@ -1654,6 +1674,11 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
+        if (e.mods.isShiftDown() != drag.fine)                    // (no jump when Shift changes)
+        {
+            drag.fine = ! drag.fine; drag.startY = e.position.y;
+            if (auto* p = drag.param != nullptr ? drag.param : drag.band >= 0 ? plugin.params[(size_t) drag.band].q.get() : nullptr) drag.startNorm = p->getCurrentNormalisedValue();
+        }
         if (drag.param != nullptr)
         {
             drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.005f * fine), sendNotification);
@@ -1662,13 +1687,18 @@ public:
         if (drag.band < 0) return;
         auto& pr = plugin.params[(size_t) drag.band];
         const int shape = plugin.values[(size_t) drag.band].shape.get();
+        if (! drag.moved && e.getDistanceFromDragStart() < 3) return;
+        if (! std::exchange (drag.moved, true) && pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
         if (drag.qMode)
             pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.004f * fine), sendNotification);
         else
         {
-            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (jlimit ((float) graph.getX(), (float) graph.getRight(), e.position.x))), sendNotification);
+            const float k = shape == ChannelEQ::tiltShelf ? 2.0f : 1.0f;
+            drag.at += (e.position - drag.last) * fine; drag.last = e.position;
+            drag.at = { jlimit ((float) graph.getX(), (float) graph.getRight(), drag.at.x), jlimit ((float) dbToY (24.0 / k), (float) dbToY (-24.0 / k), drag.at.y) };
+            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (drag.at.x)), sendNotification);
             if (ChannelEQ::hasGain (shape))
-                pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (e.position.y) * (shape == ChannelEQ::tiltShelf ? 2.0 : 1.0)), sendNotification);
+                pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (drag.at.y) * k), sendNotification);
         }
         repaint();
     }
@@ -1826,8 +1856,15 @@ private:
     Array<KnobHit> knobRects;
     struct BarItem { Rectangle<float> area; int id; };
     std::vector<BarItem> barItems;
-    static constexpr int range = 18;
-    struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
+    int range = 18;                  // (2026-12-26, plugins-33) 30 while a band has more than 18 dB: gains go to 24
+    bool wideNeeded() const
+    {
+        for (int b = 0; b < ChannelEQ::numBands; ++b)
+            if (plugin.values[(size_t) b].used.get() && ChannelEQ::hasGain (plugin.values[(size_t) b].shape.get()) && std::abs (plugin.params[(size_t) b].gain->getCurrentValue()) > 18.0f) return true;
+        return false;
+    }
+    MaxUndo::Watch undoWatch;
+    struct Drag { int band = -1; bool qMode = false, moved = false, fine = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; Point<float> last, at; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;
@@ -1842,7 +1879,7 @@ private:
     double dbToY (double d) const { auto gr = graph.toDouble().reduced (0, 20); return gr.getCentreY() - d / range * gr.getHeight() * 0.5; }
     double yToDb (double y) const { auto gr = graph.toDouble().reduced (0, 20); return (gr.getCentreY() - y) / (gr.getHeight() * 0.5) * range; }
 
-    float spectralPeakMove() const { float m = 0; for (auto v : spectralShown) m = jmin (m, v); return m; }
+    float spectralPeakMove() const { float m = 0; for (auto v : spectralShown) if (std::abs (v) > std::abs (m)) m = v; return m; }        // (plugins-33: a positive range too)
 
     void iconButton (Graphics& g, Rectangle<float> r, const String& glyph, bool lit = false)
     {
@@ -2014,24 +2051,28 @@ private:
         const auto& ps = ChannelEQPlugin::presets();
         for (int i = 0; i < (int) ps.size(); ++i)
             m.addItem (ps[(size_t) i].name, [this, i] { plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); selected = -1; repaint(); });
+        MaxPresets::addTo (m, plugin, *this);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     void timerCallback() override
     {
+        if (drag.band < 0) if (const int r = wideNeeded() ? 30 : 18; r != range) { range = r; repaint(); }
+        if (undoWatch.moved (plugin)) repaint();
         int64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
         for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get() + (v.used.get() ? 1000 : 0);
         for (auto& d : plugin.dynNow) h = h * 31 + (int64) (d.load() * 50.0f);
         for (auto& d : plugin.outPeak) h = h * 31 + (int64) (d.load() * 200.0f);
         h = h * 31 + (int64) (plugin.autoGainNow.load() * 100.0f) + plugin.state.getProperty ("abSlot", 0).toString().hashCode();
+        h = h * 31 + (MaxPresets::changed (plugin) ? 1 : 0);
         bool changed = h != lastHash;
         lastHash = h;
         for (int i = 0; i < 64; ++i)
         {
             const float v = plugin.spectralMoveAt (i);
             auto& s = spectralShown[(size_t) i];
-            const float ns = v < s ? v : s + (v - s) * 0.2f;
+            const float ns = std::abs (v) > std::abs (s) ? v : s + (v - s) * 0.2f;
             if (std::abs (ns - s) > 0.01f) changed = true;
             s = ns;
         }
