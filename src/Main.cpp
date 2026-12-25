@@ -15906,7 +15906,7 @@ public:
             // (2026-12-26, session-6) not under a recording: the track being recorded could go with its take
             case Cmd::undo:             if (! stopRecordingFirst()) e.undo(); break;
             case Cmd::redo:             if (! stopRecordingFirst()) e.redo(); break;
-            case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this); break;
+            case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this, commands.getKeyMappings()); break;
             case Cmd::selectAll:
                 project.getSelection().deselectAll();
                 for (auto t : te::getAudioTracks (e)) for (auto c : t->getClips()) project.getSelection().addToSelection (c);

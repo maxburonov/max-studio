@@ -95,6 +95,9 @@ public:
         addAndMakeVisible (search);
         search.setTextToShowWhenEmpty ("Search projects", P().text3);
         search.addListener (this);
+        // (2026-12-26, session-25) the field kept both keys for itself
+        search.onReturnKey = [this] { if (! cards.empty()) openCard (0); };
+        search.onEscapeKey = [this] { if (search.isEmpty()) { if (act.close) act.close(); } else { search.clear(); rebuild(); repaint(); } };
         // the new-project settings (the same as Settings > General > New projects)
         tempo.setRange (30.0, 300.0, 1.0);
         tempo.setSliderStyle (Slider::LinearBarVertical);
@@ -127,6 +130,8 @@ public:
                 auto setup = dm.getAudioDeviceSetup();
                 setup.sampleRate = (double) rate.getSelectedId();
                 dm.setAudioDeviceSetup (setup, true);
+                // (session-25) what the device really runs at (it can refuse a rate)
+                if (auto* now = dm.getCurrentAudioDevice()) rate.setSelectedId ((int) now->getCurrentSampleRate(), dontSendNotification);
                 repaint();
             };
         }
@@ -247,7 +252,9 @@ public:
             g.drawText ("Show all " + String (listCount) + String (CharPointer_UTF8 (" \xe2\x86\x92")), moreR, Justification::centred);
         }
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-        g.drawText (String (CharPointer_UTF8 ("Click: open  \xc2\xb7  \xe2\x96\xb6: hear its first 30 s  \xc2\xb7  right-click: Show in Finder")),
+        const bool anyAudio = std::any_of (cards.begin(), cards.end(), [] (const Card& cd) { return cd.hasAudio; });      // (session-25: only old projects have it)
+        g.drawText (String (CharPointer_UTF8 (anyAudio ? "Click: open  \xc2\xb7  \xe2\x96\xb6: hear its first 30 s  \xc2\xb7  right-click: Show in Finder"
+                                                       : "Click: open  \xc2\xb7  right-click: Show in Finder")),
                     gridArea().removeFromBottom (18), Justification::centredLeft, true);
 
         // footer
@@ -344,7 +351,8 @@ public:
 
     bool keyPressed (const KeyPress& k) override
     {
-        if (k == KeyPress::escapeKey || k == KeyPress ('n', ModifierKeys::commandModifier, 0)) { doNew(); return true; }
+        if (k == KeyPress::escapeKey) { if (act.close) act.close(); return true; }          // (session-25: it made a new project)
+        if (k == KeyPress ('n', ModifierKeys::commandModifier, 0)) { doNew(); return true; }
         if (k == KeyPress ('o', ModifierKeys::commandModifier, 0)) { if (act.openDialog) act.openDialog(); return true; }
         if (k == KeyPress::returnKey && ! cards.empty()) { openCard (0); return true; }
         return false;
@@ -352,7 +360,7 @@ public:
 
     bool isInterestedInFileDrag (const StringArray& files) override
     {
-        for (auto& f : files) if (File (f).hasFileExtension ("wav;aif;aiff;mp3;flac;m4a;ogg;caf") || File (f).isDirectory()) return true;
+        for (auto& f : files) if (File (f).hasFileExtension ("maxs;wav;aif;aiff;mp3;flac;m4a;ogg;caf") || File (f).isDirectory()) return true;
         return false;
     }
     void fileDragEnter (const StringArray&, int, int) override { dragOver = true; repaint(); }
@@ -360,6 +368,7 @@ public:
     void filesDropped (const StringArray& files, int, int) override
     {
         dragOver = false;
+        for (auto& f : files) if (File (f).hasFileExtension ("maxs")) { if (act.open) act.open (File (f)); return; }       // (session-25: a project was refused)
         StringArray audio;
         for (auto& f : files)
         {
@@ -386,7 +395,13 @@ private:
     int tab = 0, hoverCard = -1, listCount = 0;
     bool showAll = false, dragOver = false;
 
-    struct Card { File file; StartupData::Info info; bool hasAudio = false; };
+    struct Card { File file; StartupData::Info info; bool hasAudio = false, away = false; };      // away: its drive is not plugged in (session-25)
+    static bool driveAway (const File& f)
+    {
+        const auto p = f.getFullPathName();
+        return p.startsWith ("/Volumes/") && ! File ("/Volumes/" + driveOf (f)).isDirectory();
+    }
+    static String driveOf (const File& f) { return f.getFullPathName().fromFirstOccurrenceOf ("/Volumes/", false, false).upToFirstOccurrenceOf ("/", false, false); }
     std::vector<Card> cards;
     std::vector<Rectangle<int>> cardRects;
     std::unique_ptr<Thread> reader;
@@ -459,9 +474,15 @@ private:
             else { tri.addTriangle (pr.getCentreX() - 3.0f, pr.getCentreY() - 5.0f, pr.getCentreX() - 3.0f, pr.getCentreY() + 5.0f, pr.getCentreX() + 5.0f, pr.getCentreY()); g.fillPath (tri); }
         }
         if (hot) { g.setColour (c.accent); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.0f, 2.0f); }
-        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+        if (cd.away)
+        {
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText ("\"" + driveOf (cd.file) + "\" is not plugged in", thumb.reduced (8, 0), Justification::centred, true);
+        }
+        g.setColour (cd.away ? c.text3 : c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
         g.drawText (cd.file.getFileNameWithoutExtension(), r.getX() + 10, thumb.getBottom() + 6, r.getWidth() - 20, 18, Justification::centredLeft, true);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+        if (cd.away) return;
         auto bottom = Rectangle<int> (r.getX() + 10, thumb.getBottom() + 26, r.getWidth() - 20, 16);
         g.drawText (StartupData::when (cd.file), bottom, Justification::centredRight, true);
         g.drawText (cd.info.read ? StartupData::facts (cd.info) : String (CharPointer_UTF8 ("\xe2\x80\xa6")), bottom.withTrimmedRight (70), Justification::centredLeft, true);
@@ -495,17 +516,18 @@ private:
         stopPreview();
         cards.clear();
         Array<File> files;
-        if (tab == 0) for (auto& r : recent) { File f (r); if (f.existsAsFile()) files.add (f); }
+        if (tab == 0) for (auto& r : recent) { File f (r); if (f.existsAsFile() || driveAway (f)) files.add (f); }
         if (tab == 1) for (auto& f : Settings::templatesDir().findChildFiles (File::findFiles, false, "*.maxs")) files.add (f);
         if (tab == 2)
         {
             for (auto& r : recent)
                 for (auto& f : File (r).getParentDirectory().getChildFile ("Backups").findChildFiles (File::findFiles, false, "*.maxs")) files.addIfNotAlreadyThere (f);
+            for (auto& f : Settings::unsavedBackupDir().findChildFiles (File::findFiles, false, "*.maxs")) files.addIfNotAlreadyThere (f);      // (2026-12-26, session-24: songs never saved)
             std::sort (files.begin(), files.end(), [] (const File& x, const File& y) { return x.getLastModificationTime() > y.getLastModificationTime(); });
             files.removeRange (40, files.size());
         }
         const auto q = search.getText().trim();
-        for (auto& f : files) if (q.isEmpty() || f.getFileNameWithoutExtension().containsIgnoreCase (q)) cards.push_back ({ f, {}, false });
+        for (auto& f : files) if (q.isEmpty() || f.getFileNameWithoutExtension().containsIgnoreCase (q)) cards.push_back ({ f, {}, false, tab == 0 && ! f.existsAsFile() });
         layoutCards();
         // the pictures and facts, read in the background (a project file can be large)
         std::vector<File> toRead; for (auto& c : cards) toRead.push_back (c.file);
@@ -534,6 +556,11 @@ private:
         if (! isPositiveAndBelow (i, (int) cards.size())) return;
         stopPreview();
         const auto f = cards[(size_t) i].file;
+        if (cards[(size_t) i].away && ! f.existsAsFile())        // (the window stays)
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Max Studio", "\"" + f.getFileNameWithoutExtension() + "\" is on \"" + driveOf (f) + "\", which is not plugged in. Plug it in, then click it again.", {}, this);
+            return;
+        }
         if (tab == 1) { if (act.fromTemplate) act.fromTemplate (f); }
         else if (act.open) act.open (f);
     }

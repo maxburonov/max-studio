@@ -170,10 +170,10 @@ public:
             case FP::click:   run ("toggleClick"); break;
             case FP::prev:    run (shiftHeld ? "undo" : "prevTrack"); break;
             case FP::next:    run (shiftHeld ? "redo" : "nextTrack"); break;
-            case FP::mute:    if (t != nullptr) t->setMute (! t->isMuted (false)); break;
-            case FP::solo:    if (t != nullptr) t->setSolo (! t->isSolo (false)); break;
-            case FP::muteClear: for (auto at : te::getAllTracks (*edit)) at->setMute (false); break;
-            case FP::soloClear: for (auto at : te::getAllTracks (*edit)) at->setSolo (false); break;
+            case FP::mute:    if (t != nullptr) { edit->getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;      // (2026-12-26, session-33)
+            case FP::solo:    if (t != nullptr) { edit->getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case FP::muteClear: edit->getUndoManager().beginNewTransaction ("Unmute All"); for (auto at : te::getAllTracks (*edit)) at->setMute (false); break;
+            case FP::soloClear: edit->getUndoManager().beginNewTransaction ("Unsolo All"); for (auto at : te::getAllTracks (*edit)) at->setSolo (false); break;
             case FP::arm:     if (t != nullptr) toggleArm (*edit, *t); break;
             case FP::bypass:
                 if (t != nullptr)

@@ -878,6 +878,7 @@ private:
         if (onChoose) { onChoose (choice); close(); return; }     // a custom target (e.g. Clip FX)
 
         auto& edit = project.getEdit();
+        edit.getUndoManager().beginNewTransaction ("Add " + choice.name);       // (2026-12-26, session-33)
         if (mode == Mode::palette && instruments)
         {
             // Quick Instrument: a new instrument track (named after it) with the instrument; Option = on the selected track

@@ -1674,6 +1674,7 @@ std::optional<SyncPoint> TransportControl::performStopRecording()
         const bool discardRecordings = transportState->discardRecordings;
         const auto syncPoint = playbackContext->getSyncPoint();
         assert (syncPoint);
+        edit.getUndoManager().beginNewTransaction (TRANS("Recording"));      // Max Studio (2026-12-26, session-33): the take is a step of its own
         playbackContext->stopRecording (syncPoint->unloopedTime, discardRecordings)
             .map_error ([this] (auto err) { engine.getUIBehaviour().showWarningAlert (TRANS("Recording"), err); });
 

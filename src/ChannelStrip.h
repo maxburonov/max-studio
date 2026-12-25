@@ -306,7 +306,7 @@ public:
         }
         muteB.onColour = P().mute; soloB.onColour = P().solo; recB.onColour = P().rec;
         soloB.blinkWhenOn = true;
-        muteB.onClick = [this] { if (auto t = track()) t->setMute (! t->isMuted (false)); refreshButtons(); };
+        muteB.onClick = [this] { if (auto t = track()) { t->edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } refreshButtons(); };
         soloB.onClick = [this] { if (auto t = track()) SoloSafe::click (*t); refreshButtons(); repaint(); };
         recB.onClick  = [this] { if (auto t = track(); t == nullptr || ! RecSafe::intercept (*t)) toggleArm(); refreshButtons(); repaint(); };
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
@@ -2564,12 +2564,13 @@ private:
             move.addItem ("Slot " + String (i), i != slot, i == slot, [this, plugin, i]
             {
                 auto* t = isMaster ? nullptr : (te::Track*) currentTrack.get();
+                project.getEdit().getUndoManager().beginNewTransaction ("Move " + plugin->getName());      // (2026-12-26, session-33)
                 plugin->removeFromParent();
                 TrackHelpers::insertAtSlot (project.getEdit(), t, plugin, i);
             });
         m.addSubMenu ("Move to slot", move);
         m.addSeparator();
-        m.addItem ("Remove", [plugin] { plugin->deleteFromParent(); });
+        m.addItem ("Remove", [plugin] { plugin->edit.getUndoManager().beginNewTransaction ("Remove " + plugin->getName()); plugin->deleteFromParent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

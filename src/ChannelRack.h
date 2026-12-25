@@ -517,6 +517,8 @@ private:
                 if (safe == nullptr || safe->project.getEditPtr() == nullptr) return;
                 auto& e = safe->project.getEdit();
                 if (te::findTrackForID (e, tp->itemID) != tp.get()) return;
+                if (e.getTransport().isRecording()) return;                        // (2026-12-26, session-6)
+                e.getUndoManager().beginNewTransaction ("Delete Track");
                 e.deleteTrack (tp.get());
                 safe->refresh();
             });
