@@ -141,14 +141,14 @@ public:
         if (! isPositiveAndBelow (row, listed.size())) return;
         lastError = {};                       // (2026-12-26, mixer-35: one failed freeze hid the help line for good)
         auto* t = listed[row].get();
-        if (col == cOutput)
+        if (col == cOutput || col == cInput)
         {
-            // (mixer-35) every selected row, as the help line says
+            // (mixer-35) every selected row, as the help line says; the input could only be read
             Array<te::AudioTrack::Ptr> targets;
             if (auto* at = dynamic_cast<te::AudioTrack*> (t)) targets.add (at);
             if (selected.count (t->itemID) > 0)
                 for (auto& o : listed) if (auto* at = dynamic_cast<te::AudioTrack*> (o.get()); at != nullptr && at != t && selected.count (at->itemID) > 0) targets.add (at);
-            if (dynamic_cast<te::AudioTrack*> (t) != nullptr) showOutputMenu (targets);
+            if (dynamic_cast<te::AudioTrack*> (t) != nullptr) { if (col == cInput) showInputMenu (targets); else showOutputMenu (targets); }
             repaint();
             return;
         }
@@ -298,7 +298,39 @@ private:
         return "Master";
     }
 
-    void showOutputMenu (const Array<te::AudioTrack::Ptr>& targets)      // (the first one is the row that was clicked)
+    // (2026-12-26, mixer-35) the devices are looked up again by name when one is picked: a restarted device makes new ones
+    void showInputMenu (const Array<te::AudioTrack::Ptr>& targets)
+    {
+        PopupMenu m;
+        auto pick = [this, targets] (const String& name, bool midi)
+        {
+            if (project.getEditPtr() == nullptr || targets.getFirst()->state.getParent().isValid() == false) return;
+            auto& edit = project.getEdit();
+            te::InputDeviceInstance* wanted = nullptr;
+            for (auto in : Inputs::choices (edit))
+                if (in->getInputDevice().getName() == name && (in->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice) == midi) wanted = in;
+            edit.getUndoManager().beginNewTransaction ("Track input");
+            for (auto& k : targets) if (auto why = Inputs::set (*k, wanted); why.isNotEmpty()) lastError = why;
+            edit.restartPlayback();
+            refresh();
+        };
+        bool any = false, midiHead = false;
+        PopupMenu list;
+        for (auto in : Inputs::choices (project.getEdit()))
+        {
+            const bool midi = in->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice, on = te::isOnTargetTrack (*in, *targets.getFirst(), 0);
+            if (midi && ! midiHead) { midiHead = true; list.addSectionHeader ("MIDI"); }
+            const auto name = in->getInputDevice().getName();
+            list.addItem (name, true, on, [pick, name, midi] { pick (name, midi); });
+            any = any || on;
+        }
+        m.addItem ("No input", true, ! any, [pick] { pick ({}, false); });
+        m.addSeparator();
+        for (PopupMenu::MenuItemIterator it (list); it.next();) m.addItem (it.getItem());
+        m.showMenuAsync ({});
+    }
+
+    void showOutputMenu (const Array<te::AudioTrack::Ptr>& targets)     // (the first one is the row that was clicked)
     {
         PopupMenu m;
         auto& t = *targets.getFirst();

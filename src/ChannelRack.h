@@ -5,6 +5,8 @@
 // Step-sequencer Step Rack: patterns, step grid, per-channel sample,
 // volume, transient shaper, next/previous sample and live playback animation.
 class ChannelRack : public Component,
+                    public FileDragAndDropTarget,
+                    public DragAndDropTarget,
                     private Timer,
                     private ValueTree::Listener
 {
@@ -54,10 +56,10 @@ public:
 
         newPattern.onClick = [this]
         {
-            pm().addPattern ("Pattern " + String (pm().numPatterns() + 1), 32);
+            pm().addPattern ("Pattern " + String (pm().numPatterns() + 1), 32, pm().undoStep ("New pattern"));      // (2026-12-26, mixer-36: undo)
             refresh();
         };
-        clonePattern.onClick = [this] { if (auto pat = pm().getSelected(); pat.isValid()) { pm().clonePattern (pat); refresh(); } };
+        clonePattern.onClick = [this] { if (auto pat = pm().getSelected(); pat.isValid()) { pm().clonePattern (pat, pm().undoStep ("Clone pattern")); refresh(); } };
         sendToPlaylist.onClick = [this]
         {
             auto pat = pm().getSelected();
@@ -72,7 +74,7 @@ public:
             auto fc = std::make_shared<FileChooser> ("Choose a sample", Settings::samplesDir(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
             fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc] (const FileChooser& c)
             {
-                if (c.getResult().existsAsFile()) { setSelected (project.addRackChannel (c.getResult())); refresh(); }
+                if (c.getResult().existsAsFile()) addSamples ({ c.getResult().getFullPathName() });
             });
         };
         prevSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { project.stepRackSample (*t, -1); preview (*t); repaint(); } };
@@ -129,7 +131,52 @@ public:
             setSelected (chans.isEmpty() ? nullptr : chans.getFirst());
         bindTransient();
         resized();
+        // the selected pattern's chip and the selected channel's row come into view
+        if (const auto id = pat.isValid() ? pat[IDs::patternId].toString() : String(); id != shownPattern)
+        {
+            shownPattern = id;
+            for (auto& chip : patternChips)
+                if (chip.id == id) { chipScroll += jmax (0, chip.area.getRight() - chipArea.getRight()) - jmax (0, chipArea.getX() - chip.area.getX()); resized(); break; }
+        }
         repaint();
+    }
+
+    // (2026-12-26, mixer-36) samples dropped from the Finder or the Browser: a channel each
+    static bool isSample (const String& path) { return File (path).hasFileExtension ("wav;aif;aiff;flac;mp3"); }
+    bool isInterestedInFileDrag (const StringArray& files) override { for (auto& f : files) if (isSample (f)) return true; return false; }
+    void fileDragEnter (const StringArray&, int, int) override { dropHover = true; repaint(); }
+    void fileDragExit (const StringArray&) override            { dropHover = false; repaint(); }
+    void filesDropped (const StringArray& files, int, int) override { dropHover = false; addSamples (files); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("mediafile:"); }
+    void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override  { dropHover = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        dropHover = false;
+        addSamples (StringArray::fromLines (d.description.toString().fromFirstOccurrenceOf ("mediafile:", false, false)));
+    }
+    void addSamples (const StringArray& files)
+    {
+        repaint();
+        if (project.getEditPtr() == nullptr) return;
+        project.getEdit().getUndoManager().beginNewTransaction ("Add channels to the Step Rack");
+        te::AudioTrack* last = nullptr;
+        for (auto& f : files) if (isSample (f) && File (f).existsAsFile()) last = project.addRackChannel (File (f));
+        if (last == nullptr) return;
+        setSelected (last);
+        scroll = 1 << 20;                  // (the new one is the last row; resized() holds it to the end)
+        refresh();
+    }
+
+    // (2026-12-26, mixer-22) many channels: the wheel scrolls the rows (over the patterns: sideways)
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        const float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
+        if (chipArea.contains (e.getPosition())) { chipScroll -= roundToInt (d * 300.0f); resized(); repaint(); return; }
+        if (! rowsArea().contains (e.getPosition()) || dragRow >= 0) return;
+        const int was = scroll;
+        scroll = jlimit (0, maxScroll(), scroll - roundToInt (w.deltaY * 200.0f));
+        if (scroll != was) repaint (rackArea);
     }
 
     // the selected channel's track may have been deleted (the rack keeps a plain pointer): forget it then
@@ -153,6 +200,8 @@ public:
         // pattern chips
         for (auto& chip : patternChips)
         {
+            Graphics::ScopedSaveState keep (g);
+            if (! g.reduceClipRegion (chipArea)) break;
             auto pat = pm().getPatternById (chip.id);
             bool sel = pm().getSelected() == pat;
             g.setColour (sel ? c.accent.withAlpha (0.18f) : c.bg3);
@@ -197,6 +246,8 @@ public:
             auto* t = chans[row];
             auto col = TrackHelpers::colourOf (*t);
             auto y = rowY (row);
+            Graphics::ScopedSaveState keep (g);
+            if (! g.reduceClipRegion (rowsArea()) || y + rowH < rowsArea().getY() || y > rowsArea().getBottom()) continue;
             bool hitNow = false;
             if (playStep >= 0) hitNow = PatternModel::getStep (pat, t->itemID, playStep) > 0;
 
@@ -237,6 +288,16 @@ public:
             }
         }
 
+        // where the rows are when they do not all fit
+        if (const int most = maxScroll(); most > 0)
+        {
+            const auto ra = rowsArea().toFloat();
+            const float h = jmax (20.0f, ra.getHeight() * ra.getHeight() / (ra.getHeight() + (float) most));
+            g.setColour (c.text3.withAlpha (0.5f));
+            g.fillRoundedRectangle (ra.getRight() - 9.0f, ra.getY() + (ra.getHeight() - h) * (float) scroll / (float) most, 4.0f, h, 2.0f);
+        }
+        if (dropHover) { g.setColour (c.accent); g.drawRoundedRectangle (panel.reduced (1.0f), 12.0f, 2.0f); }
+
         // add-channel row hint
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Drag a sample here or click +", addChannel.getBounds().translated (180, 0).withWidth (260), Justification::centredLeft);
@@ -266,17 +327,24 @@ public:
         auto top = r.removeFromTop (30);
         patternChips.clear();
         if (project.getEditPtr() == nullptr) return;
+        // (2026-12-26, mixer-36) the buttons keep their place; more patterns than fit scroll in what is left (wheel)
+        sendToPlaylist.setBounds (top.removeFromRight (150)); top.removeFromRight (8);
+        stepsBox.setBounds (top.removeFromRight (100)); top.removeFromRight (8);
+        std::vector<int> widths; int total = 0;
         for (int i = 0; i < pm().numPatterns(); ++i)
         {
-            auto pat = pm().getPattern (i);
-            auto w = 30 + (int) GlyphArrangement::getStringWidth (FontOptions (UI::fs (11.5f)), pat[IDs::name].toString());
-            patternChips.add ({ top.removeFromLeft (w), pat[IDs::patternId].toString() });
-            top.removeFromLeft (6);
+            widths.push_back (30 + (int) GlyphArrangement::getStringWidth (FontOptions (UI::fs (11.5f)), pm().getPattern (i)[IDs::name].toString()));
+            total += widths.back() + 6;
+        }
+        chipArea = top.removeFromLeft (jmin (total, jmax (0, top.getWidth() - 176)));
+        chipScroll = jlimit (0, jmax (0, total - 6 - chipArea.getWidth()), chipScroll);
+        for (int i = 0, x = chipArea.getX() - chipScroll; i < pm().numPatterns(); ++i)
+        {
+            patternChips.add ({ { x, chipArea.getY(), widths[(size_t) i], chipArea.getHeight() }, pm().getPattern (i)[IDs::patternId].toString() });
+            x += widths[(size_t) i] + 6;
         }
         newPattern.setBounds (top.removeFromLeft (110)); top.removeFromLeft (6);
         clonePattern.setBounds (top.removeFromLeft (60));
-        sendToPlaylist.setBounds (top.removeFromRight (150)); top.removeFromRight (8);
-        stepsBox.setBounds (top.removeFromRight (100));
 
         r.removeFromTop (16);
         detailArea = r.removeFromBottom (120);
@@ -285,7 +353,8 @@ public:
         rackArea = r.withHeight (jmin (r.getHeight(), 40 + 30 + chans.size() * rowH + 44));
         gridTop = rackArea.getY() + 40 + 26;
         swing.setBounds (rackArea.getX() + 180, rackArea.getY() + 6, 30, 30);
-        addChannel.setBounds (rackArea.getX() + 56, rowY (chans.size()) + 8, 160, 26);
+        scroll = jlimit (0, maxScroll(), scroll);
+        addChannel.setBounds (rackArea.getX() + 56, rackArea.getBottom() - 40, 160, 26);        // (2026-12-26, mixer-22: always at the foot of the rack)
 
         auto d = detailArea.reduced (14, 10);
         d.removeFromTop (40);
@@ -306,14 +375,14 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         for (auto& chip : patternChips)
-            if (chip.area.contains (e.getPosition()))
+            if (chipArea.contains (e.getPosition()) && chip.area.contains (e.getPosition()))
             {
                 if (e.mods.isPopupMenu()) { renamePattern (chip.id); return; }
                 pm().select (chip.id); refresh(); return;
             }
 
         auto pat = pm().getSelected();
-        if (! pat.isValid()) return;
+        if (! pat.isValid() || ! rowsArea().contains (e.getPosition())) return;
         auto chans = pm().getChannelTracks();
         for (int row = 0; row < chans.size(); ++row)
         {
@@ -363,7 +432,7 @@ public:
 private:
     Project& project;
     UI::FlatButton newPattern { "+ New pattern" }, clonePattern { "Clone" }, sendToPlaylist { juce::CharPointer_UTF8 ("Send to Arrange \xe2\x86\xb5") },
-                   addChannel { "+ Sample or plugin" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
+                   addChannel { "+ Sample" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
                    loadSample { String (juce::CharPointer_UTF8 ("Replace sample\xe2\x80\xa6")) };
     ComboBox stepsBox;
     Slider swing;
@@ -389,7 +458,14 @@ private:
 
     PatternModel& pm() { return project.getPatterns(); }
 
-    int rowY (int row) const { return gridTop + row * rowH; }
+    Rectangle<int> chipArea;            // where the pattern chips show
+    int chipScroll = 0, scroll = 0;     // px
+    String shownPattern;
+    bool dropHover = false;
+    int rowY (int row) const { return gridTop + row * rowH - scroll; }
+    // the part of the rack the rows show in (between the step numbers and the "+ Sample" row)
+    Rectangle<int> rowsArea() const { return { rackArea.getX(), gridTop, rackArea.getWidth(), jmax (0, rackArea.getBottom() - 44 - gridTop) }; }
+    int maxScroll() { return jmax (0, pm().getChannelTracks().size() * rowH - rowsArea().getHeight()); }
 
     Rectangle<int> stepRect (int row, int step) const
     {
@@ -533,7 +609,9 @@ private:
         aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
         aw->enterModalState (true, ModalCallbackFunction::create ([this, aw, pat] (int r) mutable
         {
-            if (r == 1) { pat.setProperty (IDs::name, aw->getTextEditorContents ("n"), nullptr); resized(); repaint(); }
+            if (r != 1) return;
+            if (project.getEditPtr() == nullptr || pat.getParent() != pm().getPatternsTree()) return;      // (deleted, or another project meanwhile)
+            pat.setProperty (IDs::name, aw->getTextEditorContents ("n"), pm().undoStep ("Rename pattern")); resized(); repaint();
         }), true);
     }
 
@@ -544,7 +622,13 @@ private:
         if (s != lastStep) { lastStep = s; repaint (rackArea); }
     }
 
-    void valueTreePropertyChanged (ValueTree&, const Identifier&) override { repaint(); }
-    void valueTreeChildAdded (ValueTree&, ValueTree&) override { resized(); repaint(); }
-    void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { resized(); repaint(); }
+    void valueTreePropertyChanged (ValueTree&, const Identifier& i) override { if (i == IDs::name || i == IDs::lengthSteps || i == IDs::swing) refreshSoon(); repaint(); }
+    void valueTreeChildAdded (ValueTree&, ValueTree&) override { resized(); repaint(); refreshSoon(); }
+    void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { resized(); repaint(); refreshSoon(); }
+    // (2026-12-26, mixer-36) after Undo / Redo of a pattern the chips, the length box and Swing follow
+    void refreshSoon()
+    {
+        if (project.getEditPtr() == nullptr || ! project.getEdit().getUndoManager().isPerformingUndoRedo()) return;
+        MessageManager::callAsync ([sp = Component::SafePointer<ChannelRack> (this)] { if (sp != nullptr) sp->refresh(); });
+    }
 };

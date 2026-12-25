@@ -59,8 +59,23 @@ public:
         return true;
     }
 
+    // (2026-12-26, mixer-42) chosen by hand: it belongs to this song and is saved with it. A project without one of its own
+    // keeps the last one used, as before
+    static inline const Identifier songID { "maxReference" };
+    void choose (const File& f)
+    {
+        if (! load (f) || project == nullptr || project->getEditPtr() == nullptr) return;
+        project->getEdit().state.setProperty (songID, f.getFullPathName(), nullptr);
+        project->getEdit().markAsChanged();
+    }
+
     void clear()
     {
+        if (project != nullptr && project->getEditPtr() != nullptr && project->getEdit().state.hasProperty (songID))
+        {
+            project->getEdit().state.removeProperty (songID, nullptr);
+            project->getEdit().markAsChanged();
+        }
         setB (false);
         transport.stop();
         transport.setSource (nullptr);
@@ -123,7 +138,19 @@ private:
 
     void timerCallback() override
     {
-        if (project == nullptr || project->getEditPtr() == nullptr || source == nullptr) return;
+        if (project == nullptr || project->getEditPtr() == nullptr) return;
+        if (mixOf != project->getEditPtr())           // another project: its own reference, and nothing measured yet
+        {
+            mixOf = project->getEditPtr(); mixLufs = -100.0f; mixSure = false;
+            const String path = project->getEdit().state.getProperty (songID).toString();
+            if (path.isNotEmpty() && path != file.getFullPathName())
+            {
+                setB (false);
+                if (const File f (path); f.existsAsFile()) load (f);
+                else { transport.setSource (nullptr); source = nullptr; file = File(); error = "Not found: " + path.fromLastOccurrenceOf ("/", false, false); sendChangeMessage(); }
+            }
+        }
+        if (source == nullptr) return;
         auto& tc = project->getEdit().getTransport();
 
         // level match: bring the reference to the mix loudness
@@ -131,7 +158,6 @@ private:
         // (2026-12-26, mixer-21) the measurement starts again with every Play: its first 3 seconds say little, so until then
         // the value from before is used (else the reference jumped in level at each start)
         auto& lm = LoudnessMeter::get();
-        if (mixOf != project->getEditPtr()) { mixOf = project->getEditPtr(); mixLufs = -100.0f; mixSure = false; }
         const float now = lm.integrated > -70.0f ? lm.integrated : lm.shortTerm;
         if (now > -70.0f && (lm.seconds >= 3.0 || ! mixSure)) { mixLufs = now; mixSure = lm.seconds >= 3.0; }
         if (levelMatch && refLufs > -70.0f && mixLufs > -70.0f) gainDb = jlimit (-30.0f, 12.0f, mixLufs - refLufs);

@@ -930,7 +930,7 @@ public:
         if ((bool) track->state.getProperty ("maxTrackOff", false)) track->setProcessing (false);
         muteB.onClick = [this] { project.toggleMute (*track); update(); };             // (2026-12-26, mixer-26: every selected track)
         soloB.onClick = [this] { project.clickSolo (*track); update(); repaint(); };
-        recB.onClick  = [this] { if (! RecSafe::intercept (*track)) toggleArm(); update(); repaint(); };
+        recB.onClick  = [this] { if (! RecSafe::intercept (*track)) { toggleArm(); project.armLike (*track); } update(); repaint(); };
         addAndMakeVisible (autoB);
         autoB.setClickingTogglesState (false);
         autoB.setTooltip ("Show / hide automation (Ctrl+A)");
@@ -974,8 +974,10 @@ public:
             {
                 volume.setRange (0, 1, 0);
                 volume.setValue (vp->getSliderPos(), dontSendNotification);
-                volume.onValueChange = [this, vp] { vp->setSliderPos ((float) volume.getValue()); };
-                volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
+                // (2026-12-26, mixer-26: the other selected tracks move by the same dB)
+                volume.onValueChange = [this, vp] { vp->setSliderPos ((float) volume.getValue()); gang.moved (*track); };
+                volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); gang.begin (project, *track); };
+                volume.onDragEnd = [this] { gang.end(); };
                 volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             }
         // (user, 22:36: "AUTO FX and every bus folder: the volume should work") a folder's fader is its bus level
@@ -984,8 +986,9 @@ public:
             te::Track::Ptr keep (ft);
             volume.setRange (0, 1, 0);
             volume.setValue (TrackHelpers::folderSliderPos (*ft), dontSendNotification);
-            volume.onValueChange = [this, keep] { if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) TrackHelpers::setFolderSliderPos (*f, (float) volume.getValue()); };
-            volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); };
+            volume.onValueChange = [this, keep] { if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) TrackHelpers::setFolderSliderPos (*f, (float) volume.getValue()); gang.moved (*track); };
+            volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); gang.begin (project, *track); };
+            volume.onDragEnd = [this] { gang.end(); };
             volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             volume.setTooltip ("The folder level (everything in the folder)");
         }
@@ -1777,6 +1780,7 @@ private:
         modeB.setToggleState (true, dontSendNotification);
     }
     StringArray boxKeys;
+    FaderGang gang;
     Slider volume, pan;
 
     // live lights

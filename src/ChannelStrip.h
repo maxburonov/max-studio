@@ -319,7 +319,7 @@ public:
         soloB.blinkWhenOn = true;
         muteB.onClick = [this] { if (auto t = track()) project.toggleMute (*t); refreshButtons(); };          // (2026-12-26, mixer-26: every selected track)
         soloB.onClick = [this] { if (auto t = track()) project.clickSolo (*t); refreshButtons(); repaint(); };
-        recB.onClick  = [this] { if (auto t = track(); t == nullptr || ! RecSafe::intercept (*t)) toggleArm(); refreshButtons(); repaint(); };
+        recB.onClick  = [this] { if (auto t = track(); t != nullptr && ! RecSafe::intercept (*t)) { toggleArm(); project.armLike (*t); } refreshButtons(); repaint(); };
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
 
         // every strip (mixer, track inspector, master): one switch for all its effects
@@ -483,7 +483,8 @@ public:
         updateDb();
         muteB.setToggleState (masterMuted (*vp), dontSendNotification);
     }
-    static inline std::function<float()> loudTarget;                 // (mixer-41) the loudness target in use ...
+    static float targetOf (int i) { const float t[] = { -14.0f, -16.0f, -9.0f, -8.0f, -23.0f }; return t[jlimit (0, 4, i)]; }      // (Settings > Loudness target)
+    static inline std::function<float()> loudTarget;               // (mixer-41) the loudness target in use ...
     static inline std::function<void (float)> setLoudTarget;         // ... and a new one
     static inline std::function<void()> resetLoudness, followPlay;   // (mixer-21) set by the main window (MasterDash)
     static inline std::function<void (const String&)> say;           // a line in the main window's status bar
@@ -552,6 +553,7 @@ public:
         isMaster = master;
         meter.master = master;
         meter.detach();
+        gang.end();
         fader.onValueChange = nullptr;
         // drop every reference into the previous track / edit right now (not on the async relayout)
         slotRects.clear();
@@ -1174,28 +1176,12 @@ public:
         auto idx = inputBox.getSelectedId() - 2;
         if (! inputsAlive()) { inputsKey = 0; refreshInputs(); return; }
         // (2026-12-26, mixer-16) while recording the engine refuses: the box goes back to the input that is set, and it is said
-        if (edit.getTransport().isRecording())
-        {
-            inputsKey = 0; refreshInputs();
-            if (say) say ("The input cannot be changed while recording");
-            return;
-        }
+        // (and an armed track stays armed on its new input)
         edit.getUndoManager().beginNewTransaction ("Track input");
-        // detach every input currently feeding this track, then attach the chosen one
-        bool armed = false;               // (mixer-16) an armed track stays armed on its new input
-        for (auto in : inputChoices)
-            if (te::isOnTargetTrack (*in, *currentTrack, 0))
-            {
-                armed = armed || in->isRecordingEnabled (currentTrack->itemID);
-                [[maybe_unused]] auto res = in->removeTarget (currentTrack->itemID, &edit.getUndoManager());
-            }
-        if (isPositiveAndBelow (idx, inputChoices.size()))
-        {
-            auto res = inputChoices[idx]->setTarget (currentTrack->itemID, false, &edit.getUndoManager(), 0);
-            if (! res.has_value()) { if (say) say (res.error()); }
-            else if (armed) inputChoices[idx]->setRecordingEnabled (currentTrack->itemID, true);
-        }
-        edit.restartPlayback();
+        String why;
+        if (auto* at = audioTrack()) why = Inputs::set (*at, isPositiveAndBelow (idx, inputChoices.size()) ? inputChoices[idx] : nullptr);
+        if (why.isEmpty()) edit.restartPlayback();
+        else if (say) say (why);
         inputsKey = 0;
         refreshInputs();
         refreshButtons();
@@ -1575,6 +1561,7 @@ private:
     bool isMaster = false, selected = false;
     ValueTree watched;
 
+    FaderGang gang;
     MouseActions::TableSlider<Slider> fader;      // (307) clicks read through the mouse table
     ParamKnob pan;
     LevelMeter meter;
@@ -1649,7 +1636,7 @@ private:
         auto fc = std::make_shared<FileChooser> ("Reference track", File::getSpecialLocation (File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a");
         fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [fc] (const FileChooser& c)
         {
-            if (c.getResult().existsAsFile()) ReferencePlayer::get().load (c.getResult());
+            if (c.getResult().existsAsFile()) ReferencePlayer::get().choose (c.getResult());
         });
     }
 
@@ -1670,7 +1657,6 @@ private:
     {
         return loudTarget ? loudTarget() : targetOf (Prefs::choice ("loud.target"));
     }
-    static float targetOf (int i) { const float t[] = { -14.0f, -16.0f, -9.0f, -8.0f, -23.0f }; return t[jlimit (0, 4, i)]; }
     float shownTarget = 1.0f;
     // the box shows the target in use, also one that only the big meter window has ("-12 LUFS")
     void syncTarget()
@@ -2500,9 +2486,15 @@ private:
         volume = &vp;
         fader.setRange (0.0, 1.0, 0.0);
         fader.setValue (vp.getSliderPos(), dontSendNotification);
-        fader.onValueChange = [this] { if (volume) { volume->setSliderPos ((float) fader.getValue()); updateDb(); } };
+        fader.onValueChange = [this] { if (volume) { volume->setSliderPos ((float) fader.getValue()); if (auto t = track()) gang.moved (*t); updateDb(); } };
         // each fader move is one undo step (Cmd+Z / Shift+Cmd+Z)
-        fader.onDragStart = [this] { if (project.getEditPtr()) project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
+        fader.onDragStart = [this]
+        {
+            if (project.getEditPtr() == nullptr) return;
+            project.getEdit().getUndoManager().beginNewTransaction ("Fader");
+            if (auto t = track()) gang.begin (project, *t);        // (2026-12-26, mixer-26: the other selected tracks)
+        };
+        fader.onDragEnd = [this] { gang.end(); };
         fader.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
         pan.bind (vp.panParam.get());
         updateDb();

@@ -137,13 +137,13 @@ public:
 
     // (2026-12-26, mixer-26) M / S on one of several selected tracks: all of them (and the groups they are in) take its new
     // state, one undo step. One track alone: as before
-    std::vector<te::Track::Ptr> clickedWith (te::Track& t)
+    std::vector<te::Track::Ptr> clickedWith (te::Track& t, bool withGroups = true)
     {
         std::vector<te::Track::Ptr> v { &t };
         auto& sel = getSelection();
         if (! sel.isSelected (&t)) return v;
         for (auto* x : sel.getItemsOfType<te::Track>()) if (x != &t && (x->isAudioTrack() || x->isFolderTrack())) v.push_back (x);
-        if (v.size() < 2) return v;
+        if (v.size() < 2 || ! withGroups) return v;
         std::set<int> groups;
         for (auto& x : v) if (const int g = (int) x->state.getProperty ("maxGroup", 0); g != 0) groups.insert (g);
         for (auto* x : te::getAllTracks (*edit))
@@ -169,6 +169,19 @@ public:
         t.state.setProperty (te::IDs::solo, on, &um);
         const ScopedValueSetter<bool> keep (SoloSends::adding, true);
         for (auto& x : all) x->state.setProperty (te::IDs::solo, on, &um);
+    }
+    // R on one of several selected tracks was clicked: the others are armed / disarmed like it (a record-safe one stays off)
+    static inline std::function<void (te::AudioTrack&)> armToggle;      // (set by the main window: the one arm rule)
+    static bool isArmed (te::Track& t)
+    {
+        for (auto in : t.edit.getAllInputDevices()) if (te::isOnTargetTrack (*in, t, 0) && in->isRecordingEnabled (t.itemID)) return true;
+        return false;
+    }
+    void armLike (te::Track& t)
+    {
+        const bool on = isArmed (t);
+        for (auto& x : clickedWith (t, false))
+            if (auto* at = dynamic_cast<te::AudioTrack*> (x.get()); at != nullptr && at != &t && armToggle && isArmed (*at) != on) armToggle (*at);
     }
     static bool& addingSolo() { return SoloSends::adding; }      // (Track Manager's S column)
     // a solo button was clicked (Option = solo safe, of this track)

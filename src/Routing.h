@@ -17,6 +17,72 @@ namespace Groups
     }
 }
 
+// (2026-12-26, mixer-26) a fader dragged on one of several selected tracks: the others move by the same dB (their balance
+// stays; one at the end of its fader comes back when the hand does). The members of the track's own group are the
+// GroupLinker's, not done twice
+struct FaderGang
+{
+    std::vector<std::pair<te::Track::Ptr, float>> others;
+    float start = 0;
+    bool live = false;
+    static float levelOf (te::Track& t)
+    {
+        if (auto f = dynamic_cast<te::FolderTrack*> (&t)) return TrackHelpers::folderLevelDb (*f);
+        auto* vp = TrackHelpers::faderOf (t);
+        return vp != nullptr ? vp->getVolumeDb() : 0.0f;
+    }
+    static void setLevel (te::Track& t, float db)
+    {
+        if (auto f = dynamic_cast<te::FolderTrack*> (&t)) TrackHelpers::setFolderLevelDb (*f, db);
+        else if (auto* vp = TrackHelpers::faderOf (t)) vp->setVolumeDb (db);
+    }
+    void begin (Project& p, te::Track& t)
+    {
+        others.clear(); start = levelOf (t);
+        live = start > -90.0f;                      // (from "off" there is no distance to keep)
+        const int g = Groups::groupOf (t);
+        for (auto& x : p.clickedWith (t, false)) if (x.get() != &t && (g == 0 || Groups::groupOf (*x) != g)) others.push_back ({ x, levelOf (*x) });
+    }
+    void moved (te::Track& t)
+    {
+        if (! live) return;
+        const float d = levelOf (t) - start;
+        for (auto& [x, db] : others) if (db > -90.0f) setLevel (*x, jlimit (-100.0f, 6.0f, db + d));
+    }
+    void end() { live = false; others.clear(); }
+};
+
+// (2026-12-26, mixer-16 / 35) a track's input: chosen in the strip and in the Track Manager
+namespace Inputs
+{
+    inline Array<te::InputDeviceInstance*> choices (te::Edit& edit)
+    {
+        Array<te::InputDeviceInstance*> v;
+        for (auto in : edit.getAllInputDevices())
+            if (auto k = in->getInputDevice().getDeviceType(); k == te::InputDevice::physicalMidiDevice || k == te::InputDevice::waveDevice) v.add (in);
+        return v;
+    }
+    // sets it (nullptr = none) inside the undo step that is open; an armed track stays armed. Returns why not, or nothing
+    inline String set (te::AudioTrack& t, te::InputDeviceInstance* wanted)
+    {
+        auto& edit = t.edit;
+        if (edit.getTransport().isRecording()) return "The input cannot be changed while recording";
+        auto* um = &edit.getUndoManager();
+        bool armed = false;
+        for (auto in : choices (edit))
+            if (te::isOnTargetTrack (*in, t, 0))
+            {
+                armed = armed || in->isRecordingEnabled (t.itemID);
+                if (auto r = in->removeTarget (t.itemID, um); r.failed()) return r.getErrorMessage();
+            }
+        if (wanted == nullptr) return {};
+        auto r = wanted->setTarget (t.itemID, false, um, 0);
+        if (! r.has_value()) return r.error();
+        if (armed) wanted->setRecordingEnabled (t.itemID, true);
+        return {};
+    }
+}
+
 inline juce::String sendTargetName (tracktion::Edit&, int bus);      // (ChannelStrip.h)
 
 // (2026-12-26) buses and sends, one place for the strip, the Routing window and the main window

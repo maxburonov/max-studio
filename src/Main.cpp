@@ -371,6 +371,7 @@ public:
         // (2026-12-26, mixer) the strips' links to the window: the loudness target and measurement, status lines, the arrange's
         // click rule and its track menu
         MasterDash::linkTargets();
+        Project::armToggle = [] (te::AudioTrack& at) { FaderPortDriver::toggleArm (at.edit, at); };
         ChannelStrip::say = [sp = SafePointer<MainComponent> (this)] (const String& t) { if (sp != nullptr) sp->setStatus (t); };
         ChannelStrip::onNameMenu = [this] (te::Track& t, std::function<void()> rename) { return arrange.showTrackMenu (t, *this, std::move (rename)); };
         mixer.onTrackClick = [this] (te::Track& t, const ModifierKeys& m) { FinderSel::clickTrack (project, arrange.view, t, m); };

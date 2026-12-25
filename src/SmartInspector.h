@@ -64,6 +64,7 @@ public:
 
     void mouseDown (const MouseEvent& e) override
     {
+        ++askToken; askLabel = {};                   // (a second click: no box to type in)
         const auto pos = e.getPosition().translated (0, scroll);
         for (auto& it : items)
         {
@@ -785,7 +786,7 @@ private:
                 {
                     te::Track::Ptr keep (at);
                     cl.push_back ({ "R", [this, keep] { auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); return a != nullptr && armed (project.getEdit(), *a); },
-                                    [this, keep] { if (auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); a != nullptr && ! RecSafe::intercept (*a)) FaderPortDriver::toggleArm (project.getEdit(), *a); }, P().rec });
+                                    [this, keep] { if (auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); a != nullptr && ! RecSafe::intercept (*a)) { FaderPortDriver::toggleArm (project.getEdit(), *a); project.armLike (*a); } }, P().rec });
                 }
                 if (auto c = chipFor ("Phase", u8 ("\xc3\x98"), P().accent)) cl.push_back (*c);
                 if (auto c = chipFor ("Automation", "Auto", P().accent)) cl.push_back (*c);
