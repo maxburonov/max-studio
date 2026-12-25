@@ -569,8 +569,7 @@ public:
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
         g.drawText (String (CharPointer_UTF8 ("Load sound\xe2\x80\xa6")), loadB, Justification::centred);
         g.setFont (caps (14.0f, 0.12f)); g.drawText ("MAX SAMPLER", top, Justification::centred);
-        iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
-        iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
+        MaxUndo::buttons (g, plugin, undoB, redoB, ac);
         iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
 
         static const char* tabs[] = { "Play", "Motion", "Trim" };
@@ -688,6 +687,7 @@ public:
         if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
         if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        MaxUndo::begin (plugin, "Max Sampler");
         if (loadB.contains (p)) { chooseFile(); return; }
         for (int i = 0; i < 3; ++i) if (tabR[(size_t) i].contains (p)) { tab = i; repaint(); return; }
         for (int i = 0; i < MaxSamp::numLayers; ++i)
@@ -799,7 +799,8 @@ private:
                        [this] { MaxUndo::begin (plugin, "Max Sampler: root"); plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
     }
-    void timerCallback() override { if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); } }
+    MaxUndo::Watch undoWatch;
+    void timerCallback() override { if (undoWatch.moved (plugin)) repaint(); if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); } }
 
     MaxSamplerPlugin& plugin;
     ComponentBoundsConstrainer constrainer;

@@ -240,6 +240,17 @@ namespace MaxUndo
     // the arrows' colour in the slim bars: grey when the last step is not this plug-in's
     inline Colour ink (te::Plugin& p, bool redo, bool hover)
     { return isMine (p, redo) ? (hover ? Colour (0xffe8e8ec) : Colour (0xff8a8b93)) : Colour (0xff8a8b93).withAlpha (0.35f); }
+    // the undo / redo pair of the icon windows, faint when there is nothing of this plug-in to take back
+    inline void buttons (Graphics& g, te::Plugin& p, Rectangle<float> u, Rectangle<float> r, Colour tint, float hoverU = 0.0f, float hoverR = 0.0f)
+    {
+        for (bool redo : { false, true })
+        {
+            const bool can = isMine (p, redo);
+            if (! can) g.beginTransparencyLayer (0.35f);
+            MaxLook::iconButton (g, redo ? r : u, redo ? MaxLook::Icon::redo : MaxLook::Icon::undo, false, tint, can ? (redo ? hoverR : hoverU) : 0.0f);
+            if (! can) g.endTransparencyLayer();
+        }
+    }
     inline bool run (te::Plugin& p, bool redo)       // false: the last step is not this plug-in's, nothing is done
     {
         if (! isMine (p, redo)) return false;

@@ -477,8 +477,7 @@ public:
         g.drawText (plugin.state.getProperty ("presetName", "Clean").toString(), presetB.reduced (12.0f, 0.0f), Justification::centredLeft, true);
         g.setColour (text); g.setFont (caps (14.0f, 0.12f));
         g.drawText ("MAX REMIX FX", top, Justification::centred);
-        iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
-        iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
+        MaxUndo::buttons (g, plugin, undoB, redoB, ac);
         iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
         const auto s = plugin.settings();
 
@@ -598,6 +597,7 @@ public:
         if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
         if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        MaxUndo::begin (plugin, "Max Remix FX");        // (2026-12-26, plugins-12: its moves were part of whatever was done before)
         if (prevB.contains (p) || nextB.contains (p))
         {
             const int n = (int) MaxRemixPlugin::presets().size();
@@ -679,8 +679,9 @@ public:
         const double gb = plugin.gateRateV.get() == 0 ? 0.5 : plugin.gateRateV.get() == 2 ? 0.125 : 0.25;
         const int st = tr.isPlaying() ? ((int) std::floor (beat / gb) & 15) : -1;
         if (st != playStep) { playStep = st; repaint (gate.toNearestInt()); }
-        if (plugin.settings().pads[RemixFX::tapeStop]) repaint();
+        if (plugin.settings().pads[RemixFX::tapeStop] || undoWatch.moved (plugin)) repaint();
     }
+    MaxUndo::Watch undoWatch;
 
 private:
     MaxRemixPlugin& plugin;

@@ -1235,8 +1235,7 @@ public:
         const int am = plugin.analyzerMode.load();
         anRects = segmented (g, analyzerBox, { "Off", "Pre", "Post" }, am == 0 ? 0 : (am == 2 ? 1 : 2));
         phaseRects = segmented (g, phaseBox, { "Natural", "Linear" }, plugin.linearValue.get() ? 1 : 0);
-        MaxLook::iconButton (g, undoB, MaxLook::Icon::undo, false, teal, hoverOf (undoB));
-        MaxLook::iconButton (g, redoB, MaxLook::Icon::redo, false, teal, hoverOf (redoB));
+        MaxUndo::buttons (g, plugin, undoB, redoB, teal, hoverOf (undoB), hoverOf (redoB));
         MaxLook::iconButton (g, powerB, MaxLook::Icon::power, plugin.isEnabled(), teal, hoverOf (powerB));
 
         // ---- graph

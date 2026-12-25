@@ -111,7 +111,8 @@ namespace MagicComp
         History& history() { return hist; }
         std::atomic<float> grMeter { 0 }, inMeter { 0 }, outMeter { 0 }, thrMeter { 0 }, ratioMeter { 2 }, makeupMeter { 0 };
 
-        void process (float* const* ch, int nch, int n)
+        // key: another track's signal for the detector (2026-12-26, plugins-42: external side chain); null = its own input
+        void process (float* const* ch, int nch, int n, const float* keyL = nullptr, const float* keyR = nullptr)
         {
             applySettings (false);
             const auto& s = cur;
@@ -137,7 +138,9 @@ namespace MagicComp
                 amountNow += (s.amount - amountNow) * smooth;
                 const float thr = thresholdDb (amountNow);
                 // detector (stereo linked)
-                const float dl = sc ? hpL.run (xl) : xl, dr = sc ? (R != nullptr ? hpR.run (xr) : dl) : xr;
+                const bool keyed = keyL != nullptr;
+                const float kl = keyed ? (std::isfinite (keyL[i]) ? keyL[i] : 0.0f) : xl, kr = keyed ? (keyR != nullptr && std::isfinite (keyR[i]) ? keyR[i] : kl) : xr;
+                const float dl = sc ? hpL.run (kl) : kl, dr = sc ? (R != nullptr || keyed ? hpR.run (kr) : dl) : kr;
                 const float det = jmax (std::abs (dl), std::abs (dr));
                 float lvl;
                 if (v.rmsMs > 0.0f) { ms += (det * det - ms) * rmsK; lvl = std::sqrt (ms) * 1.4142f; }
@@ -227,12 +230,12 @@ public:
     MaxCompPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, NormalisableRange<float> r, float def,
                         std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, r, toS, num);
+            p = addParam (id, name, r, toS, r.end <= 1.0f ? MaxType::percent : MaxType::number);       // (2026-12-26, plugins-14)
             p->attachToCurrentValue (v);
         };
         add (amount, amountV, "amount", "Amount", { 0.0f, 1.0f }, 0.5f, [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; });
@@ -243,6 +246,7 @@ public:
         softKneeV.referTo (state, "softKnee", um, true);
         autoMakeupV.referTo (state, "autoMakeup", um, true);
         scHzV.referTo (state, "scHz", um, 100.0f);
+        keySource = getSidechainSourceID().isValid();
     }
     ~MaxCompPlugin() override
     {
@@ -275,8 +279,19 @@ public:
         const int nch = jmin (2, buf.getNumChannels());
         if (nch <= 0) return;
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
-        core.process (ch, nch, rc.bufferNumSamples);
+        const bool keyed = keySource.load() && buf.getNumChannels() > 2;
+        core.process (ch, nch, rc.bufferNumSamples, keyed ? buf.getReadPointer (2, rc.bufferStartSample) : nullptr,
+                      keyed && buf.getNumChannels() > 3 ? buf.getReadPointer (3, rc.bufferStartSample) : nullptr);
     }
+    // (2026-12-26, plugins-42) two more inputs: the window's side-chain chip chooses the track that drives the reduction
+    void getChannelNames (StringArray* ins, StringArray* outs) override
+    {
+        getLeftRightChannelNames (ins, outs);
+        if (ins != nullptr) { ins->add ("Side Chain L"); ins->add ("Side Chain R"); }
+    }
+    std::atomic<bool> keySource { false };
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
+    { te::Plugin::valueTreePropertyChanged (v, i); if (v == state && i == te::IDs::sidechainSourceID) keySource = te::EditItemID::fromVar (state[i]).isValid(); }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
@@ -323,11 +338,13 @@ public:
         const auto& p = ps[(size_t) i];
         MaxUndo::begin (*this, String ("Max Compressor Preset: ") + p.name);
         characterV = p.character; ratioModeV = p.ratioMode; scHzV = p.scHz;
+        softKneeV = true; autoMakeupV = true;                          // (2026-12-26, plugins-21: a preset is the whole sound)
         amount->setParameter (p.amount, sendNotification);
         output->setParameter (p.output, sendNotification);
         mix->setParameter (p.mix, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
         state.setProperty ("presetIndex", i, nullptr);
+        MaxPresets::mark (*this);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -419,7 +436,7 @@ public:
             g.setFont (font (9.5f, true, 0.14f));
             g.setColour (Colours::white.withAlpha (0.14f));
             for (auto d : { Point<float> (-0.8f, 0), Point<float> (0.8f, 0), Point<float> (0, -0.8f), Point<float> (0, 0.8f) })
-                g.drawText (plugin.state.getProperty ("presetName", "Default").toString().toUpperCase(), presetR.reduced (24, 0).translated (d.x, d.y), Justification::centred, true);
+                g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()).toUpperCase(), presetR.reduced (24, 0).translated (d.x, d.y), Justification::centred, true);
             g.setColour (cream.withAlpha (0.55f));
             g.drawText (MaxHW::u8 ("\xe2\x97\x82"), presetR.withWidth (24), Justification::centred, false);
             g.drawText (MaxHW::u8 ("\xe2\x96\xb8"), presetR.withTrimmedLeft (presetR.getWidth() - 24), Justification::centred, false);
@@ -427,14 +444,17 @@ public:
             g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.10f), w.getX(), w.getY(), Colours::transparentWhite, w.getX() + w.getWidth() * 0.5f, w.getBottom(), false));
             g.fillRoundedRectangle (w, 2);
             g.setColour (cream);
-            g.drawText (plugin.state.getProperty ("presetName", "Default").toString().toUpperCase(), presetR.reduced (24, 0), Justification::centred, true);
+            g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()).toUpperCase(), presetR.reduced (24, 0), Justification::centred, true);
         }
         const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
         label (g, "A", aR, slotB ? Colour (0xff5d6168) : Colour (0xffe8eaed), 8.0f, 0.1f);
         label (g, "B", bR, slotB ? Colour (0xffe8eaed) : Colour (0xff5d6168), 8.0f, 0.1f);
-        label (g, "UNDO", undoR, undoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
-        label (g, "REDO", redoR, redoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
+        auto undoInk = [&] (bool redo, Rectangle<float> r) { return ! MaxUndo::isMine (plugin, redo) ? Colour (0xff3a3d42) : r.contains (mousePos) ? ink : Colour (0xff8a8e96); };
+        label (g, "UNDO", undoR, undoInk (false, undoR), 7.0f, 0.2f);
+        label (g, "REDO", redoR, undoInk (true, redoR), 7.0f, 0.2f);
         ledReal (g, powerC, plugin.isEnabled(), 4.5f);
+        if (drag.what == Drag::param && drag.p != nullptr)            // (2026-12-26, plugins-41: this look prints no values)
+            MaxLook::bubble (g, (drag.p == plugin.amount.get() ? amountC.translated (0, -72) : drag.p == plugin.output.get() ? outputC.translated (0, -46) : mixC.translated (0, -46)), drag.p->getCurrentValueAsString(), 1.0f);
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; repaint(); }
@@ -454,6 +474,7 @@ public:
             {
                 PopupMenu m;
                 for (int i = 0; i < nPresets; ++i) m.addItem (MaxCompPlugin::presets()[(size_t) i].name, true, i == cur, [this, i] { loadPreset (i); });
+                MaxPresets::addTo (m, plugin, *this);
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             }
             return;
@@ -507,6 +528,7 @@ public:
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
+        if (e.mods.isCommandDown()) { if (auto* p = paramAt (pos)) MaxType::open (*this, plugin, p, pos, "Max Compressor " + p->getParameterName()); return; }
         MaxUndo::begin (plugin, "Max Compressor");
         drag.startY = pos.y;
         if      (pos.getDistanceFrom (amountC) < 58) { drag.p = plugin.amount.get(); }
@@ -519,6 +541,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         mousePos = e.position;
+        if (drag.what == Drag::param && drag.p != nullptr && e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }
         const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
         if (drag.what == Drag::param && drag.p != nullptr) drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification);
         else if (drag.what == Drag::sc) setScIndex (jlimit (0, 4, roundToInt (drag.start + (drag.startY - e.position.y) / 24.0f)));
@@ -562,7 +585,7 @@ private:
                            undoR { 564, 64, 30, 12 }, redoR { 598, 64, 30, 12 };
     const float meterR = 128;
     Point<float> pivot { 380, 198 };
-    struct Drag { enum What { none, param, sc, character } what = none; te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
+    struct Drag { enum What { none, param, sc, character } what = none; te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag;
 
     static float charAngle (int i)  { return -210.0f + 60.0f * (float) jlimit (0, MagicComp::numChars - 1, i); }
     static float meterAngle (float gr) { return 134.0f - 88.0f * std::log (1.0f + jlimit (0.0f, 20.0f, gr)) / std::log (21.0f); }   // degrees, y up
@@ -596,7 +619,7 @@ private:
         {
             int64 h = plugin.isEnabled() ? 1 : 0;
             for (auto* p : plugin.getAutomatableParameters()) h = h * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
-            h = h * 31 + (int64) UI::treeHash (plugin.state);
+            h = h * 31 + (int64) UI::treeHash (plugin.state) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0);
             if (h != stateHash) { stateHash = h; repaint(); }
         }
         const float before = needle.pos, shownBefore = shownGr;
@@ -753,7 +776,7 @@ public:
         const auto L = lookOf (ch);
         if (back.isNull() || backChar != ch) { back = buildBack (ch); backChar = ch; }
         g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
-        bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Vocal Magic").toString(), (int) plugin.state.getProperty ("abSlot", 0) == 1);
+        bar.paint (g, mousePos, plugin.isEnabled(), MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Vocal Magic").toString()), (int) plugin.state.getProperty ("abSlot", 0) == 1, &plugin);
         g.setFont (font (7.5f, true, 0.3f)); g.setColour (classicR.contains (mousePos) ? Colour (0xffe8e8ec) : Colour (0xff8a8b93));
         g.drawText ("CLASSIC LOOK", classicR, Justification::centredRight, false);
         // the character keys
@@ -812,6 +835,7 @@ public:
         }
         if (auto* p = paramAt (pos))
         {
+            if (e.mods.isCommandDown()) { MaxType::open (*this, plugin, p, pos, "Max Compressor " + p->getParameterName()); return; }
             MaxUndo::begin (plugin, "Max Compressor");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
@@ -821,6 +845,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
+        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }   // (no jump when Shift changes)
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
         repaint();
     }
@@ -849,7 +874,7 @@ private:
     static constexpr float px0 = 150, px1 = 540, pyTop = 92, pyBot = 210, dbRange = 60;
     const Point<float> powerKey { 54, 386 }, autoKey { 666, 386 };
     static constexpr float keyR = 19.0f;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag;
     struct K { Point<float> c; float r; te::AutomatableParameter* p; String name, unit; std::function<String()> value; String lo, hi; };
 
     static Rectangle<float> charR (int i) { return { 22, 88.0f + 22.0f * (float) i, 86, 18 }; }
@@ -994,7 +1019,7 @@ private:
         {
             int64 hh = plugin.isEnabled() ? 1 : 0;
             for (auto* p : plugin.getAutomatableParameters()) hh = hh * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
-            hh = hh * 31 + (int64) UI::treeHash (plugin.state);
+            hh = hh * 31 + (int64) UI::treeHash (plugin.state) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0);
             if (hh != stateHash) { stateHash = hh; repaint(); return; }
         }
         const int w = core.history().write.load();
