@@ -287,7 +287,7 @@ public:
             auto* f = c.getTrack() != nullptr ? c.getTrack()->getParentFolderTrack() : nullptr;
             if (f == nullptr || ! f->state.hasProperty ("maxAutoFx") || ! c.state.hasProperty ("maxAfxPhrase")) return;
             te::Clip::Ptr cp (&c);
-            m.addItem (String (CharPointer_UTF8 ("Auto FX: another FX here")), [this, cp] { if (cp->getTrack() != nullptr) autoFxAnotherHere (*cp); });
+            m.addItem (String (CharPointer_UTF8 ("Auto FX: another FX here")), [this, cp] { if (cp->getTrack() != nullptr) autoFxAnotherHere (*cp, false); });
             const bool one = (bool) f->state.getProperty ("maxAfxOne", false);
             te::Track::Ptr fp (f);
             m.addItem (one ? "Auto FX: a track per effect" : "Auto FX: all effects on one track", [this, fp, one]
@@ -565,7 +565,7 @@ public:
             // after that project was gone = crash on New Project / Open
             copiedTime = {};                    // (2026-12-26, commands-3) a range of the old project
             autoFxStopListening (false);
-            autoFxMutedFolder = nullptr;
+            autoFxMuted.clear();
             autoFxJobs.clear();
             aiNewTrack = nullptr;               // (2026-12-22: a Max AI plan's new track - the same kind of holder)
             // (2026-12-24) a listening render and Learn my sounds work on this project's tracks: stopped with it
@@ -5752,7 +5752,7 @@ public:
 
     //==============================================================================
     // File > Export MIDI: the selected MIDI clips (or all of them), one MIDI track per Max track, with the tempo
-    bool writeMidiFile (const File& dest, bool selectedOnly)
+    bool writeMidiFile (const File& dest, bool selectedOnly, String* why = nullptr)
     {
         auto& e = project.getEdit();
         const int ppq = 960;
@@ -5784,9 +5784,23 @@ public:
         for (int i = 0; i < ts.getNumTempos(); ++i)
             if (auto* t = ts.getTempo (i))
             {
-                auto m = MidiMessage::tempoMetaEvent (roundToInt (60000000.0 / t->getBpm()));
-                m.setTimeStamp (ticks (t->getStartBeat().inBeats()));
-                meta.addEvent (m);
+                const double b0 = t->getStartBeat().inBeats();
+                auto tempo = [&] (double at, double bpm)
+                {
+                    auto m = MidiMessage::tempoMetaEvent (roundToInt (60000000.0 / jmax (1.0, bpm)));
+                    m.setTimeStamp (ticks (at));
+                    meta.addEvent (m);
+                };
+                // (2026-12-26, main-8) a ramp to the next tempo: a step every quarter beat (a MIDI file knows only steps)
+                auto* nextT = i + 1 < ts.getNumTempos() ? ts.getTempo (i + 1) : nullptr;
+                if (nextT == nullptr || std::abs (t->getCurve()) == 1.0f || std::abs (nextT->getBpm() - t->getBpm()) < 0.001) { tempo (b0, t->getBpm()); continue; }
+                const double b1 = nextT->getStartBeat().inBeats();
+                const int steps = jlimit (1, 20000, (int) std::ceil ((b1 - b0) / 0.25 - 1.0e-9));
+                for (int k = 0; k < steps; ++k)
+                {
+                    const double from = b0 + k * 0.25, to = jmin (b1, from + 0.25);
+                    tempo (from, ts.getBpmAt (ts.toTime (te::BeatPosition::fromBeats ((from + to) * 0.5))));
+                }
             }
         meta.sort();
         mf.addTrack (meta);
@@ -5833,10 +5847,17 @@ public:
                 }
             if (seq.getNumEvents() > 1) { seq.sort(); seq.updateMatchedPairs(); mf.addTrack (seq); }
         }
-        if (notes == 0) return false;
-        dest.deleteFile();
-        FileOutputStream out (dest);
-        return out.openedOk() && mf.writeTo (out, 1);
+        if (notes == 0) { if (why != nullptr) *why = "No MIDI notes to export"; return false; }
+        // (main-8) written beside it first: the file that was there stays when it cannot be written
+        TemporaryFile temp (dest);
+        bool ok = false;
+        {
+            FileOutputStream out (temp.getFile());
+            if (out.openedOk()) { ok = mf.writeTo (out, 1); out.flush(); ok = ok && out.getStatus().wasOk(); }
+        }
+        ok = ok && temp.overwriteTargetFileWithTemporary();
+        if (! ok && why != nullptr) *why = "The MIDI file could not be written: " + dest.getFullPathName();
+        return ok;
     }
 
     void exportMidi()
@@ -5850,7 +5871,8 @@ public:
             auto f = fc.getResult();
             if (f == File()) return;
             f = f.withFileExtension ("mid");
-            setStatus (writeMidiFile (f, sel) ? "MIDI exported: " + f.getFileName() : String ("No MIDI notes to export"));
+            String why;
+            setStatus (writeMidiFile (f, sel, &why) ? "MIDI exported: " + f.getFileName() : why);
         });
     }
     std::unique_ptr<FileChooser> midiChooser;
@@ -6442,10 +6464,11 @@ public:
         auto& e = project.getEdit();
         std::vector<std::pair<te::ClipTrack*, te::TimeRange>> jobs;
         bool clipsChosen = false;
+        std::set<te::Clip*> chosen;             // (2026-12-26, main-2) a clip between two chosen ones is left alone
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
             if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
             {
-                clipsChosen = true;
+                clipsChosen = true; chosen.insert (c);
                 auto it = std::find_if (jobs.begin(), jobs.end(), [ct] (auto& j) { return j.first == ct; });
                 if (it == jobs.end()) jobs.push_back ({ ct, c->getPosition().time });
                 else it->second = it->second.getUnionWith (c->getPosition().time);
@@ -6493,7 +6516,7 @@ public:
             {
                 const auto eps = te::TimeDuration::fromSeconds (1.0e-4);
                 for (auto c : src->getClips())
-                    if (c->getPosition().getStart() >= range.getStart() - eps && c->getPosition().getEnd() <= range.getEnd() + eps) done2.add (c);
+                    if (chosen.count (c) != 0 && c->getPosition().getStart() >= range.getStart() - eps && c->getPosition().getEnd() <= range.getEnd() + eps) done2.add (c);
                 for (auto& c : done2) p.allowedClips.add (c.get());
             }
             File out;
@@ -6626,7 +6649,15 @@ public:
     AutoFxPlayer autoFxPlayer;
     bool autoFxPlayerOn = false;
     std::vector<double> autoFxOff;
-    te::Track::Ptr autoFxMutedFolder;              // the old AUTO FX of the vocal, quiet while the preview plays
+    std::vector<te::Track::Ptr> autoFxMuted;       // the old AUTO FX of the vocal (Match: the vocal too), quiet while the preview plays
+    // (2026-12-26, main-3) marked: a copy of the project written meanwhile opens with the track on (Project::dropLeftovers)
+    void previewMute (te::Track& t)
+    {
+        if (t.isMuted (false)) return;
+        t.state.setProperty (Project::previewMuted, true, nullptr);
+        t.state.setProperty (te::IDs::mute, true, nullptr);
+        autoFxMuted.push_back (&t);
+    }
 
     void autoFxListen (const AutoFxJob& job, std::shared_ptr<AudioBuffer<float>> mix, double sr, double from)
     {
@@ -6634,10 +6665,8 @@ public:
         auto& tr = e.getTransport();
         if (! autoFxPlayerOn) { project.engine.getDeviceManager().deviceManager.addAudioCallback (&autoFxPlayer); autoFxPlayerOn = true; }
         // the AUTO FX already made for this vocal would play twice: muted for the preview (not an Undo step)
-        if (autoFxMutedFolder == nullptr)
-            for (auto t : te::getAllTracks (e))
-                if (job.track != nullptr && t->state.getProperty ("maxAutoFx").toString() == job.track->itemID.toString() && ! t->isMuted (false))
-                { t->state.setProperty (te::IDs::mute, true, nullptr); autoFxMutedFolder = t; }
+        for (auto t : te::getAllTracks (e))
+            if (job.track != nullptr && t->state.getProperty ("maxAutoFx").toString() == job.track->itemID.toString()) previewMute (*t);
         tr.stop (false, false);
         tr.setPosition (te::TimePosition::fromSeconds (job.start + from));
         autoFxPlayer.waiting = true;
@@ -6683,7 +6712,12 @@ public:
         autoFxPlayer.clear();
         autoFxWatch.stopTimer();
         if (was && stopTransport) project.getEdit().getTransport().stop (false, false);
-        if (autoFxMutedFolder != nullptr) { autoFxMutedFolder->state.setProperty (te::IDs::mute, false, nullptr); autoFxMutedFolder = nullptr; }
+        for (auto& t : autoFxMuted)
+        {
+            t->state.setProperty (te::IDs::mute, false, nullptr);
+            t->state.removeProperty (Project::previewMuted, nullptr);
+        }
+        autoFxMuted.clear();
     }
     struct AutoFxWatch : Timer { std::function<void()> f; int idle = 0; void timerCallback() override { if (f) f(); } } autoFxWatch;
     std::map<String, AutoFxJob> autoFxJobs;      // by the vocal track's id (the analysis, while the app runs)
@@ -6975,13 +7009,13 @@ public:
         showInWindow ("Auto FX", dlg, this, false);
     }
 
-    // an FX's audio as a file (24-bit stereo)
+    // an FX's audio as a file (32-bit float stereo; 2026-12-26, main-26: at 24 bits an effect over 0 dB was clipped)
     static bool writeAutoFxFile (const File& f, const maxdsp::autofx::Event& ev, double sr)
     {
         AudioBuffer<float> b (2, (int) ev.left.size());
         b.copyFrom (0, 0, ev.left.data(), b.getNumSamples()); b.copyFrom (1, 0, ev.right.data(), b.getNumSamples());
         WavAudioFormat wav;
-        std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, 24, {}, 0));
+        std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, 32, {}, 0));
         return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
     }
     File autoFxDir (const String& vocalName)
@@ -7208,7 +7242,8 @@ public:
 
     // a clip's right-click "Auto FX: another FX here": the FX of its phrase and place made again (another kind or note
     // value, from the same settings); the clip is replaced. Returns the new clip.
-    te::Clip* autoFxAnotherHere (te::Clip& clip)
+    // wait: at once (tests); else it is looked for in the background (2026-12-26, main-27: up to 40 tries held the screen)
+    te::Clip* autoFxAnotherHere (te::Clip& clip, bool wait = true)
     {
         namespace af = maxdsp::autofx;
         auto& e = project.getEdit();
@@ -7237,27 +7272,31 @@ public:
         st.keyTonic = s.key.tonic; st.keyMinor = s.key.minor;
         st.duck = ! live;
         const int phrase = (int) clip.state.getProperty ("maxAfxPhrase"), slot = (int) clip.state.getProperty ("maxAfxSlot");
-        st.onlyPhrase = phrase;
-        st.density = slot == 0 ? 1.0 : 0.0; st.underDensity = slot == 1 ? 1.0 : 0.0;
-        st.startDensity = slot == 2 ? 1.0 : 0.0; st.fillDensity = slot == 3 ? 1.0 : 0.0;
-        if (slot == 0) st.variety = 7;
-        if (slot == 1) st.underVariety = 6;
-        std::optional<af::Event> pick;
-        for (int tryN = 0; tryN < 40 && ! pick; ++tryN)
-        {
-            st.seed = (uint32_t) Random::getSystemRandom().nextInt (999999) + 1;
-            for (auto& x : af::generate (s.mono.data(), s.mono.size(), s.sampleRate, s.phrases, s.tempo, st, s.sectionEnd, s.sectionDensity))
-                if (x.slot() == slot && x.phrase == phrase && String (x.label) != clip.getName()) { pick = x; break; }
-        }
-        if (! pick) { setStatus ("Auto FX: no other FX fits there"); return nullptr; }
-        auto f = autoFxDir (vocal->getName()).getChildFile (File::createLegalFileName (String (pick->label)) + ".wav");
-        if (! writeAutoFxFile (f, *pick, s.sampleRate)) return nullptr;
+        if (wait) return autoFxPlaceAnother (clip, AutoFxUI::another (s, st, phrase, slot, clip.getName()), job.start, s.sampleRate, vocal->getName());
+        // (its own copy of the vocal and the tempo map: this one may be made new meanwhile)
+        auto src = std::make_shared<AutoFxUI::Source> (s);
+        auto pick = std::make_shared<std::optional<af::Event>>();
+        runInBackground ("Auto FX: another FX here", [src, pick, st, phrase, slot, was = clip.getName()] { *pick = AutoFxUI::another (*src, st, phrase, slot, was, [] { return Jobs::currentCancelled(); }); },
+                         [this, src, pick, clipID = clip.itemID, start = job.start, vocalName = vocal->getName()]
+                         {
+                             if (te::Clip::Ptr now = te::findClipForID (project.getEdit(), clipID); now != nullptr && now->getTrack() != nullptr) autoFxPlaceAnother (*now, *pick, start, src->sampleRate, vocalName);
+                             else setStatus ("Auto FX: the clip was removed meanwhile");
+                         }, {}, true);
+        return nullptr;
+    }
+    te::Clip* autoFxPlaceAnother (te::Clip& clip, const std::optional<maxdsp::autofx::Event>& pick, double start, double sampleRate, const String& vocalName)
+    {
+        auto& e = project.getEdit();
+        auto* folder = clip.getTrack() != nullptr ? clip.getTrack()->getParentFolderTrack() : nullptr;
+        if (! pick || folder == nullptr) { setStatus ("Auto FX: no other FX fits there"); return nullptr; }
+        auto f = autoFxDir (vocalName).getChildFile (File::createLegalFileName (String (pick->label)) + ".wav");
+        if (! writeAutoFxFile (f, *pick, sampleRate)) { setStatus ("Auto FX: could not write " + f.getFullPathName()); return nullptr; }
         e.getUndoManager().beginNewTransaction ("Auto FX: another FX here");
         const auto old = clip.getName();
         clip.removeFromParent();
         te::Clip* made = nullptr;
         if (auto* ft = dynamic_cast<te::FolderTrack*> (folder))
-            if (auto* t = autoFxLane (*ft, (int) pick->kind)) made = placeAutoFx (*t, *pick, f, job.start, s.sampleRate);
+            if (auto* t = autoFxLane (*ft, (int) pick->kind)) made = placeAutoFx (*t, *pick, f, start, sampleRate);
         if (made != nullptr) project.getSelection().selectOnly (made);
         arrange.repaintClips();
         setStatus ("Auto FX: " + old + "  ->  " + String (pick->label) + " (Cmd+Z undoes it)");
@@ -7738,6 +7777,7 @@ public:
             e.getUndoManager().beginNewTransaction ("New MIDI clip");
             if (auto mc = t->insertMIDIClip (te::TimeRange (start, end), nullptr)) { mc->setName (t->getName()); openPianoRoll (mc.get()); return; }
         }
+        if (audioEdVisible) closeAudioEditor();             // (2026-12-26, main-25: both editors stood there)
         piano.setClip (nullptr);
         togglePiano();
     }
@@ -8176,6 +8216,7 @@ public:
         auto& um = e.getUndoManager();
         const double gb = arrange.view.gridBeats;
         int notes = 0, hits = 0;
+        if (frozenClips()) return;                          // (2026-12-26, main-19)
         um.beginNewTransaction ("Quantize");
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
         {
@@ -12106,12 +12147,12 @@ public:
             if (! overlaps) continue;
             const auto name = at->getName();
             if (pre < 0 && (name.containsIgnoreCase ("ref") || name.containsIgnoreCase ("guide") || name.containsIgnoreCase ("demo"))) pre = (int) refs.size();
-            refs.push_back ({ name, at, File() });
+            refs.push_back ({ name, at->itemID, File() });
         }
         if (pre < 0 && ! refs.empty()) pre = 0;
         // no reference vocal: cleaned by the song's key alone (chosen by itself only when there is nothing else and a
         // Max Guide has the song's key)
-        refs.push_back ({ "No reference - clean by the song's key", nullptr, File(), true });
+        refs.push_back ({ "No reference - clean by the song's key", te::EditItemID(), File(), true });
         if (pre < 0 && MaxGuidePlugin::guideOf (project.getEdit()) != nullptr) pre = (int) refs.size() - 1;
         auto* panel = new MatchRef::Panel (project.engine, v, refs, pre);
         Component::SafePointer<MainComponent> safe (this);
@@ -12126,11 +12167,15 @@ public:
             }
             return s;
         };
-        panel->readTrack = [safe] (te::Track& t, te::TimeRange range, double rate) -> std::optional<AudioBuffer<float>>
+        // (2026-12-26, main-36) the track by its id: it may be gone while the window is open
+        panel->readTrack = [safe, serial = project.editSerial] (te::EditItemID trackID, te::TimeRange range, double rate) -> std::optional<AudioBuffer<float>>
         {
-            if (safe == nullptr) return {};
-            if (auto dry = safe->readClipsDry (t, range, rate)) return dry;
+            if (safe == nullptr || safe->project.editSerial != serial) return {};
             auto& e = safe->project.getEdit();
+            auto* found = te::findTrackForID (e, trackID);
+            if (found == nullptr) return {};
+            auto& t = *found;
+            if (auto dry = safe->readClipsDry (t, range, rate)) return dry;
             te::Renderer::Parameters p (e);
             p.destFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxstudio_match_ref.wav");
             p.destFile.deleteFile();
@@ -12169,8 +12214,10 @@ public:
             if (t == nullptr) return;
             if (auto* at = dynamic_cast<te::AudioTrack*> (t); at != nullptr && at->getVolumePlugin() != nullptr) b->applyGain (Decibels::decibelsToGain (at->getVolumePlugin()->getVolumeDb()));
             safe->autoFxStopListening();
-            if (! t->isMuted (false)) { t->state.setProperty (te::IDs::mute, true, nullptr); safe->autoFxMutedFolder = t; }
-            safe->autoFxListen ({ nullptr, t, v->editStart, v->editStart + v->length }, std::move (b), rate, from);
+            // (2026-12-26, main-9) its AUTO FX quiet too, and from where the clip is now
+            safe->previewMute (*t);
+            const double start = clip->getPosition().getStart().inSeconds();
+            safe->autoFxListen ({ nullptr, t, start, start + v->length }, std::move (b), rate, from);
         };
         panel->onSongStop = [safe] { if (safe != nullptr) safe->autoFxStopListening(); };
         panel->songPos = [safe] { return safe != nullptr ? safe->autoFxPlayer.seconds() : -1.0; };
@@ -12257,7 +12304,8 @@ public:
         {
             WavAudioFormat wav;
             std::unique_ptr<OutputStream> os (out.createOutputStream());
-            std::unique_ptr<AudioFormatWriter> wr (os != nullptr ? wav.createWriterFor (os.get(), r->sampleRate, (unsigned) all.getNumChannels(), 24, {}, 0) : nullptr);
+            std::unique_ptr<AudioFormatWriter> wr (os != nullptr ? wav.createWriterFor (os.get(), r->sampleRate, (unsigned) all.getNumChannels(),
+                                                                                                    r->usesFloatingPointData ? 32 : jmax (24, (int) r->bitsPerSample), {}, 0) : nullptr);      // (2026-12-26, main-5: a float recording over 0 dB was clipped)
             if (wr == nullptr) { setStatus ("Match to Reference: could not write " + out.getFullPathName()); return; }
             os.release();
             // (2026-11-14, review D6) the result is checked: a write cut short (full disk) was moved over the good file
@@ -13035,6 +13083,12 @@ public:
                 if (dir < 0 && by > -1.0e-9) { ++atStart; continue; }
                 for (auto n : mc->getSequence().getNotes())
                     n->setStartAndLength (n->getStartBeat() + te::BeatDuration::fromBeats (by), n->getLengthBeats(), &e.getUndoManager());
+                // (2026-12-26, main-20) pedal, bends, aftertouch and sysex go with the notes (copied lists: a move sorts them again)
+                auto shifted = [by] (te::BeatPosition b) { return te::BeatPosition::fromBeats (jmax (0.0, b.inBeats() + by)); };
+                const Array<te::MidiControllerEvent*> ccs (mc->getSequence().getControllerEvents());
+                for (auto ev : ccs) ev->setBeatPosition (shifted (ev->getBeatPosition()), &e.getUndoManager());
+                const Array<te::MidiSysexEvent*> sysex (mc->getSequence().getSysexEvents());
+                for (auto ev : sysex) ev->setBeatPosition (shifted (ev->getBeatPosition()), &e.getUndoManager());
                 ++moved;
             }
             else
@@ -13293,6 +13347,7 @@ public:
         Array<te::WaveAudioClip::Ptr> clips;
         for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) clips.add (c);
         if (clips.isEmpty()) { setStatus ("Select one or more audio clips first"); return; }
+        if (frozenClips()) return;                          // (2026-12-26, main-19: nothing of it was heard)
         for (auto c : clips) fn (*c);
         setStatus (what + ": " + String (clips.size()) + " clip(s)");
     }
@@ -13682,6 +13737,7 @@ public:
         L->track = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, last), nullptr);
         if (L->track == nullptr) return "could not make the temporary track";
         L->track->setName ("Learn " + pick->name + " (temporary)");
+        L->track->state.setProperty (Project::temporaryTrack, true, nullptr);      // (2026-12-26, main-18: a copy of the project written meanwhile opens without it)
         L->pluginPtr = TrackHelpers::addPluginToTrack (e, L->track.get(), *pick, -1, false);
         L->ext = dynamic_cast<te::ExternalPlugin*> (L->pluginPtr.get());
         if (L->ext == nullptr) { e.deleteTrack (L->track.get()); return "the plug-in would not load"; }
@@ -13783,7 +13839,8 @@ public:
     const std::vector<AiPreset>& aiPresets (te::ExternalPlugin& ext)
     {
         auto& kept = aiPresetsKept[ext.desc.createIdentifierString() + Prefs::S().getString ("ai.presetFolders")];
-        if (kept.second.empty() || Time::getCurrentTime() - kept.first > RelativeTime::minutes (10)) kept = { Time::getCurrentTime(), readAiPresets (ext) };
+        // (2026-12-26, main-24) none found: kept for a minute, not read from the disk again at every look
+        if (Time::getCurrentTime() - kept.first > RelativeTime::minutes (kept.second.empty() ? 1 : 10)) kept = { Time::getCurrentTime(), readAiPresets (ext) };
         return kept.second;
     }
     std::vector<AiPreset> readAiPresets (te::ExternalPlugin& ext)
@@ -14710,8 +14767,15 @@ public:
                         const String info = MaxAI::Listen::compare (numA, numB, labelA, labelB) + "(" + what + ")\n";
                         MessageManager::callAsync ([finish, info] { finish (true, info, {}); });
                     });
+                    if (self->aiListen == nullptr) finish (false, {}, "the second render could not start");        // (2026-12-26, main-22: the step never ended)
                 });
             });
+            if (aiListen == nullptr)            // (main-22) the tracks switched on for it go back
+            {
+                aiListens -= 2;
+                for (auto id : unmuted) if (auto* tt = te::findTrackForID (e, id)) tt->setMute (true);
+                return "the render could not start";
+            }
             done.async = true; done.label = "Compare"; done.to = what;
             return {};
         }
@@ -14795,8 +14859,9 @@ public:
             vp->setPan (p / 100.0f);
             done.to = panText (p); return {};
         }
-        if (d == "mute") { t->setMute (onOff()); done.to = onOff() ? "on" : "off"; return {}; }
-        if (d == "solo") { t->setSolo (onOff()); done.to = onOff() ? "on" : "off"; return {}; }
+        // (2026-12-26, main-4) through the undo manager: setMute / setSolo write past it, so "Undo all" left them
+        if (d == "mute") { t->state.setProperty (te::IDs::mute, onOff(), &e.getUndoManager()); done.to = onOff() ? "on" : "off"; return {}; }
+        if (d == "solo") { t->state.setProperty (te::IDs::solo, onOff(), &e.getUndoManager()); done.to = onOff() ? "on" : "off"; return {}; }
         if (d == "select") { project.selectTrack (t); done.to = name; return {}; }
         if (d == "rename")
         {
@@ -15590,6 +15655,7 @@ public:
 
     void sectionEdit (bool cut)
     {
+        if (stopRecordingFirst()) return;                   // (2026-12-26, main-21)
         auto& e = project.getEdit();
         auto& tr = e.getTransport();
         auto r = tr.getLoopRange();
@@ -15954,7 +16020,11 @@ public:
         for (int b = 0; b < 3; ++b)
             extras.push_back ({ "Max AI: Think with " + MaxAI::brainName ((MaxAI::Brain) b), "Max AI", [this, b] { Prefs::S().set ("ai.brain", b); setStatus ("Max AI thinks with " + MaxAI::brainName ((MaxAI::Brain) b)); commands.commandStatusChanged(); },
                                 [b] { return Prefs::choice ("ai.brain") == b; } });
-        add ("Max AI: Clear the Conversation", "Max AI", [this] { aiPanel.reset(); setStatus ("Max AI: a new conversation"); });
+        add ("Max AI: Clear the Conversation", "Max AI", [this]
+        {
+            if (aiPanel != nullptr && aiPanel->isWorking()) { setStatus ("Max AI is working: stop it first"); return; }      // (2026-12-26, main-12: the top bar went on showing "working")
+            aiPanel.reset(); setStatus ("Max AI: a new conversation");
+        });
         toggle ("Renders into the Project Folder (on/off)", "File", "render.intoProject", "Renders go into the project's Renders folder", "Renders go to the folder chosen last");
         addOn ("Metronome: Only While Recording (on/off)", "Transport", [this] { Prefs::S().set ("metronome.when", project.getEdit().clickTrackRecordingOnly.get() ? 0 : 1); },
                [this] { return project.hasEdit() && project.getEdit().clickTrackRecordingOnly.get(); });
@@ -16332,6 +16402,7 @@ public:
             }
             case Cmd::pasteTime:
             {
+                if (stopRecordingFirst()) break;            // (main-21)
                 if (copiedTime.seconds < 0.01) { setStatus ("Copy Time first (the range between the locators)"); break; }
                 auto n = pasteTimeCopy (copiedTime, project.getEdit().getTransport().getPosition(), "Paste Time");
                 setStatus ("Pasted " + String (copiedTime.seconds, 2) + " s at the playhead (" + String (n) + " clips); what was after it moved right");
@@ -16339,6 +16410,7 @@ public:
             }
             case Cmd::duplicateTime:
             {
+                if (stopRecordingFirst()) break;            // (main-21)
                 auto r = project.getEdit().getTransport().getLoopRange();
                 if (r.getLength().inSeconds() < 0.01) { setStatus ("Set the locators first (the loop range)"); break; }
                 auto n = pasteTimeRange (r, r.getEnd(), "Duplicate Time");
@@ -17217,6 +17289,7 @@ public:
                     for (auto pct : { 100, 75, 50, 25 })
                         q.addItem ("Quantize to Grid, Strength " + String (pct) + "%", [this, pct]
                         {
+                            if (frozenClips()) return;
                             int moved = 0;
                             forSelectedAudio ([this, pct, &moved] (te::WaveAudioClip& c)
                                 { moved += Tools::quantizeAudio (c, arrange.view.gridBeats, pct / 100.0f); }, "Audio quantize");
@@ -17808,7 +17881,7 @@ private:
         top.setViewState (TopBar::vToolbar, toolbarVisible);
         top.setViewState (TopBar::vSmart, smartVisible);
         top.setViewState (TopBar::vMixer, mixerVisible);
-        top.setViewState (TopBar::vEditors, pianoVisible || rackVisible);
+        top.setViewState (TopBar::vEditors, pianoVisible || audioEdVisible);        // (2026-12-26, main-17: as the menu's tick)
     }
 
     String shownRate;
@@ -18382,6 +18455,17 @@ public:
         }
         if (window == nullptr || window->main == nullptr) { quit(); return; }
         if (! window->main->closeQuestionsFirst()) return;       // (already asking)
+        // (2026-12-26, main-39) a long job at work (a stem split, a download): its work would be lost
+        String working;
+        if (! Settings::isTestRun())
+            for (auto& j : Jobs::snapshot())
+                if (Time::getMillisecondCounterHiRes() - j.started > 3000.0) { working = j.title; break; }
+        if (working.isNotEmpty())
+        {
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Quit Max Studio?", "\"" + working + "\" is still working. Quit now and it is lost.", "Quit", "Keep Working", nullptr,
+                ModalCallbackFunction::create ([this] (int r) { if (r == 1 && window != nullptr && window->main != nullptr) window->main->confirmDiscard ([] { JUCEApplication::getInstance()->quit(); }); }));
+            return;
+        }
         window->main->confirmDiscard ([] { JUCEApplication::getInstance()->quit(); });
     }
 

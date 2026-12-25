@@ -33,7 +33,17 @@ namespace BrowserPreview
         auto* ctx = e.getTransport().isPlaying() ? e.getTransport().getCurrentPlaybackContext() : nullptr;
         if (ctx == nullptr || ! ctx->isPlaybackGraphAllocated()) return -1.0;
         const auto t = ctx->getAudibleTimelineTime();
-        return jmax (0.0, e.tempoSequence.toBeats (t).inBeats() * 4.0 / jmax (1, e.tempoSequence.getTimeSigAt (t).denominator.get()));
+        // (2026-12-26, main-29) signature by signature: a beat before a change counts in the signature it was in
+        auto& ts = e.tempoSequence;
+        const double beat = ts.toBeats (t).inBeats();
+        double quarters = 0;
+        for (int i = 0; i < ts.getNumTimeSigs(); ++i)
+        {
+            const double a = i == 0 ? 0.0 : ts.getTimeSig (i)->getStartBeat().inBeats();
+            const double z = i + 1 < ts.getNumTimeSigs() ? jmin (beat, ts.getTimeSig (i + 1)->getStartBeat().inBeats()) : beat;
+            if (z > a) quarters += (z - a) * 4.0 / jmax (1, ts.getTimeSig (i)->denominator.get());
+        }
+        return quarters;
     }
 
     // a loop: `info` says what it is (Warp::analyse). Nothing when it has no tempo of its own

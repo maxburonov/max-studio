@@ -8,6 +8,10 @@
 // A small web server inside Max Studio serves one page; the QR codes open it. Nothing leaves the network.
 
 #include <csignal>
+#if JUCE_MAC || JUCE_LINUX
+ #include <sys/socket.h>
+ #include <sys/time.h>
+#endif
 #include "qr/qrcodegen.hpp"
 #include "qr/qrcodegen.cpp"
 #include "Dash.h"
@@ -391,11 +395,23 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
 
 
     private:
+        // (2026-12-26, main-35) a device that takes nothing for 1.5 s ends the write (it had no limit)
+        static void limitWrites (StreamingSocket& s)
+        {
+           #if JUCE_MAC || JUCE_LINUX
+            timeval t {}; t.tv_sec = 1; t.tv_usec = 500000;
+            ::setsockopt (s.getRawSocketHandle(), SOL_SOCKET, SO_SNDTIMEO, &t, sizeof (t));
+           #else
+            ignoreUnused (s);
+           #endif
+        }
         static bool sendAll (StreamingSocket& s, const void* d, int n)
         {
             auto* p = static_cast<const char*> (d);
+            const auto t0 = Time::getMillisecondCounter();
             while (n > 0)
             {
+                if (Time::getMillisecondCounter() - t0 > 3000) return false;
                 auto w = s.write (p, n);
                 if (w <= 0) return false;
                 p += w; n -= w;
@@ -430,21 +446,36 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
         // accepts connections; plain HTTP gets the page, /ws becomes a stream client
         void run() override
         {
+            // (2026-12-26, main-35) a connection that says nothing yet (browsers open spare ones) waits beside the door, not in it
+            struct Waiting { std::unique_ptr<StreamingSocket> s; String req; uint32 since; };
+            std::vector<Waiting> waiting;
             while (! threadShouldExit())
             {
-                if (listener->waitUntilReady (true, 200) <= 0) continue;
-                std::unique_ptr<StreamingSocket> s (listener->waitForNextConnection());
-                if (s == nullptr) { if (threadShouldExit()) break; continue; }
+                if (listener->waitUntilReady (true, waiting.empty() ? 200 : 15) > 0)
+                    if (std::unique_ptr<StreamingSocket> fresh (listener->waitForNextConnection()); fresh != nullptr)
+                    {
+                        limitWrites (*fresh);
+                        waiting.push_back ({ std::move (fresh), {}, Time::getMillisecondCounter() });
+                        if (waiting.size() > 32) waiting.erase (waiting.begin());
+                    }
+                std::unique_ptr<StreamingSocket> s;
                 String req;
-                char buf[2048];
-                auto t0 = Time::getMillisecondCounter();
-                while (! req.contains ("\r\n\r\n") && req.length() < 16000 && Time::getMillisecondCounter() - t0 < 3000)
+                for (size_t i = 0; i < waiting.size() && s == nullptr;)
                 {
-                    if (s->waitUntilReady (true, 500) <= 0) continue;
-                    auto n = s->read (buf, sizeof (buf), false);
-                    if (n <= 0) break;
-                    req += String::fromUTF8 (buf, n);
+                    auto& w = waiting[i];
+                    char buf[2048];
+                    bool gone = Time::getMillisecondCounter() - w.since > 3000;
+                    if (const int ready = w.s->waitUntilReady (true, 0); ready > 0)
+                    {
+                        const auto n = w.s->read (buf, sizeof (buf), false);
+                        if (n > 0) w.req += String::fromUTF8 (buf, n);
+                        else gone = true;
+                    }
+                    else if (ready < 0) gone = true;
+                    if (w.req.contains ("\r\n\r\n") || w.req.length() >= 16000) { s = std::move (w.s); req = w.req; gone = true; }
+                    if (gone) waiting.erase (waiting.begin() + (std::ptrdiff_t) i); else ++i;
                 }
+                if (s == nullptr) continue;
                 auto line = req.upToFirstOccurrenceOf ("\r\n", false, false);
                 auto path = line.fromFirstOccurrenceOf (" ", false, false).upToFirstOccurrenceOf (" ", false, false);
                 String key;
@@ -645,7 +676,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
 // every frequency from 20 Hz to 20 kHz, a grid at every 10 / 100 / 1000 Hz step, the three loudest peaks
 // named (Hz and note), and the exact Hz · note · dB under the mouse.
 inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<float>& db, const std::vector<float>& hold,
-                            float mouseX, int smoothSteps, bool showHold)
+                            const std::array<HQSpectrum::Peak, 3>& peaks, float mouseX, int smoothSteps, bool showHold)
 {
     auto& c = P();
     const float top = -6.0f, bot = -96.0f;
@@ -715,7 +746,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
     auto fmt = [] (float f) { return f >= 1000 ? String (f / 1000.0f, f >= 10000 ? 2 : 3) + " kHz" : String (f, 1) + " Hz"; };
     // the three loudest peaks (exact frequency, measured between the FFT bins)
     g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-    for (auto& pk : HQSpectrum::get().getPeaks())
+    for (auto& pk : peaks)              // (2026-12-26, main-34: the snapshot's, so Freeze holds them too)
     {
         if (pk.hz <= 0 || pk.db < bot + 20.0f) continue;
         auto f = pk.hz;
@@ -948,7 +979,7 @@ private:
                 auto in = DashDraw::card (g, a, rtaMode ? "Spectrum  1/3 octave" : "Spectrum  (mouse: Hz / note / dB)");
                 specArea = in;
                 if (rtaMode) DashDraw::rta (g, in, snap.db);
-                else drawHQSpectrum (g, in, snap.db, snap.dbHold, mouseX, steps[smoothIdx], holdB.getToggleState());
+                else drawHQSpectrum (g, in, snap.db, snap.dbHold, snap.peaks, mouseX, steps[smoothIdx], holdB.getToggleState());
             };
             auto sgramPanel = [&] (Rectangle<float> a)
             {

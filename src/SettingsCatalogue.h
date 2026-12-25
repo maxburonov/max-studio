@@ -224,7 +224,7 @@ namespace Prefs
         add (toggle ("th.icons", "Appearance", "Track Header", "Track icons", "They grow with the track height", true));
         add (toggle ("th.instrument", "Appearance", "Track Header", "Instrument name", "", true));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
-        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: Options > Channel EQ", true));
+        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: View > More options > Channel EQ", true));
         add (choice ("mix.newTrackDb", "Mixing", "New tracks", "Fader of a new track", "Where the fader of a track you add starts", { "0 dB", "-6 dB", "-10 dB" }, 0));
         add (toggle ("mix.soloExclusive", "Mixing", "Panning", "Exclusive solo", "Soloing a track un-solos the others (Cmd+click on Solo still adds)", false));
         add (toggle ("clips.layer", "Editing", "Tracks", "Overlapping clips: layer them",
@@ -440,7 +440,7 @@ namespace Prefs
                          fc = std::make_unique<FileChooser> ("Export settings", File::getSpecialLocation (File::userDesktopDirectory).getChildFile ("Max Studio settings.json"), "*.json");
                          fc->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [] (const FileChooser& c)
                          {
-                             if (c.getResult() != File()) { Store::get().exportTo (c.getResult()); if (ctx().status) ctx().status ("Settings exported"); }
+                             if (c.getResult() != File()) { const bool ok = Store::get().exportTo (c.getResult()); if (ctx().status) ctx().status (ok ? String ("Settings exported") : "The settings could not be written to " + c.getResult().getFullPathName()); }       // (2026-12-26, main-31)
                          });
                      }));
         add (action ("adv.import", "Advanced", "Settings file", "Import settings", "A backup of the current settings is made first",

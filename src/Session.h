@@ -821,6 +821,22 @@ namespace TrackHelpers
         return e > from + 1.0e-6 && s < to - 1.0e-6;
     }
 
+    // (2026-12-26, main-15) the notes of a clip as they are heard, in the project's beats: every pass of a looped clip too
+    struct HeardNote { double beat, length; int pitch, velocity; };
+    inline std::vector<HeardNote> heardNotes (te::MidiClip& c)
+    {
+        std::vector<HeardNote> out;
+        const double at = c.getContentStartBeat().inBeats(), from = c.getStartBeat().inBeats(), to = c.getEndBeat().inBeats();
+        for (auto* n : c.getSequenceLooped().getNotes())
+        {
+            if (c.isLooping() ? n->isMute() : ! noteHeard (c, *n)) continue;
+            const double b = at + n->getStartBeat().inBeats(), len = n->getLengthBeats().inBeats();
+            if (c.isLooping() && (b + len <= from + 1.0e-6 || b >= to - 1.0e-6)) continue;
+            out.push_back ({ b, len, n->getNoteNumber(), n->getVelocity() });
+        }
+        return out;
+    }
+
     inline Colour colourOf (te::Track& t)
     {
         auto c = t.getColour();

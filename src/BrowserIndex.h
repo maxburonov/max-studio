@@ -218,7 +218,7 @@ namespace BrowserIndex
         bool loaded = false; int unsaved = 0;
 
         static int64 stamp (const File& f) { return f.getSize() * 1000003 + f.getLastModificationTime().toMilliseconds(); }
-        static File file() { auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio"); d.createDirectory(); return d.getChildFile ("similar.cache"); }
+        static File file() { static const File f = AppFolder::kept ("similar.cache"); return f; }         // (2026-12-26, main-38)
         static constexpr int fields = 4 + Features::numBands + Features::numSlots;
 
         void load()

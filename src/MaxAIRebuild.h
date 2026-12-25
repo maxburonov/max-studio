@@ -100,10 +100,7 @@ namespace MaxAI::Rebuild
         for (auto* c : ct->getClips())
             if (auto* mc = dynamic_cast<te::MidiClip*> (c))
             {
-                const double clipBeat = ts.toBeats (mc->getPosition().getStart()).inBeats();
-                for (auto* n : mc->getSequence().getNotes())
-                    if (TrackHelpers::noteHeard (*mc, *n))
-                    all.push_back ({ clipBeat + n->getStartBeat().inBeats() - mc->getContentBeatAtTime (mc->getPosition().getStart()).inBeats(), n->getLengthBeats().inBeats(), n->getNoteNumber(), n->getVelocity() });
+                for (auto& n : TrackHelpers::heardNotes (*mc)) all.push_back ({ n.beat, n.length, n.pitch, n.velocity });      // (2026-12-26, main-15: with the passes of a loop)
             }
         if (fromBar > 0)
         {

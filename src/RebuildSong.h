@@ -259,15 +259,15 @@ namespace Rebuild
         //======================================================================
         // the run: a list of jobs, one after the other; an async one (melody / chords conversion, listen) waits for its end
         struct Job { String label; var step; std::function<String()> own; bool skipRestOnFail = false; int group = -1;
-                     std::function<void (std::function<void (const String&)>)> ownAsync; };   // ownAsync: ends later, "" = fine
-        std::vector<Job> jobs; size_t at = 0; std::set<int> failedGroups; StringArray notes; int liveTracks = 0;
+                     std::function<void (std::function<void (const String&)>)> ownAsync; int part = 0; };   // ownAsync: ends later, "" = fine; part: 1 = converts a clip, 2 = mutes / deletes the original
+        std::vector<Job> jobs; size_t at = 0; std::set<int> failedGroups, partGroups; StringArray notes; int liveTracks = 0;
 
         void start()
         {
             if (running) return;
             if (rows.empty()) { statusText = "no stems on the arrangement"; repaint(); return; }
             if (project.getEdit().getTransport().isPlaying()) project.getEdit().getTransport().stop (false, false);
-            jobs.clear(); at = 0; failedGroups.clear(); notes.clear(); liveTracks = 0;
+            jobs.clear(); at = 0; failedGroups.clear(); partGroups.clear(); notes.clear(); liveTracks = 0;
             int group = 0;
             std::vector<Job> after;
             for (auto& h : rows)
@@ -276,8 +276,8 @@ namespace Rebuild
                 const int m = r.mode.getSelectedItemIndex();
                 if (m != 0) planRow (r, m, r.inst.getText(), r.preset.getText(), (int) r.human.getValue(), group++);
                 const int o = r.orig.getSelectedItemIndex();
-                if (m != 0 && o == 0) after.push_back ({ "Mute " + r.label, stepFor ("mute", refOf (r), { { "on", true } }), nullptr, false, group - 1 });
-                if (m != 0 && o == 2) after.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", refOf (r), {}), nullptr, false, group - 1 });
+                if (m != 0 && o == 0) after.push_back ({ "Mute " + r.label, stepFor ("mute", refOf (r), { { "on", true } }), nullptr, false, group - 1, nullptr, 2 });
+                if (m != 0 && o == 2) after.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", refOf (r), {}), nullptr, false, group - 1, nullptr, 2 });
             }
             if (instrumentalT.getToggleState())
                 for (auto& h : rows)
@@ -370,7 +370,7 @@ namespace Rebuild
                 for (int i = 0; i < clips.size(); ++i)
                     jobs.push_back ({ what + " -> MIDI: " + r.label + (clips.size() > 1 ? " (clip " + String (i + 1) + " of " + String (clips.size()) + ")" : String()),
                                       i == 0 ? stepFor ("audioToMidi", track, { { "mode", mode }, { "clipID", clips[i]->itemID.toString() } })
-                                             : stepFor ("audioToMidi", track, { { "mode", mode }, { "clipID", clips[i]->itemID.toString() }, { "onto", "new" } }), nullptr, i == 0, group });
+                                             : stepFor ("audioToMidi", track, { { "mode", mode }, { "clipID", clips[i]->itemID.toString() }, { "onto", "new" } }), nullptr, i == 0, group, nullptr, 1 });
             }
             jobs.push_back ({ "Name " + newName, stepFor ("rename", "new", { { "name", newName } }), nullptr, false, group });
             const auto col = r.colour.toDisplayString (true);
@@ -398,8 +398,8 @@ namespace Rebuild
                     for (auto* c : clipsOf (*row)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && (wc == nullptr || w->getPosition().getLength() > wc->getPosition().getLength())) wc = w;
                     auto audio = std::make_shared<std::vector<float>>(); double rate = 0;
                     if (wc == nullptr || ! AudioToMidi::readUsed (*wc, *audio, rate)) { finish ("could not read " + row->label); return; }
-                    te::Track::Ptr keep (t);
-                    Thread::launch ([sounds, audio, rate, style, keep, sp = Component::SafePointer<Window> (this)]
+                    // (2026-12-26, main-1) the track by its id: held here, it could outlive its project (a crash)
+                    Thread::launch ([sounds, audio, rate, style, id = t->itemID, serial = project.editSerial, sp = Component::SafePointer<Window> (this)]
                     {
                         const auto hits = AudioToMidi::drumsByBands (*audio, rate);
                         AudioFormatManager fm; fm.registerBasicFormats();
@@ -408,11 +408,13 @@ namespace Rebuild
                             so.portrait = DrumKit::portrait (*audio, rate, hits, so.key);
                             so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10, [sp] { return true; });
                         }
-                        MessageManager::callAsync ([sounds, style, keep, sp]
+                        MessageManager::callAsync ([sounds, style, id, serial, sp]
                         {
-                            if (sp == nullptr) return;
+                            if (sp == nullptr || sp->project.editSerial != serial) return;
                             auto& e = sp->project.getEdit();
-                            if (! DrumKit::build (e, *keep, *sounds, style)) { sp->pendingFinish ("the kit could not be made"); return; }
+                            auto* tr = te::findTrackForID (e, id);
+                            if (tr == nullptr) { sp->pendingFinish ("the new track is gone"); return; }
+                            if (! DrumKit::build (e, *tr, *sounds, style)) { sp->pendingFinish ("the kit could not be made"); return; }
                             String what;
                             for (auto& so : *sounds) what << (what.isEmpty() ? "" : " / ") << (so.cands.empty() ? String ("built-in") : so.cands[0].file.getFileNameWithoutExtension() + " " + String (DrumKit::matchPercent (so.cands[0].dist)) + " %");
                             sp->notes.add ("kit: " + what);
@@ -437,7 +439,12 @@ namespace Rebuild
 
         void next()
         {
-            while (at < jobs.size() && jobs[at].group >= 0 && failedGroups.count (jobs[at].group)) ++at;
+            // (2026-12-26, main-7) a stem of which one clip was not converted keeps its original
+            while (at < jobs.size() && jobs[at].group >= 0 && (failedGroups.count (jobs[at].group) || (jobs[at].part == 2 && partGroups.count (jobs[at].group))))
+            {
+                if (jobs[at].part == 2 && ! failedGroups.count (jobs[at].group)) notes.add ("not done: " + jobs[at].label + " (a clip of it was not converted)");
+                ++at;
+            }
             if (stopAsked || at >= jobs.size()) { finish(); return; }
             auto& j = jobs[at];
             if (j.label.isNotEmpty()) { statusText = "Step " + String ((int) at + 1) + "/" + String ((int) jobs.size()) + ": " + j.label; repaint(); }
@@ -488,6 +495,7 @@ namespace Rebuild
         {
             notes.add ((j.label.isNotEmpty() ? j.label : String ("step")) + ": " + why);
             if (j.skipRestOnFail && j.group >= 0) failedGroups.insert (j.group);
+            if (j.part == 1 && j.group >= 0) partGroups.insert (j.group);
         }
 
         void finish()

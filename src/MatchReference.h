@@ -45,14 +45,14 @@ namespace MatchRef
     };
 
     // (none: no reference vocal at all - the vocal is cleaned by the song's key alone, 2026-11-23)
-    struct ReferenceChoice { String name; te::Track* track = nullptr; File file; bool none = false; };
+    struct ReferenceChoice { String name; te::EditItemID track; File file; bool none = false; };       // (2026-12-26, main-36: an id, not the track)
 
     class Panel : public Component, private Timer
     {
     public:
         // readTrack: a track's sound over a timeline range at a rate (mono); render: the result goes to the clip (live:
         // the clip's live take is replaced, not a new take made)
-        std::function<std::optional<AudioBuffer<float>> (te::Track&, te::TimeRange, double)> readTrack;
+        std::function<std::optional<AudioBuffer<float>> (te::EditItemID, te::TimeRange, double)> readTrack;
         std::function<void (const AudioBuffer<float>&, bool live)> onRender;
         // the song's key and tuning from the backing track (Max Guide), when the project has one
         std::function<mv::MatchExtras::Song()> songKey;
@@ -343,7 +343,7 @@ namespace MatchRef
                     if (safe == nullptr) return;
                     if (fc.getResult().existsAsFile())
                     {
-                        safe->refs.push_back ({ fc.getResult().getFileName(), nullptr, fc.getResult() });
+                        safe->refs.push_back ({ fc.getResult().getFileName(), {}, fc.getResult() });
                         const int i = (int) safe->refs.size() - 1;
                         safe->refBox.clear (dontSendNotification);
                         for (int k = 0; k < (int) safe->refs.size(); ++k) safe->refBox.addItem (safe->refs[(size_t) k].name, k + 1);
@@ -368,11 +368,11 @@ namespace MatchRef
             mv::Signal s;
             s.sampleRate = vocal->rate;
             if (c.none) { s.samples.assign (vocal->mono.samples.size(), 0.0f); return s; }      // silence: no reference
-            if (c.track != nullptr)
+            if (c.track.isValid())
             {
                 if (! readTrack) return {};
                 const double a = std::max (0.0, vocal->editStart - 3.0), b = vocal->editStart + vocal->length + 3.0;
-                auto buf = readTrack (*c.track, { te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, vocal->rate);
+                auto buf = readTrack (c.track, { te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, vocal->rate);
                 if (! buf || buf->getNumSamples() == 0) return {};
                 s.samples.assign ((size_t) buf->getNumSamples(), 0.0f);
                 for (int ch = 0; ch < buf->getNumChannels(); ++ch)

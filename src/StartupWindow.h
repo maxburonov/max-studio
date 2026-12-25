@@ -147,7 +147,7 @@ public:
         rebuild();
         startTimerHz (20);
     }
-    ~StartupWindow() override { stopPreview(); stopTimer(); }
+    ~StartupWindow() override { ++*readGen; stopPreview(); stopTimer(); }
 
     // tests
     int numCards() const { return (int) cards.size(); }
@@ -537,24 +537,25 @@ private:
         // the pictures and facts, read in the background (a project file can be large)
         std::vector<File> toRead; for (auto& c : cards) toRead.push_back (c.file);
         SafePointer<StartupWindow> sp (this);
-        const int gen = ++readGen;
-        Thread::launch ([toRead, sp, gen]
+        const int gen = ++*readGen;
+        Thread::launch ([toRead, sp, gen, now = readGen]
         {
             for (auto& f : toRead)
             {
+                if (*now != gen) return;                      // (2026-12-26, main-33: another letter was typed, or the window is gone)
                 auto info = StartupData::read (f, true);
                 const bool hasAudio = info.audio.getSize() > 0;
                 info.audio.reset();
                 MessageManager::callAsync ([sp, gen, f, info, hasAudio]
                 {
-                    if (sp == nullptr || sp->readGen != gen) return;
+                    if (sp == nullptr || *sp->readGen != gen) return;
                     for (auto& c : sp->cards) if (c.file == f) { c.info = info; c.hasAudio = hasAudio; }
                     sp->repaint();
                 });
             }
         });
     }
-    std::atomic<int> readGen { 0 };
+    std::shared_ptr<std::atomic<int>> readGen = std::make_shared<std::atomic<int>> (0);
 
     void openCard (int i)
     {

@@ -327,6 +327,26 @@ namespace TrackPalette
     }
 }
 
+// (2026-12-26, main-38) Max Studio's own files that the user never made: in Application Support / Max Studio, where "Logs and crash
+// reports" looks. They were in ~/Library/Max Studio; each is moved over once (a test run moves nothing)
+namespace AppFolder
+{
+    inline File old() { return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio"); }
+    inline File kept (const String& name)
+    {
+        static const bool test = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();
+        auto dir = File::getSpecialLocation (File::userApplicationDataDirectory)
+                      #if JUCE_MAC
+                       .getChildFile ("Application Support")
+                      #endif
+                       .getChildFile (test ? "Max Studio Test" : "Max Studio");
+        dir.createDirectory();
+        const auto now = dir.getChildFile (name), before = old().getChildFile (name);
+        if (! test && now != before && ! now.exists() && before.exists() && ! before.moveFileTo (now)) return before;
+        return now;
+    }
+}
+
 // Startup timing: every launch writes how long each step took to Logs/startup.log on the Max Studio drive
 // (or the app-data folder), so a slow start can be traced to its step
 namespace StartupLog
@@ -343,7 +363,7 @@ namespace StartupLog
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_STARTUP", {}).isNotEmpty()) std::cerr << "STARTUP " << line << std::endl;
         File drive ("/Volumes/T9/Max Studio/Logs");
         auto f = drive.isDirectory() ? drive.getChildFile ("startup.log")
-                                     : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("startup.log");
+                                     : AppFolder::kept ("startup.log");
         if (lines == 1) f.replaceWithText ("Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + "  " + Time::getCurrentTime().toString (true, true) + "\n");
         f.appendText (line + "\n");
     }
