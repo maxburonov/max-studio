@@ -23,6 +23,11 @@ A finding: number, level, file:line, steps, what happens, what should happen, pr
 9. The code itself: threads, lifetimes, sanitizers (address, undefined, thread) on the hooks and DSP tests, macOS-only compile traps
 10. The devil's advocate: reviews the whole difference 0.1.177 -> new version line by line, looking only for what the fixes broke
 
+## Three more (user, 2026-12-26 01:28 and 01:30)
+11. The code from zero: every source file of ours read to its end by someone who read no report before (started 02:0x, before the build)
+12. Handling: transport, keyboard, mouse, trackpad, wheel, zoom, scroll, selection, focus - finds AND fixes (started 02:0x)
+13. Standards (after the build): does the app keep the recognised standards - audio (sample accuracy, latency compensation, BWF / WAV / AIFF / MP3 tags, BS.1770 / EBU R128, true peak, dither, SMF, MPE / MIDI clock / MMC, ARA, VST3 / AU rules), macOS (Human Interface Guidelines, menus, shortcuts, full screen, file safety, sleep, permissions, signing), accessibility (WCAG contrast, VoiceOver names, keyboard alone), code (C++ Core Guidelines, real-time rules). Output: a table kept / partly / not kept, with the clause and proof. What is not kept is told to the user in plain Uzbek.
+
 ## The idea testers (3, after the ten) - they change nothing
 A. The vocal producer: walks through a real day of the user (record, tune, tidy, mix, send) and counts clicks and waits
 B. The beat maker / arranger: the same for a song from nothing, or from a reference

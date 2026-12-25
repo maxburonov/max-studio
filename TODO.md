@@ -1338,3 +1338,5 @@
 - [ ] (2026-12-26 00:42) The whole DAW checked by a team of independent testers (logic, design, every fault), faults fixed
 - [ ] (2026-12-26 01:21) User: ALL found faults are to be fixed completely, not only the heaviest ("Hozir topilgan barcha xatolarni tuzatish kerak, faqat eng og'irlarini emas, butunlay tuzatish kerak"). Rest of commands: 3 (copy the content itself), 11 (undo of a stored mix snapshot), 39 (menu entries)
 - [ ] (2026-12-26 01:23) User: no hurry, but everything must be fixed. AFTER that a second test: ten more independent testers, stronger, everything again from the start; and idea testers who check our own ideas and propose new ones. Brief ready: docs/review/2026-12-26-round2/BRIEF.md. Start only when round one is merged, built and tested
+- [ ] (2026-12-26 01:28) User: two more testers: one studies the whole code again from zero, one finds and fixes every fault of handling (control)
+- [ ] (2026-12-26 01:30) User: then one more tester checks the app against all standards; what does not keep them is to be told to him
