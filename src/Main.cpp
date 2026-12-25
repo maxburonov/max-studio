@@ -3558,7 +3558,8 @@ public:
                         st.seed = 99; dlg->regenerateNow();
                         check (atMark() == (int) rc.items.size(), "the mark's FX stay when the rest rolls again");
                         dlg->setMode (AutoFxUI::byHand, false); dlg->regenerateNow();
-                        check ((int) dlg->preview().size() == atMark(), "By hand: only the mark's FX (" + String ((int) dlg->preview().size()) + ")");
+                        // (2026-12-26, tools-6: what was locked stays, unless a mark took its place)
+                        { const int n = (int) dlg->preview().size(), m = atMark(); check (n >= m && n <= m + dlg->numLocked(), "By hand: only the mark's FX and the locked ones (" + String (n) + ", " + String (m) + " at the mark, " + String (dlg->numLocked()) + " locked)"); }
                         dlg->removeMark (1); dlg->setMode (AutoFxUI::automatic, false); st.seed = 1234; dlg->regenerateNow();
                     }
                     const auto preview = dlg->preview();
