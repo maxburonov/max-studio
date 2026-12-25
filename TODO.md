@@ -1341,3 +1341,5 @@
 - [ ] (2026-12-26 01:28) User: two more testers: one studies the whole code again from zero, one finds and fixes every fault of handling (control)
 - [ ] (2026-12-26 01:30) User: then one more tester checks the app against all standards; what does not keep them is to be told to him
 - [ ] (2026-12-26 02:07) User: after all this, the CODE too to 10 testers, studied from the start, faults fixed: "Mukammal ishlashi, mukammal boshqaruv, mukammal dizayn kerak. Xatolarga to'la dastur emas."
+- [ ] (2026-12-26 03:36) User's answers on handling: 1) wheel over plug-in knobs the same way as everywhere; 2) send: one click = type the value, double-click = 0 dB, everywhere; 3) ruler click on the grid with Snap on; 4) Scroll in Play waits when he scrolls away; 5) Shift in the chord lane as everywhere (off the grid)
+- [ ] Open question to him: main buttons of dialogs and tick boxes stay blue or grey? (blue until he answers)
