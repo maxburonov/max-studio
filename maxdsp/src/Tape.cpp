@@ -264,7 +264,7 @@ namespace maxdsp
             const int src = c < numChannels ? c : 0;
             for (int i = 0; i < block; ++i)
             {
-                const float v = (float) (inBuf[src][(size_t) i] * gInS);
+                const float v = (float) inBuf[src][(size_t) i];      // (the input gain is in it)
                 hist[c][(size_t) ((histPos + i) % H)] = v;
                 if (c < numChannels) { inSq += (double) v * v; inPk = std::max (inPk, (double) std::abs (v)); }
             }
@@ -343,7 +343,7 @@ namespace maxdsp
                 wowStep = (target - wowCur) / 16.0;
             }
             wowCtl = (wowCtl + 1) & 15; wowCur += wowStep;
-            for (int c = 0; c < numChannels; ++c) inBuf[c][(size_t) bufPos] = ch[c][i];
+            for (int c = 0; c < numChannels; ++c) inBuf[c][(size_t) bufPos] = (float) (ch[c][i] * gInS);     // (2026-12-26, plugins-39: per sample, it stepped per 128)
             for (int c = 0; c < numChannels; ++c)
             {
                 // wet: the chain's output (one block late), then the moving delay

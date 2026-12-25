@@ -22,12 +22,13 @@ public:
     MaxATypePlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+        std::function<float (const String&)> num = [] (const String& s) { return s.containsIgnoreCase ("inf") ? -61.0f : MaxType::number (s); };
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, NormalisableRange<float> r, float def,
                         std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, r, toS, num);
+            // (2026-12-26, plugins-14: a typed step or frequency means what is shown)
+            p = addParam (id, name, r, toS, r.interval == 1.0f ? MaxType::steps (roundToInt (r.end - r.start) + 1, toS) : r.start >= 50.0f ? std::function<float (const String&)> (MaxType::hertz) : num);
             p->attachToCurrentValue (v);
         };
         auto pct = [] (float v) { return String (roundToInt (v)) + " %"; };
@@ -73,8 +74,11 @@ public:
     // the look-ahead's delay, reported so the host lines this track up with the others (287)
     double getLatencySeconds() override                 { return dsp.latencySamples() / (sr > 0 ? sr : 48000.0); }
 
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; dsp.prepare (sr); known = false; }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; ownSides = MaxState::fixed (state); dsp.prepare (sr); known = false; }
     void deinitialise() override {}
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
+    { if (v == state && i.toString() == "maxVersion") ownSides = MaxState::fixed (state); te::Plugin::valueTreePropertyChanged (v, i); }
+    std::atomic<bool> ownSides { true };               // (2026-12-26, plugins-19) @see maxdsp::AType::Knobs
     void reset() override { dsp.reset(); }
 
     maxdsp::AType::Knobs knobs() const
@@ -84,7 +88,7 @@ public:
         k.amount = amount->getCurrentValue() / 100.0;
         k.mix = mix->getCurrentValue() / 100.0;
         k.scFilter = jlimit (0, 2, roundToInt (scFilter->getCurrentValue()));
-        k.scLink = linkV.get();
+        k.scLink = linkV.get(); k.ownSides = ownSides.load();
         k.limit = limitV.get();
         k.atkKnee = atkKnee->getCurrentValue();
         k.release = release->getCurrentValue();
@@ -97,7 +101,7 @@ public:
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
-        if (rc.destBuffer == nullptr || ! isEnabled()) { grShown = 0.0f; return; }
+        if (rc.destBuffer == nullptr || ! isEnabled()) { grShown = 0.0f; inShown = -100.0f; return; }
         ScopedNoDenormals noDenormals;
         processRange (*rc.destBuffer, rc.bufferStartSample, rc.bufferNumSamples);
     }
@@ -114,7 +118,7 @@ public:
         if (! known || ! same (k, last)) { dsp.setKnobs (k); last = k; known = true; }
         float* ch[2] = { buf.getWritePointer (0, start), nch > 1 ? buf.getWritePointer (1, start) : buf.getWritePointer (0, start) };
         dsp.process (ch, nch, n);
-        grShown = dsp.grDb.load(); inShown = dsp.inDb.load();
+        grShown = dsp.gainDb.load(); inShown = dsp.inDb.load();
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
@@ -131,7 +135,7 @@ public:
     {
         if (i < 0 || i >= numPresets()) return;
         const auto& p = maxdsp::atypePresets()[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max A-Type Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max A-Type Preset: ") + p.name);
         mode->setParameter ((float) p.mode, sendNotification);
         amount->setParameter ((float) p.amountPct, sendNotification);
         mix->setParameter ((float) p.mixPct, sendNotification);
@@ -147,6 +151,7 @@ public:
         limitV = p.compress == 0; linkV = p.scLink != 0;
         state.setProperty ("presetName", p.name, getUndoManager());
         state.setProperty ("presetIndex", i, nullptr);
+        MaxPresets::mark (*this);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -161,7 +166,7 @@ public:
 private:
     static bool same (const maxdsp::AType::Knobs& a, const maxdsp::AType::Knobs& b)
     {
-        return a.mode == b.mode && a.amount == b.amount && a.mix == b.mix && a.scFilter == b.scFilter && a.scLink == b.scLink && a.limit == b.limit
+        return a.mode == b.mode && a.amount == b.amount && a.mix == b.mix && a.scFilter == b.scFilter && a.scLink == b.scLink && a.ownSides == b.ownSides && a.limit == b.limit
             && a.atkKnee == b.atkKnee && a.release == b.release && a.bandGainDb == b.bandGainDb && a.xoverLo == b.xoverLo && a.xoverMid == b.xoverMid
             && a.xoverHi == b.xoverHi && a.outputDb == b.outputDb && a.headroomDbu == b.headroomDbu;
     }
@@ -238,6 +243,8 @@ public:
         ledReal (g, scLedL, sc == 1, 4.5f); ledReal (g, scLedR, sc == 2, 4.5f);
         ledReal (g, powerLed, plugin.isEnabled(), 4.5f);
         if (plugin.backV.get()) paintBack (g);
+        if (drag.p == plugin.amount.get() || drag.p == plugin.mix.get())       // (2026-12-26, plugins-41: these two print no value)
+            if (drag.p != nullptr) MaxLook::bubble (g, (drag.p == plugin.mix.get() ? mixC : amountC).translated (0, -bigR - 16.0f), drag.p->getCurrentValueAsString(), 1.0f);
     }
 
     void resized() override
@@ -246,6 +253,7 @@ public:
         prevR = { 30.0f, 6.0f, 18.0f, 18.0f };
         presetR = { 50.0f, 5.0f, 260.0f, 20.0f };
         nextR = { 312.0f, 6.0f, 18.0f, 18.0f };
+        aR = { 342.0f, 5.0f, 22.0f, 20.0f }; bR = { 368.0f, 5.0f, 22.0f, 20.0f };
         backR = { (float) W - 140.0f, 5.0f, 76.0f, 20.0f };
         undoR = { (float) W - 54.0f, 6.0f, 18.0f, 18.0f };
         redoR = { (float) W - 32.0f, 6.0f, 18.0f, 18.0f };
@@ -264,7 +272,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = MaxATypePlugin::numPresets();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -274,38 +281,43 @@ public:
         {
             PopupMenu m;
             for (int i = 0; i < n; ++i) m.addItem (maxdsp::atypePresets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
+            MaxPresets::addTo (m, plugin, *this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
+        if (aR.contains (pos) || bR.contains (pos)) { MaxAB::switchTo (plugin, bR.contains (pos) ? 1 : 0, { "back" }); repaint(); return; }     // (2026-12-26, plugins-40)
+        if (e.mods.isCommandDown())
+            if (auto* p = paramAt (pos)) { MaxType::open (*this, plugin, p, pos, "Max A-Type " + p->getParameterName()); return; }
         if (backR.contains (pos)) { plugin.backV = ! plugin.backV.get(); repaint(); return; }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 12 || powerSwR.expanded (6).contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         for (int i = 0; i < 5; ++i)
-            if (modeR[(size_t) i].expanded (4).contains (pos)) { um.beginNewTransaction ("Max A-Type Mode"); plugin.mode->setParameter ((float) i, sendNotification); repaint(); return; }
+            if (modeR[(size_t) i].expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max A-Type Mode"); plugin.mode->setParameter ((float) i, sendNotification); repaint(); return; }
         if (scSwitchR.expanded (6).contains (pos))
         {
-            um.beginNewTransaction ("Max A-Type SC Filter");
+            MaxUndo::begin (plugin, "Max A-Type SC Filter");
             plugin.scFilter->setParameter ((float) ((roundToInt (plugin.scFilter->getCurrentValue()) + 1) % 3), sendNotification); repaint(); return;
         }
-        if (pos.getDistanceFrom (inGrC) < 18) { um.beginNewTransaction ("Max A-Type Meter"); plugin.meterGrV = ! plugin.meterGrV.get(); repaint(); return; }
+        if (pos.getDistanceFrom (inGrC) < 18) { MaxUndo::begin (plugin, "Max A-Type Meter"); plugin.meterGrV = ! plugin.meterGrV.get(); repaint(); return; }
         if (plugin.backV.get())
         {
             for (auto& c : backControls())
                 if (c.r.contains (pos))
                 {
-                    um.beginNewTransaction ("Max A-Type");
+                    MaxUndo::begin (plugin, "Max A-Type");
                     if (c.toggle) { c.toggle(); repaint(); return; }
                     startDrag (c.p, pos, c.steps); return;
                 }
         }
-        if (pos.getDistanceFrom (amountC) < bigR) { um.beginNewTransaction ("Max A-Type Amount"); startDrag (plugin.amount.get(), pos, 0); return; }
-        if (pos.getDistanceFrom (mixC) < bigR) { um.beginNewTransaction ("Max A-Type Mix"); startDrag (plugin.mix.get(), pos, 0); return; }
+        if (pos.getDistanceFrom (amountC) < bigR) { MaxUndo::begin (plugin, "Max A-Type Amount"); startDrag (plugin.amount.get(), pos, 0); return; }
+        if (pos.getDistanceFrom (mixC) < bigR) { MaxUndo::begin (plugin, "Max A-Type Mix"); startDrag (plugin.mix.get(), pos, 0); return; }
     }
     void mouseDrag (const MouseEvent& e) override
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
+        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; if (drag.steps == 0) { drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; } }   // (no jump when Shift changes)
         const float dy = drag.startY - e.position.y;
         const float v = drag.steps > 0 ? drag.start + std::round (dy / 18.0f) / (float) (drag.steps - 1)
                                        : drag.start + dy * (e.mods.isShiftDown() ? 0.001f : 0.005f);
@@ -315,13 +327,26 @@ public:
     void mouseUp (const MouseEvent&) override { if (drag.p != nullptr) drag.p->parameterChangeGestureEnd(); drag = {}; }
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        te::AutomatableParameter* p = nullptr;
-        if (e.position.getDistanceFrom (amountC) < bigR) p = plugin.amount.get();
-        else if (e.position.getDistanceFrom (mixC) < bigR) p = plugin.mix.get();
-        else if (plugin.backV.get()) for (auto& c : backControls()) if (c.r.contains (e.position) && c.p != nullptr) p = c.p;
+        auto* p = paramAt (e.position);
         if (p == nullptr) return;
-        plugin.edit.getUndoManager().beginNewTransaction ("Max A-Type Default");
+        MaxUndo::begin (plugin, "Max A-Type Default");
         if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
+        repaint();
+    }
+    te::AutomatableParameter* paramAt (Point<float> pos)
+    {
+        if (pos.getDistanceFrom (amountC) < bigR) return plugin.amount.get();
+        if (pos.getDistanceFrom (mixC) < bigR) return plugin.mix.get();
+        if (plugin.backV.get()) for (auto& c : backControls()) if (c.r.contains (pos) && c.p != nullptr) return c.p;
+        return nullptr;
+    }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override        // (2026-12-26, plugins-36)
+    {
+        auto* p = paramAt (e.position); const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX;
+        if (p == nullptr || d == 0.0f) return;
+        MaxWheel::step (plugin, p, "Max A-Type " + p->getParameterName());
+        const int steps = p == plugin.headroom.get() ? MaxATypePlugin::numHeadroom : 0;
+        p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (steps > 0 ? (d > 0 ? 1.0f : -1.0f) / (float) (steps - 1) : d * (e.mods.isShiftDown() ? 0.01f : 0.05f))), sendNotification);
         repaint();
     }
 
@@ -329,11 +354,12 @@ private:
     MaxATypePlugin& plugin;
     Image front;
     Point<float> mousePos { -100, -100 }, powerC, amountC, mixC, inGrC, scLedL, scLedR, powerLed;
+    MaxUndo::Watch undoWatch; Rectangle<float> aR, bR;
     Rectangle<float> prevR, nextR, presetR, backR, undoR, redoR, meterR, scSwitchR, powerSwR, lowerR;
     std::array<Rectangle<float>, 5> modeR;
     float bigR = 60;
     MaxHW::Needle needle;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; int steps = 0; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; int steps = 0; bool fine = false; } drag;
 
     void startDrag (te::AutomatableParameter* p, Point<float> pos, int steps)
     {
@@ -351,11 +377,14 @@ private:
         else for (int i = 0; i < 10; ++i) if (v >= val[i] && v <= val[i + 1]) { x = xs[i] + (xs[i + 1] - xs[i]) * (v - val[i]) / (val[i + 1] - val[i]); break; }
         return at (x, 0).x;
     }
+    bool changedShown = false;
     void timerCallback() override
     {
         const float target = plugin.meterGrV.get() ? plugin.grShown.load() : plugin.inShown.load();
         needle.step (jlimit (-60.0f, 12.0f, target), 1.0f / 30.0f);
         repaint (meterR.expanded (4).toNearestInt());
+        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin);
+        if (undo || changed != changedShown) { changedShown = changed; repaint(); }
     }
 
     void paintBar (Graphics& g)
@@ -369,14 +398,20 @@ private:
         g.setColour (nextR.contains (mousePos) ? barText : barDim); g.drawText (u8 ("\xe2\x80\xba"), nextR, Justification::centred, false);
         g.setColour (Colour (0xff202127).brighter (presetR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (presetR, 4);
         g.setFont (FontOptions (11.0f)); g.setColour (barText);
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetR.reduced (10, 0), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetR.reduced (10, 0), Justification::centredLeft, true);
         g.setColour (barDim); g.drawText (u8 ("\xe2\x96\xbe"), presetR.reduced (8, 0), Justification::centredRight, false);
         g.setColour (Colour (0xff202127).brighter (backR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (backR, 4);
         g.setColour (plugin.backV.get() ? barText : barDim);
         g.drawText (plugin.backV.get() ? "FRONT" : "BACK", backR, Justification::centred, false);
         g.setFont (FontOptions (12.0f));
-        g.setColour (undoR.contains (mousePos) ? barText : barDim); g.drawText (u8 ("\xe2\x86\xb6"), undoR, Justification::centred, false);
-        g.setColour (redoR.contains (mousePos) ? barText : barDim); g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
+        for (auto [r, t, on] : { std::tuple<Rectangle<float>, const char*, bool> { aR, "A", (int) plugin.state.getProperty ("abSlot", 0) == 0 }, { bR, "B", (int) plugin.state.getProperty ("abSlot", 0) == 1 } })
+        {
+            g.setColour (on ? Colour (0xff34353d) : Colour (0xff202127)); g.fillRoundedRectangle (r, 3); g.setFont (FontOptions (11.0f, Font::bold));
+            g.setColour (on ? Colours::white : barDim); g.drawText (t, r, Justification::centred, false);
+        }
+        g.setFont (FontOptions (12.0f));
+        g.setColour (MaxUndo::ink (plugin, false, undoR.contains (mousePos))); g.drawText (u8 ("\xe2\x86\xb6"), undoR, Justification::centred, false);
+        g.setColour (MaxUndo::ink (plugin, true, redoR.contains (mousePos))); g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
     }
 
     // the back panel (in the lower slot): small knobs and two switches

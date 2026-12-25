@@ -125,6 +125,11 @@ namespace maxdsp
         void stopFeeding() { learning = false; }
         bool finishLearning() { const bool ok = match.learnStop(); updateTone(); return ok; }
         void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); tone.setAmount (pct / 70.0 * 100.0); }
+        void setMatchAuto() { matchUser = -1; }                    // (2026-12-26, plugins-7) follows Intensity again (from the next setIntensity)
+        // (2026-12-26, plugins-20) COLOR, AIR's width / doubler and SPACE work by themselves; false: the sound of projects saved
+        // before (silent while TONE and DYNAMICS are both off)
+        void setCardsAlone (bool on) { cardsAlone = on; }
+        void setDeltaAllowed (bool on) { deltaAllowed = on; }      // (plugins-9) TAME's listen is for the ear, never in a render
         VoiceMatchEq& matchEq() { return match; }
         bool isLearning() const { return learning; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
@@ -213,6 +218,7 @@ namespace maxdsp
         bool spSync = true, spaceOn = true; double spFb = 28, spEcho = std::numeric_limits<double>::quiet_NaN(), spDecay = 1.8, spPre = 24,
                spRev = std::numeric_limits<double>::quiet_NaN(), spEchoNow = -22, spRevNow = -26;
         bool tameOn = true, airOn = true, delta = false, tuneOn = false; VoiceTune tune;
+        bool cardsAlone = true, deltaAllowed = true; float ginS = -1, goutS = -1;      // (the last block's gains: they glide over a block)
         double tSmooth = std::numeric_limits<double>::quiet_NaN(), tDeess = std::numeric_limits<double>::quiet_NaN(), tSens = 75, tRange = 12,
                tHarsh = 0, tFocus = 4500; int tSpeed = 1; bool tWide = false;
         int dStyle = 1; double dAmount = std::numeric_limits<double>::quiet_NaN(), dMix = 100, dThr = std::numeric_limits<double>::quiet_NaN(),

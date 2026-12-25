@@ -683,8 +683,9 @@ namespace TrackHelpers
     // some plugins (AUv3, large VST3s) finish loading a moment after insertion
     inline void openWhenReady (te::Plugin::Ptr p, int attempt)
     {
-        auto open = [p, attempt]
+        auto open = [p, attempt, e = &p->edit]
         {
+            if (LiveEdit::current != e) return;                // (2026-12-26, code-10: the project was closed meanwhile)
             if (p->getOwnerList() == nullptr) return;          // removed meanwhile
             // a window that is there but hidden (closed by the system, an editor that went away) is made again
             if (auto* ws = p->windowState.get(); ws != nullptr && ws->pluginWindow != nullptr && ! ws->pluginWindow->isVisible())
@@ -819,6 +820,22 @@ namespace TrackHelpers
         }
         const double from = c.getStartBeat().inBeats() - c.getContentStartBeat().inBeats(), to = c.getEndBeat().inBeats() - c.getContentStartBeat().inBeats();
         return e > from + 1.0e-6 && s < to - 1.0e-6;
+    }
+
+    // (2026-12-26, main-15) the notes of a clip as they are heard, in the project's beats: every pass of a looped clip too
+    struct HeardNote { double beat, length; int pitch, velocity; };
+    inline std::vector<HeardNote> heardNotes (te::MidiClip& c)
+    {
+        std::vector<HeardNote> out;
+        const double at = c.getContentStartBeat().inBeats(), from = c.getStartBeat().inBeats(), to = c.getEndBeat().inBeats();
+        for (auto* n : c.getSequenceLooped().getNotes())
+        {
+            if (c.isLooping() ? n->isMute() : ! noteHeard (c, *n)) continue;
+            const double b = at + n->getStartBeat().inBeats(), len = n->getLengthBeats().inBeats();
+            if (c.isLooping() && (b + len <= from + 1.0e-6 || b >= to - 1.0e-6)) continue;
+            out.push_back ({ b, len, n->getNoteNumber(), n->getVelocity() });
+        }
+        return out;
     }
 
     inline Colour colourOf (te::Track& t)
@@ -957,19 +974,7 @@ public:
 
     void setStep (ValueTree pattern, te::EditItemID trackId, int step, int vel, UndoManager* um = nullptr)
     {
-        auto ch = pattern.getChildWithProperty (IDs::trackId, trackId.toString());
-        if (! ch.isValid())
-        {
-            ch = ValueTree (IDs::CHANNEL);
-            ch.setProperty (IDs::trackId, trackId.toString(), nullptr);
-            pattern.appendChild (ch, um);
-        }
-
-        int len = (int) pattern[IDs::lengthSteps];
-        auto s = ch[IDs::steps].toString().paddedRight ('0', len * 2);
-        auto hex = String::toHexString (jlimit (0, 127, vel)).paddedLeft ('0', 2);
-        s = s.replaceSection (step * 2, 2, hex);
-        ch.setProperty (IDs::steps, s, um);
+        setStepNoRegen (pattern, trackId, step, vel, um);
         regenerate (pattern);
     }
 
@@ -986,12 +991,27 @@ public:
         {
             ch = ValueTree (IDs::CHANNEL);
             ch.setProperty (IDs::trackId, trackId.toString(), nullptr);
-            pattern.appendChild (ch, um);
+            pattern.appendChild (ch, nullptr);       // (2026-12-26, code-1: past Undo - empty it means nothing, and fillClip leaves a clip without one alone)
         }
         int len = (int) pattern[IDs::lengthSteps];
         auto s = ch[IDs::steps].toString().paddedRight ('0', len * 2);
         s = s.replaceSection (step * 2, 2, String::toHexString (jlimit (0, 127, vel)).paddedLeft ('0', 2));
         ch.setProperty (IDs::steps, s, um);
+    }
+
+    // (2026-12-26, code-1) copies of channel tracks: the copy's channel gets the steps of the original in every pattern (old ID -> new ID)
+    void copyChannels (const std::map<te::EditItemID, te::EditItemID>& ids, UndoManager* um)
+    {
+        for (auto p : patterns)
+            for (int i = 0, n = p.getNumChildren(); i < n; ++i)
+            {
+                const auto ch = p.getChild (i);
+                const auto it = ids.find (te::EditItemID::fromVar (ch[IDs::trackId]));
+                if (it == ids.end() || p.getChildWithProperty (IDs::trackId, it->second.toString()).isValid()) continue;
+                auto c = ch.createCopy();
+                c.setProperty (IDs::trackId, it->second.toString(), nullptr);
+                p.appendChild (c, um);
+            }
     }
 
     // (2026-12-24) an edit in the Step Rack is an undo step; the clips are written again from the pattern when Undo / Redo
@@ -1008,9 +1028,11 @@ public:
     // Write the pattern into a MIDI clip's sequence
     void fillClip (te::MidiClip& mc, ValueTree pattern)
     {
+        auto trackId = mc.getTrack()->itemID;
+        // (2026-12-26, code-1) a track the pattern knows nothing of: its notes stay (they were cleared, past Undo)
+        if (! pattern.getChildWithProperty (IDs::trackId, trackId.toString()).isValid()) return;
         auto& seq = mc.getSequence();
         seq.clear (nullptr);
-        auto trackId = mc.getTrack()->itemID;
         int len = (int) pattern[IDs::lengthSteps];
         double swing = (double) pattern[IDs::swing];
 

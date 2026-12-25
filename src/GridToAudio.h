@@ -290,7 +290,20 @@ namespace GridToAudio
         {
             const double endBeat = b0 + step * (double) (lines.size() - 1);
             const double prevTime = fromZero ? 0.0 : ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
+            // (2026-12-26, main-13) the song's own tempo changes after the recording stay on their bars
+            struct Later { double beat, bpm; float curve; };
+            std::vector<Later> later;
+            int gone = 0;
+            const double endBpm = ts.getBpmAt (ts.toTime (te::BeatPosition::fromBeats (endBeat)));       // (the song's own tempo there)
+            for (int i = 1; i < ts.getNumTempos(); ++i)
+                if (auto* t = ts.getTempo (i); t != nullptr && t->getStartTime().inSeconds() > lines.back() + 1.0e-3)
+                {
+                    if (t->getStartBeat().inBeats() > endBeat + 1.0e-3 && pickup == 0) later.push_back ({ t->getStartBeat().inBeats(), t->getBpm(), t->getCurve() });
+                    else ++gone;
+                }
+            if (gone > 0) r.note << (r.note.isNotEmpty() ? "; " : "") << String (gone) << (gone == 1 ? " later tempo change was" : " later tempo changes were") << " removed";
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (prevTime + 1.0e-4), te::TimePosition::fromSeconds (1.0e7) }, false);
+            for (auto& t : later) ts.insertTempo (te::BeatPosition::fromBeats (t.beat), t.bpm, t.curve);
             if (pickup > 0)
             {
                 ts.getTimeSig (0)->setStringTimeSig (String (pickup) + "/" + String (den));
@@ -299,9 +312,9 @@ namespace GridToAudio
             if (b0 > prevBeat && lines.front() > prevTime + 0.01) tempoAt (ts, prevBeat, bpmFor (e, (lines.front() - prevTime) / (b0 - prevBeat)));
             for (size_t i = 0; i + 1 < lines.size(); ++i)
                 tempoAt (ts, b0 + step * (double) i, bpmFor (e, (lines[i + 1] - lines[i]) / step));
-            // after the recording: the average of its last bar
+            // after the recording: the average of its last bar (main-13: a song with a tempo map goes on with its own)
             const size_t k = (size_t) jmin ((double) lines.size() - 1, jmax (1.0, bpb / step));
-            tempoAt (ts, endBeat, bpmFor (e, (lines.back() - lines[lines.size() - 1 - k]) / (step * (double) k)));
+            tempoAt (ts, endBeat, ! later.empty() ? endBpm : bpmFor (e, (lines.back() - lines[lines.size() - 1 - k]) / (step * (double) k)));
         });
         r.lines = (int) lines.size();
         r.minBpm = 1.0e9;

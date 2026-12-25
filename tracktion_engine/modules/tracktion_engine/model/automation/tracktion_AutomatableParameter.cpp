@@ -1251,6 +1251,11 @@ void AutomatableParameter::valueTreePropertyChanged (juce::ValueTree& v, const j
         // N.B. we shouldn't call attachedValue->updateParameterFromValue here as this
         // will set the base value of the parameter. The change in property could be due
         // to a Modifier or automation change so we don't want to force that to be the base value
+        // [Max Studio] (2026-12-26, plugins-1) but Undo / Redo gives the property back: the value that plays follows it
+        // (only the saved text changed before: the knob and the sound stayed)
+        if (getEdit().getUndoManager().isPerformingUndoRedo() && ! isAutomationActive())
+            attachedValue->updateParameterFromValue();
+
         listeners.call (&Listener::currentValueChanged, *this);
     }
 }

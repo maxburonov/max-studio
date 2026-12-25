@@ -447,10 +447,9 @@ namespace AI::Song
                 auto s = ts.toBeats (c->getPosition().getStart()).inBeats(), e = ts.toBeats (c->getPosition().getEnd()).inBeats();
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))
                 {
-                    auto content = mc->getContentStartBeat().inBeats();
-                    for (auto n : mc->getSequence().getNotes())
+                    for (auto& n : TrackHelpers::heardNotes (*mc))            // (2026-12-26, main-15: with the passes of a loop)
                     {
-                        auto nb = content + n->getStartBeat().inBeats();
+                        auto nb = n.beat;
                         if (nb < s - 1.0e-6 || nb >= e) continue;
                         auto bar = (int) std::floor (nb / bpb);
                         if (bar >= 0 && bar < bars) on[(size_t) bar][(size_t) ti] = true;

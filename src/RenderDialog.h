@@ -71,8 +71,6 @@ namespace RenderView
     {
         static constexpr int bins = 4096;                     // fine enough for a Retina-wide window
         std::atomic<float> lo[2][bins], hi[2][bins];          // per channel (left / right; mono uses 0)
-        std::atomic<float> rmsSq[2][bins];                    // mean square per column (the solid inner part)
-        std::atomic<int> binCount[bins];
         std::atomic<float> now[2];                            // the level of the last block (the meters)
         std::atomic<int> channels { 2 };
         std::atomic<bool> mono { false };                     // both channels the same = a mono signal
@@ -83,8 +81,8 @@ namespace RenderView
         std::atomic<int64> counted { 0 };
 
         Wave() { clear(); }
-        void clear() { for (int c = 0; c < 2; ++c) { now[c] = 0.0f; for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; rmsSq[c][i] = 0.0f; } }
-                       for (int i = 0; i < bins; ++i) binCount[i] = 0; written = 0; differing = 0; peak = 0.0f; sumSq = 0.0; counted = 0; }
+        void clear() { for (int c = 0; c < 2; ++c) { now[c] = 0.0f; for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; } }
+                       written = 0; differing = 0; peak = 0.0f; sumSq = 0.0; counted = 0; }
 
         void reset (int numChannels, double sampleRate, int64 totalSamples) override
         {
@@ -102,8 +100,6 @@ namespace RenderView
             for (int i = 0; i < num; ++i)
             {
                 auto bin = (int) jlimit ((int64) 0, (int64) bins - 1, (start + i) * bins / tot);
-                auto cnt = binCount[bin].load() + 1;
-                binCount[bin] = cnt;
                 for (int ch = 0; ch < nch; ++ch)
                 {
                     auto v = b.getSample (ch, off + i);
@@ -111,7 +107,6 @@ namespace RenderView
                     if (v > hi[ch][bin]) hi[ch][bin] = v;
                     if (std::abs (v) > peak) peak = std::abs (v);
                     blockPeak[ch] = jmax (blockPeak[ch], std::abs (v));
-                    rmsSq[ch][bin] = rmsSq[ch][bin].load() + (v * v - rmsSq[ch][bin].load()) / (float) cnt;   // running mean
                 }
                 if (nch == 2 && std::abs (b.getSample (0, off + i) - b.getSample (1, off + i)) > 1.0e-4f) ++differing;
             }
@@ -131,28 +126,17 @@ namespace RenderView
     class View : public Component, private Timer
     {
     public:
-        std::function<void()> onCancel, onClose;
+        std::function<void()> onCancel;
 
         View (Wave& w, const String& name, const String& details) : wave (w), fileName (name), detail (details)
         {
             setSize (1240, 640);
             addAndMakeVisible (cancelB);
-            cancelB.onClick = [this] { if (done) { if (onClose) onClose(); } else if (onCancel) onCancel(); };
-            addChildComponent (revealB);
-            revealB.onClick = [this] { if (result.existsAsFile()) result.revealToUser(); };
+            cancelB.onClick = [this] { if (onCancel) onCancel(); };
             startTimerHz (30);
             start = Time::getMillisecondCounterHiRes();
         }
 
-        // the render ended: the window stays with the finished picture (Close / Show in Finder)
-        void finished (const File& file = {})
-        {
-            done = true; result = file;
-            cancelB.setButtonText ("Close");
-            revealB.setVisible (file != File());          // (the file is put in place right after this)
-            stopTimer();
-            repaint();
-        }
 
         void paint (Graphics& g) override
         {
@@ -171,13 +155,13 @@ namespace RenderView
             // header
             auto head = r.removeFromTop (58.0f);
             g.setColour (txt); g.setFont (FontOptions (UI::fs (22.0f), Font::bold));
-            g.drawText (done ? "Render complete" : "Rendering", head.removeFromTop (30.0f), Justification::centredLeft);
+            g.drawText ("Rendering", head.removeFromTop (30.0f), Justification::centredLeft);
             g.setColour (txt2); g.setFont (FontOptions (UI::fs (13.0f)));
             g.drawText (fileName + (detail.isNotEmpty() ? String (juce::CharPointer_UTF8 ("   \xc2\xb7   ")) + detail : String()), head, Justification::centredLeft, true);
             {
                 auto pct = Rectangle<float> (r.getRight() - 220.0f, r.getY() - 58.0f, 220.0f, 58.0f);
-                g.setColour (done ? ok : txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (34.0f), Font::bold));
-                g.drawText (done ? String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Done")) : String (frac * 100.0, 1) + "%", pct, Justification::centredRight);
+                g.setColour (txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (34.0f), Font::bold));
+                g.drawText (String (frac * 100.0, 1) + "%", pct, Justification::centredRight);
             }
             r.removeFromTop (14.0f);
 
@@ -290,7 +274,6 @@ namespace RenderView
             }
             else drawLane (0, inner, "M");
             // the write head with its time
-            if (! done)
             {
                 auto x = inner.getX() + inner.getWidth() * (float) frac;
                 g.setColour (txt); g.fillRect (x - 0.5f, ruler.getY(), 1.0f, inner.getBottom() - ruler.getY());
@@ -312,7 +295,7 @@ namespace RenderView
                 {
                     auto bar = Rectangle<float> (m.getX() + (float) ch * (barW + 6.0f), m.getY(), barW, m.getHeight());
                     g.setColour (Colour (0xff0e0e0e)); g.fillRect (bar);
-                    auto lv = done ? -100.0f : Decibels::gainToDecibels (wave.now[ch].load(), -100.0f);
+                    auto lv = Decibels::gainToDecibels (wave.now[ch].load(), -100.0f);
                     if (lv > -48.0f)
                     {
                         auto y = toY (lv);
@@ -335,7 +318,7 @@ namespace RenderView
             r.removeFromTop (16.0f);
             auto bar = r.removeFromTop (6.0f);
             g.setColour (Colour (0xff2d2d2d)); g.fillRoundedRectangle (bar, 3.0f);
-            g.setColour (done ? ok : acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) frac), 3.0f);
+            g.setColour (acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) frac), 3.0f);
             r.removeFromTop (18.0f);
 
             // read-outs
@@ -350,7 +333,7 @@ namespace RenderView
             const Tile tiles[] = {
                 { "POSITION", mmssShort (renderedSec) + " / " + mmssShort (totalSec), txt },
                 { "ELAPSED", mmssShort (elapsed), txt },
-                { "REMAINING", done ? String ("0:00") : (speed > 0.01 ? mmssShort (left) : String ("--:--")), txt },
+                { "REMAINING", speed > 0.01 ? mmssShort (left) : String ("--:--"), txt },
                 { "SPEED", String (speed, 1) + "x", txt },
                 { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String (juce::CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
                 { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String (juce::CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), txt } };
@@ -376,16 +359,13 @@ namespace RenderView
         void resized() override
         {
             cancelB.setBounds (getWidth() - 28 - 130, getHeight() - 18 - 32, 130, 32);
-            revealB.setBounds (cancelB.getBounds().translated (-142, 0));
         }
 
     private:
         Wave& wave;
         String fileName, detail;
         double start = 0;
-        bool done = false;
-        File result;
-        TextButton cancelB { "Cancel" }, revealB { "Show in Finder" };
+        TextButton cancelB { "Cancel" };
         void timerCallback() override { repaint(); }
     };
 
@@ -394,31 +374,23 @@ namespace RenderView
     {
     public:
         Window (te::Renderer::RenderTask& t, std::shared_ptr<Wave> w, const String& name, const String& details)
-            : Thread ("Max Studio render"), task (t), wave (std::move (w)), viewPtr (std::make_unique<View> (*wave, name, details)), view (*viewPtr)
+            : Thread ("Max Studio render"), task (t), wave (std::move (w)), view (*wave, name, details)
         {
             view.onCancel = [this] { signalThreadShouldExit(); };
         }
 
-        // the finished render window kept on screen (Render dialog): one at a time, closed by its Close button
-        struct Kept : public DocumentWindow
+        struct Frame : public DocumentWindow
         {
-            Kept() : DocumentWindow ("Render", Colour (0xff131313), DocumentWindow::closeButton, true) {}
+            Frame() : DocumentWindow ("Render", Colour (0xff131313), DocumentWindow::closeButton, true) {}
             // (2026-12-26, render-settings-29) while the render runs the red button and Esc cancel it
-            void closeButtonPressed() override { if (onCancel) onCancel(); else MessageManager::callAsync ([] { kept().reset(); }); }
+            void closeButtonPressed() override { if (onCancel) onCancel(); }
             bool keyPressed (const KeyPress& k) override { if (k != KeyPress::escapeKey) return DocumentWindow::keyPressed (k); closeButtonPressed(); return true; }
             std::function<void()> onCancel;
-            std::shared_ptr<Wave> wave;
-            std::unique_ptr<View> view;
         };
-        static std::unique_ptr<Kept>& kept() { static std::unique_ptr<Kept> k; return k; }
-        bool keepOpen = false;
-        File resultFile;
 
         void runThread()
         {
-            kept().reset();                                   // (the last one gives way to the new render)
-            auto winPtr = std::make_unique<Kept>();
-            auto& win = *winPtr;
+            Frame win;
             win.setUsingNativeTitleBar (true);
             win.setContentNonOwned (&view, true);
             win.setResizable (true, false);
@@ -442,19 +414,6 @@ namespace RenderView
                 waitForThreadToExit (-1);
                #endif
             }
-            if (keepOpen && ! threadShouldExit())
-            {
-                // stays: the picture of what was written, Close and Show in Finder
-                win.onCancel = nullptr;
-                view.finished (resultFile);
-                win.setName ("Render complete");
-                win.setAlwaysOnTop (false);
-                win.wave = wave; win.view = std::move (viewPtr);
-                win.view->onClose = [] { MessageManager::callAsync ([] { kept().reset(); }); };
-                kept() = std::move (winPtr);
-                return;
-            }
-            view.finished();
             win.setContentNonOwned (nullptr, false);
         }
         bool cancelled = false;
@@ -462,8 +421,7 @@ namespace RenderView
     private:
         te::Renderer::RenderTask& task;
         std::shared_ptr<Wave> wave;
-        std::unique_ptr<View> viewPtr;
-        View& view;
+        View view;
         void run() override
         {
             static const bool slow = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SLOW_RENDER", {}).isNotEmpty();   // (screenshots)
@@ -478,7 +436,7 @@ namespace RenderView
     };
 
     // renders like te::Renderer::renderToFile, but with the waveform window; the reason is put into `error` when no file comes out
-    inline File render (const te::Renderer::Parameters& target, String& error, bool keepWindow = false)
+    inline File render (const te::Renderer::Parameters& target, String& error)
     {
         // written to a temporary file next to the target first: a cancelled or failed render never deletes a file
         // that was there before (choosing an existing name used to lose it on Cancel)
@@ -503,8 +461,7 @@ namespace RenderView
             auto details = String (r.sampleRateForAudio / 1000.0, 1) + " kHz  " + String (r.bitDepth) + "-bit  "
                          + String::formatted ("%d:%02d", (int) r.time.getLength().inSeconds() / 60, (int) r.time.getLength().inSeconds() % 60);
             Window w (*task, wave, target.destFile.getFileName(), details);
-            w.keepOpen = keepWindow;
-            w.resultFile = target.destFile;
+
            #if JUCE_MODAL_LOOPS_PERMITTED
             w.runThread();
            #else
@@ -1439,7 +1396,7 @@ private:
         p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
         if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
         String err;
-        auto out = RenderView::render (p, err, false);      // (the render window closes by itself when it is done)
+        auto out = RenderView::render (p, err);      // (the render window closes by itself when it is done)
         if (! out.existsAsFile())
         {
             lastError = err;

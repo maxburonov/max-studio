@@ -126,8 +126,15 @@ private:
     void timerCallback() override
     {
         sync();
-        if (const int n = (int) inserts().size(); n != lastInserts) { lastInserts = n; resized(); repaint(); }
+        const auto list = inserts();
+        if (const int n = (int) list.size(); n != lastInserts) { lastInserts = n; resized(); repaint(); }
+        // (2026-12-26, ui-29) a new name or colour, a plug-in replaced or bypassed elsewhere
+        if (folder == nullptr) return;
+        gate.add (folder->getName()).add ((int) folder->getColour().getARGB());
+        for (auto* p : list) gate.add (p->getName()).add (p->isEnabled());
+        if (gate.changed (1.0e12)) repaint();
     }
+    RedrawGate gate;
 };
 
 //==============================================================================
@@ -297,8 +304,13 @@ private:
     {
         if (i == TrackVis::hideMixer && te::TrackList::isTrack (v)) triggerAsyncUpdate();       // (302) shown / hidden
     }
-    void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
-    void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
+    // (2026-12-26, ui-18) a folder's first insert makes it a bus (it gets a strip), the last one taken off ends that
+    static bool changesStrips (const ValueTree& parent, const ValueTree& c)
+    {
+        return te::TrackList::isTrack (c) || (c.hasType (te::IDs::PLUGIN) && parent.hasType (te::IDs::FOLDERTRACK));
+    }
+    void valueTreeChildAdded (ValueTree& p, ValueTree& c) override         { if (changesStrips (p, c)) triggerAsyncUpdate(); }
+    void valueTreeChildRemoved (ValueTree& p, ValueTree& c, int) override  { if (changesStrips (p, c)) triggerAsyncUpdate(); }
     void valueTreeChildOrderChanged (ValueTree& parent, int a, int b) override
     {
         auto ca = parent.getChild (a), cb = parent.getChild (b);

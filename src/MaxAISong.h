@@ -12,7 +12,7 @@ namespace MaxAI::SongTools
 {
     namespace S = maxdsp::song;
 
-    struct ClipBit { File file; int64 from = 0, num = 0; double at = 0, speed = 1; };
+    struct ClipBit { File file; int64 from = 0, num = 0; double at = 0, speed = 1; bool reversed = false; float gain = 1.0f; };      // (2026-12-26, main-14: reversed, gain)
     struct StemRef { String name; te::EditItemID track; S::Kind kind = S::Kind::harmony; std::vector<ClipBit> clips; };
     struct Store
     {
@@ -53,6 +53,8 @@ namespace MaxAI::SongTools
                     std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (w->getOriginalFile())); if (rd == nullptr) continue;
                     ClipBit b; b.file = w->getOriginalFile(); b.speed = Tools::fileRate (*w); b.at = w->getPosition().getStart().inSeconds();
                     b.from = (int64) (w->getPosition().getOffset().inSeconds() * b.speed * rd->sampleRate); b.num = jmin ((int64) (w->getPosition().getLength().inSeconds() * b.speed * rd->sampleRate), rd->lengthInSamples - b.from);
+                    b.reversed = w->getIsReversed(); b.gain = Decibels::decibelsToGain (w->getGainDB());
+                    if (b.reversed) b.from = jmax ((int64) 0, rd->lengthInSamples - b.from - b.num);
                     if (b.num > 0) { t0 = jmin (t0, b.at); r.clips.push_back (b); }
                 }
             if (! r.clips.empty()) out.push_back (r);
@@ -68,7 +70,8 @@ namespace MaxAI::SongTools
         {
             std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (b.file)); if (rd == nullptr) continue;
             AudioBuffer<float> a ((int) rd->numChannels, (int) b.num); rd->read (&a, 0, (int) b.num, b.from, true, true);
-            for (int c = 1; c < a.getNumChannels(); ++c) a.addFrom (0, 0, a, c, 0, a.getNumSamples()); a.applyGain (0, 0, a.getNumSamples(), 1.0f / (float) a.getNumChannels());
+            for (int c = 1; c < a.getNumChannels(); ++c) a.addFrom (0, 0, a, c, 0, a.getNumSamples()); a.applyGain (0, 0, a.getNumSamples(), b.gain / (float) a.getNumChannels());
+            if (b.reversed) a.reverse (0, 0, a.getNumSamples());
             const double ratio = b.speed * rd->sampleRate / 44100.0; const int n = (int) ((double) b.num / ratio) - 8; if (n <= 0) continue;
             std::vector<float> x ((size_t) n);
             if (std::abs (ratio - 1) < 1e-9) std::copy (a.getReadPointer (0), a.getReadPointer (0) + n, x.begin());
@@ -165,12 +168,9 @@ namespace MaxAI::SongTools
     // the MIDI on a track in the song's own beats (for the check)
     inline std::vector<S::Note> notesOfTrack (te::Edit& e, te::Track& t, const Store& s)
     {
-        std::vector<S::Note> out; auto* ct = dynamic_cast<te::ClipTrack*> (&t); if (ct == nullptr) return out; auto& ts = e.tempoSequence; const double shift = std::round (beatOf (e, s.projectSec (0)) * 4) / 4;
+        std::vector<S::Note> out; auto* ct = dynamic_cast<te::ClipTrack*> (&t); if (ct == nullptr) return out; const double shift = std::round (beatOf (e, s.projectSec (0)) * 4) / 4;
         for (auto* c : ct->getClips()) if (auto* mc = dynamic_cast<te::MidiClip*> (c))
-        {
-            const double at = ts.toBeats (mc->getPosition().getStart()).inBeats() - mc->getContentBeatAtTime (mc->getPosition().getStart()).inBeats();
-            for (auto* n : mc->getSequence().getNotes()) if (TrackHelpers::noteHeard (*mc, *n)) out.push_back ({ n->getNoteNumber(), at + n->getStartBeat().inBeats() - shift, n->getLengthBeats().inBeats(), n->getVelocity(), 1 });
-        }
+            for (auto& n : TrackHelpers::heardNotes (*mc)) out.push_back ({ n.pitch, n.beat - shift, n.length, n.velocity, 1 });      // (2026-12-26, main-15: with the passes of a loop)
         std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.beat < b.beat; }); return out;
     }
 

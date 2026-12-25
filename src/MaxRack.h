@@ -6,8 +6,9 @@
 // Module names: for now the reference rack's own module names (the user's exception, 2026-11-12 07:27, CLAUDE.md: our
 // names come later; review before Max Studio is shared outside, TODO 305); faces and artwork are our own.
 // Threads: the window changes the state; a module is built on the message thread and handed to the audio thread;
-// knob moves go through a small FIFO and are applied at the start of the next block (no lock in the audio thread
-// other than a try-lock around the hand-over).
+// knob moves are worked out on the message thread by the module itself, the audio thread takes the numbers at the start of
+// its block (2026-12-26, plugins-25: no memory asked for there).
+// Automation (2026-12-26, plugins-42): every knob and switch of a loaded module is a parameter "s<slot's own number>.<control>".
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxHardware.h"
@@ -56,7 +57,7 @@ namespace MaxRackInfo
     }
 }
 
-class MaxRackPlugin : public te::Plugin, private AsyncUpdater
+class MaxRackPlugin : public te::Plugin, private AsyncUpdater, private Timer
 {
 public:
     static constexpr int numSlots = 8;
@@ -66,10 +67,13 @@ public:
     MaxRackPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         for (int i = 0; i < numSlots; ++i) slotTree (i);   // the eight slots exist from the start
+        for (int i = 0; i < numSlots; ++i) makeParams (i);
         state.addListener (&slotListener);
+        built = true;
     }
     ~MaxRackPlugin() override
     {
+        stopTimer();
         notifyListenersOfDeletion();
         state.removeListener (&slotListener);
         cancelPendingUpdate();
@@ -106,10 +110,127 @@ public:
     void setModule (int i, const String& id)
     {
         auto t = slotTree (i); auto* um = getUndoManager();
-        edit.getUndoManager().beginNewTransaction ("Rack Module");
+        MaxUndo::begin (*this, id.isEmpty() ? "Rack Remove" : "Rack Module");
+        if (id.isEmpty()) t.removeProperty ("solo", um);          // (2026-12-26, plugins-10: an empty slot's solo silenced the rest)
         // a new module starts at its own defaults
         for (int p = t.getNumProperties(); --p >= 0;) { const auto n = t.getPropertyName (p).toString(); if (n.startsWith ("k_") || n.startsWith ("c_")) t.removeProperty (n, um); }
         t.setProperty ("module", id, um);
+    }
+    void clearAll()
+    {
+        MaxUndo::begin (*this, "Rack Clear"); auto* um = getUndoManager();
+        for (int i = 0; i < numSlots; ++i) { slotTree (i).removeProperty ("solo", um); slotTree (i).setProperty ("module", "", um); }
+    }
+
+    // ---- automation: a slot's own number stays with it when it is moved (so its automation goes along) ----
+    int uidOf (int i)
+    {
+        auto t = slotTree (i);
+        if (! t.hasProperty ("uid"))
+        {
+            StringArray used; for (auto c : state) if (c.hasType ("SLOT") && c.hasProperty ("uid")) used.add (c.getProperty ("uid").toString());
+            int u = i; for (int k = 0; used.contains (String (u)); ++k) u = k;
+            t.setProperty ("uid", u, nullptr);
+        }
+        return (int) t.getProperty ("uid");
+    }
+    struct SlotParam : public te::AutomatableParameter
+    {
+        SlotParam (MaxRackPlugin& r, int slot, const String& module, const maxdsp::RackModule::Control& ctl)
+            : AutomatableParameter ("s" + String (r.uidOf (slot)) + "." + String (ctl.name), String (ctl.name), r,
+                                    ctl.isSwitch ? NormalisableRange<float> (0.0f, (float) jmax (1, (int) ctl.words.size() - 1), 1.0f) : NormalisableRange<float> ((float) ctl.lo, (float) ctl.hi)),
+              rack (r), uid (r.uidOf (slot)), mod (module), c (ctl) {}
+        ~SlotParam() override { notifyListenersOfDeletion(); }
+        int slot() const { for (int i = 0; i < numSlots; ++i) if (rack.uidOf (i) == uid) return i; return 0; }
+        String getParameterName() const override
+        {
+            const auto* m = MaxRackInfo::find (mod);
+            return String::charToString ((juce_wchar) ('A' + slot())) + " " + (m != nullptr ? String (m->name) : mod) + ": " + String (c.name).replace ("_", " ");
+        }
+        bool isDiscrete() const override { return c.isSwitch; }
+        int getNumberOfStates() const override { return c.isSwitch ? (int) c.words.size() : 0; }
+        float getValueForState (int i) const override { return (float) i; }
+        int getStateForValue (float v) const override { return roundToInt (v); }
+        float snapToState (float v) const override { return c.isSwitch ? std::round (v) : v; }
+        bool hasLabels() const override { return c.isSwitch; }
+        String getLabelForValue (float v) const override { return wordAt (v).replace ("_", " "); }
+        StringArray getAllLabels() const override { StringArray a; if (c.isSwitch) for (auto& w : c.words) a.add (String (w).replace ("_", " ")); return a; }
+        std::optional<float> getDefaultValue() const override { return c.isSwitch ? indexOf (c.defWord) : (float) c.def; }
+        String valueToString (float v) override { return c.isSwitch ? getLabelForValue (v) : String (v, c.hi - c.lo >= 50 ? 0 : c.hi - c.lo >= 5 ? 1 : 2); }
+        float stringToValue (const String& s) override
+        {
+            if (! c.isSwitch) return s.retainCharacters ("0123456789.-").getFloatValue();
+            for (size_t k = 0; k < c.words.size(); ++k) if (String (c.words[k]).replace ("_", " ").equalsIgnoreCase (s.trim())) return (float) k;
+            return getCurrentValue();
+        }
+        String wordAt (float v) const { return c.words.empty() ? String() : String (c.words[(size_t) jlimit (0, (int) c.words.size() - 1, roundToInt (v))]); }
+        float indexOf (const String& w) const { for (size_t k = 0; k < c.words.size(); ++k) if (w == String (c.words[k])) return (float) k; return 0.0f; }
+        // what the state says
+        float stated() { const int i = slot(); return c.isSwitch ? indexOf (rack.choiceOf (i, c)) : (float) rack.knobOf (i, c); }
+        void parameterChanged (float v, bool byAutomation) override
+        {
+            if (byAutomation) { moved = true; return; }       // (the audio thread: a render takes it at once, the timer otherwise)
+            if (std::abs (stated() - v) < 1.0e-6f * (float) jmax (1.0, c.hi - c.lo)) return;
+            write (v, rack.getUndoManager());
+        }
+        void write (float v, UndoManager* um)
+        {
+            auto t = rack.slotTree (slot()); if (t.getProperty ("module").toString() != mod) return;
+            if (c.isSwitch) t.setProperty ("c_" + String (c.name), wordAt (v), um); else t.setProperty ("k_" + String (c.name), (double) v, um);
+        }
+        MaxRackPlugin& rack; const int uid; const String mod; const maxdsp::RackModule::Control c;
+        std::atomic<bool> moved { false }; float rendered = std::numeric_limits<float>::quiet_NaN();
+    };
+    te::AutomatableParameter::Ptr paramOf (int i, const maxdsp::RackModule::Control& c) { return getAutomatableParameterByID ("s" + String (uidOf (i)) + "." + String (c.name)); }
+    // the parameters of the module in slot i (message thread; the ones of the module that was there go)
+    void makeParams (int i)
+    {
+        const String id = moduleOf (i), pre = "s" + String (uidOf (i)) + ".";
+        bool same = false, any = false;
+        for (auto* p : getAutomatableParameters()) if (p->paramID.startsWith (pre)) { any = true; if (auto* s = dynamic_cast<SlotParam*> (p)) same = s->mod == id; }
+        if (any && same) { followState (i); return; }
+        for (auto* p : getAutomatableParameters())
+            if (p->paramID.startsWith (pre)) { te::AutomatableParameter::Ptr keep (p); removeActiveParameter (*p); deleteParameter (p); }
+        {
+            const ScopedLock sl (paramLock);
+            slotParams[(size_t) i].clear();
+            if (id.isNotEmpty())
+                for (auto& c : maxdsp::RackModule::controlsOf (id.toStdString()))
+                { auto* p = new SlotParam (*this, i, id, c); addAutomatableParameter (*p); slotParams[(size_t) i].add (p); }
+        }
+        followState (i);
+        if (built && (any || id.isNotEmpty())) changed();
+        if (id.isNotEmpty() && ! isTimerRunning()) startTimerHz (60);
+    }
+    // the parameters take the state's values (a move in the window, Undo, a preset)
+    void followState (int i)
+    {
+        const String pre = "s" + String (uidOf (i)) + ".";
+        for (auto* p : getAutomatableParameters())
+            if (auto* s = dynamic_cast<SlotParam*> (p); s != nullptr && s->paramID.startsWith (pre) && ! s->moved.load())
+                if (const float v = s->stated(); std::abs (v - s->getCurrentExplicitValue()) > 1.0e-6f * (float) jmax (1.0, s->c.hi - s->c.lo)) s->setParameter (v, dontSendNotification);
+    }
+    // automation that played: into the state (the window shows it) and into the sound
+    void timerCallback() override
+    {
+        if (renderedAt.load() != 0 && Time::getMillisecondCounter() - renderedAt.load() < 250) return;      // (a render does this itself)
+        const ScopedValueSetter<bool> svs (following, true);
+        for (auto* p : getAutomatableParameters())
+            if (auto* s = dynamic_cast<SlotParam*> (p)) if (s->moved.exchange (false)) s->write (s->getCurrentValue(), nullptr);
+    }
+    void takeAutomationNow()         // a render: exact at every block (its thread may wait and ask for memory)
+    {
+        renderedAt = jmax ((uint32) 1, Time::getMillisecondCounter());
+        const ScopedLock sl (paramLock);
+        for (int i = 0; i < numSlots; ++i)
+            if (auto* m = live[i].load())
+                for (auto* p : slotParams[(size_t) i])
+                    if (auto* s = static_cast<SlotParam*> (p); s->isAutomationActive() && s->mod == String (m->name()))
+                    {
+                        s->moved = true;                                       // (the state follows after the render)
+                        const ScopedLock cl (controlLock);
+                        if (const float v = s->getCurrentValue(); s->rendered != v) { s->rendered = v; if (s->c.isSwitch) m->setChoice (s->c.name, s->wordAt (v).toStdString()); else m->setKnob (s->c.name, v); }
+                    }
     }
     void setKnob (int i, const maxdsp::RackModule::Control& c, double v)
     { slotTree (i).setProperty ("k_" + String (c.name), jlimit (c.lo, c.hi, v), getUndoManager()); }
@@ -119,7 +240,7 @@ public:
     void moveSlotTo (int from, int to)
     {
         if (from == to || from < 0 || to < 0 || from >= numSlots || to >= numSlots) return;
-        edit.getUndoManager().beginNewTransaction ("Rack Move Slot");
+        MaxUndo::begin (*this, "Rack Move Slot");
         std::vector<ValueTree> t; for (int k = 0; k < numSlots; ++k) t.push_back (slotTree (k));
         auto moved = t[(size_t) from]; t.erase (t.begin() + from); t.insert (t.begin() + to, moved);
         for (int k = 0; k < numSlots; ++k) if ((int) t[(size_t) k].getProperty ("index") != k) t[(size_t) k].setProperty ("index", k, getUndoManager());
@@ -127,7 +248,7 @@ public:
     void moveSlot (int from, int to)
     {
         if (from == to || from < 0 || to < 0 || from >= numSlots || to >= numSlots) return;
-        edit.getUndoManager().beginNewTransaction ("Rack Move Slot");
+        MaxUndo::begin (*this, "Rack Move Slot");
         auto a = slotTree (from), b = slotTree (to);
         a.setProperty ("index", to, getUndoManager()); b.setProperty ("index", from, getUndoManager());
     }
@@ -138,6 +259,7 @@ public:
         sr = info.sampleRate;
         for (int i = 0; i < numSlots; ++i) rebuild (i);
         clearDry();
+        for (auto* p : getAutomatableParameters()) if (auto* s = dynamic_cast<SlotParam*> (p)) s->rendered = std::numeric_limits<float>::quiet_NaN();
     }
     void deinitialise() override {}
     void reset() override { pendingReset = true; }
@@ -148,48 +270,50 @@ public:
         ScopedNoDenormals noDenormals;
         auto& b = *rc.destBuffer;
         const int nch = jmin (2, b.getNumChannels()); if (nch <= 0) return;
+        if (rc.isRendering) { handOver(); takeAutomationNow(); }
         processRange (b, rc.bufferStartSample, rc.bufferNumSamples, isEnabled());
     }
-    void processRange (AudioBuffer<float>& b, int start, int n, bool on)
+    // a module built on the message thread takes its slot here
+    void handOver()
     {
-        const int nch = jmin (2, b.getNumChannels());
-        // hand-over: a module built on the message thread takes its slot here
         for (int i = 0; i < numSlots; ++i)
             if (clearSlot[i].exchange (false))                 // (2026-12-24) a removed module: a null hand-over alone was not seen and it played on
             { auto* old = live[i].exchange (nullptr); if (old != nullptr) if (auto* r = retired[i].exchange (old)) delete r; }
         for (int i = 0; i < numSlots; ++i)
             if (auto* inc = incoming[i].exchange (nullptr))
-            { liveGen[i] = incomingGen[i].load(); auto* old = live[i].exchange (inc); if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
-        // knob moves (a move made before its slot's module was built is already in that module: skipped - independent test 2026-11-12)
-        Change ch;
-        // (2026-12-24) of several moves of one knob in this block only the last one counts
-        Change last[32]; int numLast = 0;
-        auto apply = [this] (const Change& ch) { if (auto* m = live[ch.slot].load()) if (ch.gen >= liveGen[ch.slot]) { if (ch.isChoice) m->setChoice (ch.name, ch.word); else m->setKnob (ch.name, ch.value); } };
-        while (readChange (ch))
-        {
-            int k = 0; while (k < numLast && ! (last[k].slot == ch.slot && std::strcmp (last[k].name, ch.name) == 0)) ++k;
-            if (k < 32) { last[k] = ch; numLast = jmax (numLast, k + 1); } else apply (ch);
-        }
-        for (int k = 0; k < numLast; ++k) apply (last[k]);
+            { auto* old = live[i].exchange (inc); ran[i] = false; if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
+    }
+    void processRange (AudioBuffer<float>& b, int start, int n, bool on)
+    {
+        const int nch = jmin (2, b.getNumChannels());
+        handOver();
         if (pendingReset.exchange (false)) for (auto& s : live) if (auto* m = s.load()) m->reset();
         float inPk = 0; for (int c = 0; c < nch; ++c) inPk = jmax (inPk, b.getMagnitude (c, start, n));
         inPeak = jmax (inPeak.load(), inPk);
         if (on)
         {
-            bool anySolo = false; for (int i = 0; i < numSlots; ++i) anySolo |= soloFlag[i].load();
+            bool anySolo = false; for (int i = 0; i < numSlots; ++i) anySolo |= soloFlag[i].load() && live[i].load() != nullptr;    // (2026-12-26, plugins-10)
+            dryRan = false;
             for (int i = 0; i < numSlots; ++i)
             {
                 auto* m = live[i].load();
                 const bool run = m != nullptr && powerFlag[i].load() && (! anySolo || soloFlag[i].load());
                 float* p[2] = { b.getWritePointer (0, start), nch > 1 ? b.getWritePointer (1, start) : nullptr };
                 slotGr[i] = 0.0f;
+                if (run != ran[i])                 // (2026-12-26, plugins-38) switched on or off again: nothing of the old sound is left in it
+                {
+                    if (run && m != nullptr) m->reset();
+                    else if (! run) for (auto& d : slotDelay[i]) std::fill (d.begin(), d.end(), 0.0f);
+                    ran[i] = run;
+                }
                 if (run) { m->process (p, nch, n); slotGr[i] = m->grDb(); }
                 // a slot that does not run still delays by its latency, so the chain stays in time
                 else if (m != nullptr && m->latency() > 0) for (int c = 0; c < nch; ++c) delaySlot (i, c, p[c], n, m->latency());
                 if (m != nullptr)
                 {
                     const float g = run ? Decibels::decibelsToGain (outDb[i].load()) : 1.0f;     // (2026-12-24: a slot that is off passes dry, its OUT GAIN too)
-                    if (std::abs (g - 1.0f) > 1e-6f) for (int c = 0; c < nch; ++c) b.applyGain (c, start, n, g);
+                    const float from = std::exchange (outNow[i], g);           // (2026-12-26, plugins-39: it glides over the block)
+                    if (std::abs (g - 1.0f) > 1e-6f || std::abs (from - 1.0f) > 1e-6f) for (int c = 0; c < nch; ++c) b.applyGainRamp (c, start, n, from, g);
                     // the slot's output level (rms of the block) for its face's meters
                     float ms = 0; for (int c = 0; c < nch; ++c) { const float r = b.getRMSLevel (c, start, n); ms = jmax (ms, r); }
                     slotLevel[i] = jmax (slotLevel[i].load(), ms);
@@ -197,6 +321,11 @@ public:
             }
         }
         else   // bypassed: the reported latency stays, so the dry signal waits for it
+        {
+            if (! dryRan) for (auto& d : dryDelay) std::fill (d.begin(), d.end(), 0.0f);
+            dryRan = true; for (auto& r : ran) r = false;
+        }
+        if (! on)
             for (int c = 0; c < nch; ++c) delayDry (c, b.getWritePointer (c, start), n);
         float outPk = 0; for (int c = 0; c < nch; ++c) outPk = jmax (outPk, b.getMagnitude (c, start, n));
         outPeak = jmax (outPeak.load(), outPk);
@@ -205,8 +334,7 @@ public:
     void preview (AudioBuffer<float>& b, double rate)
     {
         if (std::abs (rate - sr) > 0.5) { sr = rate; for (int i = 0; i < numSlots; ++i) rebuild (i); clearDry(); }
-        for (int i = 0; i < numSlots; ++i) if (clearSlot[i].exchange (false)) delete live[i].exchange (nullptr);
-        for (int i = 0; i < numSlots; ++i) if (auto* inc = incoming[i].exchange (nullptr)) { delete live[i].exchange (inc); }
+
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i), true);
     }
 
@@ -214,7 +342,7 @@ public:
     {
         state.copyPropertiesAndChildrenFrom (v, nullptr);
         for (int i = 0; i < numSlots; ++i) slotTree (i);
-        for (int i = 0; i < numSlots; ++i) rebuild (i);
+        for (int i = 0; i < numSlots; ++i) { rebuild (i); makeParams (i); }
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -233,26 +361,13 @@ private:
     std::atomic<bool> pendingReset { false };
     std::atomic<int> latencySamples { 0 };
     int slotLatency[numSlots] {};
-    // the knob FIFO (message -> audio)
-    struct Change { int slot = 0; int gen = 0; bool isChoice = false; char name[40] {}; char word[40] {}; double value = 0; };
-    int buildGen[numSlots] {};                                   // (message thread) each slot's build count
-    std::atomic<int> incomingGen[numSlots] {}; int liveGen[numSlots] {};
-    static constexpr int fifoSize = 256;
-    AbstractFifo fifo { fifoSize }; Change changes[fifoSize];
-    void pushChange (const Change& c)
-    {
-        int s1, n1, s2, n2; fifo.prepareToWrite (1, s1, n1, s2, n2);
-        // the FIFO full (the audio side resting while stopped, independent test 2026-11-12): the slot is built again from
-        // its current values instead of losing the move
-        if (n1 > 0) changes[s1] = c; else if (n2 > 0) changes[s2] = c; else { rebuild (c.slot); return; }
-        fifo.finishedWrite (1);
-    }
-    bool readChange (Change& c)
-    {
-        int s1, n1, s2, n2; fifo.prepareToRead (1, s1, n1, s2, n2);
-        if (n1 > 0) c = changes[s1]; else if (n2 > 0) c = changes[s2]; else return false;
-        fifo.finishedRead (1); return true;
-    }
+    // the module built last for each slot (message thread): it is the one that plays or is about to, and nobody but a newer
+    // build of its slot can put it away - knob moves go straight to it
+    maxdsp::RackModule* newest[numSlots] {};
+    CriticalSection controlLock, paramLock;                      // the controls' side of the modules / the lists below: message thread and a render's thread, never playback
+    std::array<ReferenceCountedArray<te::AutomatableParameter>, numSlots> slotParams;
+    std::atomic<uint32> renderedAt { 0 };
+    bool ran[numSlots] {}, dryRan = false; float outNow[numSlots] { 1, 1, 1, 1, 1, 1, 1, 1 };   // (audio thread)
     // delays for slots that do not run and for bypass
     std::vector<float> slotDelay[numSlots][2]; int slotDelayPos[numSlots][2] {};
     std::vector<float> dryDelay[2]; int dryPos[2] {};
@@ -279,27 +394,46 @@ private:
     // a slot's module, built here (message thread) and handed to the audio thread
     void rebuild (int i)
     {
+        const ScopedLock cl (controlLock);
         const String id = moduleOf (i);
         powerFlag[i] = powerOf (i); soloFlag[i] = soloOf (i); outDb[i] = outDbOf (i);
         std::unique_ptr<maxdsp::RackModule> m;
         if (id.isNotEmpty())
         {
             m = std::make_unique<maxdsp::RackModule>();
-            if (! m->create (id.toStdString(), sr)) m.reset();
+            if (! m->create (id.toStdString(), sr, MaxState::fixed (state) ? 1 : 0)) m.reset();
             else
+            {
+                m->hold (true);
                 for (auto& c : maxdsp::RackModule::controlsOf (id.toStdString()))
                     if (c.isSwitch) m->setChoice (c.name, choiceOf (i, c).toStdString()); else m->setKnob (c.name, knobOf (i, c));
+                m->hold (false);
+            }
             if (m) m->reset();
         }
         slotLatency[i] = m ? m->latency() : 0;
         if (auto* r = retired[i].exchange (nullptr)) delete r;
-        incomingGen[i] = ++buildGen[i];
+        newest[i] = m.get();
         clearSlot[i] = m == nullptr;
         if (auto* old = incoming[i].exchange (m.release())) delete old;
         int total = 0; for (int k = 0; k < numSlots; ++k) total += slotLatency[k];
         if (total != latencySamples.load()) { latencySamples = total; triggerAsyncUpdate(); }
     }
-    void handleAsyncUpdate() override { edit.restartPlayback(); }   // the engine picks up the new latency
+    void handleAsyncUpdate() override
+    {
+        if (std::exchange (moving, false))                         // the slots moved: each one's parameters by its number
+        {
+            { const ScopedLock sl (paramLock); for (auto& a : slotParams) a.clear(); }
+            for (int i = 0; i < numSlots; ++i)
+            {
+                const String pre = "s" + String (uidOf (i)) + "."; const ScopedLock sl (paramLock);
+                for (auto* p : getAutomatableParameters()) if (p->paramID.startsWith (pre)) slotParams[(size_t) i].add (p);
+            }
+            changed();
+        }
+        if (std::exchange (latencyTold, latencySamples.load()) != latencySamples.load()) edit.restartPlayback();   // the engine picks up the new latency
+    }
+    int latencyTold = 0;
 
     // (te::Plugin is itself a ValueTree listener: the slots' changes come through this small one)
     struct SlotListener : ValueTree::Listener
@@ -309,35 +443,31 @@ private:
     } slotListener { *this };
     void slotChanged (ValueTree& t, const Identifier& p)
     {
+        if (t == state && p.toString() == "maxVersion") { for (int k = 0; k < numSlots; ++k) rebuild (k); return; }
         if (! t.hasType ("SLOT")) return;
         const int i = (int) t.getProperty ("index", -1); if (i < 0 || i >= numSlots) return;
         const String n = p.toString();
         // (independent test 2026-11-12) only the slot that changed is built again; the others keep their state
-        if (n == "module") { rebuild (i); return; }
-        if (n == "index") { for (int k = 0; k < numSlots; ++k) rebuild (k); return; }   // a move swaps two slots' indices one after the other
+        if (n == "module") { rebuild (i); makeParams (i); return; }
+        if (n == "index") { moving = true; for (int k = 0; k < numSlots; ++k) rebuild (k); triggerAsyncUpdate(); return; }   // a move swaps two slots' indices one after the other
         if (n == "power") { powerFlag[i] = powerOf (i); return; }
         if (n == "solo") { soloFlag[i] = soloOf (i); return; }
         if (n == "outDb") { outDb[i] = outDbOf (i); return; }
         if (n.startsWith ("k_") || n.startsWith ("c_"))
         {
-            if (! t.hasProperty (p))           // removed (an Undo back to "never touched"; 2026-12-24): the control goes to its default
-            {
-                for (auto& k : maxdsp::RackModule::controlsOf (moduleOf (i).toStdString()))
-                    if (n.substring (2) == String (k.name))
-                    {
-                        Change c; c.slot = i; c.gen = buildGen[i]; c.isChoice = k.isSwitch;
-                        n.substring (2).copyToUTF8 (c.name, sizeof (c.name));
-                        if (k.isSwitch) choiceOf (i, k).copyToUTF8 (c.word, sizeof (c.word)); else c.value = knobOf (i, k);
-                        pushChange (c); break;
-                    }
-                return;
-            }
-            Change c; c.slot = i; c.gen = buildGen[i]; c.isChoice = n.startsWith ("c_");
-            n.substring (2).copyToUTF8 (c.name, sizeof (c.name));
-            if (c.isChoice) t.getProperty (p).toString().copyToUTF8 (c.word, sizeof (c.word)); else c.value = (double) t.getProperty (p);
-            pushChange (c);
+            // (a property that was removed - an Undo back to "never touched"; 2026-12-24 - reads as the control's default)
+            const String name = n.substring (2);
+            for (auto& k : maxdsp::RackModule::controlsOf (moduleOf (i).toStdString()))
+                if (name == String (k.name))
+                {
+                    { const ScopedLock cl (controlLock); if (auto* m = newest[i]) { if (k.isSwitch) m->setChoice (k.name, choiceOf (i, k).toStdString()); else m->setKnob (k.name, knobOf (i, k)); } }
+                    if (auto pp = paramOf (i, k)) if (auto* s = dynamic_cast<SlotParam*> (pp.get()); s != nullptr && ! following)
+                        if (const float v = s->stated(); std::abs (v - s->getCurrentExplicitValue()) > 1.0e-6f * (float) jmax (1.0, k.hi - k.lo)) s->setParameter (v, dontSendNotification);
+                    break;
+                }
         }
     }
+    bool moving = false, following = false, built = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxRackPlugin)
 };
 
@@ -389,8 +519,9 @@ public:
         g.setColour (Colour (0xfff0f1f4)); g.setFont (MaxHW::font (10.5f, false, 0.2f)); g.drawText ("MAX", Rectangle<float> (14, 10, 196, 16), Justification::centredLeft);
         g.setFont (MaxHW::font (10.5f, true, 0.2f)); g.drawText ("VIRTUAL MIX RACK", Rectangle<float> (14, 25, 196, 16), Justification::centredLeft);
         box (g, chainR, line); g.setColour (dim); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText ("CHAIN", chainR.reduced (10, 4).withHeight (10), Justification::topLeft);
-        g.setColour (Colour (0xfff0f1f4)); g.setFont (FontOptions (12.5f)); g.drawText (plugin.state.getProperty ("chainName", "Manual").toString(), chainR.reduced (10, 4).withTrimmedTop (10), Justification::bottomLeft);
-        icon (g, undoR, MaxHW::u8 ("\xe2\x86\xb6"), false); icon (g, redoR, MaxHW::u8 ("\xe2\x86\xb7"), false);
+        g.setColour (Colour (0xfff0f1f4)); g.setFont (FontOptions (12.5f)); g.drawText (MaxPresets::shown (plugin, "Manual"), chainR.reduced (10, 4).withTrimmedTop (10).withTrimmedRight (16), Justification::bottomLeft);
+        g.setColour (dim); g.drawText (MaxHW::u8 ("\xe2\x96\xbe"), chainR.reduced (10, 0), Justification::centredRight);
+        icon (g, undoR, MaxHW::u8 ("\xe2\x86\xb6"), false, MaxUndo::isMine (plugin, false)); icon (g, redoR, MaxHW::u8 ("\xe2\x86\xb7"), false, MaxUndo::isMine (plugin, true));
         const bool slotB = (int) plugin.state.getProperty ("rackAB", 0) == 1;
         icon (g, aR, "A", ! slotB); icon (g, bR, "B", slotB); icon (g, clearR, MaxHW::u8 ("\xe2\x8c\xab"), false);
         { // power
@@ -486,6 +617,11 @@ public:
             g.setColour (Colours::white); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (nm, gr, Justification::centred, true);
         }
         // a module being dragged
+        if (knobDrag.on || sliderDrag != nullptr)                      // the value while it is moved (2026-12-26, plugins-41)
+        {
+            const int s = knobDrag.on ? knobDrag.slot : sliderSlot; const auto c = knobDrag.on ? std::optional<maxdsp::RackModule::Control> (knobDrag.c) : ctlOf (s, sliderDrag->control);
+            if (c) MaxLook::bubble (g, { jlimit (60.0f, (float) getWidth() - 60.0f, mousePos.x), jmax (66.0f, mousePos.y - 30.0f) }, label (c->name) + "  " + (c->isSwitch ? pillText (*c, plugin.choiceOf (s, *c).toStdString()) : valueText (*c, plugin.knobOf (s, *c))), 1.0f);
+        }
         if (dragMod != nullptr && dragging) { g.setColour (famC1 (dragMod->family).withAlpha (0.85f)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (dragMod->name, Rectangle<float> (140, 22).withCentre (mousePos), Justification::centred); }
     }
 
@@ -627,7 +763,8 @@ public:
             switch (it.kind)
             {
                 case Kind::knob: case Kind::selector:
-                    drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, knobAngle (i, it)); break;
+                    if (*it.control != 0) drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, knobAngle (i, it));   // (2026-12-26, plugins-38: none where there is no control)
+                    break;
                 case Kind::vu:
                 {
                     const float a = degreesToRadians (it.n == 1 ? 46.0f - 110.0f * jlimit (0.0f, 1.0f, std::sqrt (grShown[i] / 20.0f)) : vuAngle (it, vu));
@@ -701,7 +838,8 @@ public:
                 case Kind::valKey:
                 {
                     const auto c = ctlOf (i, it.control); if (! c) break;
-                    const bool on = c->isSwitch ? plugin.choiceOf (i, *c) == String (it.word) : std::abs (plugin.knobOf (i, *c) - std::atof (it.word)) < 1e-3;
+                    const bool on = (c->isSwitch ? plugin.choiceOf (i, *c) == String (it.word) : std::abs (plugin.knobOf (i, *c) - std::atof (it.word)) < 1e-3)
+                                    && ! (c->name == "Ratio" && compressionOff (i));
                     if (on)
                     {
                         g.setColour (Colour (0xff3d8bff)); g.setFont (FontOptions (10.0f, Font::bold));
@@ -787,13 +925,13 @@ public:
     {
         using namespace MaxRackFaces;
         const auto* fc = find (plugin.moduleOf (i)); if (fc == nullptr) return false;
-        const auto p = toFace (i, pw); auto& um = plugin.edit.getUndoManager();
+        const auto p = toFace (i, pw);
         for (auto& it : fc->items)
         {
             if (hitKnob (it, p))
             {
                 const auto c = ctlOf (i, it.control); if (! c) return true;
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c->name));
                 if (it.kind == Kind::selector)
                 {
                     int idx = 0; const String w = plugin.choiceOf (i, *c);
@@ -807,7 +945,7 @@ public:
             const auto c = ctlOf (i, it.control);
             if (it.kind == Kind::key && keyRect (it).contains (p) && c)
             {
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c->name));
                 if (*it.word == 0)   // a key that steps through the words (the mic modules' MICS key)
                 {
                     const String cur = plugin.choiceOf (i, *c); size_t k = 0;
@@ -822,41 +960,61 @@ public:
             if (it.kind == Kind::ratio && c)
             {
                 for (auto& st : it.stops)
-                    if (ratioRect (it, (int) st.angle).contains (p)) { um.beginNewTransaction ("Rack Ratio"); plugin.setChoice (i, *c, st.word); repaint(); return true; }
+                    if (ratioRect (it, (int) st.angle).contains (p)) { MaxUndo::begin (plugin, "Rack Ratio"); plugin.setChoice (i, *c, st.word); repaint(); return true; }
                 if (Rectangle<float> (174, 385, 34, 18).contains (p))   // the RATIO key: the next ratio
                 {
                     const String w = plugin.choiceOf (i, *c); int idx = 0;
                     for (auto& st : it.stops) if (w == st.word) idx = (int) st.angle;
-                    for (auto& st : it.stops) if ((int) st.angle == (idx + 1) % it.n) { um.beginNewTransaction ("Rack Ratio"); plugin.setChoice (i, *c, st.word); }
+                    for (auto& st : it.stops) if ((int) st.angle == (idx + 1) % it.n) { MaxUndo::begin (plugin, "Rack Ratio"); plugin.setChoice (i, *c, st.word); }
                     repaint(); return true;
                 }
             }
             if (((it.kind == Kind::toggle && toggleRect (it).contains (p)) || (it.kind == Kind::screwSlot && screwRect (it).contains (p))) && c && c->words.size() >= 2)
             {
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c->name));
                 const String cur = plugin.choiceOf (i, *c); std::string to = c->words[0];
                 for (auto& w : c->words) if (String (w) != cur) { to = w; break; }
                 plugin.setChoice (i, *c, to); repaint(); return true;
             }
             if (it.kind == Kind::valKey && keyRect (it).contains (p) && c)
             {
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c->name));
+                // (2026-12-26, plugins-38) the lit ratio key pressed again: all keys out, no compression (Compression Off); any ratio brings it back
+                const auto comp = c->name == "Ratio" ? ctlOf (i, "Compression") : std::optional<maxdsp::RackModule::Control>();
+                const bool isOn = ! c->isSwitch && std::abs (plugin.knobOf (i, *c) - std::atof (it.word)) < 1e-3;
+                if (comp) { const bool off = isOn && ! compressionOff (i); if (off != compressionOff (i)) plugin.setChoice (i, *comp, off ? "Off" : "On"); if (off) { repaint(); return true; } }
                 if (c->isSwitch) plugin.setChoice (i, *c, it.word); else plugin.setKnob (i, *c, std::atof (it.word));
                 repaint(); return true;
             }
             if (it.kind == Kind::fader && faderRect (it).contains (p) && c)
             {
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c->name));
                 knobDrag = { i, *c, plugin.knobOf (i, *c), pw.y, true }; faderDrag = &it; return true;
             }
             if (it.kind == Kind::hslider && sliderRect (it).contains (p) && c && (! c->isSwitch || ! c->words.empty()))
             {
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c->name));
                 setSlider (i, it, *c, p.x); sliderDrag = &it; sliderSlot = i; repaint(); return true;
             }
         }
         return false;
     }
+    bool compressionOff (int i) const { const auto c = ctlOf (i, "Compression"); return c && plugin.choiceOf (i, *c) == "Off"; }
+    // the numeric control or slider under the mouse, of any face (for a typed value, the default and the wheel)
+    std::optional<maxdsp::RackModule::Control> controlAt (int i, Point<float> pw) const
+    {
+        if (const auto* k = faceKnobAt (i, pw)) return ctlOf (i, k->control);
+        if (const auto* fc = MaxRackFaces::find (plugin.moduleOf (i)))
+        {
+            const auto p = toFace (i, pw);
+            for (auto& it : fc->items)
+                if ((it.kind == MaxRackFaces::Kind::fader && MaxRackFaces::faderRect (it).contains (p)) || (it.kind == MaxRackFaces::Kind::hslider && MaxRackFaces::sliderRect (it).contains (p)))
+                    if (auto c = ctlOf (i, it.control)) return c;
+        }
+        for (auto& it : layout (i)) if (! it.c.isSwitch && it.r.contains (pw)) return it.c;
+        return {};
+    }
+    void setDefault (int i, const maxdsp::RackModule::Control& c) { if (c.isSwitch) plugin.setChoice (i, c, c.defWord); else plugin.setKnob (i, c, c.def); }
     // a horizontal slider: a switch's words at even steps, or a number over its range
     float sliderFrac (int i, const maxdsp::RackModule::Control& c) const
     {
@@ -1003,12 +1161,25 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto p = e.position; mousePos = p; dragMod = nullptr; dragging = false; knobDrag = {}; angDrag = nullptr; selDrag = nullptr; faderDrag = nullptr; sliderDrag = nullptr;
-        auto& um = plugin.edit.getUndoManager();
-        if (undoR.contains (p)) { um.undo(); return; }
-        if (redoR.contains (p)) { um.redo(); return; }
+        if (undoR.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
+        if (chainR.contains (p))                                          // (2026-12-26, plugins-40) chains saved by the user
+        {
+            PopupMenu m; m.addItem ("Empty rack", [this] { plugin.clearAll(); MaxPresets::mark (plugin); repaint(); });
+            MaxPresets::addTo (m, plugin, *this);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition()); return;
+        }
+        if (e.mods.isCommandDown())                                       // (2026-12-26, plugins-41) Cmd-click: type the value
+            for (int i = first; i < first + 5; ++i)
+            {
+                if (ogR (i).contains (p))
+                { MaxType::open (*this, p, String (plugin.outDbOf (i), 1), [this, i] (const String& t) { MaxUndo::begin (plugin, "Rack Out Gain"); plugin.slotTree (i).setProperty ("outDb", jlimit (-24.0f, 24.0f, t.getFloatValue()), plugin.getUndoManager()); repaint(); }); return; }
+                if (const auto c = controlAt (i, p); c && ! c->isSwitch)
+                { MaxType::open (*this, p, valueText (*c, plugin.knobOf (i, *c)), [this, i, c = *c] (const String& t) { MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (c.name)); plugin.setKnob (i, c, t.getDoubleValue()); repaint(); }); return; }
+            }
         if (powerR.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (aR.contains (p) || bR.contains (p)) { switchAB (bR.contains (p) ? 1 : 0); return; }
-        if (clearR.contains (p)) { um.beginNewTransaction ("Rack Clear"); for (int i = 0; i < MaxRackPlugin::numSlots; ++i) plugin.slotTree (i).setProperty ("module", "", plugin.getUndoManager()); return; }
+        if (clearR.contains (p)) { plugin.clearAll(); return; }
         for (int f = 0; f < 6; ++f) if (famR (f).contains (p)) { filter = f == 5 ? -1 : f; listFirst = 0; repaint(); return; }
         const auto list = shown();
         for (int k = 0; k < listRows && listTop() + k < (int) list.size(); ++k) if (listR (k).contains (p)) { dragMod = list[(size_t) (listTop() + k)]; return; }
@@ -1023,31 +1194,47 @@ public:
             if (! slotRect (i).contains (p)) continue;
             selected = i;
             auto t = plugin.slotTree (i); auto* pum = plugin.getUndoManager();
-            if (pwrR (i).contains (p)) { um.beginNewTransaction ("Rack Slot Power"); t.setProperty ("power", ! plugin.powerOf (i), pum); repaint(); return; }
-            if (soloR (i).contains (p)) { um.beginNewTransaction ("Rack Slot Solo"); t.setProperty ("solo", ! plugin.soloOf (i), pum); repaint(); return; }
-            if (removeR (i).contains (p)) { um.beginNewTransaction ("Rack Remove"); t.setProperty ("module", "", pum); repaint(); return; }
+            if (pwrR (i).contains (p)) { MaxUndo::begin (plugin, "Rack Slot Power"); t.setProperty ("power", ! plugin.powerOf (i), pum); repaint(); return; }
+            if (soloR (i).contains (p)) { MaxUndo::begin (plugin, "Rack Slot Solo"); t.setProperty ("solo", ! plugin.soloOf (i), pum); repaint(); return; }
+            if (removeR (i).contains (p)) { plugin.setModule (i, ""); repaint(); return; }
             if (modR (i).contains (p)) { moduleMenu (i); return; }
-            if (ogR (i).contains (p)) { um.beginNewTransaction ("Rack Out Gain"); ogDrag = i; setOg (i, p.x); return; }
-            if (faceMouseDown (i, p)) return;
+            if (ogR (i).contains (p)) { MaxUndo::begin (plugin, "Rack Out Gain"); ogDrag = i; setOg (i, p.x); return; }
+            if (faceMouseDown (i, p)) { gesture (true); return; }
             for (auto& it : layout (i))
             {
                 if (! it.r.contains (p)) continue;
                 if (it.c.isSwitch)
                 {
                     const auto ps = pillRects (it.r, (int) it.c.words.size());
-                    for (size_t k = 0; k < ps.size(); ++k) if (ps[k].contains (p)) { um.beginNewTransaction ("Rack " + MaxRackInfo::label (it.c.name)); plugin.setChoice (i, it.c, it.c.words[k]); repaint(); }
+                    for (size_t k = 0; k < ps.size(); ++k) if (ps[k].contains (p)) { MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (it.c.name)); plugin.setChoice (i, it.c, it.c.words[k]); repaint(); }
                     return;
                 }
-                um.beginNewTransaction ("Rack " + MaxRackInfo::label (it.c.name));
-                knobDrag = { i, it.c, plugin.knobOf (i, it.c), p.y, true };
+                MaxUndo::begin (plugin, "Rack " + MaxRackInfo::label (it.c.name));
+                knobDrag = { i, it.c, plugin.knobOf (i, it.c), p.y, true }; gesture (true);
                 return;
             }
             repaint(); return;
         }
     }
+    // the parameter under a drag: held (automation is written over, not fought)
+    te::AutomatableParameter::Ptr held;
+    void gesture (bool on)
+    {
+        if (held != nullptr) { held->parameterChangeGestureEnd(); held = nullptr; }
+        if (! on) return;
+        if (knobDrag.on) held = plugin.paramOf (knobDrag.slot, knobDrag.c);
+        else if (sliderDrag != nullptr) if (const auto c = ctlOf (sliderSlot, sliderDrag->control)) held = plugin.paramOf (sliderSlot, *c);
+        if (held != nullptr) held->parameterChangeGestureBegin();
+    }
     void mouseDrag (const MouseEvent& e) override
     {
         mousePos = e.position;
+        // (2026-12-26, plugins-33) Shift pressed or let go in the middle: fine from here on, no jump
+        if (knobDrag.on && selDrag == nullptr && e.mods.isShiftDown() != fine)
+        {
+            fine = e.mods.isShiftDown(); knobDrag.startY = e.position.y;
+            knobDrag.start = angDrag != nullptr ? (double) angleOfValue (*angDrag, plugin.knobOf (knobDrag.slot, knobDrag.c)) : plugin.knobOf (knobDrag.slot, knobDrag.c);
+        }
         if (dragMod != nullptr) { dragging = e.getDistanceFromDragStart() > 4; repaint(); return; }
         if (slotDrag >= 0)
         {
@@ -1112,20 +1299,16 @@ public:
             if (menu) moduleMenu (from);
             return;
         }
+        gesture (false);
         dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; angDrag = nullptr; faderDrag = nullptr; sliderDrag = nullptr; repaint();
     }
     void mouseDoubleClick (const MouseEvent& e) override
     {
         for (int i = first; i < first + 5; ++i)
         {
-            if (ogR (i).contains (e.position)) { plugin.slotTree (i).setProperty ("outDb", 0.0f, plugin.getUndoManager()); return; }
-            if (const auto* it = faceKnobAt (i, e.position))
-            {
-                const auto c = ctlOf (i, it->control); plugin.edit.getUndoManager().beginNewTransaction ("Rack Default");
-                if (it->kind == MaxRackFaces::Kind::selector) plugin.setChoice (i, *c, c->defWord); else plugin.setKnob (i, *c, c->def);
-                repaint(); return;
-            }
-            for (auto& it : layout (i)) if (! it.c.isSwitch && it.r.contains (e.position)) { plugin.edit.getUndoManager().beginNewTransaction ("Rack Default"); plugin.setKnob (i, it.c, it.c.def); return; }
+            if (ogR (i).contains (e.position)) { MaxUndo::begin (plugin, "Rack Out Gain"); plugin.slotTree (i).setProperty ("outDb", 0.0f, plugin.getUndoManager()); repaint(); return; }
+            // (2026-12-26, plugins-38: faders and sliders too)
+            if (const auto c = controlAt (i, e.position)) { knobDrag = {}; sliderDrag = nullptr; MaxUndo::begin (plugin, "Rack Default"); setDefault (i, *c); repaint(); return; }
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
@@ -1140,7 +1323,7 @@ public:
         for (int i = first; i < first + 5; ++i)
             if (const auto* fk = faceKnobAt (i, e.position))
             {
-                const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin.edit.getUndoManager(), this, "Rack " + MaxRackInfo::label (c->name));
+                const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin, &wheelOf[i], "Rack " + MaxRackInfo::label (c->name));
                 const float dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
                 if (fk->kind == MaxRackFaces::Kind::selector) { if (std::abs (dy) > 0.01f) stepSelector (i, *fk, selectorIndex (i, *fk) + (dy > 0 ? 1 : -1)); }
                 else if (! fk->stops.empty())
@@ -1149,17 +1332,16 @@ public:
                 repaint(); return;
             }
         for (int i = first; i < first + 5; ++i)
-            for (auto& it : layout (i))
-                if (! it.c.isSwitch && it.r.contains (e.position))
-                {
-                    MaxWheel::step (plugin.edit.getUndoManager(), this, "Rack " + MaxRackInfo::label (it.c.name));
-                    const double d = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (it.c.hi - it.c.lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
-                    plugin.setKnob (i, it.c, plugin.knobOf (i, it.c) + d); repaint(); return;
-                }
+            if (const auto c = controlAt (i, e.position); c && ! c->isSwitch)
+            {
+                MaxWheel::step (plugin, &wheelOf[i], "Rack " + MaxRackInfo::label (c->name));
+                const double d = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
+                plugin.setKnob (i, *c, plugin.knobOf (i, *c) + d); repaint(); return;
+            }
     }
 
 private:
-    MaxRackPlugin& plugin;
+    MaxRackPlugin& plugin; char wheelOf[MaxRackPlugin::numSlots] {}; bool fine = false;
     int first = 0, selected = 0, filter = -1, ogDrag = -1, listFirst = 0, slotDrag = -1, slotDragOver = -1; bool slotDragMenu = false;
     Point<float> mousePos { -100, -100 };
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
@@ -1201,7 +1383,7 @@ private:
                         if (c != nullptr && it.kind == Kind::selector) { for (auto& st : it.stops) if (c->defWord == st.word) a = st.angle; }
                         else if (c != nullptr && ! it.stops.empty()) a = angleOfValue (it, c->def);
                         else if (c != nullptr) a = it.a0 + (it.a1 - it.a0) * (float) jlimit (0.0, 1.0, (c->def - c->lo) / jmax (1e-9, c->hi - c->lo));
-                        drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, a);
+                        if (*it.control != 0) drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, a);
                     }
                     else if (it.kind == Kind::micPic)
                     {
@@ -1244,13 +1426,16 @@ private:
             for (auto* c : x->getChildIterator())
             {
                 auto v = ValueTree::fromXml (*c); const int idx = (int) v.getProperty ("index", -1); if (idx < 0) continue;
+                v.setProperty ("uid", plugin.uidOf (idx), nullptr);            // (the slot keeps its own number: its automation)
                 plugin.slotTree (idx).copyPropertiesFrom (v, nullptr);
             }
         plugin.state.setProperty ("rackAB", to, nullptr); repaint();
     }
     void box (Graphics& g, Rectangle<float> r, Colour line) { g.setColour (Colour (0x99050506)); g.fillRoundedRectangle (r, 9); g.setColour (line); g.drawRoundedRectangle (r, 9, 1); }
-    void icon (Graphics& g, Rectangle<float> r, const String& t, bool on)
+    void icon (Graphics& g, Rectangle<float> r, const String& t, bool on, bool can = true)
     {
+        Graphics::ScopedSaveState ss (g); if (! can) g.beginTransparencyLayer (0.35f);
+        const ScopeGuard end { [&] { if (! can) g.endTransparencyLayer(); } };
         g.setColour (on ? Colour (0x382f63e0) : Colour (0x80141518)); g.fillRoundedRectangle (r, 9);
         g.setColour (on ? Colour (0xff2f63e0) : Colour (0xff26282d)); g.drawRoundedRectangle (r, 9, 1);
         g.setColour (on ? Colours::white : (r.contains (mousePos) ? Colour (0xffdcdee4) : Colour (0xff8c909a))); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (t, r, Justification::centred);
@@ -1262,8 +1447,11 @@ private:
         ColourGradient mg (Colour (0xff0b9fd0), r.getX(), 0, Colour (0xffff2a3d), r.getRight(), 0, false); mg.addColour (0.75, Colour (0xff2f63e0));
         g.setGradientFill (mg); g.fillRoundedRectangle (r.withWidth (r.getWidth() * fr), 3);
     }
+    MaxUndo::Watch undoWatch; bool changedShown = false;
     void timerCallback() override
     {
+        const bool nowChanged = MaxPresets::changed (plugin), undoMoved = undoWatch.moved (plugin);
+        if (undoMoved || nowChanged != changedShown) { changedShown = nowChanged; repaint (0, 0, getWidth(), 53); }
         const float i = plugin.inPeak.exchange (0.0f), o = plugin.outPeak.exchange (0.0f);
         const float ni = jmax (i, inShown * 0.85f), no = jmax (o, outShown * 0.85f);
         if (std::abs (ni - inShown) > 1e-4f || std::abs (no - outShown) > 1e-4f) { inShown = ni; outShown = no; repaint (Rectangle<int> (880, 830, 320, 40)); }

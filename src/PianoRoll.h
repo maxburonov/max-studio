@@ -495,17 +495,22 @@ public:
         else setMouseCursor (MouseCursor::NormalCursor);
     }
 
+    float heightRest = 0.0f;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (e.mods.isCommandDown())
         {
             auto beatAtMouse = xToBeat (e.x);
-            pxPerBeat = jlimit (12.0, 600.0, pxPerBeat * (w.deltaY > 0 ? 1.15 : 1.0 / 1.15));
+            // (2026-12-26, ui-32) by how far the wheel went, as in the arrange (each tiny step was 15 %, a sideways one zoomed out)
+            pxPerBeat = jlimit (12.0, 600.0, pxPerBeat * std::exp ((double) w.deltaY * (Prefs::choice ("view.zoomSpeed") == 0 ? 1.1 : Prefs::choice ("view.zoomSpeed") == 2 ? 4.0 : 2.2)));
             startBeat = jmax (0.0, beatAtMouse - (e.x - grid.getX()) / pxPerBeat);
         }
         else if (e.mods.isAltDown())
         {
-            noteH = jlimit (6, 30, noteH + (w.deltaY > 0 ? 1 : -1));
+            heightRest += w.deltaY * 10.0f;            // (a wheel notch is about 0.1 and more: one step)
+            const int d = (int) heightRest;
+            heightRest -= (float) d;
+            noteH = jlimit (6, 30, noteH + d);
         }
         else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
         {
@@ -1369,7 +1374,8 @@ private:
     // ---- scale (from the project key in the LCD, e.g. "Cm")
     bool inScale (int note) const
     {
-        auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
+        const auto key = GlobalLanes::keyOf (project.getEdit());
+        if (key.isEmpty()) return true;              // (2026-12-26, ui-21: no key was set - Scale lock bent the notes to C minor)
         // (both spellings: "Eb" was not found before, and every flat key was read as C)
         const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const char* flats[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
@@ -1386,7 +1392,7 @@ private:
     // a note's name spelled the way the project key spells it (Cm, F, Bb ...: flats; G, D, Em ...: sharps)
     String noteLabel (int n) const
     {
-        auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
+        const auto key = GlobalLanes::keyOf (project.getEdit());
         static const StringArray flatKeys { "F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm", "Abm" };
         const char* sharps[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const char* flats[]  = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
@@ -1534,7 +1540,8 @@ private:
         label ("Strength", String ((int) strength.getValue()) + " %", strength.getY() - 17, false);
         label ("Swing", String ((int) swing.getValue()) + " %", swing.getY() - 17, false);
         rule (lockBtn.getY() - 27);
-        label ("Scale", project.getEdit().state.getProperty ("maxKey", "Cm").toString(), lockBtn.getY() - 20, true);
+        const auto keyNow = GlobalLanes::keyOf (project.getEdit());
+        label ("Scale", keyNow.isEmpty() ? String ("no key set") : keyNow, lockBtn.getY() - 20, true);
         rule (velSlider.getY() - 28);
         label ("Velocity", String ((int) velSlider.getValue()), velSlider.getY() - 20, true);
         if (realBtn.isVisible())                 // (midi-13) why a moved note does not move

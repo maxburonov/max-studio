@@ -216,6 +216,36 @@ namespace Warp
         return info;
     }
 
+    // (2026-12-26, ui-10) `fn` for each clip with what its file is. All known: now, inside the caller's undo step. Else the files are read
+    // on a background thread first, and it is one step of its own then (ids, not pointers: the clips may be gone by then)
+    inline void withInfo (te::Edit& edit, const Array<te::WaveAudioClip*>& clips, const String& undoName, std::function<void (te::WaveAudioClip&, const Info&)> fn)
+    {
+        bool all = true;
+        Info x;
+        std::vector<te::EditItemID> ids; std::vector<File> files;
+        for (auto* c : clips) { ids.push_back (c->itemID); files.push_back (c->getOriginalFile()); all = all && known (files.back(), x); }
+        auto& engine = edit.engine;
+        auto apply = [ids, fn, weak = te::makeSafeRef (edit)]
+        {
+            te::Edit* e = weak.get();
+            if (e == nullptr) return;
+            for (auto& id : ids)
+                if (auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (*e, id))) fn (*c, analyse (e->engine, c->getOriginalFile()));
+        };
+        if (all || ! Tools::background()) { apply(); return; }
+        Tools::background() ("Listening to " + (files.size() == 1 ? files[0].getFileName() : String ((int) files.size()) + " files"),
+                             [files, &engine] { for (auto& f : files) analyse (engine, f); },
+                             [apply, undoName, weak = te::makeSafeRef (edit)] { if (te::Edit* e = weak.get()) { e->getUndoManager().beginNewTransaction (undoName); apply(); } });
+    }
+
+    // the clip does not follow the key and the chords any more
+    inline void dropKey (te::WaveAudioClip& c)
+    {
+        auto* um = &c.edit.getUndoManager();
+        if (c.state.hasProperty ("maxSampleKey")) { c.setPitchChange (0.0f); c.state.removeProperty ("maxSampleKey", um); }
+        c.state.removeProperty ("maxFollowChords", um);
+    }
+
     //==============================================================================
     inline bool followTempo (te::WaveAudioClip& c, const Info& info)
     {
@@ -632,6 +662,16 @@ namespace StretchMarkers
             if (! isMoved (*ms[i]) && ! isMoved (*ms[i - 1]) && ! isMoved (*ms[i + 1])) { wtm.removeMarker (i); ++removed; }
         }
         return removed;
+    }
+
+    // (2026-12-26, ui-16) a marker taken away by hand, with its pin and its helper anchors (inside the caller's undo step)
+    inline void remove (te::WaveAudioClip& w, int idx)
+    {
+        auto& wtm = w.getWarpTimeManager();
+        if (! isPositiveAndBelow (idx, wtm.getMarkers().size())) return;
+        unpin (w, wtm.getMarkers()[idx]->sourceTime.inSeconds());
+        wtm.removeMarker (idx);
+        removeUnneeded (w);
     }
 
     inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)

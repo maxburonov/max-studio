@@ -85,6 +85,22 @@ namespace Inputs
 
 inline juce::String sendTargetName (tracktion::Edit&, int bus);      // (ChannelStrip.h)
 
+// (2026-12-26, code-24) where a track goes: "Master" only when it does (none and a hardware output were called Master too)
+inline bool goesToMaster (tracktion::AudioTrack& t)
+{
+    auto& o = t.getOutput();
+    return ! o.outputsToNone() && o.getDestinationTrack() == nullptr && (o.usesDefaultAudioOut() || o.getOutputName().isEmpty());
+}
+inline juce::String outputTargetName (tracktion::AudioTrack& t)
+{
+    auto& o = t.getOutput();
+    if (auto* dest = o.getDestinationTrack()) return dest->getName();
+    if (o.outputsToNone()) return "None";
+    if (goesToMaster (t)) return "Master";
+    if (auto* d = o.getOutputDevice (false)) return d->getName();
+    return o.getOutputName();
+}
+
 // (2026-12-26) buses and sends, one place for the strip, the Routing window and the main window
 namespace Buses
 {
@@ -100,9 +116,11 @@ namespace Buses
         }
         return m;
     }
+    // (2026-12-26, ui-28) a bus's letter, the same everywhere: A .. Z, AA .. AF
+    inline String letter (int bus) { return (bus >= 26 ? "A" : "") + String::charToString ((juce_wchar) ('A' + jmax (0, bus) % 26)); }
     inline String label (te::Edit& edit, int bus, bool hasReturn)
     {
-        return String::charToString ((juce_wchar) ('A' + bus)) + "  " + sendTargetName (edit, bus) + (hasReturn ? String() : String ("  (no return)"));
+        return letter (bus) +"  " + sendTargetName (edit, bus) + (hasReturn ? String() : String ("  (no return)"));
     }
     // a bus nothing uses: without a name first, then one whose name was left behind by a deleted track; -1 = all 32 are taken (mixer-5)
     inline int freeBus (te::Edit& edit)
@@ -241,6 +259,10 @@ private:
                         if (t->isSolo (false) != it->second.solo) ++solosMoved[g];
                     }
 
+        // (2026-12-26, ui-3) moved from outside: what a fader's end had cut off before is no longer wanted
+        for (auto t : tracks)
+            if (const int g = Groups::groupOf (*t); g == 0 || levelsMoved[g] > 1) wanted.erase (t->itemID);
+
         for (auto t : tracks)
         {
             auto vp = TrackHelpers::faderOf (*t);
@@ -269,7 +291,7 @@ private:
                     // (2026-12-24) what the end of the fader cuts off is remembered, so the balance is back when the leader comes back
                     auto w = wanted.find (o->itemID);
                     const float to = (w != wanted.end() ? w->second : ovp->getVolumeDb()) + dDb;
-                    wanted[o->itemID] = to;
+                    if (to < -100.0f || to > 6.0f) wanted[o->itemID] = to; else wanted.erase (o->itemID);      // (ui-3: only what was really cut off)
                     ovp->setVolumeDb (jlimit (-100.0f, 6.0f, to));
                 }
                 if (muteChanged) o->setMute (now.mute);
@@ -303,8 +325,7 @@ public:
 
     void refresh()
     {
-        tracks.clear();
-        for (auto t : te::getAudioTracks (project.getEdit())) tracks.add (t);
+        tracks = rowTracks();
         buses = Buses::inUse (project.getEdit());
         heads = headNames();
         setSize (jmax (minWidth, fullWidth()), jmax (rowH, tracks.size() * rowH + 6));
@@ -312,10 +333,19 @@ public:
         if (onHead) onHead();
     }
 
+    // (2026-12-26, ui-35) the audio tracks and the folder buses (they have sends too), in the song's order
+    Array<te::Track*> rowTracks() const
+    {
+        Array<te::Track*> out;
+        for (auto t : te::getAllTracks (project.getEdit()))
+            if (auto* f = dynamic_cast<te::FolderTrack*> (t); dynamic_cast<te::AudioTrack*> (t) != nullptr || (f != nullptr && f->isSubmixFolder())) out.add (t);
+        return out;
+    }
+
     // (2026-12-24) the window stays open while tracks come and go: its list is checked before every use (deleted tracks crashed it)
     bool upToDate()
     {
-        const auto now = te::getAudioTracks (project.getEdit());
+        const auto now = rowTracks();
         bool same = now.size() == tracks.size();
         for (int i = 0; same && i < now.size(); ++i) same = now[i] == tracks[i];
         return same && buses == Buses::inUse (project.getEdit());
@@ -359,11 +389,14 @@ public:
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (t->getName(), 18, y, nameW - 8, rowH, Justification::centredLeft, true);
 
-            auto out = t->getOutput().getDestinationTrack();
+            // (a folder bus: fixed - the folder it is in, or the master)
+            auto* audio = dynamic_cast<te::AudioTrack*> (t);
+            te::Track* out = audio != nullptr ? (te::Track*) audio->getOutput().getDestinationTrack() : (te::Track*) t->getParentFolderTrack();
             auto outBox = Rectangle<int> (14 + nameW, y + 3, outW - 10, rowH - 6);
             g.setColour (c.bg0); g.fillRoundedRectangle (outBox.toFloat(), 4.0f);
             g.setColour (out ? c.accent2 : c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : String ("Master"), outBox.reduced (6, 0), Justification::centredLeft, true);
+            // (2026-12-26, code-24) "Master" only for a track that goes there
+            g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : audio != nullptr ? outputTargetName (*audio) : String ("Master"), outBox.reduced (6, 0), Justification::centredLeft, true);
 
             for (int i = 0; i < (int) buses.size(); ++i)
             {
@@ -395,7 +428,7 @@ public:
         auto r = rowAt (e.y);
         if (! isPositiveAndBelow (r, tracks.size())) return;
         auto* t = tracks[r];
-        if (e.x >= 14 + nameW && e.x < 14 + nameW + outW) { showOutputMenu (*t); return; }
+        if (e.x >= 14 + nameW && e.x < 14 + nameW + outW) { if (auto* at = dynamic_cast<te::AudioTrack*> (t)) showOutputMenu (*at); return; }
         for (int i = 0; i < (int) buses.size(); ++i)
             if (e.x >= colX (i) && e.x < colX (i) + colW - 10)
             {
@@ -440,8 +473,8 @@ public:
 
 private:
     Project& project;
-    Array<te::AudioTrack*> tracks;
-    std::map<int, bool> buses;          // number, has a return (Buses::inUse)
+    Array<te::Track*> tracks;
+    std::map<int, bool> buses;         // number, has a return (Buses::inUse)
     StringArray heads;
     int minWidth = 0;
     int busAt (int i) const { auto it = buses.begin(); std::advance (it, i); return it->first; }
@@ -456,30 +489,45 @@ private:
     int rowY (int r) const { return r * rowH; }
     int rowAt (int y) const { return y < 0 ? -1 : y / rowH; }
 
-    static te::AuxSendPlugin* sendFor (te::AudioTrack& t, int bus)
+    static te::AuxSendPlugin* sendFor (te::Track& t, int bus)
     {
         for (auto p : t.pluginList)
             if (auto s = dynamic_cast<te::AuxSendPlugin*> (p)) if (s->getBusNumber() == bus) return s;
         return nullptr;
     }
 
-    static bool isBusReturn (te::AudioTrack& t, int bus)
+    static bool isBusReturn (te::Track& t, int bus)
     {
         for (auto p : t.pluginList)
             if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p)) if (r->busNumber == bus) return true;
         return false;
     }
 
+
     void showOutputMenu (te::AudioTrack& t)
     {
         PopupMenu m;
-        te::AudioTrack::Ptr keep (&t);
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); repaint(); });
+        // (code-24) a named step; the window, the track or its project may be gone when the menu answers
+        auto set = [sp = SafePointer<RoutingMatrix> (this), id = t.itemID, serial = project.editSerial] (std::function<void (te::AudioTrack&)> what)
+        {
+            if (sp == nullptr || sp->project.editSerial != serial || sp->project.getEditPtr() == nullptr) return;
+            auto* at = te::findAudioTrackForID (sp->project.getEdit(), id);
+            if (at == nullptr) return;
+            at->edit.getUndoManager().beginNewTransaction ("Track output");
+            what (*at);
+            sp->repaint();
+        };
+        const bool master = goesToMaster (t);
+        m.addItem ("Master", true, master, [set] { set ([] (te::AudioTrack& x) { x.getOutput().setOutputToDefaultDevice (false); }); });
+        if (cur == nullptr && ! master) m.addItem (outputTargetName (t), false, true, [] {});       // (none, or a hardware output: what it is now)
         m.addSeparator();
-        for (auto* o : tracks)
-            if (o != &t && ! o->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)
-                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst = te::AudioTrack::Ptr (o)] { keep->getOutput().setOutputToTrack (dst.get()); repaint(); });
+        for (auto* other : te::getAudioTracks (project.getEdit()))
+            if (other != &t && ! other->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)
+                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + other->getName(), true, cur == other, [set, dst = other->itemID]
+                {
+                    set ([dst] (te::AudioTrack& x) { if (auto* d = te::findAudioTrackForID (x.edit, dst); d != nullptr && ! d->getOutput().feedsInto (&x)) x.getOutput().setOutputToTrack (d); });
+                });
         m.showMenuAsync ({});
     }
 };

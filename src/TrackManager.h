@@ -293,7 +293,7 @@ private:
     static String outputOf (te::Track& t)
     {
         if (auto* at = dynamic_cast<te::AudioTrack*> (&t))
-            return at->getOutput().getDestinationTrack() != nullptr ? at->getOutput().getDestinationTrack()->getName() : String ("Master");
+            return outputTargetName (*at);          // (2026-12-26, code-24)
         if (auto* p = t.getParentFolderTrack()) return p->getName();
         return "Master";
     }
@@ -335,7 +335,7 @@ private:
         PopupMenu m;
         auto& t = *targets.getFirst();
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, targets]
+        m.addItem ("Master", true, goesToMaster (t), [this, targets]
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Track output");
             for (auto& k : targets) k->getOutput().setOutputToDefaultDevice (false);

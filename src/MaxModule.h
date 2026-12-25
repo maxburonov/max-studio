@@ -139,7 +139,8 @@ namespace MaxModule
         StringArray abSkip { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type" };
 
         struct Knob { Rectangle<float> area; te::AutomatableParameter* param = nullptr; String label; std::function<String()> value; bool big = false;
-                      std::function<float()> frac; std::function<void (float)> setFrac; std::function<bool()> shown; MaxLook::Smooth s, hover;
+                      std::function<float()> frac; std::function<void (float)> setFrac; std::function<bool()> shown;
+                      std::function<void()> reset; std::function<void (const String&)> typed;       /* the default / a typed value of a knob that is no parameter */ MaxLook::Smooth s, hover;
                       bool visible() const { return ! shown || shown(); } };
         struct Button { Rectangle<float> r; std::function<String()> text; std::function<bool()> lit; std::function<void()> click; String caption; std::function<bool()> shown; MaxLook::Smooth s, hover;
                         bool visible() const { return ! shown || shown(); } };
@@ -192,7 +193,6 @@ namespace MaxModule
         void mouseDown (const MouseEvent& e) override
         {
             const auto pos = e.position;
-            auto& um = plugin.edit.getUndoManager();
             drag = {};
             if (prevB.contains (pos) || nextB.contains (pos))
             {
@@ -211,25 +211,33 @@ namespace MaxModule
                 const auto names = presetNames();
                 const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
                 for (int i = 0; i < names.size(); ++i) m.addItem (names[i], true, i == cur, [this, i] { loadPreset (i); repaint(); });
+                MaxPresets::addTo (m, plugin, *this);
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
                 return;
             }
             if (abB.contains (pos)) { switchAB(); repaint(); return; }
-            if (undoB.contains (pos)) { um.undo(); repaint(); return; }
-            if (redoB.contains (pos)) { um.redo(); repaint(); return; }
+            if (undoB.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+            if (redoB.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
             if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
             for (auto& s : segments)
                 if (s->r.contains (pos))
                 {
                     const int i = jlimit (0, s->items.size() - 1, (int) ((pos.x - s->r.getX()) / s->r.getWidth() * (float) s->items.size()));
-                    um.beginNewTransaction (title + " " + s->caption);
+                    MaxUndo::begin (plugin, title + " " + s->caption);
                     s->set (i); repaint(); return;
                 }
-            for (auto& b : buttons) if (b->visible() && b->r.contains (pos)) { um.beginNewTransaction (title + " " + b->text()); b->click(); repaint(); return; }
+            for (auto& b : buttons) if (b->visible() && b->r.contains (pos)) { MaxUndo::begin (plugin, title + " " + b->text()); b->click(); repaint(); return; }
             if (mouseDownExtra (e)) return;
+            if (auto* k = knobAt (pos); k != nullptr && e.mods.isCommandDown())          // (2026-12-26, plugins-41) type the value
+            {
+                const String step = title + " " + k->label;
+                if (k->typed) MaxType::open (*this, pos, k->value(), [this, step, f = k->typed] (const String& t) { MaxUndo::begin (plugin, step); f (t); repaint(); });
+                else if (k->param != nullptr) MaxType::open (*this, plugin, k->param, pos, step);
+                return;
+            }
             if (auto* k = knobAt (pos))
             {
-                um.beginNewTransaction (title + " " + k->label);
+                MaxUndo::begin (plugin, title + " " + k->label);
                 drag.k = k; drag.startY = pos.y; drag.start = fracOf (*k);
                 if (k->param != nullptr) k->param->parameterChangeGestureBegin();
             }
@@ -238,6 +246,7 @@ namespace MaxModule
         {
             mousePos = e.position;
             if (drag.k == nullptr) { mouseDragExtra (e); return; }
+            if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = fracOf (*drag.k); drag.startY = e.position.y; }    // (no jump when Shift changes)
             const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
             setFrac (*drag.k, jlimit (0.0f, 1.0f, drag.start + dy));
         }
@@ -251,15 +260,16 @@ namespace MaxModule
         {
             if (auto* k = knobAt (e.position); k != nullptr && k->param != nullptr)
             {
-                plugin.edit.getUndoManager().beginNewTransaction (title + " Default");
+                MaxUndo::begin (plugin, title + " Default");
                 if (auto d = k->param->getDefaultValue()) k->param->setParameter (*d, sendNotification);
             }
+            else if (k != nullptr && k->reset) { MaxUndo::begin (plugin, title + " Default"); k->reset(); }
         }
         void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
         {
             if (auto* k = knobAt (e.position))
             {
-                MaxWheel::step (plugin.edit.getUndoManager(), k, title + " " + k->label);
+                MaxWheel::step (plugin, k, title + " " + k->label);
                 const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
                 setFrac (*k, jlimit (0.0f, 1.0f, fracOf (*k) + step));
             }
@@ -274,7 +284,7 @@ namespace MaxModule
         std::vector<std::unique_ptr<Knob>> knobs;
         std::vector<std::unique_ptr<Button>> buttons;
         std::vector<std::unique_ptr<Segment>> segments;
-        struct Drag { Knob* k = nullptr; float startY = 0, start = 0; } drag;
+        struct Drag { Knob* k = nullptr; float startY = 0, start = 0; bool fine = false; } drag;
         std::map<int, MaxLook::Smooth> hovers;
 
         virtual void paintDisplay (Graphics&) {}
@@ -310,7 +320,7 @@ namespace MaxModule
                 keyIcon (prevB, MaxLook::Icon::prev, 1); keyIcon (nextB, MaxLook::Icon::next, 2);
                 key (g, presetB, hov (3));
                 g.setColour (text()); g.setFont (FontOptions (UI::fs (11.5f)));
-                g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (10, 0), Justification::centredLeft, true);
+                g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetB.reduced (10, 0), Justification::centredLeft, true);
                 g.setColour (text3()); g.drawText (u8 ("\xe2\x96\xbe"), presetB.reduced (9, 0), Justification::centredRight, false);
             }
             {
@@ -331,7 +341,11 @@ namespace MaxModule
                 g.setColour (Colour (0xff555555)); g.drawText ("|", ar.removeFromLeft (ar.getWidth() * 0.27f), Justification::centred, false);
                 g.setColour (slotB ? text() : text3()); g.drawText ("B", ar, Justification::centredLeft, false);
             }
-            keyIcon (undoB, MaxLook::Icon::undo, 6); keyIcon (redoB, MaxLook::Icon::redo, 7);
+            for (bool redo : { false, true })          // (2026-12-26, plugins-12: faint when the last step is not this plug-in's)
+            {
+                const bool can = MaxUndo::isMine (plugin, redo); if (! can) g.beginTransparencyLayer (0.35f);
+                keyIcon (redo ? redoB : undoB, redo ? MaxLook::Icon::redo : MaxLook::Icon::undo, redo ? 7 : 6); if (! can) g.endTransparencyLayer();
+            }
             keyIcon (powerB, MaxLook::Icon::power, 8, plugin.isEnabled());
         }
 
@@ -347,7 +361,7 @@ namespace MaxModule
             // the whole window only while something moves or the state changed; else just the live display
             // (the whole editor was repainted 30 times a second, at rest too)
             // (review DS4) the state is hashed 10 times a second, not 30
-            const auto h = (++hashTick % 3 == 0) ? UI::treeHash (plugin.state) * 31 + (plugin.isEnabled() ? 1 : 0) : stateHash;
+            const auto h = (++hashTick % 3 == 0) ? UI::treeHash (plugin.state) * 31 + (plugin.isEnabled() ? 1 : 0) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0) : stateHash;
             if (moving || h != stateHash) { stateHash = h; repaint(); }
             else if (! liveArea().isEmpty()) repaint (liveArea().getSmallestIntegerContainer());
         }

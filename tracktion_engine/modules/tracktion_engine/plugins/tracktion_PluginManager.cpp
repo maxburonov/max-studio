@@ -360,6 +360,11 @@ Plugin::Ptr PluginManager::createNewPlugin (Edit& ed, const juce::String& type, 
             auto v = createValueTree (IDs::PLUGIN,
                                       IDs::type, type);
 
+            // [Max Studio] (2026-12-26) our own plug-ins: a new instance has the sound fixes of this date; a state without
+            // this (a project or chain saved before) keeps its old sound (MaxState::fixed)
+            if (type.startsWith ("Max"))
+                v.setProperty ("maxVersion", 1, nullptr);
+
             if (auto p = builtIn->create (PluginCreationInfo (ed, v, true)))
                 return p;
         }
