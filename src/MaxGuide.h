@@ -256,7 +256,6 @@ public:
     String message;
 
 private:
-    std::thread worker;
     struct Run { std::atomic<bool> busy { false }, cancel { false }; std::atomic<float> progress { 0.0f }; };
     std::shared_ptr<Run> run = std::make_shared<Run>();
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);

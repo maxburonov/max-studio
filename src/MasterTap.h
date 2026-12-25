@@ -107,7 +107,7 @@ public:
         auto midi = 69.0f + 12.0f * std::log2 (jmax (1.0f, hz) / 440.0f);
         auto n = (int) std::lround (midi);
         auto cents = (int) std::lround ((midi - (float) n) * 100.0f);
-        return String (names[((n % 12) + 12) % 12]) + String (n / 12 - 1) + (cents == 0 ? String() : (cents > 0 ? " +" : " ") + String (cents) + "c");
+        return String (names[((n % 12) + 12) % 12]) + String (n / 12 - 5 + Prefs::middleC()) + (cents == 0 ? String() : (cents > 0 ? " +" : " ") + String (cents) + "c");
     }
 
 private:

@@ -377,14 +377,14 @@ private:
         else for (int i = 0; i < 10; ++i) if (v >= val[i] && v <= val[i + 1]) { x = xs[i] + (xs[i + 1] - xs[i]) * (v - val[i]) / (val[i + 1] - val[i]); break; }
         return at (x, 0).x;
     }
-    bool changedShown = false;
+    bool changedShown = false; int64 knobsShown = 0;
     void timerCallback() override
     {
         const float target = plugin.meterGrV.get() ? plugin.grShown.load() : plugin.inShown.load();
         needle.step (jlimit (-60.0f, 12.0f, target), 1.0f / 30.0f);
         repaint (meterR.expanded (4).toNearestInt());
-        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin);
-        if (undo || changed != changedShown) { changedShown = changed; repaint(); }
+        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin); const auto knobs = MaxState::shown (plugin);
+        if (undo || changed != changedShown || knobs != knobsShown) { changedShown = changed; knobsShown = knobs; repaint(); }      // (dsp-16: automation)
     }
 
     void paintBar (Graphics& g)

@@ -605,10 +605,12 @@ public:
         top = r.removeFromTop (52.0f);
         auto t = top.reduced (18.0f, 11.0f);
         loadB = t.removeFromLeft (120.0f); t.removeFromLeft (8.0f);
-        playB = t.removeFromLeft (64.0f);
+        playB = t.removeFromLeft (64.0f); t.removeFromLeft (8.0f);
+        presetB = t.removeFromLeft (140.0f);
         powerB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
         redoB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
-        undoB = t.removeFromRight (28.0f);
+        undoB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
+        abB = t.removeFromRight (54.0f);
         auto body = r.reduced (18.0f);
         auto row = body.removeFromTop (34.0f); body.removeFromTop (14.0f);
         tabR.clear(); layerR.clear(); modeR.clear();
@@ -641,8 +643,11 @@ public:
         // (2026-12-26, midi-46) hear it without a keyboard: its root (Slice: the slices one after the other), as long as it is held
         cardFill (g, playB, 8.0f, playNote >= 0 ? ac.withAlpha (0.35f) : card2);
         g.setColour (text); g.drawText (String (CharPointer_UTF8 ("\xe2\x96\xb6 Play")), playB, Justification::centred);
+        cardFill (g, presetB, 8.0f, card2); g.setColour (text);          // (2026-12-26, dsp-19) your own presets: every layer with its sound
+        g.drawText (MaxPresets::shown (plugin, "Presets"), presetB.reduced (12.0f, 0.0f), Justification::centredLeft, true);
         g.setFont (caps (14.0f, 0.12f)); g.drawText ("MAX SAMPLER", top, Justification::centred);
         MaxUndo::buttons (g, plugin, undoB, redoB, ac);
+        MaxAB::key (g, plugin, abB);
         iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
 
         static const char* tabs[] = { "Play", "Motion", "Trim" };
@@ -781,6 +786,13 @@ public:
         if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
         if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (abB.contains (p)) { MaxAB::flip (plugin); note = {}; repaint(); return; }
+        if (presetB.contains (p))
+        {
+            PopupMenu m; MaxPresets::addTo (m, plugin, *this);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (presetB.toNearestInt())));
+            return;
+        }
         MaxUndo::begin (plugin, "Max Sampler");
         if (loadB.contains (p)) { chooseFile(); return; }
         if (playB.contains (p)) { startPlay(); return; }
@@ -812,8 +824,8 @@ public:
         for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
             if (knobR[i].contains (p))
             {
-                // (2026-12-26, midi-46) a double-click on the number under a knob (or a right-click): type it; on the knob: its default
-                if (e.mods.isPopupMenu() || (e.getNumberOfClicks() > 1 && p.y > knobR[i].getY() + knobR[i].getWidth())) { typeValue (ks[i], knobR[i]); return; }
+                // (2026-12-26, midi-46) a double-click on the number under a knob (or a right-click, or a Cmd-click): type it; on the knob: its default
+                if (e.mods.isPopupMenu() || e.mods.isCommandDown() || (e.getNumberOfClicks() > 1 && p.y > knobR[i].getY() + knobR[i].getWidth())) { typeValue (ks[i], knobR[i]); return; }
                 if (e.getNumberOfClicks() > 1) { MaxUndo::begin (plugin, "Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
                 dragKnob = (int) i; dragStart = valueOf (ks[i]); MaxUndo::begin (plugin, "Max Sampler: " + ks[i].label.toLowerCase());
                 return;
@@ -829,6 +841,23 @@ public:
             mouseDrag (e);
         }
     }
+    // (2026-12-26, dsp-19) the wheel turns the knob under the mouse, Shift = fine. The value goes on between the events: tune, fine
+    // and rate stop at whole numbers, a slow wheel would never leave one
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX; auto ks = knobsForTab();
+        for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
+            if (knobR[i].contains (e.position) && d != 0.0f)
+            {
+                const auto& k = ks[i]; const auto now = Time::getMillisecondCounter(); const auto id = k.prop + String (layer);
+                if (id != wheelOn || now - wheelAt > 600) wheelV = valueOf (k);
+                wheelOn = id; wheelAt = now;
+                wheelV = jlimit (k.lo, k.hi, wheelV + d * (e.mods.isShiftDown() ? 0.02f : 0.12f) * (k.hi - k.lo));
+                MaxWheel::step (plugin, this, "Max Sampler: " + k.label.toLowerCase());
+                setKnob (k, wheelV); repaint(); return;
+            }
+    }
+    String wheelOn; uint32 wheelAt = 0; float wheelV = 0;
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragKnob >= 0)
@@ -943,7 +972,7 @@ private:
     void timerCallback() override
     {
         // (2026-12-26, midi-32) Undo, automation or a change made elsewhere: the window follows
-        if (const auto now = UI::treeHash (plugin.state) * 2 + (plugin.isEnabled() ? 1 : 0); now != lastSeen) { lastSeen = now; repaint(); }
+        if (const auto now = UI::treeHash (plugin.state) * 4 + (MaxPresets::changed (plugin) ? 2 : 0) + (plugin.isEnabled() ? 1 : 0); now != lastSeen) { lastSeen = now; repaint(); }
         if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); }
     }
     // ---- (2026-12-26, midi-46)
@@ -1063,7 +1092,7 @@ private:
     MaxSamplerPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
     std::unique_ptr<FileChooser> chooser;
-    Rectangle<float> top, loadB, undoB, redoB, powerB, wave, knobsArea;
+    Rectangle<float> top, loadB, presetB, abB, undoB, redoB, powerB, wave, knobsArea;
     std::vector<Rectangle<float>> tabR, layerR, modeR, knobR, chips;
     int tab = 0, layer = 0, dragKnob = -1, dragTrim = 0;
     float dragStart = 0;

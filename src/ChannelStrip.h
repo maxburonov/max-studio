@@ -2260,17 +2260,7 @@ private:
         }
         m.addItem ("Open", [plugin] { TrackHelpers::openWhenReady (plugin, 0); });
         if (ext != nullptr)
-            m.addItem ("Generic Controls (if the plug-in window stays blank)", [this, plugin]
-            {
-                DialogWindow::LaunchOptions o;
-                o.dialogTitle = plugin->getName() + " - controls";
-                o.dialogBackgroundColour = P().bg1;
-                o.useNativeTitleBar = true;
-                o.resizable = true;
-                o.componentToCentreAround = this;
-                o.content.setOwned (new GenericPluginPanel (plugin));
-                o.launchAsync();
-            });
+            m.addItem ("Generic Controls (if the plug-in window stays blank)", [plugin] { showGenericControls (plugin); });     // (dsp-20: the same window as from the plug-in's own menu)
         if (ext != nullptr)
             m.addItem ("Reload Plug-in", [this, plugin]
             {
