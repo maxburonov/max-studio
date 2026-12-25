@@ -1146,7 +1146,7 @@ public:
         setUsingNativeTitleBar (true);
         recreateEditor();
         // (plugins-32) a window that was made larger comes back in its size
-        if (editor != nullptr && editor->allowWindowResizing() && (int) plugin.state.getProperty ("maxEditorW", 0) > 0)
+        if (sizeIsFree() && (int) plugin.state.getProperty ("maxEditorW", 0) > 0)
             editor->setSize (jlimit (100, 4000, (int) plugin.state["maxEditorW"]), jlimit (50, 4000, (int) plugin.state["maxEditorH"]));
         setBoundsConstrained (getLocalBounds() + plugin.windowState->choosePositionForPluginWindow());
         updateStoredBounds = true;
@@ -1156,10 +1156,11 @@ public:
         startTimer (250);
         timerCallback();
     }
+    bool sizeIsFree() const { return editor != nullptr && (editor->allowWindowResizing() || editor->isEditorResizable()); }      // (or by the plug-in's own corner)
     void resized() override
     {
         DocumentWindow::resized();
-        if (! updateStoredBounds || editor == nullptr || ! editor->allowWindowResizing()) return;
+        if (! updateStoredBounds || ! sizeIsFree()) return;
         const int w = editor->getWidth(), h = editor->getHeight();
         if (w > 0 && h > 0 && (w != (int) plugin.state.getProperty ("maxEditorW", 0) || h != (int) plugin.state.getProperty ("maxEditorH", 0)))
         { plugin.state.setProperty ("maxEditorW", w, nullptr); plugin.state.setProperty ("maxEditorH", h, nullptr); }

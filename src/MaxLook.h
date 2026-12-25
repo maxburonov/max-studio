@@ -346,7 +346,7 @@ namespace MaxAB
                                      "macroParameters", "remapOnTempoChange" };
         return s;
     }
-    inline bool skipped (const String& id, const StringArray& extra) { return id.startsWith ("ab") || hostProps().contains (id) || extra.contains (id); }
+    inline bool skipped (const String& id, const StringArray& extra) { return id.startsWith ("ab") || id.startsWith ("maxEditor") || hostProps().contains (id) || extra.contains (id); }
     inline String snapshot (const ValueTree& state, const StringArray& extra)
     {
         DynamicObject::Ptr o = new DynamicObject();
