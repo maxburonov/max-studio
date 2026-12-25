@@ -12497,7 +12497,7 @@ public:
         if (clips.isEmpty()) { setStatus ("Select one or more clips first (Cmd+A: all)"); return; }
         auto& e = project.getEdit(); auto& ts = e.tempoSequence;
         e.getUndoManager().beginNewTransaction ("Slip contents");
-        const double stepBeats = jmax (1.0 / 64.0, Tools::gridInBeats (ts, clips.getFirst()->getPosition().getStart(), arrange.view.gridBeats)) * (ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0);
+        const double stepBeats = jmax (1.0 / 64.0, arrange.view.gridBeats) * (ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0);
         int moved = 0, atStart = 0;
         for (auto c : clips)
         {
