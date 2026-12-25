@@ -9,7 +9,7 @@ of JUCE's Mac window (juce_NSViewComponentPeer_mac.mm, redirectMouseWheel) and s
 - Steps: click in an empty lane, press Return. Expected: the playhead goes to the start. It muted the first track of the list (the M of its header). Click a track's M, press Return: mute off again instead of Go to Start.
 - Why: a component that wants no keyboard gives it to the first child of its parents that does: buttons do. JUCE's Button takes Return, ComboBox the arrows, Viewport the arrows, before the window's shortcuts are asked. The same after a name field closes.
 - Fix: one listener (Handling.h KeyHome): in the main window and the mixer's own window a button, a menu box or a scrolling panel hands the keyboard back to the window or editor it sits in. Lists and text fields keep it; dialogs are not touched.
-### control-2 [HIGH] [code] Arrange.h:5049 - the playhead line lies over the clips and takes the press within 4 px
+### control-2 [HIGH] [seen] Arrange.h:5049 - the playhead line lies over the clips and takes the press within 4 px
 - Steps: put the playhead on a clip, A (split), pull the new edge. The playhead moves, the clip is not trimmed. A click on the line alone moved the playhead by up to 4 px, off the grid; the next split was off the grid.
 - Fix: a clip's edge (9 px) and the automation lane go first; the line is moved from where it is and only by a real drag (4 px). The view scrolls when it is pulled past the edge, also from the ruler.
 ### control-3 [MEDIUM] [code] Arrange.h:5385, PianoRoll.h:416, AudioEditor.h:321, AutoFxDialog.h:622, SmartInspector.h:261, ChannelRack.h:172, NewFromTemplate.h:87, GridToAudio.h:524 - the wheel counted per event

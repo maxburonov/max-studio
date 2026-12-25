@@ -28,7 +28,7 @@ number | state | tried | test by hand on the Mac
 29 | fixed | run (mute) | M, Cmd+Z
 30 | fixed | code | move a clip inside a folder, look at the folder's lane
 
-Self-tests on this build: dragtest, fxundo, settingstest (failed=0), kktest (failed=0), logictest (failed=0), monkey seeds 7, 11, 23 (see the final message).
+Self-tests on this build: dragtest, fxundo, settingstest (failed=0), kktest (failed=0), logictest (failed=0), monkey seeds 11 and 23 (3000 steps each, 0 failed; seed 7, on the build before the last, failed 4 times only on the time stamp it now ignores).
 
 ## Questions for the user (not changed)
 1. Wheel over a knob of our plug-ins with natural scrolling: fingers up turns it down; the round sliders of the program turn up. Same way everywhere?
