@@ -126,6 +126,15 @@ namespace Prefs
             add (d);
         }
         {
+            // (2026-12-26, sound-6) the engine reads the project's own value; "off" is what every project made before has
+            auto d = toggle ("mix.busLaw", "Mixing", "Panning", "Buses at full level",
+                             "Buses and tracks that other tracks play into are stereo: 0 dB in the middle, whatever the pan law. "
+                             "On in new projects. Off in projects made before: there the pan law turns them down (3 dB with -3 dB); on makes them that much louder", false);
+            d.scope = Scope::project;
+            d.keywords = { "bus", "pan", "law", "send", "aux", "level" };
+            add (d);
+        }
+        {
             auto d = choice ("mix.sendTap", "Mixing", "Sends", "New send taps", "Where a new send takes the signal from",
                              { "Post-fader", "Pre-fader", "Pre-FX (dry)" }, 0);
             d.keywords = { "send", "aux", "bus", "pre", "post", "fader", "tap" };

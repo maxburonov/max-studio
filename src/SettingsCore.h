@@ -150,7 +150,7 @@ namespace Prefs
         void set (const String& key, const var& v, bool inProject = false)
         {
             auto* d = find (key);
-            if (inProject && d != nullptr && d->scope == Scope::project && project.isValid())
+            if ((inProject || onlyInProject (key)) && d != nullptr && d->scope == Scope::project && project.isValid())
                 project.setProperty (Identifier (safeId (key)), v, nullptr);           // never in Undo
             else
             {
@@ -170,7 +170,8 @@ namespace Prefs
         {
             auto* d = find (key);
             if (d == nullptr || d->type == Type::action || d->type == Type::embed) return true;
-            if (hasProjectValue (key)) return key == "mix.panLaw" && (int) get (key) == (int) get ("new.panLaw");       // (2026-12-26, render-settings-7: what a new project has)
+            if (hasProjectValue (key)) return (key == "mix.panLaw" && (int) get (key) == (int) get ("new.panLaw"))      // (2026-12-26, render-settings-7: what a new project has)
+                                               || (onlyInProject (key) && getBool (key));
             return ! Settings::get().containsKey (key) || getGlobal (key) == d->def
                    || (d->type == Type::number && std::abs ((double) getGlobal (key) - (double) d->def) < 1.0e-9);
         }
@@ -182,6 +183,7 @@ namespace Prefs
                 // (2026-12-24) back to what a new project gets (it fell to the app's own default: another pan law, a louder mix)
                 // (2026-12-26, render-settings-7) only the project's own value: the app-wide one is what older projects play with
                 if (key == "mix.panLaw") project.setProperty (Identifier (safeId (key)), get ("new.panLaw"), nullptr);
+                else if (onlyInProject (key)) project.setProperty (Identifier (safeId (key)), true, nullptr);
                 else project.removeProperty (Identifier (safeId (key)), nullptr);
                 changed (key);
                 return;
@@ -198,7 +200,7 @@ namespace Prefs
         {
             if (! project.isValid()) return;
             for (auto& d : defs)
-                if (d.scope == Scope::project && hasProjectValue (d.key))
+                if (d.scope == Scope::project && hasProjectValue (d.key) && ! onlyInProject (d.key))
                     set (d.key == "mix.panLaw" ? String ("new.panLaw") : d.key, project.getProperty (Identifier (safeId (d.key))));      // (2026-12-26, render-settings-6: the app-wide law is the older projects' one)
         }
 
@@ -289,6 +291,9 @@ namespace Prefs
         }
 
         static String safeId (const String& key) { return key.replaceCharacters (".:/ ", "____"); }
+
+        // (2026-12-26, sound-6) a rule of the project itself, never an app-wide value: it would change the sound of every older project
+        static bool onlyInProject (const String& key) { return key == "mix.busLaw"; }
 
     private:
         std::vector<Def> defs;

@@ -52,6 +52,12 @@ bool TrackMuteState::shouldTrackContentsBeProcessed() const
             || (track != nullptr && track->soloFeed.load (std::memory_order_relaxed) > 0);
 }
 
+bool TrackMuteState::shouldSendsBeHeard() const
+{
+    return (shouldTrackBeAudible() || (track != nullptr && track->soloFeed.load (std::memory_order_relaxed) > 0))
+            && shouldTrackContentsBeProcessed();
+}
+
 bool TrackMuteState::shouldTrackMidiBeProcessed() const
 {
     return processMidiWhileMuted;

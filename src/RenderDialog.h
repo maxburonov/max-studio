@@ -1028,8 +1028,10 @@ private:
         Array<te::Track*> out;
         if (mode == 1)
         {
+            // (2026-12-24: a muted track gave a silent file) (2026-12-26, sound-10) the files add up to the mix: a track that plays into another
+            // track is in the file of that one (with its fader and effects), so it gets none of its own; nor one that has no output
             for (auto t : te::getAudioTracks (edit))
-                if (! t->isMuted (true) && (! t->getClips().isEmpty() || TrackHelpers::roleOf (*t) == "bus")) out.add (t);      // (2026-12-24: a muted track gave a silent file)
+                if (! t->isMuted (true) && hasSound (*t) && t->getOutput().getDestinationTrack() == nullptr && ! t->getOutput().outputsToNone()) out.add (t);
         }
         else if (mode == 2 || mode == 3)
         {
@@ -1040,11 +1042,38 @@ private:
         return out;
     }
 
+    // (2026-12-26, sound-10) it has clips, is a bus, or something that sounds plays into it
+    static bool hasSound (te::AudioTrack& t, int depth = 0)
+    {
+        if (! t.getClips().isEmpty() || TrackHelpers::roleOf (t) == "bus") return true;
+        if (depth < 16)
+            for (auto* in : t.getInputTracks())
+                if (auto* at = dynamic_cast<te::AudioTrack*> (in); at != nullptr && ! at->isMuted (true) && hasSound (*at, depth + 1)) return true;
+        return false;
+    }
+
+    // which tracks are in the stem of another one, and which are in none: a line for the end of the render
+    StringArray stemNotes (int mode)
+    {
+        StringArray n, noOutput;
+        const auto ts = sourceTracks (mode);
+        for (auto* t : te::getAudioTracks (project.getEdit()))
+        {
+            if (t->isMuted (true) || ! hasSound (*t)) continue;
+            auto* to = t->getOutput().getDestinationTrack();
+            for (int i = 0; to != nullptr && i < 16 && ! ts.contains (to); ++i) to = to->isMuted (true) ? nullptr : to->getOutput().getDestinationTrack();
+            if (to != nullptr) n.add (t->getName() + " is in the stem of " + to->getName() + (ts.contains (t) ? " too" : ""));
+            else if (mode == 1 && t->getOutput().outputsToNone()) noOutput.add (t->getName());
+        }
+        if (! noOutput.isEmpty()) n.add ("No output, so not in the mix and no stem: " + noOutput.joinIntoString (", "));
+        return n;
+    }
+
     // (2026-12-26, render-settings-25) the names of the muted tracks among those chosen: no stem of their own, silent in a mix
     String mutedNames (int mode)
     {
         StringArray n;
-        if (mode == 1) { for (auto t : te::getAudioTracks (project.getEdit())) if (t->isMuted (true) && ! t->getClips().isEmpty()) n.add (t->getName()); }
+        if (mode == 1) { for (auto t : te::getAudioTracks (project.getEdit())) if (t->isMuted (true) && (! t->getClips().isEmpty() || (! t->getInputTracks().isEmpty() && hasSound (*t)))) n.add (t->getName()); }
         else if (mode >= 2)
         {
             auto ts = project.getSelection().getItemsOfType<te::Track>();
@@ -1342,6 +1371,14 @@ private:
         // file holds the bus alone (it said "no audio" before)
         std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;       // (2026-12-24) a Solo left on made every other stem silent
         if (! j.master) { noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (edit); edit.updateMuteSoloStatuses(); }
+        // (2026-12-26, sound-14) the mix is rendered as it is heard, a Solo left on counts too: said
+        if (j.master && edit.areAnyTracksSolo())
+        {
+            StringArray only;
+            for (auto* t : te::getAllTracks (edit)) if (t->isSolo (false)) only.add (t->getName());
+            const auto note = "Solo was on: only " + only.joinIntoString (", ") + (only.size() == 1 ? " is" : " are") + " in the file";
+            notes.addIfNotAlreadyThere (note); RenderView::log ("note   " + note);
+        }
         TrackHelpers::DirectOut direct (edit, j.master ? juce::BigInteger() : j.tracks);    // (2026-12-24: a stem that plays into another track was not written)
         BusFeed feed (edit, j.master ? juce::BigInteger() : j.tracks);
         p.tracksToDo = j.tracks | feed.extra;
@@ -1515,6 +1552,8 @@ private:
         if (const int src = sourceBox.getSelectedItemIndex(); src > 0)
             if (const auto muted = mutedNames (src); muted.isNotEmpty())
                 notes.add ((src == 3 ? "Muted, so not heard in the mix: " : "Muted, so no stem was made: ") + muted);
+        if (const int src = sourceBox.getSelectedItemIndex(); src == 1 || src == 2)
+            if (const auto shared = stemNotes (src); ! shared.isEmpty()) notes.add (shared.joinIntoString ("\n"));
         lastError.clear();
         File last;
         // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered).

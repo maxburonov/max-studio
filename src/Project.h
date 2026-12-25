@@ -377,6 +377,7 @@ public:
             // (user 2026-11-17 22:42) the master fader starts at 0 dB (the engine's own default is -3 dB)
             if (auto mv = edit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);
             Prefs::S().set ("mix.panLaw", Prefs::choice ("new.panLaw"), true);          // (302) kept in the new project
+            Prefs::S().set ("mix.busLaw", true, true);                                  // (2026-12-26, sound-6) older projects keep their buses' level
             const int sigs[][2] = { { 4, 4 }, { 3, 4 }, { 6, 8 }, { 2, 4 }, { 5, 4 }, { 7, 8 }, { 12, 8 } };
             auto& sig = sigs[jlimit (0, 6, Prefs::choice ("new.timeSig"))];
             if (auto* ss = ts.getTimeSig (0)) { ss->numerator = sig[0]; ss->denominator = sig[1]; }

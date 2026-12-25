@@ -51,6 +51,12 @@ namespace utils
         }
     }
 
+    // Max Studio: how many frames of a block come before the place at this part of it (the same rounding as above)
+    inline choc::buffer::FrameCount numFramesBefore (choc::buffer::FrameCount numFrames, double part)
+    {
+        return part > 0.0 ? std::min (numFrames, static_cast<choc::buffer::FrameCount> (numFrames * std::min (1.0, part) + 0.5)) : 0;
+    }
+
     inline TimeStretcher::Mode replaceElastiqueWithDirectMode (TimeStretcher::Mode m)
     {
        #if REPLACE_ELASTIQUE_WITH_DIRECT_MODE
@@ -255,6 +261,9 @@ public:
 };
 
 
+// Max Studio (2026-12-26, sound-5): written anew. It read a whole number of source samples for each block and stretched them over it, then
+// put the source back where the clock said: at every ratio that does not come out even (44.1 kHz in 48, speed 1.1) a small break in
+// each block (-28 dB). Now the interpolator runs on over the blocks and takes from the source exactly what it uses
 class LagrangeResamplerReader final : public ResamplerReader
 {
 public:
@@ -270,32 +279,32 @@ public:
 
     void reset() override
     {
-        for (auto& r : resamplers)
-            r.reset();
-
-        hasBeenReset = true;
-        timeSourceIsAheadDueToLatency = {};
     }
 
     SampleCount getPosition() override
     {
-        const auto sourcePosition = TimePosition::fromSamples (source->getPosition(), source->getSampleRate());
-        return toSamples (sourcePosition - timeSourceIsAheadDueToLatency, destSampleRate);
+        return static_cast<SampleCount> (std::floor (readPosition + 0.5));
     }
 
     void setPosition (SampleCount t) override
     {
-        setPosition (TimePosition::fromSamples (t, destSampleRate));
+        if (! resetNeeded && std::abs (t - getPosition()) <= 1)
+            return;
+
+        // The position has jumped, so the interpolator doesn't blend in samples from the old one
+        for (auto& r : resamplers)
+            r.reset();
+
+        subSamplePosition = 1.0;
+        needsPriming = true;
+        resetNeeded = false;
+        readPosition = (double) t;
+        source->setPosition (TimePosition::fromSamples (t, destSampleRate));
     }
 
     void setPosition (TimePosition t) override
     {
-        // If the position has jumped, reset so the interpolator doesn't blend in samples from the
-        // old position. This also clears the latency offset so it's re-compensated on the next read
-        if (std::abs (toSamples (t, destSampleRate) - getPosition()) > 1)
-            reset();
-
-        source->setPosition (t + timeSourceIsAheadDueToLatency);
+        setPosition (toSamples (t, destSampleRate));
     }
 
     /** Sets a ratio to increase or decrease playback speed. */
@@ -322,68 +331,56 @@ public:
         using namespace choc::buffer;
         const auto numChannels = destBuffer.getNumChannels();
         assert (numChannels <= (ChannelCount) resamplers.size());
-        assert (destBuffer.getNumChannels() == numChannels);
 
         const auto ratio = sampleRatio * speedRatio;
-        const auto numDestFrames = destBuffer.getNumFrames();
-        const int numSourceFramesToRead = static_cast<int> ((numDestFrames * ratio) + 0.5);
+        const auto numDestFrames = (int) destBuffer.getNumFrames();
 
-        if (std::exchange (hasBeenReset, false))
+        // The output lags the input by the interpolator's latency: after a jump that many samples go in first
+        constexpr int latency = static_cast<int> (juce::LagrangeInterpolator::getBaseLatency());
+        const int numToPrime = std::exchange (needsPriming, false) ? latency : 0;
+
+        // (the same steps as in the interpolator, so it is exactly what it will take)
+        int numSourceFrames = 0;
+        auto position = subSamplePosition;
+
+        for (int i = 0; i < numDestFrames; ++i)
         {
-            constexpr auto baseLatencyNumSamples = static_cast<FrameCount> (juce::LagrangeInterpolator::getBaseLatency());
-            timeSourceIsAheadDueToLatency = TimeDuration::fromSamples (baseLatencyNumSamples, destSampleRate);
-            const auto modifiedNumSourceFramesToRead = numSourceFramesToRead + static_cast<int> (baseLatencyNumSamples);
-            const auto numFramesToDrop = static_cast<FrameCount> (std::lround (baseLatencyNumSamples / ratio));
-            const auto modifiedNumDestFrames = numDestFrames + numFramesToDrop;
+            while (position >= 1.0)
+            {
+                ++numSourceFrames;
+                position -= 1.0;
+            }
 
-            AudioScratchBuffer destDataScratch ((int) numChannels, static_cast<int> (modifiedNumDestFrames));
-            auto destScratchView = toBufferView (destDataScratch.buffer);
-            destScratchView.clear();
-
-            if (! readResampling (destScratchView, *source, modifiedNumSourceFramesToRead,
-                                  resamplers, std::to_array (gains)))
-                return false;
-
-            copy (destBuffer, destScratchView.fromFrame (numFramesToDrop));
-            return true;
+            position += ratio;
         }
 
-        return readResampling (destBuffer, *source, numSourceFramesToRead,
-                               resamplers, std::to_array (gains));
-    }
+        subSamplePosition = position;
 
-    const double destSampleRate;
-    const double sourceSampleRate { source->getSampleRate() };
-    const double sampleRatio { sourceSampleRate / destSampleRate  };
-    double speedRatio = 1.0;
-    std::vector<juce::LagrangeInterpolator> resamplers;
-    float gains[2] = { 1.0f, 1.0f };
-    TimeDuration timeSourceIsAheadDueToLatency;
-    bool hasBeenReset = true;
+        AudioScratchBuffer fileData ((int) numChannels, std::max (1, numToPrime + numSourceFrames));
+        fileData.buffer.clear();
+        auto fileDataView = toBufferView (fileData.buffer).getStart ((FrameCount) (numToPrime + numSourceFrames));
 
-    static bool readResampling (choc::buffer::ChannelArrayView<float> destBuffer,
-                                AudioReader& sourceReader, int numSourceFramesToRead,
-                                std::vector<juce::LagrangeInterpolator>& resamplers_,
-                                const std::array<float, 2> gains)
-    {
-        const auto numChannels = destBuffer.getNumChannels();
-        const auto numDestFrames = destBuffer.getNumFrames();
+        const bool ok = numToPrime + numSourceFrames == 0 || source->readSamples (fileDataView);
+        resetNeeded = ! ok;
 
-        AudioScratchBuffer fileData ((int) numChannels, numSourceFramesToRead);
-        auto fileDataView = toBufferView (fileData.buffer);
-        const bool ok = sourceReader.readSamples (fileDataView);
-
-        const auto resamplerRatio = static_cast<double> (numSourceFramesToRead) / numDestFrames;
-
-        for (choc::buffer::ChannelCount channel = 0; channel < numChannels; ++channel)
+        for (ChannelCount channel = 0; channel < numChannels; ++channel)
         {
-            if (channel < (choc::buffer::ChannelCount) resamplers_.size())
+            if (channel < (ChannelCount) resamplers.size())
             {
                 const auto src = fileData.buffer.getReadPointer ((int) channel);
                 const auto dest = destBuffer.getChannel (channel).data.data;
+                auto& resampler = resamplers[(size_t) channel];
 
-                auto& resampler = resamplers_[(size_t) channel];
-                resampler.processAdding (resamplerRatio, src, dest, (int) numDestFrames, gains[channel & 1]);
+                if (numToPrime > 0)
+                {
+                    float discarded[latency];
+                    resampler.process (1.0, src, discarded, numToPrime);
+                }
+
+                resampler.process (ratio, src + numToPrime, dest, numDestFrames);
+
+                if (const auto gain = gains[channel & 1]; gain != 1.0f)
+                    juce::FloatVectorOperations::multiply (dest, gain, numDestFrames);
             }
             else
             {
@@ -391,8 +388,17 @@ public:
             }
         }
 
+        readPosition += numDestFrames * speedRatio;
         return ok;
     }
+
+    const double destSampleRate;
+    const double sourceSampleRate { source->getSampleRate() };
+    const double sampleRatio { sourceSampleRate / destSampleRate  };
+    double speedRatio = 1.0, readPosition = 0.0, subSamplePosition = 1.0;
+    std::vector<juce::LagrangeInterpolator> resamplers;
+    float gains[2] = { 1.0f, 1.0f };
+    bool needsPriming = true, resetNeeded = false;
 };
 
 
@@ -435,9 +441,10 @@ public:
 
     void setPosition (SampleCount t) override
     {
-        if (std::abs (t - getReadPosition()) <= 1)
+        if (! resetNeeded && std::abs (t - getReadPosition()) <= 1)
             return;
 
+        resetNeeded = false;
         readPosition = (double) t;
 
         source->setPosition (TimePosition::fromSamples (t, destSampleRate));
@@ -519,6 +526,7 @@ public:
     double speedRatio = 1.0, readPosition = 0.0;
     float gains[2] = { 1.0f, 1.0f };
     bool failedToRead = false;
+    bool resetNeeded = false;       // Max Studio (2026-12-26, sound-2): it took silence in for a read that failed: from the start again
 
     SampleCount getReadPosition() const
     {
@@ -567,11 +575,14 @@ public:
             || static_cast<decltype (numFramesToDo)> (numRead) != numFramesToDo)
         {
             destBuffer.clear();
+            resetNeeded = true;
             return false;
         }
 
         choc::buffer::copy (destBuffer, interleavedOutputScratchBuffer.getStart (numFramesToDo));
-        readPosition += numFramesToDo;
+        // Max Studio (2026-12-26, sound-5): the position is one of the source. Counted in output, every block of a clip with another speed
+        // seemed to be a jump: the converter began again in each block
+        readPosition += numFramesToDo * speedRatio;
 
         return true;
     }
@@ -589,6 +600,13 @@ public:
     virtual ~TimeStretchReaderBase() = default;
     virtual void setSpeed (double speedRatio) = 0;
     virtual void setPitch (double semitones) = 0;
+
+    // Max Studio (2026-12-26, sound-13): the loop of this clip begins again there, in so many seconds
+    virtual void loopComes (SampleCount, double /*speed*/, double /*secondsAhead*/) {}
+
+    // Max Studio (2026-12-26, sound-3): how far a speed / pitch may be from the one a stretcher was filled with (0.06 ms at most)
+    static bool isSameSpeed (double a, double b)     { return std::abs (a - b) <= 1.0e-3 * std::abs (b); }
+    static bool isSamePitch (double a, double b)     { return std::abs (a - b) <= 1.0e-3; }
 };
 
 class TimeStretchReader final   : public TimeStretchReaderBase
@@ -623,17 +641,17 @@ public:
 
     void setPosition (SampleCount t) override
     {
-        if (std::abs (t - getReadPosition()) <= 10)
+        // Max Studio (2026-12-26, sound-3): filled at one speed and played at another one from the same place: it has to be filled again
+        if (! needsFilling() && std::abs (t - getReadPosition()) <= 10)
             return;
 
-        readPosition = (double) t;
+        beginPosition (t);
+        stepPrime (std::numeric_limits<int>::max());
+    }
 
-        source->setPosition (t);
-        timeStretcher.reset();
-        setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
-        inputFifo.reset();
-        outputFifo.reset();
-        primeStretcher();
+    bool needsFilling() const
+    {
+        return primeFailed || (untouched && ! (std::abs (primedSpeed - playbackSpeedRatio) < 1.0e-7 && isSamePitch (primedPitch, semitonesShift)));
     }
 
     // Max Studio: the same as setPosition, with the filling left to stepPrime() - a piece in every block, so no single
@@ -690,6 +708,15 @@ public:
     {
         assert (numChannels == (int) destBuffer.getNumChannels());
         const auto numFramesToDo = destBuffer.getNumFrames();
+
+        // Max Studio (2026-12-26, sound-3): the pitch is set after the position
+        if (untouched && ! isSamePitch (primedPitch, semitonesShift))
+        {
+            beginPosition (getReadPosition());
+            stepPrime (std::numeric_limits<int>::max());
+        }
+
+        untouched = false;
 
         for (;;)
         {
@@ -757,10 +784,16 @@ public:
     }
 
     int primeLeft = 0;       // Max Studio: output still to be thrown away
+    bool primeFailed = false, untouched = false;            // (2026-12-26, sound-2 / 3) the file could not be read; nothing was played yet
+    double primedSpeed = 1.0, primedPitch = 0.0;
 
     void beginPrime()
     {
         primeLeft = 0;
+        primeFailed = false;
+        untouched = true;
+        primedSpeed = playbackSpeedRatio;
+        primedPitch = semitonesShift;
 
         if (latencySamples <= 0)
             return;
@@ -783,6 +816,7 @@ public:
             if (! feedAndProcess())
             {
                 primeLeft = 0;
+                primeFailed = true;
                 break;
             }
 
@@ -804,27 +838,41 @@ public:
     the other on the message thread while the graph was made: 287 clips that follow the tempo stopped the window for 1.4 - 2.4 s.
     A reader that is played before its turn is taken off the list and fills itself, as after any jump.
 */
+/*  (2026-12-26, sound-13) The jobs stay on the list and are asked for again and again: the audio thread writes down what is wanted
+    (PreparedStretchReader::ask) and sets the state to waiting - no lock, no memory. The threads look every 20 ms and do the most
+    urgent job first. While the state is waiting or working the reader is theirs, otherwise it is the audio thread's.
+*/
 class StretchFiller
 {
 public:
     struct Job
     {
-        enum State { waiting, working, finished, taken };
-        std::atomic<int> state { waiting };
-        std::function<void()> fill;
+        enum State { idle, waiting, working };
+        std::atomic<int> state { idle };
+        std::atomic<double> neededAt { 0.0 };       // ms, Time::getMillisecondCounterHiRes
+        std::atomic<double> notBefore { 0.0 };
+        std::function<bool()> fill;                 // false = the file cannot be read yet: again in 50 ms
+        int triesLeft = 0;
 
-        // the reader is used now (or goes): true = nobody has filled it and nobody will
-        bool take()
+        bool isIdle() const     { return state.load (std::memory_order_acquire) == idle; }
+
+        // the reader is used now (or goes)
+        void take()
         {
             int expected = waiting;
 
-            if (state.compare_exchange_strong (expected, taken))
-                return true;
+            if (state.compare_exchange_strong (expected, idle))
+                return;
 
-            while (state.load (std::memory_order_acquire) == working)      // (a few ms at most)
+            while (state.load (std::memory_order_acquire) != idle)      // (a few ms at most)
+            {
+                expected = waiting;
+
+                if (state.compare_exchange_strong (expected, idle))
+                    return;
+
                 std::this_thread::yield();
-
-            return false;
+            }
         }
     };
 
@@ -847,7 +895,7 @@ public:
             t.join();
     }
 
-    std::shared_ptr<Job> add (std::function<void()> fill)
+    std::shared_ptr<Job> add (std::function<bool()> fill)
     {
         auto job = std::make_shared<Job>();
         job->fill = std::move (fill);
@@ -857,15 +905,23 @@ public:
             jobs.push_back (job);
         }
 
-        condition.notify_one();
+        condition.notify_all();
         return job;
+    }
+
+    void remove (const std::shared_ptr<Job>& job)
+    {
+        job->take();
+
+        const std::scoped_lock sl (mutex);
+        std::erase (jobs, job);
     }
 
 private:
     std::vector<std::thread> threads;
     std::mutex mutex;
     std::condition_variable condition;
-    std::deque<std::shared_ptr<Job>> jobs;
+    std::vector<std::shared_ptr<Job>> jobs;
     bool stopping = false;
 
     void run()
@@ -878,66 +934,94 @@ private:
 
             {
                 std::unique_lock sl (mutex);
-                condition.wait (sl, [this] { return stopping || ! jobs.empty(); });
 
                 if (stopping)
                     return;
 
-                job = std::move (jobs.front());
-                jobs.pop_front();
+                const auto now = juce::Time::getMillisecondCounterHiRes();
+
+                for (auto& j : jobs)
+                    if (j->state.load (std::memory_order_relaxed) == Job::waiting && j->notBefore.load (std::memory_order_relaxed) <= now)
+                        if (job == nullptr || j->neededAt.load (std::memory_order_relaxed) < job->neededAt.load (std::memory_order_relaxed))
+                            job = j;
+
+                if (job == nullptr)
+                {
+                    if (jobs.empty())
+                        condition.wait (sl);
+                    else
+                        condition.wait_for (sl, std::chrono::milliseconds (20));
+
+                    continue;
+                }
             }
 
             int expected = Job::waiting;
 
             if (job->state.compare_exchange_strong (expected, Job::working))
             {
-                job->fill();
-                job->state.store (Job::finished, std::memory_order_release);
+                const bool again = ! job->fill() && --job->triesLeft > 0;
+
+                if (again)
+                    job->notBefore = juce::Time::getMillisecondCounterHiRes() + 50.0;
+
+                job->state.store (again ? Job::waiting : Job::idle, std::memory_order_release);
             }
         }
     }
 };
 
+// Max Studio: one stretcher that is made and filled when it is asked for (fillAt), by the audio thread or by a StretchFiller thread
 class ReadAheadTimeStretchReader final  : public TimeStretchReaderBase
 {
 public:
     ReadAheadTimeStretchReader (std::unique_ptr<AudioReader> input,
                                 TimeStretcher::Mode mode,
                                 TimeStretcher::ElastiqueProOptions elastiqueProOptions,
-                                int blockSize,
-                                bool fillLater = false)
+                                int blockSize)
         : TimeStretchReaderBase (std::move (input)), numChannels ((int) source->getNumChannels()),
-          chunkSize (std::min (blockSize, 1024)), // Elastique can only support up to 1024
-          stretchMode (mode), stretchOptions (elastiqueProOptions)
+          stretchMode (mode), stretchOptions (elastiqueProOptions),
+          timeStretcher (std::max (6, 3 * blockSize / chunkSize))
     {
-        if (fillLater)
-        {
-            filler.emplace();
-            fillJob = (*filler)->add ([this] { makeStretcher(); primeStretcher(); });
-        }
-        else
-        {
-            makeStretcher();
-            primeStretcher();
-        }
     }
 
-    // Max Studio: (making one takes about a third of the whole time, so it is a part of the job too)
+    // (making one takes about a third of the whole time, so it is not done before it is needed)
     void makeStretcher()
     {
+        if (made)
+            return;
+
+        made = true;
         timeStretcher.initialise (source->getSampleRate(), chunkSize, numChannels,
                                   stretchMode, stretchOptions, true);
         latencySamples = timeStretcher.getLatencySamples();
-
-        source->setPosition (getReadPosition());
-        timeStretcher.reset();
-        setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
     }
 
-    ~ReadAheadTimeStretchReader() override
+    // from here on the sound that starts at this place, at this speed and pitch, comes out
+    void fillAt (SampleCount position, double speed, double pitch)
     {
-        if (! takenOver && fillJob != nullptr)
-            fillJob->take();
+        makeStretcher();
+
+        readPosition = (double) position;
+        source->setPosition (position);
+        // (the speed first: reset() takes it over, and the Soloist's lead-in is worked out from it)
+        setSpeedAndPitch (speed, pitch);
+        timeStretcher.reset();
+        primeStretcher();
+    }
+
+    // filled for this place and nothing of it played yet
+    bool isReadyAt (SampleCount position, double speed, double pitch) const
+    {
+        return made && untouched && ! primeFailed && std::abs (position - getReadPosition()) <= 10
+                && isSameSpeed (primedSpeed, speed) && isSamePitch (primedPitch, pitch);
+    }
+
+    // what plays now goes on at this place, or it was filled for it
+    bool goesOnAt (SampleCount position, double speed) const
+    {
+        return made && ! primeFailed && std::abs (position - getReadPosition()) <= 10
+                && (! untouched || isSameSpeed (primedSpeed, speed));
     }
 
     SampleCount getPosition() override
@@ -947,18 +1031,8 @@ public:
 
     void setPosition (SampleCount t) override
     {
-        takeOver();
-
-        if (! notFilled && std::abs (t - getReadPosition()) <= 10)
-            return;
-
-        notFilled = false;
-        readPosition = (double) t;
-
-        source->setPosition (t);
-        timeStretcher.reset();
-        setSpeedAndPitch (playbackSpeedRatio, semitonesShift);
-        primeStretcher();
+        if (! goesOnAt (t, playbackSpeedRatio))
+            fillAt (t, playbackSpeedRatio, semitonesShift);
     }
 
     void setPosition (TimePosition t) override
@@ -972,8 +1046,6 @@ public:
 
     void setSpeed (double speedRatio) override
     {
-        takeOver();
-
         if (playbackSpeedRatio == speedRatio)
             return;
 
@@ -983,8 +1055,6 @@ public:
 
     void setPitch (double semitones) override
     {
-        takeOver();
-
         if (semitonesShift == semitones)
             return;
 
@@ -1003,13 +1073,11 @@ public:
 
     bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
     {
-        takeOver();
+        // (the pitch is set after the position)
+        if (! made || (untouched && ! isSamePitch (primedPitch, semitonesShift)))
+            fillAt (getReadPosition(), playbackSpeedRatio, semitonesShift);
 
-        if (notFilled)
-        {
-            notFilled = false;
-            primeStretcher();
-        }
+        untouched = false;
 
         assert (numChannels == (int) destBuffer.getNumChannels());
         const auto numFramesToDo = static_cast<int> (destBuffer.getNumFrames());
@@ -1050,28 +1118,17 @@ public:
         return true;
     }
 
-    const int numChannels, chunkSize = 1024;
+    // (2026-12-26: as in TimeStretchReader whatever the audio buffer is, so what is played is what is rendered, sample for sample)
+    static constexpr int chunkSize = 256;
+    const int numChannels;
     const TimeStretcher::Mode stretchMode;
     const TimeStretcher::ElastiqueProOptions stretchOptions;
     int latencySamples = 0;
-    ReadAheadTimeStretcher timeStretcher { 3 };
+    ReadAheadTimeStretcher timeStretcher;
 
-    // Max Studio: the filling on another thread (StretchFiller): everything that touches the stretcher asks takeOver() first
-    std::optional<juce::SharedResourcePointer<StretchFiller>> filler;
-    std::shared_ptr<StretchFiller::Job> fillJob;
-    bool notFilled = false, takenOver = false;
-
-    void takeOver()
-    {
-        if (takenOver || fillJob == nullptr)
-            return;
-
-        takenOver = true;
-        notFilled = fillJob->take();
-
-        if (notFilled)
-            makeStretcher();
-    }
+    // (2026-12-26, sound-2 / 3) the file could not be read when it was filled; nothing of it was played yet, and what it was filled for
+    bool made = false, primeFailed = false, untouched = false;
+    double primedSpeed = 1.0, primedPitch = 0.0;
 
     double playbackSpeedRatio = 1.0, semitonesShift = 0.0, readPosition = 0.0;
 
@@ -1100,6 +1157,11 @@ public:
     // to handle the stretcher's startup latency locally
     void primeStretcher()
     {
+        primeFailed = false;
+        untouched = true;
+        primedSpeed = playbackSpeedRatio;
+        primedPitch = semitonesShift;
+
         if (latencySamples <= 0)
             return;
 
@@ -1113,21 +1175,248 @@ public:
         const auto numToDiscard = timeStretcher.getPrimeDiscard (static_cast<int> (position - backupPos));   // (Max Studio: at the current speed)
         int outputDiscarded = 0;
 
-        while (outputDiscarded < numToDiscard)
+        for (int emptyRounds = 0; outputDiscarded < numToDiscard;)
         {
             if (const auto numToPush = timeStretcher.getFramesRecomended(); numToPush > 0)
-                readSourceAndPushFrames (numToPush);
+                if (! readSourceAndPushFrames (numToPush))
+                    primeFailed = true;
 
             // Only ever discard up to the target so the stretcher isn't left ahead of readPosition
             const int numThisTime = std::min (chunkSize, numToDiscard - outputDiscarded);
             AudioScratchBuffer discardBuf (numChannels, numThisTime);
             const int numRead = timeStretcher.popData (discardBuf.buffer.getArrayOfWritePointers(), numThisTime);
 
-            if (numRead <= 0)
-                break;
+            if (numRead > 0)
+            {
+                outputDiscarded += numRead;
+                continue;
+            }
 
-            outputDiscarded += numRead;
+            // (2026-12-26: it may take several pushes until the first output, and the thread that stretches ahead may hold it at this
+            // moment. It gave up here, and what was left to throw away was heard: the clip came later by one or two pieces)
+            if (primeFailed || ++emptyRounds > 1000)
+            {
+                primeFailed = true;
+                break;
+            }
+
+            std::this_thread::yield();
         }
+    }
+};
+
+//==============================================================================
+/*  Max Studio (2026-12-26, sound-13): the stretcher of a clip that plays live, filled for the next place it is needed at BEFORE the
+    playhead comes there, on the StretchFiller threads. At every cut and every pass of the cycle it was filled inside the audio
+    block (8 clips at one place: 26 - 84 ms of a 10 ms block). A clip that sounds up to the jump gets a second stretcher,
+    and the two change places at the jump. When the place was not known ahead (a click into the middle of a clip while it plays) it
+    fills itself in the block, as before.
+*/
+class PreparedStretchReader final  : public TimeStretchReaderBase
+{
+public:
+    using MakeInput = std::function<std::unique_ptr<AudioReader>()>;
+
+    PreparedStretchReader (std::unique_ptr<AudioReader> input, MakeInput makeSecondInput,
+                           TimeStretcher::Mode mode, TimeStretcher::ElastiqueProOptions options, int blockSize, double pitchToStartWith)
+        : TimeStretchReaderBase (std::make_unique<Empty> (input->getNumChannels(), input->getSampleRate())),
+          makeInput (std::move (makeSecondInput)), pitch (pitchToStartWith)
+    {
+        slots[0].reader = std::make_unique<ReadAheadTimeStretchReader> (std::move (input), mode, options, blockSize);
+
+        for (auto& s : slots)
+        {
+            s.job = filler->add ([this, &s, mode, options, blockSize]
+            {
+                if (s.reader == nullptr)
+                {
+                    auto in = makeInput();
+
+                    if (in == nullptr)
+                        return false;
+
+                    s.reader = std::make_unique<ReadAheadTimeStretchReader> (std::move (in), mode, options, blockSize);
+                }
+
+                s.reader->fillAt (s.position, s.speed, s.pitch);
+                return ! s.reader->primeFailed;
+            });
+        }
+    }
+
+    ~PreparedStretchReader() override
+    {
+        for (auto& s : slots)
+            filler->remove (s.job);
+    }
+
+    // This is needed there, in so many seconds. sounding = it plays until then: the other stretcher is taken
+    void prepare (SampleCount position, double newSpeed, double secondsAhead, bool sounding)
+    {
+        if (sounding && loop.secondsAhead < secondsAhead)
+        {
+            position = loop.position;
+            newSpeed = loop.speed;
+            secondsAhead = loop.secondsAhead;
+        }
+
+        loop.secondsAhead = never;
+
+        if (secondsAhead > furthest || (sounding && ! makeInput))
+            return;
+
+        ask (slots[sounding ? 1 - active : active], position, newSpeed, secondsAhead);
+    }
+
+    // the same on the message thread, before anything is played
+    void fillNow (SampleCount position, double newSpeed)
+    {
+        auto& s = slots[active];
+        speed = newSpeed;
+        s.job->take();
+        s.reader->fillAt (position, newSpeed, pitch);
+
+        if (s.reader->primeFailed)
+            ask (s, position, newSpeed, 0.0);
+    }
+
+    void fillLater (SampleCount position, double newSpeed, double secondsAhead)
+    {
+        speed = newSpeed;
+        ask (slots[active], position, newSpeed, secondsAhead);
+    }
+
+    void loopComes (SampleCount position, double newSpeed, double secondsAhead) override
+    {
+        loop = { position, newSpeed, secondsAhead };
+    }
+
+    SampleCount getPosition() override
+    {
+        return own().getPosition();
+    }
+
+    void setPosition (SampleCount t) override
+    {
+        auto& now = own();
+
+        if (now.goesOnAt (t, speed))
+        {
+            now.setSpeed (speed);
+            return;
+        }
+
+        // the other one was filled for this place (or is being filled for it at this moment)
+        auto& other = slots[1 - active];
+
+        if (! other.job->isIdle() && other.job->state.load() == StretchFiller::Job::waiting)
+            other.job->take();
+        else if (other.asked && std::abs (other.position - t) <= 10)
+            other.job->take();
+
+        if (other.job->isIdle() && other.reader != nullptr && other.reader->isReadyAt (t, speed, pitch))
+        {
+            active = 1 - active;
+            other.reader->setSpeed (speed);
+            return;
+        }
+
+        now.fillAt (t, speed, pitch);
+    }
+
+    void setPosition (TimePosition t) override
+    {
+        setPosition (toSamples (t, getSampleRate()));
+    }
+
+    void reset() override {}
+
+    void setSpeed (double newSpeed) override
+    {
+        speed = newSpeed;       // (setPosition, which comes next, gives it on)
+    }
+
+    void setPitch (double newPitch) override
+    {
+        pitch = newPitch;
+        own().setPitch (newPitch);
+    }
+
+    bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
+    {
+        return own().readSamples (destBuffer);
+    }
+
+private:
+    // (the channels and the rate are asked of the source; the real ones belong to the two stretchers)
+    struct Empty final  : public AudioReader
+    {
+        Empty (choc::buffer::ChannelCount c, double sr) : channels (c), sampleRate (sr) {}
+        choc::buffer::ChannelCount getNumChannels() override    { return channels; }
+        SampleCount getPosition() override                      { return 0; }
+        void setPosition (SampleCount) override                 {}
+        void setPosition (TimePosition) override                {}
+        void reset() override                                   {}
+        double getSampleRate() override                         { return sampleRate; }
+        bool readSamples (choc::buffer::ChannelArrayView<float>&) override { return false; }
+
+        const choc::buffer::ChannelCount channels;
+        const double sampleRate;
+    };
+
+    struct Slot
+    {
+        std::unique_ptr<ReadAheadTimeStretchReader> reader;
+        std::shared_ptr<StretchFiller::Job> job;
+        SampleCount position = 0;       // what it was asked for last
+        double speed = 1.0, pitch = 0.0;
+        bool asked = false;
+    };
+
+    static constexpr double never = 1.0e6, furthest = 4.0;      // seconds
+    struct Loop { SampleCount position = 0; double speed = 1.0, secondsAhead = never; };
+
+    juce::SharedResourcePointer<StretchFiller> filler;
+    const MakeInput makeInput;
+    Slot slots[2];
+    int active = 0;
+    double speed = 1.0, pitch = 0.0;
+    Loop loop;
+
+    // the one that plays: taken back from the filler
+    ReadAheadTimeStretchReader& own()
+    {
+        auto& s = slots[active];
+
+        if (! s.job->isIdle())
+            s.job->take();
+
+        return *s.reader;
+    }
+
+    void ask (Slot& s, SampleCount position, double newSpeed, double secondsAhead)
+    {
+        const auto isTheSame = s.asked && std::abs (s.position - position) <= 1 && isSameSpeed (s.speed, newSpeed) && isSamePitch (s.pitch, pitch);
+
+        if (! s.job->isIdle())
+        {
+            if (isTheSame || s.job->state.load() == StretchFiller::Job::working)
+                return;
+
+            s.job->take();
+        }
+
+        if (s.reader != nullptr && s.reader->isReadyAt (position, newSpeed, pitch))
+            return;
+
+        s.position = position;
+        s.speed = newSpeed;
+        s.pitch = pitch;
+        s.asked = true;
+        s.job->triesLeft = 60;
+        s.job->notBefore = 0.0;
+        s.job->neededAt = juce::Time::getMillisecondCounterHiRes() + secondsAhead * 1000.0;
+        s.job->state.store (StretchFiller::Job::waiting, std::memory_order_release);
     }
 };
 
@@ -1231,6 +1520,8 @@ public:
         joinedLeft = 0;
         joinedInto = -1;
         standbyFor = -1;
+        // (2026-12-26, sound-3) the speed first: the stretcher is filled at the speed of the segment it starts in
+        reader->setSpeed (warpTime (map, TimePosition::fromSamples (t + 1, getSampleRate())).stretchRatio);
         setSourcePosition (t);
     }
 
@@ -1307,9 +1598,13 @@ public:
             const auto w = warpTime (map, TimePosition::fromSamples (now + 1, sampleRate));     // (the segment that starts here)
             reader->setSpeed (w.stretchRatio);
 
+            // (2026-12-26, sound-3: the marker at 0 counts too: it was left out, and the sound up to the next marker was out of time)
             for (auto& m : map)
-                if (toSamples (m.warpTime, sampleRate) == now && now > 0 && now != joinedInto)
+                if (toSamples (m.warpTime, sampleRate) == now && now != joinedInto)
                     reader->setPosition (toSamples (m.sourceTime, sampleRate));      // a marker right here: re-align
+
+            if (reader->primeFailed)                                                 // (sound-2: the file could not be read when it was filled)
+                reader->setPosition (toSamples (warpTime (map, TimePosition::fromSamples (now, sampleRate)).position, sampleRate));
 
             auto part = destBuffer.getFrameRange ({ (choc::buffer::FrameCount) done, (choc::buffer::FrameCount) (done + n) });
 
@@ -1402,6 +1697,9 @@ private:
             standby->stepPrime (std::numeric_limits<int>::max());      // (whatever is left: nothing, as a rule)
             std::swap (reader, standby);
             standbyFor = -1;
+
+            if (reader->primeFailed)
+                reader->setPosition (start);
         }
         else
         {
@@ -1567,6 +1865,15 @@ public:
         return readSamples (destBuffer);
     }
 
+    // Max Studio (2026-12-26, sound-13)
+    bool hasStretcher() const { return timeStretchSource != nullptr; }
+
+    void loopComes (TimePosition start, double speed, double secondsAhead)
+    {
+        if (timeStretchSource != nullptr)
+            timeStretchSource->loopComes (toSamples (start, getSampleRate()), speed, secondsAhead);
+    }
+
     ResamplerReader* resamplerReader = nullptr;
     TimeStretchReaderBase* timeStretchSource = nullptr;
 };
@@ -1595,6 +1902,35 @@ public:
         TimeRange tr ((editTimeRange.getStart() - clipStartOffset) * speedRatio,
                       (editTimeRange.getEnd() - clipStartOffset) * speedRatio);
         tr = tr + (offset * speedRatio);
+
+        // Max Studio (2026-12-26, sound-13): a stretched clip that begins inside this block is read from its beginning on, not from the
+        // beginning of the block (what comes before it is not heard): so it is known ahead what its stretcher has to be filled for
+        if (source->hasStretcher() && ! tr.isEmpty())
+        {
+            using choc::buffer::FrameCount;
+            const auto numFrames = destBuffer.getNumFrames();
+            const auto numBefore = utils::numFramesBefore (numFrames, (clipPosition.getStart() - editTimeRange.getStart()) / editTimeRange.getLength());
+
+            if (numBefore >= numFrames)
+            {
+                destBuffer.clear();
+                return true;
+            }
+
+            if (numBefore > 0)
+            {
+                destBuffer.getStart (numBefore).clear();
+                auto rest = destBuffer.getFrameRange ({ numBefore, numFrames });
+                const auto part = (double) numBefore / numFrames;
+                const auto readOk = source->read ({ tr.getStart() + tr.getLength() * part, tr.getEnd() }, rest, editDuration * (1.0 - part), isContiguous, playbackSpeedRatio);
+
+                if (const auto numAfter = utils::numFramesBefore (numFrames, (editTimeRange.getEnd() - clipPosition.getEnd()) / editTimeRange.getLength()); numAfter > 0)
+                    destBuffer.getEnd (numAfter).clear();
+
+                return readOk;
+            }
+        }
+
         const auto readOk = source->read (tr, destBuffer, editDuration, isContiguous, playbackSpeedRatio);
 
         // Clear samples outside of clip position
@@ -1635,6 +1971,12 @@ public:
     {
         assert (false && "Use the other read method that takes a time range");
         return source->readSamples (destBuffer);
+    }
+
+    // Max Studio (2026-12-26, sound-13): where in the source the clip is read, and how fast, when the playhead comes to this time
+    std::pair<SampleCount, double> getEntry (TimePosition editTime, double playbackSpeedRatio)
+    {
+        return { toSamples (toPosition (((editTime - clipPosition.getStart()) + offset) * speedRatio), getSampleRate()), speedRatio * playbackSpeedRatio };
     }
 
     std::unique_ptr<TimeRangeReader> source;
@@ -1688,6 +2030,20 @@ public:
         return source->readSamples (destBuffer);
     }
 
+    // Max Studio (2026-12-26, sound-13): as in EditToClipTimeReader; clipBeats = from the clip's start, a short piece
+    bool hasStretcher() const { return source->hasStretcher(); }
+
+    std::pair<SampleCount, double> getEntry (BeatRange clipBeats, TimeDuration editDuration, double playbackSpeedRatio)
+    {
+        const auto br = clipBeats + offset - *dynamicOffset;
+        const auto start = loopRange.isEmpty() ? br.getStart() : linearPositionToLoopPosition (br.getStart(), loopRange);
+        sourceSequencePosition.set (start);
+        const auto startTime = sourceSequencePosition.getTime();
+        sourceSequencePosition.set (start + br.getLength());
+
+        return { toSamples (startTime, getSampleRate()), ((sourceSequencePosition.getTime() - startTime) / editDuration) * playbackSpeedRatio };
+    }
+
 private:
     std::unique_ptr<TimeRangeReader> source;
     const BeatRange loopRange;
@@ -1733,7 +2089,18 @@ private:
                 && readBeatRange (br2, buffer2, editDuration * prop2, false, playbackSpeedRatio);
         }
 
-        return readBeatRange ({ s, e }, destBuffer, editDuration, isContiguous, playbackSpeedRatio);
+        const auto readOk = readBeatRange ({ s, e }, destBuffer, editDuration, isContiguous, playbackSpeedRatio);
+
+        // Max Studio (2026-12-26, sound-13): the loop begins again soon
+        if (const auto secondsAhead = editDuration.inSeconds() * ((loopRange.getEnd() - e) / br.getLength()); source->hasStretcher() && secondsAhead < 4.0)
+        {
+            sourceSequencePosition.set (loopRange.getStart());
+            const auto startTime = sourceSequencePosition.getTime();
+            sourceSequencePosition.set (loopRange.getStart() + br.getLength());
+            source->loopComes (startTime, ((sourceSequencePosition.getTime() - startTime) / editDuration) * playbackSpeedRatio, secondsAhead);
+        }
+
+        return readOk;
     }
 
     bool readBeatRange (BeatRange br,
@@ -1776,6 +2143,32 @@ public:
                double playbackSpeedRatio)
     {
         const auto clipBeatRange = editBeatRange - toDuration (clipPosition.getStart());
+
+        // Max Studio (2026-12-26, sound-13): from the clip's beginning on, as in EditToClipTimeReader
+        if (source->hasStretcher() && ! editBeatRange.isEmpty())
+        {
+            const auto numFrames = destBuffer.getNumFrames();
+            const auto clipStart = clipPosition.getStart() + *dynamicOffset;
+            const auto numBefore = utils::numFramesBefore (numFrames, (clipStart - editBeatRange.getStart()) / editBeatRange.getLength());
+
+            if (numBefore >= numFrames)
+            {
+                destBuffer.clear();
+                return true;
+            }
+
+            if (numBefore > 0)
+            {
+                auto rest = destBuffer.getFrameRange ({ numBefore, numFrames });
+                const auto part = (double) numBefore / numFrames;
+                const auto readOk = source->read ({ clipBeatRange.getStart() + clipBeatRange.getLength() * part, clipBeatRange.getEnd() },
+                                                  rest, editDuration * (1.0 - part), isContiguous, playbackSpeedRatio);
+
+                utils::zeroSamplesOutsideClipRange (destBuffer, editBeatRange, clipPosition + *dynamicOffset);
+                return readOk;
+            }
+        }
+
         const auto readOk = source->read (clipBeatRange, destBuffer, editDuration, isContiguous, playbackSpeedRatio);
 
         utils::zeroSamplesOutsideClipRange (destBuffer, editBeatRange, clipPosition + *dynamicOffset);
@@ -1794,6 +2187,12 @@ public:
     {
         jassertfalse;
         return source->readSamples (destBuffer);
+    }
+
+    // Max Studio (2026-12-26, sound-13)
+    std::pair<SampleCount, double> getEntry (BeatRange editBeats, TimeDuration editDuration, double playbackSpeedRatio)
+    {
+        return source->getEntry (editBeats - toDuration (clipPosition.getStart()), editDuration, playbackSpeedRatio);
     }
 
 private:
@@ -1841,6 +2240,19 @@ public:
         return false;
     }
 
+    // Max Studio (2026-12-26, sound-13): the place in the source and the speed at which the clip is read at this time
+    std::pair<SampleCount, double> getEntry (TimePosition editTime, const tempo::Sequence* tempo, double playbackSpeedRatio)
+    {
+        if (editToClipTimeReader)
+            return editToClipTimeReader->getEntry (editTime, playbackSpeedRatio);
+
+        if (tempo == nullptr)
+            return { 0, 1.0 };
+
+        const auto piece = TimeDuration::fromSeconds (0.01);
+        return editToClipBeatReader->getEntry ({ tempo->toBeats (editTime), tempo->toBeats (editTime + piece) }, piece, playbackSpeedRatio);
+    }
+
 private:
     std::unique_ptr<EditToClipBeatReader> editToClipBeatReader;
     std::unique_ptr<EditToClipTimeReader> editToClipTimeReader;
@@ -1866,6 +2278,11 @@ public:
 
     bool isBeatBased() const            { return reader->isBeatBased(); }
     bool isTimeBased() const            { return reader->isTimeBased(); }
+
+    std::pair<SampleCount, double> getEntry (TimePosition editTime, const tempo::Sequence* tempo, double playbackSpeedRatio)     // Max Studio
+    {
+        return reader->getEntry (editTime, tempo, playbackSpeedRatio);
+    }
 
     choc::buffer::ChannelCount getNumChannels() const
     {
@@ -1993,9 +2410,29 @@ private:
 
 //==============================================================================
 //==============================================================================
+// Max Studio (2026-12-26): the reader of a clip's file. A compressed file is read through the shared buffered file
+static AudioFileCache::Reader::Ptr createClipFileReader (const AudioFile& audioFile)
+{
+    auto& manager = audioFile.engine->getAudioFileManager();
+
+    if (audioFile.getInfo().needsCachedProxy)
+        if (auto bufferedFileReader = audioFile.engine->getBufferedAudioFileManager().get (audioFile.getFile()))
+            if (auto r = manager.cache.createAudioFormatReaderWithTimeout ([&bufferedFileReader] (juce::TimeSliceThread&, int) -> std::unique_ptr<AudioFormatReaderWithTimeout>
+                                                                           {
+                                                                               return std::make_unique<BufferedFileReaderWrapper> (std::move (bufferedFileReader));
+                                                                           }))
+                return r;
+
+    return manager.cache.createReader (audioFile);
+}
+
+//==============================================================================
 struct WaveNode::PerChannelState
 {
     PerChannelState()    { resampler.reset(); }
+
+    float lastGain = 0;
+    bool hasLastGain = false;       // Max Studio: a gain moved while it plays goes over in one block, without a step
 
     juce::LagrangeInterpolator resampler;
     float lastSample = 0;
@@ -2045,7 +2482,7 @@ tracktion::graph::NodeProperties WaveNode::getNodeProperties()
 
 void WaveNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo& info)
 {
-    reader = audioFile.engine->getAudioFileManager().cache.createReader (audioFile);
+    reader = createClipFileReader (audioFile);
     outputSampleRate = info.sampleRate;
     editPositionInSamples = tracktion::toSamples ({ editPosition.getStart(), editPosition.getEnd() }, outputSampleRate);
     updateFileSampleRate();
@@ -2076,7 +2513,7 @@ bool WaveNode::isReadyToProcess()
 
     if (reader == nullptr)
     {
-        reader = audioFile.engine->getAudioFileManager().cache.createReader (audioFile);
+        reader = createClipFileReader (audioFile);
 
         if (reader == nullptr)
             return false;
@@ -2108,8 +2545,9 @@ int64_t WaveNode::editTimeToFileSample (TimePosition editTime) const noexcept
 {
     // N.B. floor rather than truncate so times before the clip start (which happen when a
     // block straddles it) round to the nearest sample like all the others
+    // Max Studio (2026-12-26, sound-1): 0.501, not 0.5: a clip that starts exactly on half a sample (128 BPM, 1/32) went to and fro by one sample
     return (int64_t) std::floor ((editTime - toDuration (editPosition.getStart() - offset)).inSeconds()
-                                  * originalSpeedRatio * audioFileSampleRate + 0.5);
+                                  * originalSpeedRatio * audioFileSampleRate + 0.501);
 }
 
 bool WaveNode::updateFileSampleRate()
@@ -2138,6 +2576,50 @@ void WaveNode::replaceChannelStateIfPossible (NodeGraph* nodeGraphToReplace, int
 
     if (auto oldWaveNode = findNodeWithIDIfNonZero<WaveNode> (nodeGraphToReplace, nodeID))
         replaceChannelStateIfPossible (*oldWaveNode, numChannelsToUse);
+
+    if (isOfflineRender || nodeGraphToReplace == nullptr)
+        return;
+
+    // Max Studio (2026-12-26): a clip that comes under the playhead while it plays (dropped there, moved, its speed set back to 1)
+    // fades in over a few samples; one that goes on with the same samples (cut, trimmed, anything else edited) goes on as it is
+    for (auto& n : nodeGraphToReplace->sortedNodes)
+        if (auto other = dynamic_cast<WaveNode*> (n.node))
+            if (other != this && continues (*other))
+                return;
+
+    fadeFirstBlock = true;
+
+    if (channelState == nullptr)
+    {
+        if (auto stretched = findNodeWithIDIfNonZero<WaveNodeRealTime> (nodeGraphToReplace, nodeID))
+        {
+            const auto last = stretched->getLastSamples();
+            channelState = std::make_shared<juce::OwnedArray<PerChannelState>>();
+
+            for (int i = 0; i < numChannelsToUse; ++i)
+                channelState->add (new PerChannelState())->lastSample = (size_t) i < last.size() ? last[(size_t) i] : 0.0f;
+        }
+    }
+}
+
+bool WaveNode::continues (const WaveNode& o) const
+{
+    return o.audioFile.getHash() == audioFile.getHash()
+            && o.loopSection == loopSection
+            && std::abs (o.originalSpeedRatio - originalSpeedRatio) < 1.0e-9
+            && std::abs (((o.editPosition.getStart() - o.offset) - (editPosition.getStart() - offset)).inSeconds()) < 1.0e-6
+            && o.editPosition.getStart() <= editPosition.getStart() && editPosition.getStart() < o.editPosition.getEnd();
+}
+
+std::vector<float> WaveNode::getLastSamples() const
+{
+    std::vector<float> last;
+
+    if (channelState != nullptr)
+        for (auto s : *channelState)
+            last.push_back (s->lastSample);
+
+    return last;
 }
 
 void WaveNode::replaceChannelStateIfPossible (WaveNode& other, int numChannelsToUse)
@@ -2199,7 +2681,11 @@ void WaveNode::processSection (ProcessContext& pc, juce::Range<int64_t> timeline
 
     AudioScratchBuffer fileData ((int) numChannels, numFileSamplesToRead);
 
-    uint32_t lastSampleFadeLength = 0;
+    // Max Studio (2026-12-26, sound-1): the same rules as in WaveNodeRealTime: a clip that begins in this block begins as it is (a kick
+    // at the place where Play was pressed kept no attack), and the file is never waited for on the audio thread (3 ms for each clip)
+    const bool sectionContainsStartOfClip = sectionEditTime.contains (editPosition.getStart());
+    const bool isContiguous = getPlayHeadState().isContiguousWithPreviousBlock();
+    uint32_t lastSampleFadeLength = std::exchange (fadeFirstBlock, false) && ! sectionContainsStartOfClip ? std::min (numFrames, 10u) : 0;
 
     if (numFileSamples > 0)
     {
@@ -2207,15 +2693,16 @@ void WaveNode::processSection (ProcessContext& pc, juce::Range<int64_t> timeline
 
         if (reader->readSamples (numFileSamplesToRead, fileData.buffer, destChannels, 0,
                                  sourceChannels,
-                                 isOfflineRender ? 5000 : 3))
+                                 isOfflineRender ? 5000 : 0))
         {
-            if (! getPlayHeadState().isContiguousWithPreviousBlock() && ! getPlayHeadState().isFirstBlockOfLoop())
+            if (! isContiguous && ! getPlayHeadState().isFirstBlockOfLoop() && ! sectionContainsStartOfClip)
                 lastSampleFadeLength = std::min (numFrames, 40u);
         }
         else
         {
             lastSampleFadeLength = std::min (numFrames, 40u);
             fileData.buffer.clear();
+            fadeFirstBlock = ! isOfflineRender;
         }
     }
     else
@@ -2285,7 +2772,23 @@ void WaveNode::processSection (ProcessContext& pc, juce::Range<int64_t> timeline
                 state.resampler.process (1.0, src, discarded, resamplerLatency);
             }
 
-            state.resampler.processAdding (ratio, src + resamplerLatency, dest, (int) numFrames, gains[channel & 1]);
+            const auto gain = gains[channel & 1];
+
+            if (state.hasLastGain && isContiguous && state.lastGain != gain)
+            {
+                state.resampler.processAdding (ratio, src + resamplerLatency, dest, (int) numFrames, 1.0f);
+                const auto step = (gain - state.lastGain) / (float) numFrames;
+
+                for (choc::buffer::FrameCount i = 0; i < numFrames; ++i)
+                    dest[i] *= state.lastGain + step * (float) (i + 1);
+            }
+            else
+            {
+                state.resampler.processAdding (ratio, src + resamplerLatency, dest, (int) numFrames, gain);
+            }
+
+            state.lastGain = gain;
+            state.hasLastGain = true;
 
             if (lastSampleFadeLength > 0)
             {
@@ -2595,23 +3098,62 @@ void WaveNodeRealTime::process (ProcessContext& pc)
 }
 
 //==============================================================================
-// Max Studio: does the clip sound at the playhead or in the two seconds after it (its stretcher has to be ready when Play comes)
-bool WaveNodeRealTime::playsSoon()
+// Max Studio: where the clip is on the timeline, in seconds
+TimeRange WaveNodeRealTime::getClipTime (const tempo::Sequence* tempo) const
 {
-    const auto now = TimePosition::fromSamples (getPlayHead().getPosition(), outputSampleRate);
-    const auto soon = now + 2s;
+    if (syncTempo != SyncTempo::yes && syncPitch != SyncPitch::yes)
+        return editPositionTime;
 
-    if (syncTempo == SyncTempo::yes || syncPitch == SyncPitch::yes)
+    return tempo != nullptr ? TimeRange (tempo->toTime (editPositionBeats.getStart() + *dynamicOffsetBeats),
+                                         tempo->toTime (editPositionBeats.getEnd() + *dynamicOffsetBeats))
+                            : TimeRange();
+}
+
+// Max Studio (2026-12-26, sound-13): which place of the clip is needed next, and when. Called in every block by the node that holds the
+// clips, also for the ones that do not sound; stopped: Play begins at the playhead
+void WaveNodeRealTime::prepareNext (const LookAhead& a)
+{
+    if (preparedStretch == nullptr || editReader == nullptr || ! speedFadeDescription.isEmpty())
+        return;
+
+    const auto clip = getClipTime (a.tempo);
+
+    if (clip.isEmpty())
+        return;
+
+    const bool cycle = a.looping && a.now < a.loopEnd;
+    const bool sounding = a.playing && clip.getStart() <= a.now && a.now < clip.getEnd();
+    std::optional<TimePosition> entry;
+    double secondsAhead = lookAheadSeconds;
+
+    if (! sounding && a.now < clip.getEnd() && (! cycle || clip.getStart() < a.loopEnd))
     {
-        const auto* sequence = getProcessState().getTempoSequence();
-
-        if (sequence == nullptr)
-            return true;
-
-        return editPositionBeats.getEnd() > sequence->toBeats (now) && editPositionBeats.getStart() < sequence->toBeats (soon);
+        entry = std::max (a.now, clip.getStart());
+        secondsAhead = (*entry - a.now).inSeconds();
     }
 
-    return editPositionTime.getEnd() > now && editPositionTime.getStart() < soon;
+    // the next pass of the cycle (a clip that ends well before the end of the cycle is filled for it after its end)
+    if (cycle && a.playing && clip.getEnd() > a.loopStart && clip.getStart() < a.loopEnd
+        && ! (sounding && (a.loopEnd - clip.getEnd()).inSeconds() > 0.75))
+    {
+        const auto again = std::max (a.loopStart, clip.getStart());
+
+        if (const auto ahead = ((a.loopEnd - a.now) + (again - a.loopStart)).inSeconds(); ahead < secondsAhead)
+        {
+            entry = again;
+            secondsAhead = ahead;
+        }
+    }
+
+    if (entry && secondsAhead < lookAheadSeconds)
+    {
+        const auto [position, speed] = editReader->getEntry (*entry, a.tempo, getPlaybackSpeedRatio());
+        preparedStretch->prepare (position, speed, secondsAhead, sounding);
+    }
+    else if (sounding)
+    {
+        preparedStretch->prepare (0, 1.0, 1.0e9, true);        // (a loop inside the clip)
+    }
 }
 
 bool WaveNodeRealTime::buildAudioReaderGraph()
@@ -2619,25 +3161,33 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     if (editReader)
         return true;
 
-    AudioFileCache::Reader::Ptr fileCacheReader;
-
     // Try creating a MemoryMappedFileReader first for compressed formats
-    if (audioFile.getInfo().needsCachedProxy)
-    {
-        if (auto bufferedFileReader = audioFile.engine->getBufferedAudioFileManager().get (audioFile.getFile()))
-        {
-            fileCacheReader = audioFile.engine->getAudioFileManager().cache.createAudioFormatReaderWithTimeout ([&bufferedFileReader] (juce::TimeSliceThread&, int) mutable -> std::unique_ptr<AudioFormatReaderWithTimeout>
-                                                                                                  {
-                                                                                                      return std::make_unique<BufferedFileReaderWrapper> (std::move (bufferedFileReader));
-                                                                                                  });
-        }
-    }
-
-    if (! fileCacheReader)
-        fileCacheReader = audioFile.engine->getAudioFileManager().cache.createReader (audioFile);
+    auto fileCacheReader = createClipFileReader (audioFile);
 
     if (fileCacheReader == nullptr || fileCacheReader->getSampleRate() == 0.0)
         return false;
+
+    // Max Studio (2026-12-26, sound-13): live, the stretcher is filled ahead; the second one (made only when a jump is coming) reads by itself
+    const bool prepareAhead = timeStretcherMode != TimeStretcher::Mode::disabled && readAhead == ReadAhead::yes && ! isOfflineRender;
+    PreparedStretchReader::MakeInput makeSecondInput;
+
+    if (prepareAhead && ! audioFile.getInfo().needsCachedProxy && ! warpMap)
+        makeSecondInput = [file = audioFile, dest = destChannels, source = channelsToUse, loop = loopSectionTime,
+                           rate = outputSampleRate, quality = resamplingQuality]() -> std::unique_ptr<AudioReader>
+        {
+            auto secondFile = file.engine->getAudioFileManager().cache.createReader (file);
+
+            if (secondFile == nullptr || secondFile->getSampleRate() == 0.0)
+                return {};
+
+            auto r = std::make_unique<AudioFileCacheReader> (std::move (secondFile), 0ms, dest, source);
+            r->setLoopRange (loop);
+
+            if (quality == ResamplingQuality::lagrange)
+                return std::make_unique<LagrangeResamplerReader> (std::move (r), rate);
+
+            return std::make_unique<HighQualityResamplerReader> (std::move (r), rate, quality);
+        };
 
     auto audioFileCacheReader = std::make_unique<AudioFileCacheReader> (std::move (fileCacheReader), isOfflineRender ? 5s : 0ms,
                                                                         destChannels, channelsToUse);
@@ -2672,16 +3222,33 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     else
         resamplerAudioReader    = std::make_unique<HighQualityResamplerReader> (std::move (loopReader), outputSampleRate, resamplingQuality);
 
-    resamplerReader = resamplerAudioReader.get();
     std::unique_ptr<TimeStretchReaderBase> timeStretchReader;
+
+    // Max Studio (2026-12-26): with a stretcher the clip's gain comes after it: before it, the sound it was filled with kept the gain of
+    // the time it was filled at (and the clip's beginning came out at 0 dB, live and in the render)
+    if (timestretchDisabled)
+        resamplerReader = resamplerAudioReader.get();
+    else
+        lastGains = std::make_shared<std::array<float, 2>> (std::array<float, 2> { -1.0f, -1.0f });
 
     if (! timestretchDisabled)
     {
-        if (readAhead == ReadAhead::no)
+        if (prepareAhead)
+        {
+            auto prepared = std::make_unique<PreparedStretchReader> (std::move (resamplerAudioReader), std::move (makeSecondInput),
+                                                                     timeStretcherMode, elastiqueProOptions, outputBlockSize,
+                                                                     syncPitch == SyncPitch::yes ? 0.0 : (double) pitchChangeSemitones);
+            preparedStretch = prepared.get();
+            timeStretchReader = std::move (prepared);
+        }
+        else if (readAhead == ReadAhead::no)
+        {
             timeStretchReader = std::make_unique<TimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions);
+        }
         else
-            timeStretchReader = std::make_unique<ReadAheadTimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions, outputBlockSize,
-                                                                              ! isOfflineRender && ! WarpReaderWatch::fillAtOnce && ! playsSoon());
+        {
+            timeStretchReader = std::make_unique<ReadAheadTimeStretchReader> (std::move (resamplerAudioReader), timeStretcherMode, elastiqueProOptions, outputBlockSize);
+        }
     }
 
     auto timeStretcher = timeStretchReader.get();
@@ -2732,6 +3299,22 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
 
     editReader = std::make_shared<SpeedFadeEditReader> (std::move (basicEditReader), speedFadeDescription, editTempoSequence);
 
+    // Max Studio (2026-12-24, 2026-12-26 sound-13): a clip that sounds at the playhead or in the two seconds after it is filled here and now (its
+    // stretcher has to be ready when Play comes), the others on the filler's threads - for the place where the playhead will meet them
+    if (preparedStretch != nullptr)
+    {
+        const auto now = TimePosition::fromSamples (getPlayHead().getPosition(), outputSampleRate);
+        const auto* tempo = getProcessState().getTempoSequence();
+        const auto clip = getClipTime (tempo);
+        const bool isAhead = now < clip.getEnd();
+        const auto [position, speed] = editReader->getEntry (isAhead ? std::max (now, clip.getStart()) : clip.getStart(), tempo, 1.0);
+
+        if (WarpReaderWatch::fillAtOnce || (isAhead && clip.getStart() < now + 2s))
+            preparedStretch->fillNow (position, speed);
+        else
+            preparedStretch->fillLater (position, speed, isAhead ? (clip.getStart() - now).inSeconds() : 1.0e6);
+    }
+
     if (! channelState)
     {
         channelState = std::make_shared<std::vector<float>>();
@@ -2761,6 +3344,18 @@ void WaveNodeRealTime::replaceStateIfPossible (NodeGraph* nodeGraphToReplace)
     if (auto oldWaveNode = findNodeWithID<WaveNodeRealTime> (*nodeGraphToReplace, (size_t) editItemID.getRawID()))
     {
         replaceStateIfPossible (*oldWaveNode);
+        return;
+    }
+
+    // Max Studio (2026-12-26): it was a plain clip until now: the first block goes on from its last sample
+    if (auto plainNode = findNodeWithID<WaveNode> (*nodeGraphToReplace, (size_t) editItemID.getRawID()))
+    {
+        if (auto last = plainNode->getLastSamples(); ! last.empty())
+        {
+            last.resize ((size_t) std::max ({ (int) last.size(), channelsToUse.getNumChannels(), destChannels.getNumChannels() }));
+            channelState = std::make_shared<std::vector<float>> (std::move (last));
+        }
+
         return;
     }
 
@@ -2805,6 +3400,8 @@ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
     resamplerReader = other.resamplerReader;
     editReader = other.editReader;
     pitchAdjustReader = other.pitchAdjustReader;
+    preparedStretch = other.preparedStretch;
+    lastGains = other.lastGains;
     dynamicOffsetBeats = other.dynamicOffsetBeats;
 }
 
@@ -2903,7 +3500,34 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
     uint32_t lastSampleFadeLength = (isFirstBlock && ! sectionContainsStartOfClip) ? std::min (numFrames, 10u) : 0;
     isFirstBlock = false;
 
-    if (editReader->read (sectionEditBeats, sectionEditTime, pc.buffers.audio, isContiguous, getPlaybackSpeedRatio()))
+    const bool readOk = editReader->read (sectionEditBeats, sectionEditTime, pc.buffers.audio, isContiguous, getPlaybackSpeedRatio());
+
+    // Max Studio (2026-12-26): the gain after the stretcher; one that is moved goes over in this block
+    if (resamplerReader == nullptr && lastGains != nullptr)
+    {
+        for (choc::buffer::ChannelCount channel = 0; channel < numChannels; ++channel)
+        {
+            const auto dest = pc.buffers.audio.getIterator (channel).sample;
+            const auto gain = gains[channel & 1];
+            const auto from = isContiguous && (*lastGains)[channel & 1] >= 0.0f ? (*lastGains)[channel & 1] : gain;
+
+            if (from != gain)
+            {
+                const auto step = (gain - from) / (float) numFrames;
+
+                for (choc::buffer::FrameCount i = 0; i < numFrames; ++i)
+                    dest[i] *= from + step * (float) (i + 1);
+            }
+            else if (gain != 1.0f)
+            {
+                juce::FloatVectorOperations::multiply (dest, gain, (int) numFrames);
+            }
+        }
+
+        *lastGains = { gains[0], gains[1] };
+    }
+
+    if (readOk)
     {
         if (! isContiguous && (! getPlayHeadState().isFirstBlockOfLoop()) && (! sectionContainsStartOfClip))
             lastSampleFadeLength = std::min (numFrames, 40u);

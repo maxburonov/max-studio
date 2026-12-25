@@ -1144,6 +1144,10 @@ void AudioTrack::freezeTrack()
     freezePlugins (juce::Range<int> (0, getIndexOfFreezePoint()));
     setMute (shouldBeMuted);
 
+    // [Max Studio] (2026-12-26, sound-11) the file was asked for before it was there: the cache tried it once more only after 4 - 7 seconds,
+    // and the track was silent until then
+    edit.engine.getAudioFileManager().validateFile (AudioFile (edit.engine, freezeFile), true);
+
     // setFrozen reports this as a failure
     if (! r.destFile.existsAsFile())
     {

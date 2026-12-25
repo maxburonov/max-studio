@@ -45,6 +45,8 @@ struct CombiningNode::TimedNode
             assert (inputNodes.size() == 1);
             n = inputNodes.front();
         }
+
+        stretchedClip = findStretchedClip();
     }
 
     std::vector<Node*> getNodes() const
@@ -122,6 +124,18 @@ struct CombiningNode::TimedNode
 
     const BeatRange time;
 
+    // Max Studio (2026-12-26, sound-13): the clip's own node, when it plays through a stretcher
+    WaveNodeRealTime* findStretchedClip() const
+    {
+        for (auto n : nodesToProcess)
+            if (auto w = dynamic_cast<WaveNodeRealTime*> (n))
+                return w->usesStretcher() ? w : nullptr;
+
+        return nullptr;
+    }
+
+    WaveNodeRealTime* stretchedClip = nullptr;
+
 private:
     const std::unique_ptr<Node> node;
     std::vector<Node*> nodesToProcess;
@@ -180,6 +194,7 @@ void CombiningNode::addInput (std::unique_ptr<Node> input, BeatRange beatRange)
 
     beatRange = BeatRange (beatRange.getStart(), beatRange.getLength() + combining_node_utils::decayTimeAllowance);
     auto tan = inputs.insert (i, new TimedNode (std::move (input), beatRange));
+    anyStretchedClips = anyStretchedClips || tan->stretchedClip != nullptr;
 
     // add the node to any groups it's near to.
     const auto& ts = *getProcessState().getTempoSequence();
@@ -325,6 +340,58 @@ void CombiningNode::process (ProcessContext& pc)
 
     if (pc.buffers.midi.size() > initialEvents)
         pc.buffers.midi.sortByTimestamp();
+
+    if (anyStretchedClips)
+        prepareNextClips();
+}
+
+// Max Studio (2026-12-26, sound-13): the stretched clips that the playhead comes to in the next seconds, and at the start of the cycle, are told
+// (no lock, no memory; the filling itself is done on the StretchFiller threads)
+void CombiningNode::prepareNextClips()
+{
+    static_assert (WaveNodeRealTime::lookAheadSeconds <= combining_node_utils::secondsPerGroup / 2 + 2, "a clip is in the groups this much before it starts");
+    auto& playHead = getPlayHead();
+    const auto sampleRate = getSampleRate();
+    const auto position = playHead.getPosition();
+
+    if (playHead.isUserDragging())
+        return;
+
+    WaveNodeRealTime::LookAhead a;
+    a.now = TimePosition::fromSamples (position, sampleRate);
+    a.playing = playHead.isPlaying();
+    a.looping = playHead.isLooping();
+    a.loopStart = TimePosition::fromSamples (playHead.getLoopRange().getStart(), sampleRate);
+    a.loopEnd = TimePosition::fromSamples (playHead.getLoopRange().getEnd(), sampleRate);
+    a.tempo = getProcessState().getTempoSequence();
+
+    if (a.playing)
+    {
+        stoppedBlocks = 0;
+        a.now = getEditTimeRange().getEnd();        // (what sounds in this block is done)
+    }
+    else
+    {
+        // stopped: for the place where the playhead stands, once it stands still
+        stoppedBlocks = position == stoppedPosition ? std::min (stoppedBlocks + 1, 1000) : 0;
+        stoppedPosition = position;
+
+        if (stoppedBlocks < 8)
+            return;
+    }
+
+    auto tellGroup = [&] (TimePosition time)
+    {
+        if (auto g = groups[combining_node_utils::timeToGroupIndex (time)])
+            for (auto tan : *g)
+                if (tan->stretchedClip != nullptr)
+                    tan->stretchedClip->prepareNext (a);
+    };
+
+    tellGroup (a.now);
+
+    if (a.playing && a.looping && combining_node_utils::timeToGroupIndex (a.loopStart) != combining_node_utils::timeToGroupIndex (a.now))
+        tellGroup (a.loopStart);
 }
 
 size_t CombiningNode::getAllocatedBytes() const

@@ -28,9 +28,9 @@ AuxSendNode::AuxSendNode (std::unique_ptr<Node> inputNode, int busIDToUse,
                     }
                     else
                     {
-                        if (trackMuteState
-                            && (! trackMuteState->shouldTrackBeAudible()
-                                || ! trackMuteState->shouldTrackContentsBeProcessed()))
+                        // Max Studio (2026-12-26, sound-7): a muted track sends nothing, also when it runs as the key of a side-chain;
+                        // one that a soloed bus is fed by does (mixer-23)
+                        if (trackMuteState && ! trackMuteState->shouldSendsBeHeard())
                            return 0.0f;
                     }
 

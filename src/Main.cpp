@@ -7397,6 +7397,7 @@ public:
         st.listen ("keyMappings", [this] { if (auto xml = Settings::get().getXmlValue ("keyMappings")) commands.getKeyMappings()->restoreFromXml (*xml); ContextKeys::load(); });
         // (render-settings-34) both act at once while DIM / Low Latency is on
         st.listen ("mix.dimDb", [] { if (MonitorPlugin::dimGain.load() < 0.999f) MonitorPlugin::dimGain = Decibels::decibelsToGain (-(float) Prefs::number ("mix.dimDb")); });
+        st.listen ("mix.busLaw", [this] { project.getEdit().restartPlayback(); });      // (2026-12-26, sound-6) the faders ask for it when the graph is made
         st.listen ("lowLatencyMs", [this]
         {
             auto& e = project.getEdit();

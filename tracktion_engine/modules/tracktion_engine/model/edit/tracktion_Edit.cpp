@@ -246,8 +246,10 @@ struct Edit::TreeWatcher   : public juce::ValueTree::Listener
         }
         else if (v.hasType (IDs::PLUGIN))
         {
+            // [Max Studio] (2026-12-26, sound-8) ... or a plug-in that Low Latency took out of the graph is switched on by hand
             if (i == IDs::enabled
-                 && edit.engine.getEngineBehaviour().shouldBypassedPluginsBeRemovedFromPlaybackGraph())
+                 && (edit.engine.getEngineBehaviour().shouldBypassedPluginsBeRemovedFromPlaybackGraph()
+                      || (bool) v.getProperty ("maxLLBypassed", false)))
             {
                 restart();
             }
@@ -790,17 +792,42 @@ void Edit::setProjectItemRef (ProjectItemRef newRef)
     state.setProperty (IDs::projectID, editProjectItemRef.toString(), nullptr);
 }
 
-Edit::ScopedRenderStatus::ScopedRenderStatus (Edit& ed, bool shouldReallocateOnDestruction)
+Edit::ScopedRenderStatus::ScopedRenderStatus (Edit& ed, bool shouldReallocateOnDestruction, bool forRendering)
     : edit (ed), reallocateOnDestruction (shouldReallocateOnDestruction && edit.getTransport().isPlayContextActive())
 {
     TRACKTION_ASSERT_MESSAGE_THREAD
     jassert (edit.performingRenderCount >= 0);
     ++edit.performingRenderCount;
     edit.getTransport().freePlaybackContext();
+
+    // [Max Studio] (2026-12-26, sound-9) a render uses the full chain, also while Low Latency is on. Every render holds one of these
+    if (forRendering)
+        for (auto p : getAllPlugins (edit, true))
+            if (! p->isEnabled() && (bool) p->state.getProperty ("maxLLBypassed", false))
+            {
+                p->state.setProperty (IDs::enabled, true, nullptr);
+                p->reset();
+                switchedOn.add (p);
+            }
 }
 
 Edit::ScopedRenderStatus::~ScopedRenderStatus()
 {
+    if (! switchedOn.isEmpty())     // [Max Studio] (sound-9)
+    {
+        auto backOff = [plugins = switchedOn]
+        {
+            for (auto p : plugins)
+                if ((bool) p->state.getProperty ("maxLLBypassed", false))
+                    p->state.setProperty (IDs::enabled, false, nullptr);
+        };
+
+        if (juce::MessageManager::existsAndIsCurrentThread())
+            backOff();
+        else
+            juce::MessageManager::callAsync (backOff);
+    }
+
     jassert (edit.performingRenderCount > 0);
     --edit.performingRenderCount;
 

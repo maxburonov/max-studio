@@ -458,6 +458,7 @@ namespace TrackHelpers
         for (auto t : te::getAllTracks (e)) if (t->isAudioTrack() || t->isFolderTrack()) visit (t->pluginList);      // (2026-12-24: folder buses too)
         visit (e.getMasterPluginList());
         if (on) e.state.setProperty ("maxLowLatency", true, nullptr); else e.state.removeProperty ("maxLowLatency", nullptr);
+        if (n > 0) e.restartPlayback();       // (2026-12-26, sound-8) they leave the graph and come back into it: only so the delay goes
         return n;
     }
 

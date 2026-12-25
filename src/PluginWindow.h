@@ -1262,6 +1262,8 @@ public:
     // efficiency (Settings > Performance)
     bool enableReadAheadForTimeStretchNodes() override { return maxPerfFlag ("perf.readAhead", true); }
     bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override { return maxPerfFlag ("perf.dropBypassed", false); }
+    // (2026-12-26, sound-7) a muted track sends nothing to the buses, also when it runs on as the key of a side-chain
+    bool shouldProcessAuxSendWhenTrackIsMuted (te::AuxSendPlugin&) override { return false; }
     // Settings > Performance > Audio threads (0 = every core)
     int getNumberOfCPUsToUseForAudio() override
     {
