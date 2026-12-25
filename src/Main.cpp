@@ -15595,6 +15595,7 @@ public:
                 const auto pos = c->getPosition();
                 if (! pos.time.overlaps (src)) continue;
                 const double cs = pos.getStart().inSeconds(), ce = pos.getEnd().inSeconds(), ns = jmax (cs, rs), ne = jmin (ce, re);
+                if (ne - ns < 0.001) continue;                          // (the monkey test: a clip that only touches the range left a clip of no length)
                 auto v = TrackHelpers::copyClipState (*c);              // (with its Melodyne edits)
                 v.setProperty (te::IDs::length, ne - ns, nullptr);
                 v.setProperty (te::IDs::offset, pos.getOffset().inSeconds() + (ns - cs), nullptr);
