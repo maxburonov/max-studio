@@ -521,7 +521,7 @@ public:
             autoFxJobs.clear();
             aiNewTrack = nullptr;               // (2026-12-22: a Max AI plan's new track - the same kind of holder)
             // (2026-12-24) a listening render and Learn my sounds work on this project's tracks: stopped with it
-            aiAsyncHook = nullptr; aiLearnThen = nullptr; a2mForAI = false;
+            aiAsyncHook = nullptr; aiLearnThen = nullptr; a2mForAI = false; aiStemsEnd = nullptr; aiNumbers.clear(); aiNumbered.clear(); aiSettingsWere.clear();
             if (aiPanel != nullptr) aiPanel->projectChanged();
             aiListen.reset();
             if (learn != nullptr) { learn->render.reset(); SoundCatalogue::save (learn->plugin, learn->done); learn.reset(); }
@@ -11411,6 +11411,8 @@ public:
     // Audio -> MIDI (melody or drums) onto a new MIDI track under the clip
     // Max AI's "audioToMidi" step: the conversion runs in the background; the panel is told when it ends
     bool a2mForAI = false, a2mStarted = false;
+    std::shared_ptr<std::atomic<bool>> a2mStop;          // (2026-12-26, tools-12) Max AI's Stop reaches its conversion
+    te::EditItemID a2mOnto;                              // (tools-37) the next conversion goes onto this track (the other clips of a stem) instead of a new one
     // Rebuild Song runs Max AI's steps itself: while this is set, an async step's end goes here instead of the panel
     std::function<void (bool, const String&, const String&)> aiAsyncHook;
     bool aiAsyncToHook (bool ok, const String& info, const String& why)
@@ -11448,6 +11450,7 @@ public:
     void audioToMidi (int mode)
     {
         const bool drums = mode == 1;
+        const auto onto = std::exchange (a2mOnto, te::EditItemID());
         te::WaveAudioClip* c = nullptr;
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Select an audio clip (a vocal / bass line, or a drum loop)"); return; }
@@ -11478,7 +11481,7 @@ public:
                     }
                 }
             }
-            auto* dmc = AudioToMidi::toTrack (project, *c, notes, drums);
+            auto* dmc = AudioToMidi::toTrack (project, *c, notes, drums, onto);
             lastA2M = { dmc != nullptr, (int) notes.size(), (int) notes.size(), 0, 0, c->getName() };
             if (dmc != nullptr && dmc->getTrack() != nullptr) aiNewTrack = dmc->getTrack();      // "new" for Max AI / Rebuild Song
             setStatus (String ((int) notes.size()) + " drum hits turned into MIDI on a new track - add an instrument with the empty slot");
@@ -11492,21 +11495,26 @@ public:
         const bool neural = NeuralModels::haveNotes();
         if (mode == 2 && ! neural) { setStatus ("Chords / polyphonic audio to MIDI is not in this build"); return; }
         a2mStarted = true;
+        auto stop = std::make_shared<std::atomic<bool>> (false);
+        if (a2mForAI) a2mStop = stop;
         runInBackground ("Audio to MIDI: " + c->getName(),
-                         [audio, result, rate, neural, mode]
+                         [audio, result, rate, neural, mode, stop]
                          {
+                             auto goOn = [stop] { if (Jobs::currentCancelled()) *stop = true; return ! stop->load(); };
                              std::vector<NeuralModels::NoteOut> nn;
                              if (neural) Jobs::updateCurrent (0.0f, String (CharPointer_UTF8 ("Listening for notes\xe2\x80\xa6")));
-                             if (neural && NeuralModels::notes (*audio, rate, mode == 0, nn, [] (float p) { Jobs::updateCurrent (p); return true; }))
+                             if (neural && NeuralModels::notes (*audio, rate, mode == 0, nn, [goOn] (float p) { Jobs::updateCurrent (p); return goOn(); }))
                              {
                                  result->clear();
                                  for (auto& n : nn) result->push_back ({ n.start, n.len, n.pitch, n.vel });
                              }
-                             else if (mode == 0) *result = AudioToMidi::melody (*audio, rate);
+                             else if (mode == 0 && goOn()) *result = AudioToMidi::melody (*audio, rate);
+                             if (! goOn()) return;
                              AudioToMidi::velocitiesFromAudio (*result, *audio, rate);     // the dynamics as played
                          },
-                         [this, clipID, result, mode, offAtStart]
+                         [this, clipID, result, mode, offAtStart, stop, onto]
                          {
+                             if (*stop) { setStatus ("Audio to MIDI: stopped"); a2mAIDone (false, {}, "stopped"); return; }
                              auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                              if (wc == nullptr || wc->getTrack() == nullptr) { a2mAIDone (false, {}, "the clip was removed"); return; }
                              auto notes = *result;
@@ -11520,7 +11528,7 @@ public:
                              const auto before = (int) notes.size();
                              notes = a2mFinish (notes, *wc, mode == 0, &what);
                              if (notes.empty()) { setStatus ("No notes left in " + wc->getName() + " after the clean-up (Settings > Editing > Audio to MIDI)"); a2mAIDone (false, {}, "no notes left after the clean-up"); return; }
-                             auto* mcl = AudioToMidi::toTrack (project, *wc, notes, false);
+                             auto* mcl = AudioToMidi::toTrack (project, *wc, notes, false, onto);
                              int lo = 127, hi = 0; for (auto& n : notes) { lo = jmin (lo, n.pitch); hi = jmax (hi, n.pitch); }
                              const auto msg = String ((int) notes.size()) + " notes turned into MIDI on a new track" + what + " - add an instrument with the empty slot";
                              lastA2M = { mcl != nullptr, (int) notes.size(), before, lo, hi, wc->getName() };
@@ -11534,11 +11542,11 @@ public:
                                                  + MidiMessage::getMidiNoteName (hi, true, true, 4) + ", on the new track \"" + (nt != nullptr ? nt->getName() : String()) + "\" (it has no instrument yet: add one)", {});
                             }
                             else a2mAIDone (false, {}, "could not make the MIDI track");
-                         });
+                         }, {}, true);
     }
 
     // Stem Splitter: the selected audio clip -> the chosen stems (vocals, drums, bass, other, instrumental) on new
-    // tracks under it (the original track is muted). HT-Demucs in the background; the models are downloaded once.
+    // tracks under it (the original clip is muted). HT-Demucs in the background; the models are downloaded once.
     bool stemJobRunning = false;
 
     Jobs::Overlay jobsOverlay;     // "what is happening": the progress panels
@@ -11777,12 +11785,31 @@ public:
     }
 
     // downloads what is missing (once), then separates in the background and puts each stem on a new track under
-    // the clip's track (the original is muted)
+    // the clip's track (the original clip is muted)
+    // (2026-12-26, tools-14) Max AI's step "stems" waits for the end: called with the new tracks' names or why not, on every way out
+    std::function<void (bool ok, const String& info, const String& why)> aiStemsEnd;
+    std::shared_ptr<std::atomic<bool>> stemStop;
+    void stemsEnded (bool ok, const String& info, const String& why)
+    {
+        if (aiStemsEnd) MessageManager::callAsync ([f = std::exchange (aiStemsEnd, nullptr), ok, info, why, safe = Component::SafePointer<MainComponent> (this), serial = project.editSerial]
+                                                   { if (safe != nullptr && safe->project.editSerial == serial) f (ok, info, why); });      // (a message later: the step has to be waiting by then)
+    }
+    void stemsFailed (const String& why) { setStatus ("Stem Splitter: " + why); stemsEnded (false, {}, why); }
+    // the file is the sound of the clip: no stretch, pitch, loop, reverse, gain, pan or clip effects
+    static bool playsItsFileAsIs (te::WaveAudioClip& c)
+    {
+        return std::abs (c.getSpeedRatio() - 1.0) < 1.0e-6 && ! c.getAutoTempo() && ! c.getAutoPitch() && ! c.getWarpTime() && ! c.isLooping() && ! c.getIsReversed()
+            && std::abs (c.getPitchChange()) < 1.0e-4f && std::abs (c.getGainDB()) < 0.01f && std::abs (c.getPan()) < 0.001f
+            && c.getClipEffects() == nullptr && (c.getPluginList() == nullptr || c.getPluginList()->size() == 0);
+    }
+
     void startStemSplit (te::EditItemID clipID, std::array<bool, 4> wanted, bool instrumental, int quality)
     {
-        auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
-        if (c == nullptr || c->getTrack() == nullptr) { setStatus ("Stem Splitter: the clip was removed meanwhile"); return; }
         if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
+        auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
+        auto* track = c != nullptr ? dynamic_cast<te::ClipTrack*> (c->getTrack()) : nullptr;
+        if (track == nullptr) { stemsFailed ("the clip was removed meanwhile"); return; }
+        auto stop = std::make_shared<std::atomic<bool>> (false); stemStop = stop;
         bool need[4] = { wanted[0], wanted[1], wanted[2], wanted[3] || instrumental };
         Component::SafePointer<MainComponent> safe (this);
 
@@ -11794,7 +11821,7 @@ public:
             stemJobRunning = true;
             auto ok = std::make_shared<bool> (false);
             runInBackground ("Downloading the Stem Splitter models",
-                [ok, missing, total]
+                [ok, missing, total, stop]
                 {
                     int64 before = 0; int last = -1;
                     for (auto* f : missing)
@@ -11809,28 +11836,39 @@ public:
                                     Jobs::updateCurrent ((float) got / (float) total,
                                                          String ((double) got / 1.0e6, 0) + " of " + String ((double) total / 1.0e6, 0) + " MB from GitHub");
                                 }
-                                return ! Jobs::currentCancelled();
+                                if (Jobs::currentCancelled()) *stop = true;
+                                return ! stop->load();
                             }))
                             return;
                         before += f->bytes;
                     }
                     *ok = true;
                 },
-                [ok, safe, clipID, wanted, instrumental, quality]
+                [ok, safe, clipID, wanted, instrumental, quality, stop]
                 {
                     if (safe == nullptr) return;
                     safe->stemJobRunning = false;
                     if (*ok) safe->startStemSplit (clipID, wanted, instrumental, quality);
-                    else safe->setStatus ("Could not download the Stem Splitter models (check the internet connection)");
+                    else safe->stemsFailed (*stop ? "the download was stopped" : "could not download the models (check the internet connection)");
                 }, [safe] { if (safe != nullptr) safe->stemJobRunning = false; }, true, "Connecting to GitHub");
             return;
         }
 
         auto pos = c->getPosition();
+        // (2026-12-26, render-settings-4) the clip as it is heard: stretched, transposed, looped, reversed ... clips are rendered
+        // first (as Glue does); a clip that plays its file as it is is read from the file. tools-5: at its own sample rate
         auto L = std::make_shared<std::vector<float>>(), R = std::make_shared<std::vector<float>>();
-        if (! NeuralModels::readStereo (c->getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(),
-                                        jmax (0.001, c->getSpeedRatio()), *L, *R))
-        { setStatus ("Could not read " + c->getName()); return; }
+        double rate = 44100.0; bool read = false;
+        if (playsItsFileAsIs (*c)) read = NeuralModels::readAtFileRate (c->getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(), *L, *R, rate);
+        else
+        {
+            GluedAudio heard;
+            const auto bad = renderGlue (*track, { c }, heard);
+            if (bad.isNotEmpty()) { stemsFailed (c->isMuted() ? String ("the clip is muted - unmute it first") : "the clip could not be rendered (" + bad + ")"); return; }
+            read = NeuralModels::readAtFileRate (heard.file, 0.0, pos.getLength().inSeconds(), *L, *R, rate);
+            heard.file.deleteFile();                       // (the temporary render made just above)
+        }
+        if (! read) { stemsFailed ("could not read " + c->getName()); return; }
         auto folder = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio") : Settings::userDir().getChildFile ("Audio");
         folder.createDirectory();
         const auto base = File::createLegalFileName (c->getName());
@@ -11848,7 +11886,7 @@ public:
         auto sumDb = std::make_shared<double> (0.0);      // < 0 once measured (all four parts made)
         auto why = std::make_shared<String>();
         stemJobRunning = true;
-        const auto songSecs = (double) L->size() / 44100.0;
+        const auto songSecs = (double) L->size() / rate;
         const auto posAtStart = pos;             // (2026-12-24: the clip may be trimmed or moved while this works)
         std::array<bool, 4> needArr { need[0], need[1], need[2], need[3] };
         // the progress window (glass): the clip's own waveform, the parts ticking off; it closes when the job ends
@@ -11857,26 +11895,32 @@ public:
         Component::SafePointer<Component> pwin (Glass::show ("Stem Splitter",
             new StemUI::ProgressView (c->getName(), songSecs, StemUI::makePeaks (*L, *R, 150), wanted, needArr, passes, run), this));
         runInBackground ("Stem Splitter: " + c->getName() + String::formatted ("  (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60),
-            [L, R, outs, ok, secs, why, needArr, quality, sumDb, run]
+            [L, R, outs, ok, secs, why, needArr, quality, sumDb, run, rate, stop]
             {
                 auto t0 = Time::getMillisecondCounterHiRes();
                 std::vector<float> st[8];
                 float lastP = 0.0f;
                 String err;
                 bool want[4] = { needArr[0], needArr[1], needArr[2], needArr[3] };
-                const bool done = NeuralModels::separateStems (*L, *R, want, quality, st,
-                    [&] (float p) { lastP = p; run->progress = p; Jobs::updateCurrent (p); return ! Jobs::currentCancelled() && ! run->cancel; }, err,
+                // the model works at 44.1 kHz; the stems go back to the clip's own rate
+                std::vector<float> l44 (*L), r44 (*R);
+                NeuralModels::toRate (l44, r44, rate, 44100.0);
+                auto stopped = [&] { return Jobs::currentCancelled() || run->cancel || stop->load(); };
+                const bool done = NeuralModels::separateStems (l44, r44, want, quality, st,
+                    [&] (float p) { lastP = p; run->progress = p; Jobs::updateCurrent (p); return ! stopped(); }, err,
                     [&] (const String& s) { run->setStep (s); Jobs::updateCurrent (lastP > 0 ? lastP : -1.0f, s); }, sumDb.get());
-                if (! done) { *why = (Jobs::currentCancelled() || run->cancel) ? String ("cancelled") : "the model stopped" + (err.isNotEmpty() ? ": " + err : String()); return; }
+                if (! done || stopped()) { *why = stopped() ? String ("cancelled") : "the model stopped" + (err.isNotEmpty() ? ": " + err : String()); return; }
                 run->progress = 1.0f;
                 run->setStep ("Writing " + String ((int) outs->size()) + (outs->size() == 1 ? " file" : " files"));
                 Jobs::updateCurrent (1.0f, "Writing " + String ((int) outs->size()) + (outs->size() == 1 ? " file" : " files"));
-                auto write = [] (const File& f, std::vector<float>& a, std::vector<float>& b)
+                for (int k = 0; k < 4; ++k) if (! st[k * 2].empty()) NeuralModels::toRate (st[k * 2], st[k * 2 + 1], 44100.0, rate, L->size());
+                auto write = [rate] (const File& f, std::vector<float>& a, std::vector<float>& b)
                 {
                     float* ch[] = { a.data(), b.data() };
                     AudioBuffer<float> buf (ch, 2, (int) a.size());
                     WavAudioFormat wav;
-                    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100.0, 2, 24, {}, 0));
+                    const int bits = buf.getMagnitude (0, buf.getNumSamples()) >= 1.0f ? 32 : 24;          // (over 0 dBFS: float, nothing is cut off)
+                    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), rate, 2, bits, {}, 0));
                     return w != nullptr && w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
                 };
                 bool all = true;
@@ -11897,7 +11941,7 @@ public:
                 auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
                 if (! *ok || src == nullptr)
                 {
-                    setStatus ("Stem Splitter: " + (why->isNotEmpty() ? *why : src == nullptr ? String ("the clip was removed meanwhile") : String ("the files could not be written")));
+                    stemsFailed (why->isNotEmpty() ? *why : src == nullptr ? String ("the clip was removed meanwhile") : String ("the files could not be written"));
                     return;
                 }
                 auto& edit = project.getEdit();
@@ -11908,6 +11952,7 @@ public:
                 const auto visible = te::TimeRange (jmax (te::TimePosition(), p.getStart(), stemStart), jmin (p.getEnd(), stemStart + posAtStart.getLength()));
                 const auto place = visible.getLength().inSeconds() > 0.01 ? visible : te::TimeRange (jmax (te::TimePosition(), stemStart), posAtStart.getLength());
                 te::AudioTrack* after = src;
+                StringArray made;
                 for (auto& o : *outs)
                 {
                     auto t = edit.insertNewAudioTrack (te::TrackInsertPoint (*after, false), nullptr);
@@ -11915,11 +11960,12 @@ public:
                     t->setName (src->getName() + " " + o.name);
                     t->setColour (src->getColour());
                     t->insertWaveClip (o.file.getFileNameWithoutExtension(), o.file, { place, place.getStart() - stemStart }, false);
-                    after = t.get();
+                    after = t.get(); made.add ("\"" + t->getName() + "\"");
                 }
-                src->setMute (true);
+                wc->setMuted (true);                 // (2026-12-26, tools-38: the clip, not its whole track - the other clips go on playing)
+                stemsEnded (! made.isEmpty(), "STEMS of " + src->getName() + " on new tracks: " + made.joinIntoString (", ") + "; the original clip is muted", made.isEmpty() ? "the tracks could not be made" : "");
                 setStatus ("Stem Splitter: " + String ((int) outs->size()) + " stems on new tracks in " + String (*secs, 1) + " s ("
-                           + StringArray { "Fast", "Balanced", "Best" }[quality] + ", " + NeuralModels::demucsDevice() + "), the original track is muted"
+                           + StringArray { "Fast", "Balanced", "Best" }[quality] + ", " + NeuralModels::demucsDevice() + "), the original clip is muted"
                            + (*sumDb < 0.0 ? String::formatted ("; the four parts add up to the source within %.1f dB", *sumDb) : String()));
             },
             [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio");
@@ -12700,6 +12746,9 @@ public:
     std::unique_ptr<MaxAI::Panel> aiPanel;
     std::shared_ptr<te::EditRenderer::Handle> aiListen;   // a listening render on its own thread
     StringArray aiUndoAfter;                              // the undo list as the last plan left it
+    bool aiWasWorking = false;                            // (2026-12-26, tools-2) that list is kept when work ends, not when the panel opens or closes
+    Array<te::EditItemID> aiNumbers, aiNumbered;          // (tools-3) the tracks as PROJECT numbered them: as last made, and as last sent to the brain
+    std::map<String, var> aiSettingsWere;                 // (tools-11) app settings this plan changed: Undo all puts them back
     int aiListens = 0;                                    // listens for this request (3 at most)
     std::map<String, File> aiSamples; int aiSampleNext = 0;  // the samples Max AI found ("S12" -> the file: no paths go out)
     te::Track::Ptr aiNewTrack;          // "new" in a plan: the track the plan just added
@@ -12728,19 +12777,30 @@ public:
             h.state = [this] (bool open, bool working)
             {
                 top.setMaxAiState (open, working);
-                if (! working) aiUndoAfter = project.getEdit().getUndoManager().getUndoDescriptions();     // (what "Undo all" must still find on top)
+                if (aiWasWorking && ! working) aiUndoAfter = project.getEdit().getUndoManager().getUndoDescriptions();     // (what "Undo all" must still find on top)
+                aiWasWorking = working;
             };
-            h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
+            h.sent = [this] { aiNumbered = aiNumbers; };
+            h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; aiSettingsWere.clear(); project.getEdit().getUndoManager().beginNewTransaction (name); };
             h.progress = [this] { return aiListen != nullptr ? aiListen->getProgress() : MaxAI::SongTools::progress().load(); };
-            h.cancel = [this] { if (aiListen != nullptr) aiListen->cancel(); MaxAI::SongTools::stop() = true; };
+            h.cancel = [this]
+            {
+                if (aiListen != nullptr) aiListen->cancel();
+                MaxAI::SongTools::stop() = true;
+                if (learn != nullptr) learn->cancel = true;                                             // (tools-12: the catalogue and the conversion stop too)
+                if (a2mForAI && a2mStop != nullptr) *a2mStop = true;
+                if (aiStemsEnd && stemStop != nullptr) *stemStop = true;
+            };
             h.undo = [this] (const String& name)
             {
                 // (2026-12-24) only when nothing came after the plan; its steps may have made undo steps of their own: all of
                 // them, down to the plan's own
                 auto& um = project.getEdit().getUndoManager();
                 const auto now = um.getUndoDescriptions();
-                if (now.isEmpty() || now != aiUndoAfter || ! now.contains (name)) return false;
-                for (;;)
+                if (now != aiUndoAfter || (! now.contains (name) && aiSettingsWere.empty())) return false;
+                for (auto& [key, was] : aiSettingsWere) Prefs::S().set (key, was);
+                aiSettingsWere.clear();
+                while (now.contains (name))
                 {
                     const bool last = um.getUndoDescription() == name;
                     if (! um.undo() || last) break;
@@ -12779,7 +12839,8 @@ public:
         return out;
     }
 
-    te::Track* aiTrack (const var& ref)
+    // exact: a name must be the whole name (to delete a track)
+    te::Track* aiTrack (const var& ref, bool exact = false)
     {
         auto list = aiTracks();
         const auto s = ref.toString().trim();
@@ -12788,10 +12849,15 @@ public:
         if (s.startsWith ("id:")) return te::findTrackForID (project.getEdit(), te::EditItemID::fromString (s.substring (3)));    // (Rebuild Song: exactly this track)
         if (ref.isInt() || ref.isDouble() || (s.isNotEmpty() && s.containsOnly ("0123456789")))
         {
+            // (2026-12-26, tools-3) the number the brain was sent, not the place in the list as it is after a delete or an insert
             const int n = s.getIntValue();
-            return isPositiveAndBelow (n - 1, list.size()) ? list[n - 1] : nullptr;
+            if (! ref.isInt() && ! ref.isDouble() && ! isPositiveAndBelow (n - 1, aiNumbered.size())) for (auto t : list) if (t->getName().equalsIgnoreCase (s)) return t;      // (a track named "808")
+            if (! isPositiveAndBelow (n - 1, aiNumbered.size())) return nullptr;
+            auto* t = te::findTrackForID (project.getEdit(), aiNumbered[n - 1]);
+            return t != nullptr && list.contains (t) ? t : nullptr;
         }
         for (auto t : list) if (t->getName().equalsIgnoreCase (s)) return t;
+        if (exact) return nullptr;
         for (auto t : list) if (t->getName().containsIgnoreCase (s) && s.length() >= 2) return t;
         return nullptr;
     }
@@ -12818,9 +12884,11 @@ public:
         o->setProperty ("selectedTrack", project.selectedTrack != nullptr ? project.selectedTrack->getName() : String());
         Array<var> tracks;
         int n = 0;
+        aiNumbers.clear();
         for (auto t : aiTracks())
         {
             auto tr = std::make_unique<DynamicObject>();
+            aiNumbers.add (t->itemID);
             tr->setProperty ("n", ++n);
             tr->setProperty ("name", t->getName());
             tr->setProperty ("colour", t->getColour().toDisplayString (false));
@@ -13204,16 +13272,39 @@ public:
         if (! normV.isVoid()) { v = r.getStart() + jlimit (0.0f, 1.0f, (float) (double) normV) * r.getLength(); return {}; }
         const auto want = value.toString().trim();
         if (want.isEmpty()) return "no value for " + ap.getParameterName();
+        // (2026-12-26, tools-1) numbers are compared as numbers: with the sign and the point taken out "-6.0 dB" and "6.0 dB",
+        // "10.0 ms" and "100 ms" read the same, and the first one won. kHz and Hz, s and ms are brought to one unit
         const bool isNum = want.containsAnyOf ("0123456789");
-        const double target = want.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue();
+        auto compact = [] (const String& x) { return x.toLowerCase().removeCharacters (" \t").replace (String (CharPointer_UTF8 ("\xe2\x88\x92")), "-"); };
+        struct Num { bool ok = false; double raw = 0, scaled = 0; String unit; };
+        auto numberIn = [&compact] (const String& x)
+        {
+            Num n; const auto s = compact (x).replaceCharacter (',', '.');
+            int i = 0; while (i < s.length() && ! CharacterFunctions::isDigit (s[i])) ++i;
+            if (i >= s.length()) return n;
+            if (i > 0 && s[i - 1] == '.') --i;
+            const auto digits = s.substring (i).initialSectionContainingOnly ("0123456789.");
+            const bool minus = i > 0 && s[i - 1] == '-' && (i < 2 || ! CharacterFunctions::isLetterOrDigit (s[i - 2]));
+            n.ok = true; n.raw = (minus ? -1.0 : 1.0) * digits.getDoubleValue();
+            auto rest = s.substring (i + digits.length());
+            if (rest.startsWithChar ('/') && CharacterFunctions::isDigit (rest[1])) { n.raw /= jmax (1.0, rest.substring (1).getDoubleValue()); rest = rest.substring (1).trimCharactersAtStart ("0123456789."); }      // (1/4, 1/8T)
+            n.unit = rest.startsWith ("khz") || rest == "k" ? "k" : rest.startsWith ("ms") ? "ms" : rest == "s" || rest.startsWith ("sec") ? "s" : rest.startsWith ("hz") ? "hz" : "";
+            n.scaled = n.raw * (n.unit == "k" || n.unit == "s" ? 1000.0 : 1.0);
+            return n;
+        };
+        const auto target = numberIn (want);
+        const auto unitLo = numberIn (ap.valueToString (r.getStart()).trim()).unit, unitHi = numberIn (ap.valueToString (r.getEnd()).trim()).unit;
+        const bool bare = target.unit.isEmpty() && unitLo == unitHi;                       // "5" on a knob that counts in kHz only: 5 kHz
+        const auto wantC = compact (want), wantN = norm (want);
+        const bool named = isNum && CharacterFunctions::isLetter (wantC[0]);                // a word with a number in it ("Type 2")
         double best = 1e30; float bestV = ap.getCurrentValue();
         for (int i = 0; i <= 600; ++i)
         {
             const float x = r.getStart() + r.getLength() * (float) i / 600.0f;
             const auto txt = ap.valueToString (x).trim();
             double err;
-            if (norm (txt) == norm (want)) err = -1.0;
-            else if (isNum && txt.containsAnyOf ("0123456789")) err = std::abs (txt.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue() - target);
+            if (compact (txt) == wantC || ((! isNum || named) && norm (txt) == wantN)) err = -1.0;
+            else if (const auto n = isNum ? numberIn (txt) : Num(); n.ok) err = bare || n.unit.isEmpty() ? std::abs (n.raw - (n.unit.isEmpty() && target.unit == "k" ? target.scaled : target.raw)) : std::abs (n.scaled - target.scaled);
             else continue;
             if (err < best) { best = err; bestV = x; }
             if (err < 0) break;
@@ -13254,7 +13345,7 @@ public:
             if (! NeuralModels::haveNotes()) return "the note reading is not in this build";
             Array<te::Track*> only; if (auto* a = st.getProperty ("tracks", var()).getArray()) for (auto& x : *a) if (auto* t = aiTrack (x)) only.add (t);
             auto s = std::make_shared<T::Store>(); s->stems = T::stemsOf (aiTracks(), only, s->t0); s->serial = (uint32) serial; const double bpm = e.tempoSequence.getBpmAt (te::TimePosition());
-            if (T::beatsPerBar (e) != 4) return "the reading knows 4/4 only";
+            if (const auto& sig = e.tempoSequence.getTimeSigAt (te::TimePosition()); sig.denominator.get() != 4 || (sig.numerator.get() != 4 && sig.numerator.get() != 2)) return "the reading knows 4/4 and 2/4 only";      // (2026-12-26, tools-15)
             int drums = 0; for (auto& r : s->stems) drums += r.kind == maxdsp::song::Kind::drums; if (drums == 0) return "no drum stem among the audio tracks: a track with \"Drums\" in its name is needed (rename it, or split the song into stems first)";
             T::stop() = false; T::progress() = 0.0f;
             Thread::launch ([self, s, bpm, serial]
@@ -13277,11 +13368,14 @@ public:
             const double err = T::gridErrorMs (e, *kept) / 1000.0; if (std::abs (err) < 0.002) { done.label = "Stems on the grid"; done.to = "already there"; return {}; }
             if (std::abs (kept->song.bpm - e.tempoSequence.getBpmAt (te::TimePosition())) > 0.02) return "the project's tempo is not the stems' (" + String (kept->song.bpm, 2) + "): set it first (tempo)";
             double first = 1e9; Array<te::WaveAudioClip*> all; for (auto* t : aiTracks()) if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) if (! t->getName().containsIgnoreCase ("referen")) for (auto* c : ct->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) { all.add (w); first = jmin (first, w->getPosition().getStart().inSeconds()); }
-            const double bar = 4 * 60.0 / kept->song.bpm; double by = -err; bool later = false; if (first + by < -1e-6) { by += bar; later = true; }
+            // (2026-12-26, tools-17) no room in front: one bar is put in before everything (as Insert Silence does), so MIDI, automation,
+            // markers and song parts go along; it was the audio alone that moved a bar later
+            const double bar = e.tempoSequence.toTime (te::BeatPosition::fromBeats (T::beatsPerBar (e))).inSeconds(), by = -err; const bool later = first + by < -1e-6;
+            if (later) te::insertSpaceIntoEdit (e, { te::TimePosition(), te::TimePosition::fromSeconds (bar) });
             for (auto* c : all) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (by), false, true);
-            for (auto& r : kept->stems) for (auto& b : r.clips) b.at += by; kept->t0 += by;
+            const double went = by + (later ? bar : 0.0); for (auto& r : kept->stems) for (auto& b : r.clips) b.at += went; kept->t0 += went;
             done.label = "Stems on the grid"; done.kind = "track"; done.to = String (roundToInt (by * 1000)) + " ms, " + String (all.size()) + " clips";
-            done.info = "All the audio clips (vocals too) moved together by " + String (by * 1000, 1) + " ms" + (later ? String (" - one bar later than before, because there was no room in front: every bar number is now one higher") : String()) + ". Left over: " + String (T::gridErrorMs (e, *kept), 1) + " ms. Song part and other markers were not moved.\n" + T::report (e, *kept);
+            done.info = "All the audio clips (vocals too) moved together by " + String (by * 1000, 1) + " ms" + (later ? String (". There was no room in front, so one bar was put in at the start of the whole project (MIDI, automation, markers and song parts moved with it): every bar number is now one higher") : String()) + ". Left over: " + String (T::gridErrorMs (e, *kept), 1) + " ms.\n" + T::report (e, *kept);
             arrange.repaintClips(); return {};
         }
         if (d == "readPart" || d == "writePart")
@@ -13292,8 +13386,8 @@ public:
             const auto nm = st.getProperty ("name", var()).toString().trim(); auto* t = aiPartTrack (st);
             if (t == nullptr) { t = SamplerTracks::newTrack (e, nm.isNotEmpty() ? nm : String (p->name) + " (live)", nullptr); aiNewTrack = t; }
             if (t == nullptr) return "the track could not be made";
-            int n = 0; const auto why = MaxAI::Rebuild::writeNotes (e, *t, T::toVar (notes, (int) num ("transpose", 0)), (bool) st.getProperty ("replace", true), n); if (why.isNotEmpty()) return why;
-            done.kind = "music"; done.track = t->getName(); done.label = "Part written"; done.to = String (n) + " notes"; done.info = "\"" + String (p->name) + "\" is on the track \"" + t->getName() + "\": " + String (n) + " notes\n"; arrange.repaintClips(); return {};
+            int n = 0; String removed; const auto why = MaxAI::Rebuild::writeNotes (e, *t, T::toVar (notes, (int) num ("transpose", 0)), (bool) st.getProperty ("replace", true), n, (int) num ("fromBar", 0), (int) num ("toBar", 0), &removed); if (why.isNotEmpty()) return why;
+            done.kind = "music"; done.track = t->getName(); done.label = "Part written"; done.to = String (n) + " notes"; done.info = "\"" + String (p->name) + "\" is on the track \"" + t->getName() + "\": " + String (n) + " notes" + (removed.isNotEmpty() ? " (" + removed + ")" : String()) + "\n"; arrange.repaintClips(); return {};
         }
         auto* t = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var()))); if (t == nullptr) return "which track? (\"track\": its name)";
         const auto trackID = t->itemID; const auto notes = T::notesOfTrack (e, *t, *kept);
@@ -13319,8 +13413,8 @@ public:
         // pickSound
         if (const int choice = (int) num ("choice", 0); choice > 0)
         {
-            auto& l = aiPicks[trackID.getRawID()]; if (choice > (int) l.size()) return "there is no choice " + String (choice) + " for that track"; if (! T::putSound (e, *t, l[(size_t) choice - 1])) return "the sound could not be loaded";
-            done.kind = "plugin"; done.label = "Sound"; done.track = t->getName(); done.to = l[(size_t) choice - 1].file.getFileNameWithoutExtension(); return {};
+            auto& l = aiPicks[trackID.getRawID()]; if (choice > (int) l.size()) return "there is no choice " + String (choice) + " for that track"; String old; if (! T::putSound (e, *t, l[(size_t) choice - 1], &old)) return "the sound could not be loaded";
+            done.kind = "plugin"; done.label = "Sound"; done.track = t->getName(); done.to = l[(size_t) choice - 1].file.getFileNameWithoutExtension() + (old.isNotEmpty() ? " (instead of " + old + ")" : String()); return {};
         }
         auto* p = T::partNamed (*kept, st.getProperty ("part", var()).toString()); if (p == nullptr) return "which part is it? (\"part\": a name from readSong; its stem is what the sound is chosen by)";
         if (p->kind == maxdsp::song::Kind::drums) return "drums get a \"drumKit\""; if (! BrowserIndex::Index::get().ready()) return "the sound library is still being indexed - ask again in a moment";
@@ -13335,7 +13429,7 @@ public:
             {
                 if (self == nullptr) return; T::progress() = -1.0f; if (self->project.editSerial != serial) return; auto& ed = self->project.getEdit(); auto* at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (ed, trackID));
                 if (at == nullptr || got->empty()) { self->aiStepEnd (false, {}, {}, at == nullptr ? "the track is gone" : "nothing in the library fits (other \"query\" words, or an instrument plug-in)"); return; }
-                self->aiPicks[trackID.getRawID()] = *got; const bool ok = T::putSound (ed, *at, got->front()); String o; o << "SOUNDS for " << at->getName() << ", each played with the part and set beside the stem (distance: smaller is nearer; under 8 close, over 13 another sound). The first is on the track; \"choice\": n takes another:\n"; int i = 0;
+                self->aiPicks[trackID.getRawID()] = *got; String old; const bool ok = T::putSound (ed, *at, got->front(), &old); String o; if (ok && old.isNotEmpty()) o << "The track's instrument \"" << old << "\" was replaced.\n"; o << "SOUNDS for " << at->getName() << ", each played with the part and set beside the stem (distance: smaller is nearer; under 8 close, over 13 another sound). The first is on the track; \"choice\": n takes another:\n"; int i = 0;
                 for (auto& x : *got) o << " " << ++i << ": " << x.file.getFileNameWithoutExtension() << " [" << x.file.getParentDirectory().getFileName() << "] distance " << String (x.dist, 1) << ", its note " << MidiMessage::getMidiNoteName (roundToInt (x.midi), true, true, 4) << "\n";
                 self->aiStepEnd (ok, o, got->front().file.getFileNameWithoutExtension(), ok ? String() : String ("the sound could not be loaded"));
             });
@@ -13385,12 +13479,16 @@ public:
                         if (auto ct = dynamic_cast<te::ClipTrack*> (tt))
                             for (auto c : ct->getClips())
                                 if (c->getName().equalsIgnoreCase (part) && b0 == 0) { a = c->getPosition().getStart().inSeconds(); z = c->getPosition().getEnd().inSeconds(); b0 = -1; }
-            if (b0 > 0) { a = barTime (b0); z = barTime (b1 > b0 ? b1 + 1 : b0 + 8); }
+            if (b0 > 0) { a = barTime (b0); z = barTime (b1 >= b0 ? b1 + 1 : b0 + 8); }        // (tools-54: one bar is one bar)
             else if (b0 == 0) { const int pb = ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1; a = barTime (pb); z = barTime (pb + 8); }
             z = jmin (z, a + 60.0);
             Array<te::Track*> which; StringArray names;
             if (auto* arr = st.getProperty ("tracks", var()).getArray())
-                for (auto& x : *arr) if (auto* tt = aiTrack (x)) { which.add (tt); names.add (tt->getName()); }
+                for (auto& x : *arr)
+                {
+                    if (auto* tt = aiTrack (x)) { which.add (tt); names.add (tt->getName()); }
+                    else return "no track \"" + x.toString() + "\"";              // (tools-54: it measured the whole mix instead)
+                }
             if (e.getTransport().isPlaying()) return "the song is playing - stop it, then ask again (Max AI listens with the transport stopped)";
             if (aiListens >= 30) return "it listened 30 times for this request already";
             if (aiListen != nullptr) return "it is listening already";
@@ -13661,26 +13759,35 @@ public:
             // an audio clip on a track -> MIDI on a new instrument track (what the menu's Convert Audio to MIDI does, with the clean-up
             // settings); "mode": melody (default) | drums | poly. Comes back with the note count and range, then add an instrument.
             auto* ct = dynamic_cast<te::ClipTrack*> (aiTrack (st.getProperty ("track", var())));
-            te::WaveAudioClip* wc = nullptr;
+            // (2026-12-26, tools-37) "clipID": that clip; "onto": a track that is there already, for the other clips of the same stem
+            te::WaveAudioClip* wc = nullptr; int others = 0;
             if (ct != nullptr)
             {
                 const bool hasBar = ! st.getProperty ("bar", var()).isVoid();
+                const auto id = st.getProperty ("clipID", var()).toString();
                 const auto at = barToTime (num ("bar", 1));
                 for (auto* c : ct->getClips())
                     if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
-                        if (wc == nullptr && (! hasBar || (c->getPosition().getStart() <= at && at < c->getPosition().getEnd()))) wc = w;
+                    {
+                        if (wc == nullptr && (id.isNotEmpty() ? w->itemID.toString() == id : ! hasBar || (c->getPosition().getStart() <= at && at < c->getPosition().getEnd()))) wc = w;
+                        else if (id.isEmpty() && ! hasBar) ++others;
+                    }
             }
             if (wc == nullptr) return "no audio clip there to convert";
             if (a2mForAI) return "a conversion is running already";
+            te::AudioTrack* onto = nullptr;
+            if (const auto ref = st.getProperty ("onto", var()); ref.toString().isNotEmpty())
+                if (onto = dynamic_cast<te::AudioTrack*> (aiTrack (ref)); onto == nullptr) return "no track \"" + ref.toString() + "\" to put the notes on";
             const auto mode = st.getProperty ("mode", var()).toString().toLowerCase();
             project.getSelection().selectOnly (wc);
-            done.track = ct->getName(); done.label = "Audio to MIDI";
+            done.track = ct->getName(); done.label = "Audio to MIDI" + (others > 0 ? " (the first of " + String (others + 1) + " clips)" : String());
+            a2mOnto = onto != nullptr ? onto->itemID : te::EditItemID();
             if (mode.startsWith ("drum"))
             {
                 lastA2M = {};
                 audioToMidi (1);
                 if (! lastA2M.ok) return "no drum hits found in " + wc->getName();
-                done.to = String (lastA2M.notes) + " drum hits on a new track"; return {};
+                done.to = String (lastA2M.notes) + (onto != nullptr ? " drum hits" : " drum hits on a new track"); return {};
             }
             a2mStarted = false; a2mForAI = true;
             audioToMidi (mode.startsWith ("poly") || mode.startsWith ("chord") ? 2 : 0);
@@ -13739,7 +13846,7 @@ public:
         }
         if (d == "deleteTrack")
         {
-            auto* t = aiTrack (st.getProperty ("track", var()));
+            auto* t = aiTrack (st.getProperty ("track", var()), true);
             if (t == nullptr || t->isMasterTrack() || t->isTempoTrack() || t->isMarkerTrack() || t->isChordTrack() || t->isArrangerTrack()) return "no such track to delete";
             done.label = "Delete track"; done.to = t->getName(); done.track = {};
             if (aiNewTrack.get() == t) aiNewTrack = nullptr;
@@ -13760,6 +13867,8 @@ public:
             if (hit == nullptr) return "no setting \"" + want + "\"";
             const auto v = st.getProperty ("value", var());
             const auto vs = v.toString().trim();
+            const auto was = Prefs::S().get (hit->key);
+            const ScopeGuard keepWas { [this, was, key = hit->key] { if (Prefs::S().get (key) != was) aiSettingsWere.emplace (key, was); } };      // (tools-11; the first value stays)
             done.label = hit->label; done.from = Prefs::S().get (hit->key).toString();
             if (hit->type == Prefs::Type::toggle)
             {
@@ -13812,8 +13921,11 @@ public:
             if (! want[0] && ! want[1] && ! want[2] && ! want[3] && ! inst) want = { true, true, true, true };
             const auto qs = st.getProperty ("quality", var()).toString().toLowerCase();
             const int q = qs.startsWith ("fast") ? 0 : qs.startsWith ("best") ? 2 : qs.isEmpty() ? StemUI::savedQuality() : 1;
+            // (2026-12-26, tools-14) the step ends when the stems are on their tracks: the next ones look for them
+            Component::SafePointer<MainComponent> self (this);
+            aiStemsEnd = [self] (bool ok, const String& info, const String& why) { if (self != nullptr) self->aiStepEnd (ok, info, ok ? "stems on new tracks" : "", why); };
             startStemSplit (wc->itemID, want, inst, q);
-            done.track = ct->getName(); done.label = "Stem Splitter"; done.to = "started (" + String (q == 0 ? "fast" : q == 2 ? "best" : "balanced") + ")"; return {};
+            done.async = true; done.track = ct->getName(); done.label = "Stem Splitter"; done.to = "separating (" + String (q == 0 ? "fast" : q == 2 ? "best" : "balanced") + ")"; return {};
         }
         if (d == "beat")
         {
@@ -13876,7 +13988,8 @@ public:
             if (t == nullptr) return "which track gets the kit? (\"track\": its name, or \"new\")";
             if (stem == nullptr) return "which stem? (\"stem\": the drum stem's track name)";
             te::WaveAudioClip* wc = nullptr;
-            if (auto* ct = dynamic_cast<te::ClipTrack*> (stem)) for (auto* c : ct->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+            // (2026-12-26, tools-37) the longest clip has the most hits to go by, not the first one
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (stem)) for (auto* c : ct->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && (wc == nullptr || w->getPosition().getLength() > wc->getPosition().getLength())) wc = w;
             if (wc == nullptr) return "no audio clip on " + stem->getName();
             if (! BrowserIndex::Index::get().ready()) return "the sound library is still being indexed - ask again in a moment";
             const int library = (int) BrowserIndex::Index::get().snapshot().size();
@@ -13918,10 +14031,10 @@ public:
             // the hits of a drum stem as numbers (MaxAIRebuild.h): the brain writes the part again with the same feel
             auto* t = aiTrack (st.getProperty ("track", var()));
             if (t == nullptr) return "which track? (\"track\": its name)";
-            te::WaveAudioClip* wc = nullptr;
-            if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) for (auto* c : ct->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
-            if (wc == nullptr) return "no audio clip on " + t->getName();
-            done.label = "Groove"; done.info = MaxAI::Rebuild::groove (e, *wc, (int) num ("fromBar", 0), (int) num ("toBar", 0)); done.to = t->getName();
+            juce::Array<te::WaveAudioClip*> waves;
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) for (auto* c : ct->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted()) waves.add (w);
+            if (waves.isEmpty()) return "no audio clip on " + t->getName();
+            done.label = "Groove"; done.info = MaxAI::Rebuild::groove (e, waves,(int) num ("fromBar", 0), (int) num ("toBar", 0)); done.to = t->getName();
             return {};
         }
         if (d == "notes")
@@ -13939,9 +14052,10 @@ public:
             if (st.hasProperty ("notes"))
             {
                 int n = 0;
-                const auto why = MaxAI::Rebuild::writeNotes (e, *t, st.getProperty ("notes", var()), (bool) st.getProperty ("replace", false), n);
+                String removed;
+                const auto why = MaxAI::Rebuild::writeNotes (e, *t, st.getProperty ("notes", var()), (bool) st.getProperty ("replace", false), n, (int) num ("fromBar", 0), (int) num ("toBar", 0), &removed);
                 if (why.isNotEmpty()) return why;
-                done.label = "Notes written"; done.to = String (n) + " notes on " + t->getName();
+                done.label = "Notes written"; done.to = String (n) + " notes on " + t->getName() + (removed.isNotEmpty() ? " (" + removed + ")" : String());
                 arrange.repaintClips(); return {};
             }
             done.label = "Notes"; done.info = MaxAI::Rebuild::notesOf (e, *t, 1200, (int) num ("fromBar", 0), (int) num ("toBar", 0)); done.to = t->getName();
@@ -13954,7 +14068,7 @@ public:
             auto barTime = [&] (int b) { return ts.toTime (te::tempo::BarsAndBeats { jmax (0, b - 1), {} }).inSeconds(); };
             int b0 = (int) num ("fromBar", 0), b1 = (int) num ("toBar", 0);
             double a = 0, z = 0;
-            if (b0 > 0) { a = barTime (b0); z = barTime (b1 > b0 ? b1 + 1 : b0 + 8); }
+            if (b0 > 0) { a = barTime (b0); z = barTime (b1 >= b0 ? b1 + 1 : b0 + 8); }
             else { const int pb = ts.toBarsAndBeats (e.getTransport().getPosition()).bars + 1; a = barTime (pb); z = barTime (pb + 8); }
             z = jmin (z, a + 60.0);
             Array<te::Track*> A, B; StringArray nA, nB;
@@ -14038,7 +14152,7 @@ public:
                 {
                     if (aiCommandBlocked (id)) return "Max AI does not run that one - do it from the menu";
                     aiSelectClipsOfSelectedTrack();
-                    commands.invokeDirectly (id, false);
+                    if (! commands.invokeDirectly (id, false)) return "that command is not available now (nothing fitting is selected)";      // (tools-13)
                     done.label = nm; return {};
                 }
             }
@@ -14046,7 +14160,7 @@ public:
             {
                 auto ms = QuickMacros::load(); const auto nm = want.fromFirstOccurrenceOf (":", false, false).trim();
                 for (int i = 0; i < ms.size(); ++i)
-                    if (ms[i].name.equalsIgnoreCase (nm)) { aiSelectClipsOfSelectedTrack(); commands.invokeDirectly (macroBase + i, false); done.label = "Quick Action: " + ms[i].name; return {}; }
+                    if (ms[i].name.equalsIgnoreCase (nm)) { aiSelectClipsOfSelectedTrack(); if (! commands.invokeDirectly (macroBase + i, false)) return "that Quick Action is not available now"; done.label = "Quick Action: " + ms[i].name; return {}; }
             }
             for (auto& x : extras)
                 if (! aiExtraBlocked (x) && aiCommandName (x.name).equalsIgnoreCase (want))

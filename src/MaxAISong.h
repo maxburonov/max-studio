@@ -29,8 +29,8 @@ namespace MaxAI::SongTools
         const auto n = " " + name.toLowerCase() + " "; auto has = [&] (std::initializer_list<const char*> w) { for (auto* x : w) if (n.contains (x)) return true; return false; };
         if (has ({ "master", "full mix", "mixdown", "instrumental", "referen", "minus", "tempo-locked", "karaoke" })) return {};
         if (has ({ "vocal", "vokal", "vox", "voice", "choir", "bgv", "bek ", "acapella" })) return S::Kind::vocal;
-        if (has ({ "perc" })) return S::Kind::percussion;
-        if (has ({ "drum", "baraban", "beat" })) return S::Kind::drums;
+        if (has ({ "perc", "shaker" })) return S::Kind::percussion;
+        if (has ({ "drum", "baraban", "beat", "kick", "snare", "clap", "cymbal", "crash", " snap", "_snap", " hat", "_hat", "-hat", "hihat", " tom ", " toms ", "_tom" })) return S::Kind::drums;      // (2026-12-26, tools-16)
         if (has ({ "bass", "808", " bas " })) return S::Kind::bass;
         if (has ({ " fx", "sfx", "riser", "noise" })) return {};
         return S::Kind::harmony;
@@ -46,7 +46,7 @@ namespace MaxAI::SongTools
             auto* ct = dynamic_cast<te::ClipTrack*> (t); const auto k = kindOf (t->getName()); if (ct == nullptr || ! k) continue;
             StemRef r; r.name = t->getName(); r.track = t->itemID; r.kind = *k;
             for (auto* c : ct->getClips())
-                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())        // (tools-16: a muted clip is not in the song)
                 {
                     std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (w->getOriginalFile())); if (rd == nullptr) continue;
                     ClipBit b; b.file = w->getOriginalFile(); b.speed = Tools::fileRate (*w); b.at = w->getPosition().getStart().inSeconds();
@@ -112,6 +112,7 @@ namespace MaxAI::SongTools
     {
         auto& g = s.song; String o; const double err = gridErrorMs (e, s), pb = e.tempoSequence.getBpmAt (te::TimePosition());
         o << "THE SONG, READ FROM ITS STEMS (bars are the project's):\n";
+        if (beatsPerBar (e) == 2) o << "the project counts in 2/4: one bar of the reading (four beats) is two of its bars; \"every N bars\", \"a bar\" and the chord rows below count four-beat bars, the bar numbers are the project's\n";      // (tools-15)
         o << "grid: the stems play at " << String (g.bpm, 2) << " BPM (project " << String (pb, 2) << "), beat clearness " << roundToInt (g.gridFit * 100) << " %; their bar lines are " << roundToInt (std::abs (err)) << " ms " << (err >= 0 ? "late" : "early") << " of the project's";
         double spread = 0; for (auto d : g.driftMs) spread = jmax (spread, std::abs (d));
         o << (std::abs (err) > 8 ? " -> run alignStems FIRST, then write parts" : " (fine)") << "; drift through the song at most " << roundToInt (spread) << " ms\n";
@@ -225,11 +226,13 @@ namespace MaxAI::SongTools
     }
 
     // the picked sound on a track, as a Max Sampler (chromatic, its real pitch, a soft release)
-    inline bool putSound (te::Edit& e, te::AudioTrack& t, const Pick& p)
+    // (2026-12-26, tools-18) it takes the place of the track's instrument: two played at once. replaced: what was there
+    inline bool putSound (te::Edit& e, te::AudioTrack& t, const Pick& p, String* replaced = nullptr)
     {
         for (int i = t.pluginList.size(); --i >= 0;) if (auto* x = t.pluginList[i]; x != nullptr && x->state.hasProperty ("maxPicked")) x->deleteFromParent();
+        if (auto old = TrackHelpers::findInstrument (&t); old != nullptr && replaced != nullptr) *replaced = old->getName();
         auto pl = e.getPluginCache().createNewPlugin (MaxSamplerPlugin::xmlTypeName, {}); auto* ms = dynamic_cast<MaxSamplerPlugin*> (pl.get()); if (ms == nullptr) return false;
-        t.pluginList.insertPlugin (pl, 0, nullptr); ms->setSoundFile (0, p.file); const int root = roundToInt (p.midi);
+        TrackHelpers::insertAtSlot (e, &t, pl, 1); ms->setSoundFile (0, p.file); const int root = roundToInt (p.midi);
         ms->setValue (0, "root", root); ms->setValue (0, "fine", (float) ((root - p.midi) * 100.0)); ms->setValue (0, "release", 90.0f); ms->setValue (0, "gain", (float) jlimit (-24.0, 12.0, p.gainDb));
         ms->voicesV = 16; ms->state.setProperty ("maxPicked", p.file.getFullPathName(), e.getUndoManager().isPerformingUndoRedo() ? nullptr : &e.getUndoManager()); return true;
     }

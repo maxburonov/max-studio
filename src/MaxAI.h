@@ -197,7 +197,8 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      search the user's own sound library (names and folders); comes back like inspect with ids S1, S2 ... (names only)
  {"do":"placeSample","sample":"S12","track":T|"new","name":"Piano","bar":17,"toBar":25}
      put a found sample on a track at a bar (loops follow the tempo; repeated up to toBar)
- {"do":"audioToMidi","track":T,"bar":1,"mode":"melody"|"poly"|"drums"}   the audio clip (under that bar, else the first) -> notes on a NEW instrument track
+ {"do":"audioToMidi","track":T,"bar":1,"mode":"melody"|"poly"|"drums"}   the audio clip (under that bar, else the first) -> notes on a NEW instrument track ("onto":T = on T instead: a stem in several clips
+     needs one step per clip, the later ones with "onto")
      (melody: a voice / bass / lead line; poly: chords, piano, guitar; drums: kick / snare / hat). It takes a moment and comes back like inspect with the
      note count and range, then add an instrument to that track ("addPlugin" with the new track's name) and a preset. Split a full song into stems first.
  {"do":"learnSounds","plugin":"Nexus","categories":["Bass","Pad"]}   play every preset the plug-in lets Max Studio load (one bar, C2 then
@@ -214,7 +215,7 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      For the careful rebuild: read it, then write the part yourself with "notes" (same positions, same offsets, same accents).
  {"do":"notes","track":T}   the notes of T's MIDI clips as [pitch, start beat from the song start (bar 1 = 0), length beats, velocity]
  {"do":"notes","track":T|"new","notes":[[36,0,0.25,110],[42,0.5,0.2,70],...],"replace":true}   write a part: one clip from the first note's bar;
-     "replace" first takes T's MIDI clips off. Beats from the song start: bar n starts at (n-1)*4 in 4/4; a 16th = 0.25; a groove offset of
+     "replace" first takes T's MIDI clips off - with "fromBar" / "toBar" only the notes of those bars (to write some bars again). Beats from the song start: bar n starts at (n-1)*4 in 4/4; a 16th = 0.25; a groove offset of
      +12 ms at 120 BPM = +0.024 beats. Drums: kick 36, snare 38, clap 39, closed hat 42, open hat 46, rim 37, perc 43 (a Drum Kit on the track).
  {"do":"compare","tracks":[T],"against":[S],"fromBar":17,"toBar":24}   render T (the live part) and S (its stem) for the same bars and set
      the numbers side by side: loudness, crest, the 7 bands (T minus S), likeness % - comes back like inspect. Under 70 % = another sound:
@@ -222,10 +223,11 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  THE SONG FROM ITS STEMS (for a rebuild: always these, never audioToMidi, "chords" or the command Detect Chords - they read worse):
  {"do":"readSong"}   reads all the stems on the arrangement (track names say what they are: Drums, Bass, Vocals, Guitar ...): how far they are off the
      grid, the key, the chords bar by bar, the sections, and every part's notes - each part with a "match" (0-100: how far to trust it). Changes nothing.
- {"do":"alignStems"}   moves all the audio clips together so the stems' bar lines fall on the project's
+ {"do":"alignStems"}   moves all the audio clips together so the stems' bar lines fall on the project's (when there is no room in front, a bar is
+     put in before everything: its result says so)
  {"do":"readPart","part":"Bass","fromBar":9,"toBar":16}   the notes of a read part, bar by bar
  {"do":"writePart","part":"Bass","track":T|"new","name":"Bass (live)","fromBar":1,"toBar":32,"transpose":0,"replace":true}   writes a read part as MIDI (no bars = whole song;
-     "replace": false adds to what is on the track)
+     "replace" (default true) takes the notes of those bars out first, the rest stays; false adds to what is on the track)
  {"do":"checkPart","track":T,"against":[S]}   compares the notes on T with the stem S note by note: 0-100 and the weak bars (free: it is not a listen)
  {"do":"pickSound","track":T,"part":"Bass","query":"analog synth bass"}   chooses T's sound by ear: plays the part with up to 260 single notes of the user's library, keeps the nearest to
      the stem (level matched); "query": words for the style. {"do":"pickSound","track":T,"choice":2} takes the 2nd of its list
@@ -334,18 +336,33 @@ Rules:
                 }
             return last;
         };
+        // (2026-12-26, tools-9) the command words are looked for beside the track's name ("Timpani" has "pan" in it); louder / quieter,
+        // left / right give the sign, and Uzbek "ga" is "to": "vokal -6 db ga" sets the fader at -6
+        const auto said = " " + (track.isNotEmpty() ? s.replaceFirstOccurrenceOf (track.toLowerCase(), " ") : s).removeCharacters (".,!?\"") + " ";
+        auto any = [&said] (std::initializer_list<const char*> w) { for (auto* x : w) if (said.contains (x)) return true; return false; };
+        const bool up = any ({ "louder", " up ", "raise", "baland", "ko'tar", "kotar" }), down = any ({ "quieter", "softer", " down ", "lower", "pasayt", " past" });
+        const bool left = any ({ " left ", " chap" }), right = any ({ " right ", " o'ng", " ong " }), middle = any ({ "centre", "center", "markaz" });
+        const bool allBut = any ({ "everything but", "everything except", "all but", "all except", "boshqa" });
         String say;
-        if (auto bpm = numberAfter ("tempo")) { step ({ { "do", "tempo" }, { "bpm", *bpm } }); say = "Tempo " + String (*bpm, 1) + " BPM."; }
-        else if (s.contains ("unmute") || s.contains ("yoq")) { if (track.isNotEmpty()) { step ({ { "do", "mute" }, { "track", track }, { "on", false } }); say = track + " on."; } }
-        else if (s.contains ("mute") || s.contains ("o'chir") || s.contains ("ochir")) { if (track.isNotEmpty()) { step ({ { "do", "mute" }, { "track", track }, { "on", true } }); say = track + " muted."; } }
-        else if (s.contains ("solo")) { if (track.isNotEmpty()) { step ({ { "do", "solo" }, { "track", track }, { "on", ! s.contains ("off") } }); say = track + " solo."; } }
-        else if (s.contains ("pan")) { if (auto p = anyNumber(); p && track.isNotEmpty()) { step ({ { "do", "pan" }, { "track", track }, { "pan", *p } }); say = track + " pan " + String ((int) *p) + "."; } }
-        else if (s.contains ("db") || s.contains ("volume") || s.contains ("ovoz"))
+        if (allBut) {}                                                  // (which tracks stay is not read here: nothing is better than the wrong one)
+        else if (auto bpm = numberAfter ("tempo")) { step ({ { "do", "tempo" }, { "bpm", *bpm } }); say = "Tempo " + String (*bpm, 1) + " BPM."; }
+        else if (any ({ "unmute", " yoq" })) { if (track.isNotEmpty()) { step ({ { "do", "mute" }, { "track", track }, { "on", false } }); say = track + " on."; } }
+        else if (any ({ "mute", "o'chir", "ochir" })) { if (track.isNotEmpty()) { step ({ { "do", "mute" }, { "track", track }, { "on", true } }); say = track + " muted."; } }
+        else if (any ({ "solo" })) { if (track.isNotEmpty()) { step ({ { "do", "solo" }, { "track", track }, { "on", ! any ({ " off " }) } }); say = track + " solo."; } }
+        else if (any ({ " pan" }) || middle)
+        {
+            if (auto p = middle ? std::optional<double> (0.0) : anyNumber(); p && track.isNotEmpty())
+            {
+                const double at = left ? -std::abs (*p) : right ? std::abs (*p) : *p;
+                step ({ { "do", "pan" }, { "track", track }, { "pan", at } }); say = track + " pan " + String ((int) at) + ".";
+            }
+        }
+        else if (up || down || any ({ "db", "volume", "ovoz" }))
         {
             if (auto d = anyNumber(); d && track.isNotEmpty())
             {
-                const bool by = s.contains ("by") || s.contains ("ga ") || s.contains ("pasayt") || s.contains ("ko'tar") || s.contains ("kotar");
-                double db = *d; if ((s.contains ("pasayt") || s.contains ("down")) && db > 0) db = -db;
+                const bool by = up || down || any ({ " by " });
+                const double db = up ? std::abs (*d) : down ? -std::abs (*d) : *d;
                 step ({ { "do", by ? "volumeBy" : "volume" }, { "track", track }, { "db", db } });
                 say = track + (by ? " moved by " : " at ") + String (db, 1) + " dB.";
             }
@@ -370,6 +387,7 @@ Rules:
     struct Host
     {
         std::function<var()> project;                                         // tracks, plug-ins, parts, commands ...
+        std::function<void()> sent;                                           // (tools-3) that list goes to the brain now: track numbers in its answer mean this list
         std::function<String (const var& step, Done& done)> run;              // "" = done, else why not
         std::function<void (const String& name)> beginUndo;                   // one undo step for the whole plan
         std::function<bool (const String& name)> undo;                        // undo it if it is still the last one
@@ -604,9 +622,9 @@ namespace MaxAI
             // what changed: Details / Undo all / Keep
             if (! resultR.isEmpty() && btnR.size() == 3)
             {
-                int total = 0; for (auto& t : sideTracks) total += t.count;
+                int total = 0, nTracks = 0; for (auto& t : sideTracks) { total += t.count; if (! t.project) ++nTracks; }
                 g.setColour (p.text2); g.setFont (FontOptions (12.0f));
-                g.drawText (String (total) + (total == 1 ? " change" : " changes") + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String ((int) sideTracks.size()) + (sideTracks.size() == 1 ? " track" : " tracks"),
+                g.drawText (String (total) + (total == 1 ? " change" : " changes") + (nTracks > 0 ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (nTracks) + (nTracks == 1 ? " track" : " tracks") : String()),
                             resultR.withRight (btnR[2].getX() - 8), Justification::centredLeft, true);
                 const String labels[] = { "Keep", "Undo all", String ("Details ") + String (CharPointer_UTF8 (showSide ? "\xe2\x80\xb9" : "\xe2\x80\xba")) };
                 for (int i = 0; i < 3; ++i)
@@ -641,22 +659,16 @@ namespace MaxAI
                         g.setColour (p.accent2.withAlpha (a)); g.fillEllipse (inputR.getX() + 16 + (float) i * 11, inputR.getCentreY() - 3, 6, 6);
                     }
                 g.setColour (p.text3.withAlpha (0.8f)); g.setFont (FontOptions (10.5f));
-                if (! waiting) g.drawText (String (CharPointer_UTF8 ("\xe2\x8f\x8e send \xc2\xb7 Esc close")), hintR, Justification::centredRight);
-                // the mic (voice comes later): dim
-                {
-                    const auto c = micR.getCentre(); g.setColour (p.text3);
-                    g.drawRoundedRectangle (c.x - 2.5f, c.y - 6, 5, 9, 2.5f, 1.3f);
-                    Path m; m.addCentredArc (c.x, c.y - 1, 5.5f, 5.5f, 0.0f, MathConstants<float>::pi * 0.5f, MathConstants<float>::pi * 1.5f, true);
-                    g.strokePath (m, PathStrokeType (1.3f)); g.drawLine (c.x, c.y + 4.5f, c.x, c.y + 7.5f, 1.3f);
-                }
-                if (waiting)
-                {   // Stop: ends the listening render
+                if (! busy) g.drawText (String (CharPointer_UTF8 ("\xe2\x8f\x8e send \xc2\xb7 Esc close")), hintR, Justification::centredRight);
+                // (tools-52: no microphone here until there is voice)
+                if (busy)
+                {   // Stop: ends what it is doing (2026-12-26, tools-7: it was drawn as Send while it was thinking)
                     g.setColour (p.red.withAlpha (0.85f)); g.fillRoundedRectangle (sendR, 10.0f);
                     g.setColour (Colours::white); g.fillRoundedRectangle (sendR.withSizeKeepingCentre (11, 11), 2.0f);
                 }
                 else
                 {
-                    const bool can = ! input.isEmpty() && ! busy;
+                    const bool can = ! input.isEmpty();
                     if (can)
                     {
                         g.setColour (p.accent.withAlpha (0.35f)); g.fillRoundedRectangle (sendR.translated (0, 2), 10.0f);
@@ -739,8 +751,7 @@ namespace MaxAI
             int y = H - 12;
             inputR = Rectangle<float> (14.0f, (float) (y - 42), (float) (mw - 28), 42.0f);
             sendR = Rectangle<float> (inputR.getRight() - 36.0f, inputR.getCentreY() - 15.0f, 30.0f, 30.0f);
-            micR = sendR.translated (-32.0f, 0.0f);
-            hintR = Rectangle<float> (micR.getX() - 112.0f, inputR.getY(), 106.0f, inputR.getHeight());
+            hintR = Rectangle<float> (sendR.getX() - 116.0f, inputR.getY(), 106.0f, inputR.getHeight());
             {
                 const auto ir = inputR.toNearestInt();
                 const int x0 = ir.getX() + 14;
@@ -790,7 +801,7 @@ namespace MaxAI
             input.clear();
             msgs.push_back ({ true, text, {}, {}, false, 0.0f });
             busy = true; started = Time::getMillisecondCounterHiRes();
-            round = 0; request = text; looked.clear();
+            round = 0; request = text; looked.clear(); outcomes.clear(); wantMore = false;        // (2026-12-26, tools-8: nothing of the last request goes along)
             if (host().state) host().state (true, true);
             list.relayout(); scrollToEnd();
             send();
@@ -800,7 +811,7 @@ namespace MaxAI
         void projectChanged()
         {
             ++askSerial; pending.clear(); looked.clear(); outcomes.clear(); sideTracks.clear(); showSide = false;
-            next = 0; waiting = false; wantMore = false; undone = true;
+            next = 0; waiting = false; stopAsked = false; wantMore = false; undone = true;
             endLive(); sessionId.clear(); sentFixed.clear();
             if (busy)
             {
@@ -815,6 +826,7 @@ namespace MaxAI
         void send()
         {
             const auto project = host().project ? host().project() : var();
+            if (host().sent) host().sent();
             refreshContext (project);
             const auto b = brain();
             if (b == Brain::claude) { startLive (project); return; }
@@ -870,7 +882,7 @@ namespace MaxAI
         {
             if (closeR.contains (e.position)) { if (onClose) onClose(); return; }
             if (clearR.contains (e.position) && ! busy) { msgs.clear(); sessionId.clear(); sentFixed.clear(); sideTracks.clear(); showSide = false; planTitle = {}; resized(); if (onWanted) onWanted(); repaint(); return; }
-            if (sendR.contains (e.position)) { if (session != nullptr) stopLive(); else if (waiting) { if (host().cancel) host().cancel(); } else ask (input.getText()); return; }
+            if (sendR.contains (e.position)) { if (busy) stopAll(); else ask (input.getText()); return; }
             for (int i = 0; i < 3; ++i) if (segB[(size_t) i].contains (e.position)) { Prefs::S().set ("ai.brain", i); refreshContext(); repaint(); return; }
             for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position) && i < shownChips.size()) { ask (shownChips[i]); return; }
             for (int i = 0; i < (int) btnR.size(); ++i)
@@ -884,6 +896,24 @@ namespace MaxAI
         }
 
     private:
+        // (2026-12-26, tools-7) the Stop button, whatever it is doing: a session, a step that ends later, or thinking / the plan's steps
+        void stopAll()
+        {
+            if (session != nullptr) { stopLive(); return; }
+            if (waiting) { wantMore = false; stopAsked = true; if (host().cancel) host().cancel(); return; }        // (the step says when it has ended; no more after it)
+            ++askSerial;
+            endPlan();
+        }
+        // the plan ends here: what has run stays (Undo all takes it back)
+        void endPlan()
+        {
+            if (! msgs.empty()) for (auto& s : msgs.back().steps) if (s.state == 0) { s.state = 2; s.why = "not run"; }
+            stopAsked = false; liveLast.clear(); busy = false; pending.clear(); next = 0; looked.clear(); outcomes.clear(); wantMore = false;
+            msgs.push_back ({ false, "Stopped. What was done stays; Undo takes it back.", {}, {}, false, 0.0f });
+            if (host().state) host().state (isVisible(), false);
+            buildSide(); sideAge = 0.0f; refreshContext();
+            list.relayout(); scrollToEnd(); repaint();
+        }
 
         //======================================================================
         struct InputLook : public LookAndFeel_V4
@@ -1036,7 +1066,8 @@ namespace MaxAI
 
         //======================================================================
         // the right column: what changed, track by track
-        struct TrackChange { String name, was; int count = 0; bool fader = false; float fromDb = 0, toDb = 0; StringArray plugins, added; Colour colour; };
+        // project: the row of what belongs to no track (tempo, key, balance ...)
+        struct TrackChange { String name, was; bool project = false; int count = 0; bool fader = false; float fromDb = 0, toDb = 0; StringArray plugins, added; Colour colour; };
 
         void buildSide()
         {
@@ -1046,9 +1077,11 @@ namespace MaxAI
             int from = (int) msgs.size() - 1; while (from > 0 && ! msgs[(size_t) from].me) --from;
             std::vector<Step> all;
             for (size_t i = (size_t) from; i < msgs.size(); ++i) for (auto& x : msgs[i].steps) all.push_back (x);
+            int ofProject = 0;                        // (2026-12-26, tools-10: tempo, key, balance, song form ... have no track; without a row there was no "Undo all")
             for (auto& s : all)
             {
-                if (s.state != 1 || s.d.track.isEmpty() || s.d.kind == "look") continue;
+                if (s.state != 1 || s.d.kind == "look") continue;
+                if (s.d.track.isEmpty()) { if (s.d.kind != "transport") ++ofProject; continue; }
                 const String now = s.d.kind == "name" ? s.d.to : s.d.track;
                 TrackChange* tc = nullptr;
                 for (auto& t : sideTracks) if (t.name == now || (s.d.kind == "name" && t.name == s.d.from)) tc = &t;
@@ -1075,6 +1108,8 @@ namespace MaxAI
                 if (vox) { tryNext.add ("Tame the esses on " + n); tryNext.add ("Add Max Voice to " + n); }
                 else { tryNext.add ("Bring " + n + " up 1 dB"); tryNext.add ("Pan " + n + " a little left"); }
             }
+            if (brain() == Brain::simple) tryNext.clear();                     // (tools-9: Offline does not know these)
+            if (ofProject > 0) { TrackChange pr; pr.name = "Project"; pr.project = true; pr.count = ofProject; sideTracks.push_back (pr); }
         }
 
         void paintSide (Graphics& g)
@@ -1086,10 +1121,18 @@ namespace MaxAI
             r = r.reduced (16, 14);
             auto heading = [&] (const String& t) { g.setColour (p.text3); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (t, r.removeFromTop (16), Justification::centredLeft); r.removeFromTop (8); };
             heading ("What changed");
-            for (auto& t : sideTracks)
+            for (size_t ti = 0; ti < sideTracks.size(); ++ti)
             {
+                auto& t = sideTracks[ti];
                 const float h = 52.0f + (t.fader ? 30.0f : 0.0f) + (t.plugins.isEmpty() && t.added.isEmpty() ? 0.0f : 38.0f);
-                if (r.getHeight() < h) break;
+                if (r.getHeight() - (ti + 1 < sideTracks.size() ? 54.0f : 18.0f) < h)
+                {
+                    // (2026-12-26, tools-53) the ones with no room are named, not left out
+                    StringArray rest; for (size_t k = ti; k < sideTracks.size(); ++k) rest.add (sideTracks[k].name);
+                    g.setColour (p.text2); g.setFont (FontOptions (12.0f));
+                    g.drawFittedText ("and " + String (rest.size()) + " more: " + rest.joinIntoString (", "), r.removeFromTop (34).toNearestInt(), Justification::topLeft, 2, 1.0f);
+                    break;
+                }
                 auto c = r.removeFromTop (h); r.removeFromTop (10);
                 g.setColour (p.bg2); g.fillRoundedRectangle (c, 10.0f);
                 g.setColour (p.line2.withAlpha (0.7f)); g.drawRoundedRectangle (c.reduced (0.5f), 10.0f, 1.0f);
@@ -1290,7 +1333,13 @@ namespace MaxAI
             ctx.add ("Playhead bar " + String (bar));
             // the suggestions follow the selection
             chips.clear();
-            if (sel.isNotEmpty())
+            if (brain() == Brain::simple)                     // (tools-9: only what Offline understands)
+            {
+                chipsLabel = sel.isNotEmpty() ? "For " + sel.toUpperCase() : String ("TRY");
+                if (sel.isNotEmpty()) { chips.add (sel + " 2 dB louder"); chips.add ("Pan " + sel + " 20 left"); chips.add ("Mute " + sel); chips.add ("Solo " + sel); }
+                else { chips.add ("Tempo 120"); chips.add ("Add an audio track"); chips.add ("Play"); }
+            }
+            else if (sel.isNotEmpty())
             {
                 chipsLabel = "For " + sel.toUpperCase();
                 chips.add (sel + " 2 dB louder"); chips.add ("Add Max Voice to " + sel); chips.add ("Pan " + sel + " 20 left"); chips.add ("Mute everything but " + sel);
@@ -1381,6 +1430,7 @@ namespace MaxAI
             {
                 auto o = std::make_unique<DynamicObject>();
                 const auto pr = host().project ? host().project() : var();
+                if (host().sent) host().sent();
                 if (auto* q = pr.getDynamicObject()) for (auto& p : q->getProperties()) if (! isFixed (p.name.toString())) o->setProperty (p.name, p.value);
                 c.reply (JSON::toString (var (o.release()), true), false); nextCall(); return;
             }
@@ -1421,7 +1471,7 @@ namespace MaxAI
         void liveEnded (const String& err, const String& sid, const String& last)
         {
             if (err.isNotEmpty() && sessionId.isNotEmpty() && err.containsIgnoreCase ("No conversation found"))
-            { sessionId.clear(); sentFixed.clear(); startLive (host().project ? host().project() : var()); return; }           // the old session is gone: a new one
+            { sessionId.clear(); sentFixed.clear(); const auto pr = host().project ? host().project() : var(); if (host().sent) host().sent(); startLive (pr); return; }           // the old session is gone: a new one
             if (err.isEmpty()) sessionId = sid; else { sessionId.clear(); sentFixed.clear(); }
             const bool said = ! msgs.empty() && ! msgs.back().me && ! livePlaceholder;
             endLive();
@@ -1447,6 +1497,7 @@ namespace MaxAI
                 return;
             }
             if (session != nullptr) return;
+            if (stopAsked) { endPlan(); return; }
             if (liveLast.isNotEmpty()) { const auto t = liveLast; liveLast.clear(); liveDone (t, false); return; }
             if (next >= pending.size() && (! looked.isEmpty() || wantMore) && round < 11)        // up to 12 rounds: it looked, or it said "continue" (the careful rebuild)
             {
@@ -1550,6 +1601,7 @@ namespace MaxAI
         double started = 0;
         int round = 0; String request; StringArray looked, outcomes; bool wantMore = false;   // outcomes: every step's result this round, for the next round
         bool waiting = false;                                     // an async step (listen) is running
+        bool stopAsked = false;                                   // Stop was pressed while it ran: nothing more after it
         // the live session (MaxAIBridge.h)
         struct Call { String tool; var args; Bridge::Server::Reply reply; };
         std::unique_ptr<Bridge::Server> server; std::unique_ptr<Bridge::Session> session; File configFile;
@@ -1560,7 +1612,7 @@ namespace MaxAI
         int maxW = 700, maxH = 600, targetH = 0; float shownH = 0.0f; bool showSide = false;
         StringArray shownChips; String shownLabel;
         Rectangle<int> chatR;
-        Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, micR, hintR, sideR, chipLabelR, resultR;
+        Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, hintR, sideR, chipLabelR, resultR;
         std::array<Rectangle<float>, 3> segB;
         std::vector<Rectangle<float>> chipR, btnR, tryR;
         int hoverChip = -1, hoverBtn = -1, hoverIcon = -1;

@@ -1,4 +1,5 @@
 #pragma once
+#include "Resample.h"
 // The neural models Max Studio can use (Neural.h runs them: Neural Engine + GPU on a Mac, the CPU elsewhere).
 // They are not in the app: the first use downloads them (GitHub) into <Max Studio folder>/Models, or
 // ~/Library/Application Support/Max Studio/Models. Without them everything works as before (DSP).
@@ -57,7 +58,15 @@ namespace NeuralModels
         return d;
     }
 
-    inline File fileOf (const Info& m) { return dir().getChildFile (m.file); }
+    // (2026-12-26, tools-60) a model downloaded without the T9 drive is found with it, and the other way round: both places are looked in
+    inline File fileOf (const Info& m)
+    {
+        const auto here = dir().getChildFile (m.file);
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_MODELS", {}).isNotEmpty()) return here;
+        for (auto& f : { here, File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Models").getChildFile (m.file) })
+            if (f.existsAsFile() && f.getSize() == m.bytes) return f;
+        return here;
+    }
     inline bool have (const Info& m)   { auto f = fileOf (m); return f.existsAsFile() && f.getSize() == m.bytes; }
 
     // blocking: call it on a background thread. progress 0..1; returns false when it failed or was cancelled
@@ -111,6 +120,9 @@ namespace NeuralModels
                                                                std::function<void (const String&)> step = {})
     {
         if (! have (m) || ! have (demucsData)) { if (error != nullptr) *error = "the model is not downloaded"; return {}; }
+        // the model reads dft.bin beside it: when that one is in the other folder it is copied over (once, 136 MB)
+        if (const auto beside = fileOf (m).getSiblingFile (demucsData.file); beside.getSize() != demucsData.bytes && ! fileOf (demucsData).copyFileTo (beside))
+        { if (error != nullptr) *error = "the model's data file could not be copied to " + beside.getParentDirectory().getFullPathName(); return {}; }
         const auto path = fileOf (m).getFullPathName().toStdString();
         auto load = [&] (bool ane) -> std::shared_ptr<Neural::DemucsSplitter>
         {
@@ -477,6 +489,38 @@ namespace NeuralModels
         (void) L; (void) R; (void) vL; (void) vR; (void) iL; (void) iR; (void) progress;
         return false;
        #endif
+    }
+
+    // (2026-12-26, tools-5) for the Stem Splitter: the audio at the file's own rate, untouched (mono on both sides) ...
+    inline bool readAtFileRate (const File& f, double offsetSec, double lengthSec, std::vector<float>& L, std::vector<float>& R, double& rate)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr || r->sampleRate <= 0) return false;
+        rate = r->sampleRate;
+        const auto s0 = (int64) std::llround (jmax (0.0, offsetSec) * rate);
+        const auto n = jmin ((int64) std::llround (lengthSec * rate), r->lengthInSamples - s0, (int64) 0x7ffffff0);
+        if (n <= 2) return false;
+        L.assign ((size_t) n, 0.0f); R.assign ((size_t) n, 0.0f);
+        float* ch[] = { L.data(), R.data() };
+        AudioBuffer<float> buf (ch, 2, (int) n);
+        r->read (&buf, 0, (int) n, s0, true, true);
+        if (r->numChannels < 2) R = L;
+        return true;
+    }
+    // ... and brought to another rate by the band-limited converter (straight lines between the samples took 1 - 4 dB off the top
+    // and left false tones). n: the length wanted (0: as it comes)
+    inline void toRate (std::vector<float>& L, std::vector<float>& R, double from, double to, size_t n = 0)
+    {
+        if (std::abs (from - to) > 0.01 && ! L.empty())
+        {
+            std::vector<float> r;
+            std::thread other ([&] { r = maxresample::convert (R.data(), (int) R.size(), from, to); });
+            auto l = maxresample::convert (L.data(), (int) L.size(), from, to);
+            other.join();
+            L = std::move (l); R = std::move (r);
+        }
+        if (n > 0) { L.resize (n, 0.0f); R.resize (n, 0.0f); }
     }
 
     // a file's audio between two times, as stereo at 44.1 kHz (linear resampling)

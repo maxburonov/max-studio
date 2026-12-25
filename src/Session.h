@@ -830,24 +830,24 @@ public:
 
     void select (const String& id)          { patterns.setProperty (IDs::selectedPattern, id, nullptr); }
 
-    ValueTree addPattern (const String& name, int lengthSteps = 32)
+    ValueTree addPattern (const String& name, int lengthSteps = 32, UndoManager* um = nullptr)
     {
         ValueTree p (IDs::PATTERN);
         p.setProperty (IDs::patternId, Uuid().toString(), nullptr);
         p.setProperty (IDs::name, name, nullptr);
         p.setProperty (IDs::lengthSteps, lengthSteps, nullptr);
         p.setProperty (IDs::swing, 0.0, nullptr);
-        patterns.appendChild (p, nullptr);
+        patterns.appendChild (p, um);
         select (p[IDs::patternId].toString());
         return p;
     }
 
-    ValueTree clonePattern (ValueTree src)
+    ValueTree clonePattern (ValueTree src, UndoManager* um = nullptr)
     {
         auto c = src.createCopy();
         c.setProperty (IDs::patternId, Uuid().toString(), nullptr);
         c.setProperty (IDs::name, src[IDs::name].toString() + " copy", nullptr);
-        patterns.appendChild (c, nullptr);
+        patterns.appendChild (c, um);
         select (c[IDs::patternId].toString());
         return c;
     }

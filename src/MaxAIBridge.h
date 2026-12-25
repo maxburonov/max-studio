@@ -54,14 +54,15 @@ namespace Bridge
         tool ("write_notes", "Write a MIDI part. Bar n starts at beat (n-1)*4 in 4/4.",
               obj ({ { "track", str ("an instrument track, or \"new\"") },
                      { "notes", list (list (obj ({ { "type", "number" } }), "[pitch, start beat, length in beats, velocity]"), "the notes") },
-                     { "replace", boo ("true: the track's MIDI clips are taken off first") } }), { "track", "notes" }, false);
+                     { "replace", boo ("true: the track's MIDI clips are taken off first; with fromBar / toBar only the notes of those bars") },
+                     { "fromBar", num ("first bar that is written again") }, { "toBar", num ("last bar that is written again") } }), { "track", "notes" }, false);
         tool ("read_song", "Read all the stems on the arrangement as a song: grid, key, chords bar by bar, sections, every part's notes with how far to trust them. Changes nothing. "
                            "The first step of every rebuild.", obj ({ { "tracks", list (name, "only these stems; none = all") } }), {}, true);
         tool ("align_stems", "Move all the audio clips together so that the stems' bar lines fall on the project's.", obj ({}), {}, false);
         tool ("read_part", "The notes of a part that read_song found, bar by bar.", obj ({ { "part", str ("its name from read_song") }, { "fromBar", num ("first bar") }, { "toBar", num ("last bar") } }), { "part" }, true);
         tool ("write_part", "Write a part that read_song found as MIDI on a track (no bars = the whole song). Much safer than typing its notes.",
               obj ({ { "part", str ("its name from read_song") }, { "track", str ("an instrument track, or \"new\"") }, { "name", str ("the new track's name") }, { "fromBar", num ("first bar") }, { "toBar", num ("last bar") },
-                     { "transpose", num ("semitones") }, { "replace", boo ("false: added to what is on the track; default true") } }), { "part", "track" }, false);
+                     { "transpose", num ("semitones") }, { "replace", boo ("default true: the track's notes in those bars are taken out first; false: added to what is there") } }), { "part", "track" }, false);
         tool ("check_part", "Compare the notes on a track with a stem, bar by bar: 0-100 and the weak bars.", obj ({ { "track", name }, { "against", list (name, "the stem or stems it plays") } }), { "track", "against" }, true);
         tool ("pick_sound", "Choose a track's sound by ear: the part is played with the user's library sounds and the nearest to the stem goes on the track, level matched. \"choice\" takes another one of the last list.",
               obj ({ { "track", name }, { "part", str ("the part's name from read_song") }, { "query", str ("style words, e.g. analog synth bass") }, { "choice", num ("2 .. 6: another one of the last list") } }), { "track" }, false);
