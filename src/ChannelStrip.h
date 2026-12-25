@@ -1541,7 +1541,7 @@ public:
         edit.getUndoManager().beginNewTransaction (copy ? "Copy plugin" : "Move plugin");
         if (copy)
         {
-            plugin->flushPluginStateToValueTree();
+            { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); plugin->flushPluginStateToValueTree(); }      // (2026-12-26, code-8)
             auto v = plugin->state.createCopy();
             v.removeProperty (te::IDs::id, nullptr);
             if (auto copy = edit.getPluginCache().createNewPlugin (v))

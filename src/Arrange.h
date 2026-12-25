@@ -478,14 +478,24 @@ namespace FinderSel
         if (list.isEmpty()) return 0;
         e.getUndoManager().beginNewTransaction (list.size() > 1 ? "Duplicate tracks" : "Duplicate track");
         Array<te::Track::Ptr> made;
+        std::map<te::EditItemID, te::EditItemID> ids;          // (2026-12-26, code-1: a Step Rack track's copy plays the patterns too)
+        std::function<void (const ValueTree&, const ValueTree&)> pair = [&] (const ValueTree& a, const ValueTree& b)
+        {
+            ids[te::EditItemID::fromVar (a[te::IDs::id])] = te::EditItemID::fromVar (b[te::IDs::id]);
+            Array<ValueTree> as, bs;
+            for (auto x : a) if (te::TrackList::isTrack (x)) as.add (x);
+            for (auto x : b) if (te::TrackList::isTrack (x)) bs.add (x);
+            for (int i = 0; i < jmin (as.size(), bs.size()); ++i) pair (as[i], bs[i]);
+        };
         for (auto& t : list)
         {
             auto clips = TrackHelpers::clipsInside (*t);       // (2026-12-26, arrange-1: the Melodyne edits go along)
             for (auto& c : clips) TrackHelpers::captureARAForCopy (*c);
-            if (auto c = e.copyTrack (t, te::TrackInsertPoint (*t, false))) made.add (c);
+            if (auto c = e.copyTrack (t, te::TrackInsertPoint (*t, false))) { made.add (c); pair (t->state, c->state); }
             for (auto& c : clips) TrackHelpers::clearARACapture (*c);
         }
         if (made.isEmpty()) return 0;
+        p.getPatterns().copyChannels (ids, &e.getUndoManager());
         auto& sel = p.getSelection();                        // the copies are selected (a second press goes on from them)
         sel.deselectAll();
         for (auto& c : made) sel.addToSelection (c.get());

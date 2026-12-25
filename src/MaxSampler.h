@@ -328,7 +328,9 @@ public:
         { const SpinLock::ScopedLockType sl (snapLock); s = snapshot; }
         s.bpm = edit.tempoSequence.getBpmAt (rc.editTime.getStart());
         engine.set (s);
-        const double beat = rc.isPlaying ? edit.tempoSequence.toBeats (rc.editTime.getStart()).inBeats() : -1.0;
+        // (2026-12-26, code-9) in quarters, as the tempo counts: the engine's beat is an eighth in 6/8 (Motion jumped at every block)
+        auto& ts = edit.tempoSequence;
+        const double beat = rc.isPlaying ? ts.toBeats (rc.editTime.getStart()).inBeats() * 4.0 / jmax (1, ts.getTimeSigAt (rc.editTime.getStart()).denominator.get()) : -1.0;
         float* l = buf.getWritePointer (0, rc.bufferStartSample);
         const bool mono = buf.getNumChannels() < 2;
         if (mono && (int) monoR.size() < rc.bufferNumSamples) return;          // (sized in initialise)
@@ -791,9 +793,9 @@ private:
             for (int pc = 0; pc < 12; ++pc)
             {
                 const int n = (oct + 2) * 12 + pc - 24 + 24;
-                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
+                o.addItem (String (nm[pc]) + String (oct + Prefs::middleC() - 3), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
             }
-            m.addSubMenu ("Octave " + String (oct), o);
+            m.addSubMenu ("Octave " + String (oct + Prefs::middleC() - 3), o);        // (2026-12-26, code-23: as the chip and the piano roll name them)
         }
         if (plugin.lastPlayed.load() >= 0)
             m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 5 + Prefs::middleC()) + ")",

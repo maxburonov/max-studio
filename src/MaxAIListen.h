@@ -181,6 +181,20 @@ namespace MaxAI::Listen
         return p;
     }
 
+    // (2026-12-26) starts the render of `params`. Chosen tracks sound as in a stem of the Render window: a side-chained effect gets its
+    // key, a bus what is sent to it, and a track that plays into another track is written too. All of that only shapes the render's
+    // graph, which is built before this returns: the project is as it was right after
+    inline std::shared_ptr<te::EditRenderer::Handle> render (te::Edit& e, const Array<te::Track*>& tracks, double fromSec, double toSec, const File& f,
+                                                             std::function<void (tl::expected<File, std::string>)> done)
+    {
+        auto p = params (e, tracks, fromSec, toSec, f);
+        const auto chosen = tracks.isEmpty() ? BigInteger() : p.tracksToDo;
+        const TrackHelpers::DirectOut direct (e, chosen);
+        const RenderDialog::BusFeed feed (e, chosen);
+        p.tracksToDo |= feed.extra;
+        return te::EditRenderer::render (p, std::move (done));
+    }
+
     // the rendered file's numbers (any thread); the file is removed
     inline Numbers numbersOfFile (const File& f)
     {

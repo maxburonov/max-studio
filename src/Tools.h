@@ -115,6 +115,7 @@ namespace Tools
         for (auto s : snaps) if ((int) s.getProperty ("index") == index) snap = s;
         if (! snap.isValid()) return false;
         edit.getUndoManager().beginNewTransaction ("Recall mix snapshot");
+        const ScopedValueSetter<bool> manySolos (Project::addingSolo(), true);        // (2026-12-26, code-13: Exclusive solo left only the last one)
         for (auto tr : snap)
         {
             auto id = te::EditItemID::fromVar (tr.getProperty ("id"));
@@ -485,13 +486,21 @@ namespace Tools
         if (total <= 0) return {};
         AudioBuffer<float> out (2, total);
         out.clear();
-        auto readInto = [&] (AudioFormatReader& r, const te::ClipPosition& p, int ch)
+        // (2026-12-26, code-14) as the clips are heard: with their gain and fades
+        auto readInto = [&] (AudioFormatReader& r, te::WaveAudioClip& clip, const te::ClipPosition& p, int ch)
         {
             auto len = (int) (p.getLength().inSeconds() * r.sampleRate);
             AudioBuffer<float> tmp ((int) jmax (1u, r.numChannels), len);
             r.read (&tmp, 0, len, (int64) (p.getOffset().inSeconds() * r.sampleRate), true, true);
             auto dst = (int) ((p.getStart().inSeconds() - start) * sr);
-            auto g = 1.0f / (float) tmp.getNumChannels();
+            auto g = clip.getGain() / (float) tmp.getNumChannels();
+            const int in = jmin (len, (int) (clip.getFadeIn().inSeconds() * r.sampleRate)), outN = jmin (len, (int) (clip.getFadeOut().inSeconds() * r.sampleRate));
+            for (int c = 0; c < tmp.getNumChannels(); ++c)
+            {
+                auto* d = tmp.getWritePointer (c);
+                for (int i = 0; i < in; ++i) d[i] *= te::AudioFadeCurve::alphaToGainForType (clip.getFadeInType(), (float) i / (float) in);
+                for (int i = 0; i < outN; ++i) d[len - 1 - i] *= te::AudioFadeCurve::alphaToGainForType (clip.getFadeOutType(), (float) i / (float) outN);
+            }
             for (int c = 0; c < tmp.getNumChannels(); ++c)
             {
                 if (std::abs (r.sampleRate - sr) < 0.5) { out.addFrom (ch, dst, tmp, c, 0, jmin (len, total - dst), g); continue; }
@@ -499,13 +508,14 @@ namespace Tools
                 out.addFrom (ch, dst, v.data(), jmin ((int) v.size(), total - dst), g);
             }
         };
-        readInto (*rl, lp, 0);
-        readInto (*rr, rp, 1);
+        readInto (*rl, left, lp, 0);
+        readInto (*rr, right, rp, 1);
         folder.createDirectory();
         auto f = folder.getNonexistentChildFile (left.getName() + " + " + right.getName() + " (stereo)", ".wav");
         {
             WavAudioFormat wav;
-            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, 24, {}, 0));
+            const int bits = out.getMagnitude (0, total) > 1.0f ? 32 : 24;           // (over 0 dB with the clip gain: float, nothing is cut off)
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, bits, {}, 0));
             if (w == nullptr) return {};
             w->writeFromAudioSampleBuffer (out, 0, total);
         }

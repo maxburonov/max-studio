@@ -440,7 +440,7 @@ public:
         {
             if (sp == nullptr || ! isPositiveAndBelow (i, sp->rows.size())) return;
             auto& r = sp->rows.getReference (i);
-            if (auto v = UI::parseValueEdit (t, r.bpm, 20.0, 400.0)) { r.bars *= *v / jmax (1.0, r.bpm); r.bpm = *v; r.from = "typed"; r.sure = true; sp->list.repaint(); }
+            if (auto v = UI::parseValueEdit (t, r.bpm, TempoEdit::minBpm, TempoEdit::maxBpm)) { r.bars *= *v / jmax (1.0, r.bpm); r.bpm = *v; r.from = "typed"; r.sure = true; sp->list.repaint(); }
         });
     }
 

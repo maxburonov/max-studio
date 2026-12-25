@@ -100,12 +100,15 @@ namespace TempoEdit
         if (afterChange()) afterChange() (e);
     }
 
+    // (2026-12-26, code-12) the engine's own limits, for every tempo field and lane (400 was taken and became 300)
+    inline constexpr double minBpm = te::TempoSetting::minBPM, maxBpm = te::TempoSetting::maxBPM;
+
     // the bpm of a tempo point WITHOUT the engine's remap (for use inside change())
-    inline void rawBpm (te::TempoSetting& t, double bpm) { t.set (t.getStartBeat(), jlimit (20.0, 400.0, bpm), t.getCurve(), false); }
+    inline void rawBpm (te::TempoSetting& t, double bpm) { t.set (t.getStartBeat(), jlimit (minBpm, maxBpm, bpm), t.getCurve(), false); }
 
     // the tempo of one tempo point, by the rule above
     inline void setBpm (te::Edit& e, te::TempoSetting& t, double bpm)
     {
-        change (e, [&] { t.set (t.getStartBeat(), jlimit (20.0, 400.0, bpm), t.getCurve(), false); });
+        change (e, [&] { t.set (t.getStartBeat(), jlimit (minBpm, maxBpm, bpm), t.getCurve(), false); });
     }
 }

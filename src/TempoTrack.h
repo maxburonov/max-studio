@@ -132,7 +132,7 @@ public:
         auto& ts = project.getEdit().tempoSequence;
         if (auto* t = ts.getTempo (dragIndex))
         {
-            t->set (t->getStartBeat(), jlimit (20.0, 400.0, (double) std::round (yToBpm ((float) e.y + grabY) * 10.0) / 10.0), t->getCurve(), false);
+            t->set (t->getStartBeat(), jlimit (TempoEdit::minBpm, TempoEdit::maxBpm, (double) std::round (yToBpm ((float) e.y + grabY) * 10.0) / 10.0), t->getCurve(), false);
             if (dragIndex > 0 && ! e.mods.isShiftDown())     // the first tempo stays at bar 1; shift = BPM only
             {
                 // kept between its neighbours (the list is never re-sorted, so a point dragged past one broke the order)
@@ -204,7 +204,7 @@ private:
     double yToBpm (float y) const
     {
         auto a = tempoArea();
-        return jlimit (20.0, 400.0, lo + (a.getBottom() - y) / (double) a.getHeight() * (hi - lo));
+        return jlimit (TempoEdit::minBpm, TempoEdit::maxBpm, lo + (a.getBottom() - y) / (double) a.getHeight() * (hi - lo));
     }
 
     double snapBeat (int x) const

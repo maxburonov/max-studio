@@ -220,7 +220,7 @@ private:
             if (! j.project.existsAsFile()) { j.status = "Failed: missing"; continue; }
             // (2026-12-26, render-settings-9) a file made meanwhile under this name stays (rendered again: its own file is made anew)
             if (! again && j.output.existsAsFile()) j.output = j.output.getParentDirectory().getNonexistentChildFile (j.output.getFileNameWithoutExtension(), j.output.getFileExtension(), false);
-            auto edit = te::loadEditFromFile (project.engine, j.project);
+            auto edit = project.loadForRender (j.project);           // (2026-12-26, code-5: opened as the program opens it)
             if (edit == nullptr) { j.status = "Failed: can't open"; continue; }
             const auto notLoaded = waitForPlugins (*edit);
             if (self == nullptr) return;
