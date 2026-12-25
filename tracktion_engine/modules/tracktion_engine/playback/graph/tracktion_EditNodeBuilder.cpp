@@ -1462,9 +1462,16 @@ std::unique_ptr<tracktion::graph::Node> createNodeForRackInstance (RackInstance&
 std::unique_ptr<tracktion::graph::Node> createPluginNodeForList (PluginList& list, const TrackMuteState* trackMuteState, std::unique_ptr<Node> node,
                                                                  tracktion::graph::PlayHeadState& playHeadState, const CreateNodeParams& params)
 {
+    // Max Studio (2026-12-26, mixer-4): the monitor plugin (loudness, spectrum, the phone stream, mono / dim) is
+    // left out of the master list here and comes after the master fader (createMasterPluginsNode)
+    const bool isMaster = &list == &list.getEdit().getMasterPluginList();
+
     for (auto p : list)
     {
         if (! params.forRendering && p->isFrozen())
+            continue;
+
+        if (isMaster && p->getPluginType() == "MaxMonitor")
             continue;
 
         if (auto meterPlugin = dynamic_cast<LevelMeterPlugin*> (p))
@@ -1977,6 +1984,16 @@ std::unique_ptr<tracktion::graph::Node> createMasterPluginsNode (Edit& edit,
 
     if (auto masterVolPlugin = edit.getMasterVolumePlugin())
         node = createNodeForPlugin (*masterVolPlugin, nullptr, std::move (node), params);
+
+    // Max Studio (2026-12-26, mixer-4): what is measured and streamed is what is delivered, the master fader included
+    for (auto p : edit.getMasterPluginList())
+    {
+        if (p->getPluginType() == "MaxMonitor")
+        {
+            node = createNodeForPlugin (*p, nullptr, std::move (node), params);
+            break;
+        }
+    }
 
     return node;
 }

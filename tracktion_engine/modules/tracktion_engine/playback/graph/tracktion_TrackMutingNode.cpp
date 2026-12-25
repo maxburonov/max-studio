@@ -47,7 +47,9 @@ bool TrackMuteState::shouldTrackBeAudible() const
 
 bool TrackMuteState::shouldTrackContentsBeProcessed() const
 {
-    return callInputWhileMuted || wasBeingPlayedFlag;
+    // Max Studio (2026-12-26, mixer-23): a track silenced by the solo of a bus that it feeds keeps running for its sends
+    return callInputWhileMuted || wasBeingPlayedFlag
+            || (track != nullptr && track->soloFeed.load (std::memory_order_relaxed) > 0);
 }
 
 bool TrackMuteState::shouldTrackMidiBeProcessed() const
@@ -57,7 +59,8 @@ bool TrackMuteState::shouldTrackMidiBeProcessed() const
 
 bool TrackMuteState::isBeingPlayed() const
 {
-    bool playing = track != nullptr ? track->shouldBePlayed() : ! edit.areAnyTracksSolo();
+    bool playing = track != nullptr ? (track->shouldBePlayed() || track->soloFeed.load (std::memory_order_relaxed) > 1)   // Max Studio (mixer-23)
+                                    : ! edit.areAnyTracksSolo();
 
     if (! playing)
         return false;
