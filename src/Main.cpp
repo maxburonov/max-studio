@@ -11595,11 +11595,13 @@ public:
                 // change the first chord C -> D and rewrite: the bass follows; undo brings both back
                 auto l = Chords::list (e, false);
                 e.getUndoManager().beginNewTransaction ("test chord change");
-                l.getChild (0).setProperty (Chords::nameID, "D", &e.getUndoManager());
+                auto firstChord = l.getChild (0);
+                for (auto ch : l) if (std::abs ((double) ch[Chords::beatID] - startBeat) < 0.3) firstChord = ch;       // (the list may hold an older chord elsewhere, midi-20)
+                firstChord.setProperty (Chords::nameID, "D", &e.getUndoManager());
                 Players::refreshAll (e);
                 const bool follows = bassAt (startBeat) == 2;
                 e.getUndoManager().undo();
-                const bool undone = l.getChild (0)[Chords::nameID].toString() == "C" && bassAt (startBeat) == 0;
+                const bool undone = firstChord[Chords::nameID].toString() == "C" && bassAt (startBeat) == 0;
                 check (tracks.size() == before + 4 && notes > 300 && slashOk && follows && undone,
                        "chord players: 4 tracks, " + String (notes) + " notes, slash bass " + String (slashOk ? "ok" : "WRONG " + String (bassAt (startBeat)) + "/" + String (bassAt (startBeat + 24)))
                        + ", follows a chord change " + String (follows ? "ok" : "NO") + ", undo " + String (undone ? "ok" : "NO") + " | " + msgs);
