@@ -52,8 +52,8 @@ namespace NeuralModels
     inline File dir()
     {
         File drive ("/Volumes/T9/Max Studio");
-        auto d = drive.isDirectory() ? drive.getChildFile ("Models")
-                                     : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Models");
+        static const File local = AppFolder::kept ("Models");           // (2026-12-26, main-38)
+        auto d = drive.isDirectory() ? drive.getChildFile ("Models") : local;
         if (auto env = SystemStats::getEnvironmentVariable ("MAXSTUDIO_MODELS", {}); env.isNotEmpty()) d = File (env);
         return d;
     }
@@ -63,7 +63,8 @@ namespace NeuralModels
     {
         const auto here = dir().getChildFile (m.file);
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_MODELS", {}).isNotEmpty()) return here;
-        for (auto& f : { here, File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Models").getChildFile (m.file) })
+        static const File local = AppFolder::kept ("Models");
+        for (auto& f : { here, local.getChildFile (m.file), AppFolder::old().getChildFile ("Models").getChildFile (m.file) })
             if (f.existsAsFile() && f.getSize() == m.bytes) return f;
         return here;
     }
@@ -273,7 +274,7 @@ namespace NeuralModels
     inline File rmvpeFile()
     {
         if (have (rmvpe)) return fileOf (rmvpe);
-        for (auto d : { File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models") })
+        for (auto d : { File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models"), AppFolder::old().getChildFile ("AI models") })      // (main-38: Models moved, this one is the user's own)
             if (auto f = d.getChildFile (rmvpe.file); f.existsAsFile() && f.getSize() == rmvpe.bytes) return f;
         return {};
     }
@@ -349,7 +350,7 @@ namespace NeuralModels
     // <Max Studio folder>/AI models.
     inline File contentVecFile (const char* name)
     {
-        for (auto d : { dir(), File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models") })
+        for (auto d : { dir(), File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models"), AppFolder::old().getChildFile ("Models"), AppFolder::old().getChildFile ("AI models") })
             if (auto f = d.getChildFile (name); f.existsAsFile() && f.getSize() > 0) return f;
         return {};
     }
@@ -420,11 +421,23 @@ namespace NeuralModels
         }
         // -> 22050 Hz (linear; the model looks at pitch, not at the top octave)
         const double step = rate / (double) Neural::BasicPitch::sr;
+        // (2026-12-26, main-37) going down: what is above the new top is taken off first (as in readStereo), it folded into the notes
+        std::vector<float> filtered;
+        if (step > 1.0001)
+        {
+            filtered = a;
+            for (double q : { 0.5412, 1.3066 })
+            {
+                IIRFilter flt; flt.setCoefficients (IIRCoefficients::makeLowPass (rate, 0.45 * rate / step, q));
+                flt.processSamples (filtered.data(), (int) filtered.size());
+            }
+        }
+        const auto& in = filtered.empty() ? a : filtered;
         std::vector<float> x ((size_t) ((double) a.size() / step));
         for (size_t i = 0; i < x.size(); ++i)
         {
             auto p = (double) i * step; auto k = (size_t) p; auto fr = (float) (p - (double) k);
-            x[i] = a[k] + fr * (a[std::min (k + 1, a.size() - 1)] - a[k]);
+            x[i] = in[k] + fr * (in[std::min (k + 1, in.size() - 1)] - in[k]);
         }
         std::vector<Neural::BasicPitch::Note> got;
         Neural::BasicPitch::Raw r; auto* rp = raw != nullptr ? &r : nullptr;

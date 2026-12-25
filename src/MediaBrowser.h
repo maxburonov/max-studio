@@ -1302,7 +1302,13 @@ private:
     void keepWithSong()
     {
         const double q = BrowserPreview::songQuarter (project.getEdit());
-        if (q < 0 || songFixes >= 4) { withSong = q >= 0 && withSong; return; }
+        if (q < 0)      // (2026-12-26, main-28) the song stopped: it goes on as the Loop button says (to the end of this turn when that is off)
+        {
+            withSong = false;
+            if (readerSource != nullptr && ! loopB.getToggleState()) { transport.setPosition (transport.getCurrentPosition()); readerSource->setLooping (false); }
+            return;
+        }
+        if (songFixes >= 4) return;
         const double len = made.beats * madeQuarter;
         songOff.push_back (std::remainder (std::fmod (q, made.beats) * madeQuarter - transport.getCurrentPosition(), len));
         if (songOff.size() < 5) return;

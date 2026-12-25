@@ -801,6 +801,7 @@ namespace MaxAI
             input.clear();
             msgs.push_back ({ true, text, {}, {}, false, 0.0f });
             busy = true; started = Time::getMillisecondCounterHiRes();
+            askedBrain = brain();                             // (2026-12-26, main-11: one brain for the whole request)
             round = 0; request = text; looked.clear(); outcomes.clear(); wantMore = false;        // (2026-12-26, tools-8: nothing of the last request goes along)
             if (host().state) host().state (true, true);
             list.relayout(); scrollToEnd();
@@ -828,7 +829,7 @@ namespace MaxAI
             const auto project = host().project ? host().project() : var();
             if (host().sent) host().sent();
             refreshContext (project);
-            const auto b = brain();
+            const auto b = askedBrain;
             if (b == Brain::claude) { startLive (project); return; }
             String earlier;   // the earlier turns (short), so "and make it darker" knows what "it" is
             int lastMe = (int) msgs.size() - 1; while (lastMe > 0 && ! msgs[(size_t) lastMe].me) --lastMe;
@@ -1216,7 +1217,7 @@ namespace MaxAI
             if (planTitle.isEmpty()) planTitle = "Change";
             looked.clear();
             next = 0; stepTick = 0; undone = false;
-            if (! pending.empty() && round == 0 && host().beginUndo) host().beginUndo ("Max AI: " + planTitle);   // later rounds: the same Undo
+            if (! pending.empty() && round == 0 && host().beginUndo) { undoTitle = "Max AI: " + planTitle; host().beginUndo (undoTitle); }   // later rounds: the same Undo
             if (pending.empty())
             {
                 busy = false; if (host().state) host().state (true, false);
@@ -1289,7 +1290,7 @@ namespace MaxAI
         void undoAll()
         {
             if (undone || busy) return;
-            if (host().undo && host().undo ("Max AI: " + planTitle)) { undone = true; msgs.push_back ({ false, "Undone - the project is as it was.", {}, {}, false, 0.0f }); sideTracks.clear(); showSide = false; resized(); }
+            if (host().undo && host().undo (undoTitle)) { undone = true; msgs.push_back ({ false, "Undone - the project is as it was.", {}, {}, false, 0.0f }); sideTracks.clear(); showSide = false; resized(); }
             else msgs.push_back ({ false, "Other changes came after it, so it was not undone here: use Edit > Undo.", {}, {}, true, 0.0f });
             list.relayout(); scrollToEnd(); repaint();
         }
@@ -1300,7 +1301,7 @@ namespace MaxAI
             {
                 const double sec = (Time::getMillisecondCounterHiRes() - started) / 1000.0;
                 if (liveNote.isNotEmpty()) return liveNote;
-                if (pending.empty() || msgs.empty() || msgs.back().me || (session != nullptr && ! liveReply)) return "Thinking - " + brainName (brain()) + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (sec, 1) + " s";
+                if (pending.empty() || msgs.empty() || msgs.back().me || (session != nullptr && ! liveReply)) return "Thinking - " + brainName (askedBrain) + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (sec, 1) + " s";
                 return "Working " + String (CharPointer_UTF8 ("\xc2\xb7 step ")) + String ((int) jmin (next + 1, pending.size())) + " of " + String ((int) pending.size())
                      + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (sec, 1) + " s";
             }
@@ -1434,7 +1435,7 @@ namespace MaxAI
                 if (auto* q = pr.getDynamicObject()) for (auto& p : q->getProperties()) if (! isFixed (p.name.toString())) o->setProperty (p.name, p.value);
                 c.reply (JSON::toString (var (o.release()), true), false); nextCall(); return;
             }
-            if (! liveUndo && host().beginUndo) { liveUndo = true; host().beginUndo ("Max AI: " + planTitle); }
+            if (! liveUndo && host().beginUndo) { liveUndo = true; undoTitle = "Max AI: " + planTitle; host().beginUndo (undoTitle); }
             if (msgs.empty() || msgs.back().me || msgs.back().error) { Msg m; m.text = "Working on it."; msgs.push_back (m); pending.clear(); next = 0; livePlaceholder = true; }
             auto& m = msgs.back();
             pending.resize (m.steps.size()); next = m.steps.size();                                     // (one line per step in the same message)
@@ -1592,7 +1593,8 @@ namespace MaxAI
         std::vector<var> pending; size_t next = 0; int stepTick = 0;
         std::vector<TrackChange> sideTracks; float sideAge = 0;
         StringArray tryNext, ctx, chips;
-        String planTitle, chipsLabel { "TRY" };
+        String planTitle, undoTitle, chipsLabel { "TRY" };         // undoTitle: the last change's undo step (2026-12-26, main-10: a question after it changed the name "Undo all" looks for)
+        Brain askedBrain = Brain::simple;
         Colour ctxColour;
         bool busy = false, undone = false;
         int askSerial = 0;                                        // an answer for an older one is dropped

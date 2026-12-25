@@ -363,6 +363,7 @@ private:
                                              buffer.getArrayOfReadPointers(), n);
                 for (auto m : midi)
                 {
+                    if (m.numBytes > 3) continue;               // (2026-12-26: sysex is not carried; it went out cut to 3 bytes)
                     MaxBridge::MidiItem o {};
                     o.pos = readPos + m.samplePosition;
                     o.size = jmin (3, m.numBytes);

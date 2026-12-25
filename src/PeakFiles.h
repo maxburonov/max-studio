@@ -73,7 +73,7 @@ namespace Peaks
 
         static File folder()
         {
-            static const File d = [] { auto f = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Peaks"); f.createDirectory(); return f; }();
+            static const File d = [] { auto f = AppFolder::kept ("Peaks"); f.createDirectory(); return f; }();
             return d;
         }
         // the open project's folder (message thread; empty = not saved yet): its peaks are kept in <folder>/Peaks
