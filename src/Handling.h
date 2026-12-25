@@ -8,6 +8,10 @@ namespace Wheel
 {
     inline float amount (const MouseWheelDetails& w) { return std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY; }
 
+    // (2026-12-26, user) over a knob or a fader: how far up (+). The one rule, the same as the program's own sliders have: fingers up = up,
+    // also with natural scrolling (our plug-ins' knobs went the other way there)
+    inline float turn (const MouseWheelDetails& w) { return (std::abs (w.deltaX) > std::abs (w.deltaY) ? -w.deltaX : w.deltaY) * (w.isReversed ? -1.0f : 1.0f); }
+
     struct Pixels       // d x perUnit in whole pixels
     {
         double rest = 0.0;
@@ -25,9 +29,10 @@ namespace Wheel
     {
         double rest = 0.0;
         uint32 last = 0;
-        int take (const MouseWheelDetails& w)
+        int take (const MouseWheelDetails& w) { return take (w, amount (w)); }              // a list
+        int turn (const MouseWheelDetails& w) { return take (w, Wheel::turn (w)); }         // a stepped knob
+        int take (const MouseWheelDetails& w, float d)
         {
-            const float d = amount (w);
             if (d == 0.0f || w.isInertial) return 0;
             if (! w.isSmooth) return d > 0.0f ? 1 : -1;
             const auto now = Time::getMillisecondCounter();

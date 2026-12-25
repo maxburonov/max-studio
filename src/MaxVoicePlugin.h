@@ -1241,7 +1241,7 @@ public:
     double wheelLeft = 0; int wheelKind = 0;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        const double dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
+        const double dy = Wheel::turn (w);
         if (dy == 0 || w.isInertial || dragKind != 0 || showAnalysis || ! pressKnob (e.position)) return;
         const int kind = std::exchange (dragKind, 0);
         if (kind != wheelKind) { wheelKind = kind; wheelLeft = 0; }

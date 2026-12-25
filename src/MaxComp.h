@@ -563,9 +563,9 @@ public:
     {
         if ((w.deltaY == 0.0f && w.deltaX == 0.0f) || w.isInertial) return;       // (2026-12-26, control-18: no turning on by momentum)
         static Wheel::Steps notch;                                                // (a switch: one place a notch, not one per tiny move of a trackpad)
-        const int notches = paramAt (e.position) == nullptr ? notch.take (w) : 0;
+        const int notches = paramAt (e.position) == nullptr ? notch.turn (w) : 0;
         if (paramAt (e.position) == nullptr && notches == 0) return;
-        const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+        const float step = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         const void* target = paramAt (e.position) != nullptr ? (const void*) paramAt (e.position) : e.position.getDistanceFrom (scC) < 26 ? (const void*) &scC : (const void*) &charC;
         MaxWheel::step (plugin, target, "Max Comp");
         if (auto* p = paramAt (e.position)) p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + step), sendNotification);
@@ -863,7 +863,7 @@ public:
     {
         if (auto* p = paramAt (e.position); p != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             MaxWheel::step (plugin, p, "Max Compressor " + p->getParameterName()),
-            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
+            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
 private:

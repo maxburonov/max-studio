@@ -341,11 +341,11 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override        // (2026-12-26, plugins-36)
     {
-        auto* p = paramAt (e.position); const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX;
+        auto* p = paramAt (e.position); const float d = Wheel::turn (w);
         if (p == nullptr || d == 0.0f || w.isInertial) return;
         const int steps = p == plugin.headroom.get() ? MaxATypePlugin::numHeadroom : 0;
         static Wheel::Steps notch;                                                     // (2026-12-26, control-18)
-        const int notches = steps > 0 ? notch.take (w) : 0;
+        const int notches = steps > 0 ? notch.turn (w) : 0;
         if (steps > 0 && notches == 0) return;
         MaxWheel::step (plugin, p, "Max A-Type " + p->getParameterName());
         p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (steps > 0 ? (float) notches / (float) (steps - 1) : d * (e.mods.isShiftDown() ? 0.01f : 0.05f))), sendNotification);

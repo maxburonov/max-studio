@@ -335,13 +335,13 @@ public:
         else if (viewArea().contains (e.getPosition()) && ! e.mods.isPopupMenu())      // (control-19: its ruler, as in the piano roll: the playhead goes there and follows the drag; the range stays)
         {
             grabKeyboardFocus(); rulerDrag = true;
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, xToTime (e.x))));
+            project.getEdit().getTransport().setPosition (rulerTime (e));
         }
     }
 
     void mouseDrag (const MouseEvent& e) override
     {
-        if (clip != nullptr && rulerDrag) { project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, xToTime (e.x)))); return; }
+        if (clip != nullptr && rulerDrag) { project.getEdit().getTransport().setPosition (rulerTime (e)); return; }
         if (clip != nullptr && ranging)
         {
             // (2026-12-26, midi-46) a part of the audio is selected (not on the grid: it is for a click, a breath, a word)
@@ -361,6 +361,9 @@ public:
 
     void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragMarker = -1; ranging = rulerDrag = false; repaint(); }
     bool rulerDrag = false;
+    std::function<bool()> getSnap;             // (2026-12-26, user) Snap is on: the ruler puts the playhead on the grid, Cmd (or Shift) = exactly under the mouse
+    te::TimePosition rulerTime (const MouseEvent& e) const
+    { return te::TimePosition::fromSeconds (jmax (0.0, snap (jmax (0.0, xToTime (e.x)), ! (getSnap && getSnap()) || e.mods.isCommandDown() || e.mods.isShiftDown()))); }
     // (2026-12-26, control-20) the range held at the edge of the view: it scrolls (the range counts from a time, not a pixel)
     uint32 lastEdgeMs = 0;
     void edgeScroll (const MouseEvent& e)

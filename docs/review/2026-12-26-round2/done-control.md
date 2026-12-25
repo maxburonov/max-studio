@@ -30,9 +30,14 @@ number | state | tried | test by hand on the Mac
 
 Self-tests on this build: dragtest, fxundo, settingstest (failed=0), kktest (failed=0), logictest (failed=0), monkey seeds 11 and 23 (3000 steps each, 0 failed; seed 7, on the build before the last, failed 4 times only on the time stamp it now ignores).
 
-## Questions for the user (not changed)
-1. Wheel over a knob of our plug-ins with natural scrolling: fingers up turns it down; the round sliders of the program turn up. Same way everywhere?
-2. Double-click on a send's knob: in the mixer it opens the number, in the inspector it sets 0 dB. Which one everywhere?
-3. A click on the ruler puts the playhead exactly under the mouse, off the grid (the cycle and Move the playhead here are on it). Onto the grid when Snap is on?
-4. Scroll in Play: the view cannot be moved by hand while playing. Should it wait as Follow does now?
-5. Chord lane: Shift = whole beats, everywhere else Shift = off the grid.
+## The user's five answers, built in (26 December 2026; code: compiled, not tried by hand)
+answer | what was changed | test by hand on the Mac
+---|---|---
+Wheel over a knob | Wheel::turn (Handling.h), the rule of the program's own sliders, in every plug-in of ours, the rack and Mix: fingers up = up, also with natural scrolling; stepped knobs too; Shift is fine in Max G-Bus as well | swipe up over a knob of Max EQ, then over a round slider: both go up
+A send | mixer strip and inspector strip are one code (ChannelStrip.h): one click on the knob or the number opens the typed value after the double-click time, double-click or Option-click = 0 dB, a drag of 4 px turns it; one undo step each; tooltip | click, double-click and pull a send, Cmd+Z after each
+Ruler | ArrangeView::playheadAt: on the grid with Snap on, Cmd or Shift = exactly under the mouse. Arrange ruler and its menu, the playhead line itself, clicks in the marker / signature / chord / section lanes, the rulers of the piano roll and the audio editor. Cmd is free on the cycle too. Row in Settings > mouse actions | click between two lines; the same with Cmd
+Scroll in Play | a scroll by hand while playing holds the view. The playhead comes back in from the left: it walks to the middle and the song glides on; it is in the right half when the swipe ends (0.4 s): the view comes to it softly. A stop, or a key that moves the playhead, lets go at once. A zoom stays around the playhead | play, swipe far away, swipe back
+Chord lane | whole beats, Shift = off the grid (at least 1/8 beat long) | pull the edge of a chord, then with Shift
+
+Also: the tempo lane, the cycle and the inspector's numbers start a drag at the same 4 px as everything else; a double-click in the markers lane with Shift is off the grid.
+Not changed: in the Routing window a click on a send's level still removes the send (undoable); its level is typed from the right-click menu. In the lanes "Clicking in the arrange moves the playhead" and "Play from here" stay exactly under the mouse. The keyboard shortcut sheet lists only keys: nothing in it named these.

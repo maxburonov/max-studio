@@ -580,14 +580,16 @@ public:
         auto l = Chords::list (edit, false);
         auto ch = l.getChild (dragIdx);
         if (! ch.isValid()) return;
-        // snapped to half beats (Shift: whole beats)
+        // (2026-12-26, user) on whole beats, Shift = off the grid, as everywhere
         auto beat = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))).inBeats();
-        const double grid = e.mods.isShiftDown() ? 1.0 : 0.5;
-        beat = std::round (beat / grid) * grid;
+        const bool free = e.mods.isShiftDown();
+        if (! free) beat = std::round (beat);
         const double start = (double) ch[Chords::beatID];
         auto next = nextOf (dragIdx);
-        double maxEnd = next.isValid() ? (double) next[Chords::beatID] + (double) next[Chords::lenID] - grid : 1.0e9;
-        beat = jlimit (start + grid, maxEnd, beat);
+        const double nextEnd0 = next.isValid() ? (double) next[Chords::beatID] + (double) next[Chords::lenID] : 1.0e9;
+        const double least = free ? start + 0.125 : std::floor (start + 1.0e-6) + 1.0, most = free ? nextEnd0 - 0.125 : std::ceil (nextEnd0 - 1.0e-6) - 1.0;
+        if (most < least) return;             // (no whole beat between the two: Shift)
+        beat = jlimit (least, most, beat);
         auto& um = edit.getUndoManager();
         if (! dragStarted)
         {
@@ -634,7 +636,7 @@ public:
             selected = -1;
         }
         else
-            edit.getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+            edit.getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
         repaint();
     }
 

@@ -412,7 +412,7 @@ public:
     {
         if (auto* p = paramAt (e.position); p != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             MaxWheel::step (plugin, p, "Max Glow " + p->getParameterName()),
-            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
+            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
 private:

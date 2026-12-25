@@ -269,7 +269,7 @@ namespace MaxModule
             if (auto* k = knobAt (e.position); k != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             {
                 MaxWheel::step (plugin, k, title + " " + k->label);
-                const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+                const float step = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
                 setFrac (*k, jlimit (0.0f, 1.0f, fracOf (*k) + step));
             }
         }

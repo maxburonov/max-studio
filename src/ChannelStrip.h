@@ -278,6 +278,11 @@ public:
                 return ! sl.more.empty() ? String ("More plugins than rows: click for the list")
                      : sl.plugin == nullptr ? String ("Click to insert a plugin")
                                             : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain and more"));
+        for (auto& sr : sendRects)
+            if (sr.plugin != nullptr && sr.area.contains (pos))
+                return sendKnobArea (sr.area).expanded (2).contains (pos) || pos.x > sr.area.getX() + sr.area.getWidth() * 0.55f
+                         ? "Drag: the send's level (Shift = fine). Click: type it. Double-click: 0 dB. Right-click: more"
+                         : "Drag: the send's level (Shift = fine). Right-click: more";
         // (2026-12-26, mixer-44) the level box: its label lets no mouse through, so its own tooltip never came
         if ((dbLabel.isVisible() && dbLabel.getBounds().contains (pos)) || (cLevelLcd.contains (pos) && pos.x < cLevelLcd.getCentreX()))
             return "Click: type the level (+3 / --3 = change, -6 = set)";
@@ -1100,34 +1105,23 @@ public:
                 if (! sr.more.empty()) { showMoreSends (sr.more); return; }
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
                 if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin.get()); return; }
-                // the knob: drag up / down to turn it, Option-click = 0 dB, double-click = type the level
-                if (sendKnobArea (sr.area).expanded (2).contains (e.getPosition()))
+                // (2026-12-26, user) the knob and the number: a drag turns it, one click = type the level (when the second click did not come),
+                // double-click or Option-click = 0 dB
+                if (sendKnobArea (sr.area).expanded (2).contains (e.getPosition()) || e.x > sr.area.getX() + sr.area.getWidth() * 0.55f)
                 {
-                    if (e.mods.isAltDown())
+                    ++askSendToken;
+                    if (e.mods.isAltDown() || e.getNumberOfClicks() == 2)
                     {
                         project.getEdit().getUndoManager().beginNewTransaction ("Send level");
                         sr.plugin->setGainDb (0.0f);
                         triggerAsyncUpdate();
                         return;
                     }
-                    if (e.getNumberOfClicks() < 2)
-                    {
-                        project.getEdit().getUndoManager().beginNewTransaction ("Send level");
-                        draggingSend = sr.plugin; dragStartDb = jmax (-60.0f, sr.plugin->getGainDb());
-                        repaint();
-                        return;
-                    }
-                    if (e.getNumberOfClicks() == 2) askSendLevel (*sr.plugin, sr.area);      // (2026-12-26, mixer-32)
-                    return;
+                    if (e.getNumberOfClicks() > 2) return;
+                    clickedSend = sr.plugin;
                 }
-                // a click on the level (right part of the row) = type the send level
-                if (e.x > sr.area.getX() + sr.area.getWidth() * 0.55f && e.getNumberOfClicks() == 1)
-                {
-                    askSendLevel (*sr.plugin, sr.area);
-                    return;
-                }
-                project.getEdit().getUndoManager().beginNewTransaction ("Send level");
-                draggingSend = sr.plugin; dragStartDb = jmax (-60.0f, sr.plugin->getGainDb());
+                draggingSend = sr.plugin; dragStartDb = jmax (-60.0f, sr.plugin->getGainDb()); sendMoved = false;
+                repaint();
                 return;
             }
 
@@ -1157,6 +1151,12 @@ public:
         }
         if (draggingSend != nullptr)
         {
+            if (! sendMoved)
+            {
+                if (! reallyDragged (e)) return;
+                sendMoved = true; clickedSend = nullptr;
+                project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+            }
             draggingSend->setGainDb (Buses::sendDb (dragStartDb + FineDrag::up (e) * 0.25f));      // (2026-12-26, mixer-31: the lower end is off)
             triggerAsyncUpdate();
         }
@@ -1166,6 +1166,12 @@ public:
     {
         if (draggingSend != nullptr) repaint();
         draggingSend = nullptr;
+        if (auto send = std::exchange (clickedSend, nullptr); send != nullptr)
+            Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout(), [sp = SafePointer<ChannelStrip> (this), id = send->itemID, n = askSendToken]
+            {
+                if (sp == nullptr || sp->askSendToken != n || ! sp->isShowing() || ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) return;
+                for (auto& sr : sp->sendRects) if (sr.plugin != nullptr && sr.plugin->itemID == id) { sp->askSendLevel (*sr.plugin, sr.area); return; }
+            });
         if (pressedPlugin != nullptr) { TrackHelpers::openWhenReady (pressedPlugin, 0); pressedPlugin = nullptr; }
     }
 
@@ -1731,7 +1737,8 @@ private:
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         g.drawText ("Master", bottomBox, Justification::centred);
     }
-    ReferenceCountedObjectPtr<te::AuxSendPlugin> draggingSend;
+    ReferenceCountedObjectPtr<te::AuxSendPlugin> draggingSend, clickedSend;      // (clickedSend: pressed on its knob or number, not moved yet)
+    bool sendMoved = false; int askSendToken = 0;
     te::Plugin::Ptr pressedPlugin;
     int dropHover = -1;
     float dragStartDb = 0;

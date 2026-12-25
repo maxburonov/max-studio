@@ -226,7 +226,7 @@ public:
         {
             grabKeyboardFocus(); drag = {}; dragStart = e0.getPosition();
             drag.mode = DragMode::ruler;                                      // (2026-12-26, midi-45: and follows the drag)
-            edit().getTransport().setPosition (edit().tempoSequence.toTime (BeatPosition::fromBeats (jmax (0.0, snap (xToBeat (e0.x), false)))));
+            rulerTo (e0);
             repaint();
             return;
         }
@@ -244,6 +244,12 @@ public:
         maPlace = {};
         mouseDownStd (e0);
         holdDrag();
+    }
+    // (2026-12-26, user) the ruler: on the grid with Snap on, Cmd (or Shift) = exactly under the mouse, as in the arrange
+    void rulerTo (const MouseEvent& e)
+    {
+        const double b = xToBeat (e.x);
+        edit().getTransport().setPosition (edit().tempoSequence.toTime (BeatPosition::fromBeats (jmax (0.0, e.mods.isCommandDown() || e.mods.isShiftDown() ? b : snap (b, false)))));
     }
     // (2026-12-26, control-11) Esc during a drag: the notes as they were at the press
     void holdDrag()
@@ -401,7 +407,7 @@ public:
         {
             case DragMode::velocity: velocityDrag (e); break;
             case DragMode::ruler:
-                edit().getTransport().setPosition (edit().tempoSequence.toTime (BeatPosition::fromBeats (jmax (0.0, snap (xToBeat (e.x), false)))));
+                rulerTo (e);
                 repaint();
                 break;
             case DragMode::lane: laneDrag (e); break;

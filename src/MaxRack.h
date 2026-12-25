@@ -1321,8 +1321,8 @@ public:
             if (const auto* fk = faceKnobAt (i, e.position))
             {
                 const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin, &wheelOf[i], "Rack " + MaxRackInfo::label (c->name));
-                const float dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
-                if (fk->kind == MaxRackFaces::Kind::selector) { if (const int n = wheelSelector.take (w); n != 0) stepSelector (i, *fk, selectorIndex (i, *fk) + n); }
+                const float dy = Wheel::turn (w);
+                if (fk->kind == MaxRackFaces::Kind::selector) { if (const int n = wheelSelector.turn (w); n != 0) stepSelector (i, *fk, selectorIndex (i, *fk) + n); }
                 else if (! fk->stops.empty())
                     plugin.setKnob (i, *c, valueOfAngle (*fk, jlimit (fk->stops.front().angle, fk->stops.back().angle, angleOfValue (*fk, plugin.knobOf (i, *c)) + dy * (e.mods.isShiftDown() ? 3.0f : 14.0f))));
                 else plugin.setKnob (i, *c, plugin.knobOf (i, *c) + dy * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05));
@@ -1332,7 +1332,7 @@ public:
             if (const auto c = controlAt (i, e.position); c && ! c->isSwitch)
             {
                 MaxWheel::step (plugin, &wheelOf[i], "Rack " + MaxRackInfo::label (c->name));
-                const double d = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
+                const double d = Wheel::turn (w) * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
                 plugin.setKnob (i, *c, plugin.knobOf (i, *c) + d); repaint(); return;
             }
     }

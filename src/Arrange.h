@@ -56,6 +56,7 @@ struct ArrangeView : public ChangeBroadcaster
     }
     static double zoomSpeed() { const int c = Prefs::choice ("view.zoomSpeed"); return c == 0 ? 1.1 : c == 2 ? 4.0 : 2.2; }
     bool followHeld = false;        // (control-7) set by the arrange: the user looks elsewhere while playing
+    uint32 lookedAt = 0;            // when he last scrolled by hand (Scroll in Play waits for the end of the swipe)
     // (review B1, 2026-12-22) the one place the view's numbers are made sane, whoever wrote them: the zoom never 0,
     // negative or not a number (that hung the app), the start never before 0
     void sanitise()
@@ -94,6 +95,15 @@ struct ArrangeView : public ChangeBroadcaster
         return line >= bar.end || bar.end - beat < std::abs (line - beat) ? bar.end : line;
     }
     double snapBeats (te::TempoSequence& ts, double beat) const { return nearestLine (ts, beat, gridBeats); }
+    // (2026-12-26, user) a click or a drag that puts the playhead somewhere (the ruler, the global lanes, the line itself): on the grid when Snap is
+    // on; Cmd (or Shift, as everywhere) = exactly under the mouse
+    te::TimePosition playheadAt (te::Edit& edit, double x, ModifierKeys mods) const
+    {
+        const auto t = te::TimePosition::fromSeconds (jmax (0.0, xToSec (x)));
+        if (! snap || mods.isCommandDown() || mods.isShiftDown()) return t;
+        auto& ts = edit.tempoSequence;
+        return ts.toTime (te::BeatPosition::fromBeats (snapBeats (ts, ts.toBeats (t).inBeats())));
+    }
     double stepBeats (te::TempoSequence& ts, double beat) const { return stepAt (ts, beat, gridBeats); }
 
     // (2026-12-26, arrange-35) a drag held at the edge of the lanes scrolls them. A drag counts from the time and the row under the mouse at the
@@ -696,7 +706,7 @@ public:
             if (r.special == MouseActions::playFromHere)
             {
                 auto& tr = project.getEdit().getTransport();
-                tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, snapSec (view.xToSec (e0.x)))));
+                tr.setPosition (view.playheadAt (project.getEdit(), e0.x, e0.mods));
                 project.wakeForPlay(); tr.play (false);
             }
             return;
@@ -715,9 +725,10 @@ public:
         {
             // right-click: what can be done at this point of the song
             const double sec = downSec;
+            const auto there = view.playheadAt (project.getEdit(), e.x, e.mods);
             PopupMenu m;
-            m.addItem ("Move the Playhead Here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
-            m.addItem ("Play from Here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
+            m.addItem ("Move the Playhead Here", [&tr, there] { tr.setPosition (there); });
+            m.addItem ("Play from Here", [this, &tr, there] { tr.setPosition (there); project.wakeForPlay(); tr.play (false); });
             m.addSeparator();
             const bool rec = tr.isRecording();      // (2026-12-26, session-3: the cycle stays as it is during a recording)
             m.addItem ("Cycle starts here", ! rec, false, [this, &tr, sec]
@@ -764,7 +775,7 @@ public:
             return;
         }
         loopDrag = LoopDrag::none;
-        tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        tr.setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
         Playback::scrub (tr, true);
     }
 
@@ -773,8 +784,8 @@ public:
         if (ignoreUp) return;          // (a right-click menu is open)
         const auto e = view.edgeScrolled (e0, *this, true, false);       // (2026-12-26, arrange-35; control-2: the playhead too)
         auto& tr = project.getEdit().getTransport();
-        if (loopDrag == LoopDrag::none) { tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))); return; }
-        if (e.getDistanceFromDragStart() < 3) return;
+        if (loopDrag == LoopDrag::none) { tr.setPosition (view.playheadAt (project.getEdit(), e.x, MouseActions::resolve ("ruler", e.mods).mods)); return; }
+        if (! dragged && ! reallyDragged (e0)) return;
         auto s = snapSec (view.xToSec (e.x));
         auto a = startLoop.getStart().inSeconds(), b = startLoop.getEnd().inSeconds();
         switch (loopDrag)
@@ -804,7 +815,7 @@ public:
     {
         HeldDrag::end();
         // a click on the cycle = on / off
-        if (loopDrag == LoopDrag::move && ! dragged && e.getDistanceFromDragStart() < 3)
+        if (loopDrag == LoopDrag::move && ! dragged)
         {
             auto& tr = project.getEdit().getTransport();
             tr.looping = ! tr.looping.get();
@@ -828,7 +839,7 @@ private:
         auto& ts = project.getEdit().tempoSequence;
         auto beats = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, s))).inBeats();
         // the cycle follows the grid (at least whole beats); without snap it still lands on beats
-        if (ModifierKeys::getCurrentModifiers().isShiftDown()) return jmax (0.0, s);          // Shift = free
+        if (const auto mk = ModifierKeys::getCurrentModifiers(); mk.isShiftDown() || mk.isCommandDown()) return jmax (0.0, s);          // Shift or Cmd = free
         const double whole = 4.0 / jmax (1, ts.getTimeSigAt (te::TimePosition::fromSeconds (jmax (0.0, s))).denominator.get());      // (one beat of the signature, as a note)
         beats = ArrangeView::nearestLine (ts, beats, view.snap ? jmax (whole, view.gridBeats) : whole);       // (2026-12-26, arrange-11)
         return ts.toTime (te::BeatPosition::fromBeats (beats)).inSeconds();
@@ -5134,7 +5145,7 @@ public:
     {
         if (! reallyDragged (e0)) return;
         const auto e = view.edgeScrolled (e0, *this, true, false);
-        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x + grab))));
+        project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x + grab, e.mods));
         repaint();
     }
     void mouseUp (const MouseEvent&) override { Playback::scrub (project.getEdit().getTransport(), false); }
@@ -5326,7 +5337,23 @@ public:
         // song gets to the middle the view stays at its start (the playhead walks to the middle first)
         playhead.onScrollInPlay = [this] (double t)
         {
-            const double want = jmax (0.0, t - laneArea.getWidth() * 0.5 / view.pxPerSec);
+            const double half = laneArea.getWidth() * 0.5 / view.pxPerSec;
+            double want = jmax (0.0, t - half);
+            bool arrived = false;
+            // (2026-12-26, user) scrolled away while playing: the view waits as with Follow. The playhead back in it, it walks to the middle and the
+            // song glides on; right of the middle when the swipe ends: the view comes to it, softly
+            if (view.followHeld)
+            {
+                const double x = view.secToX (t), w = laneArea.getWidth();
+                if (x < w * 0.5 - 1.0 && ! (x >= 0.0 && view.startSec <= 0.0)) return;
+                if (x > w || Time::getMillisecondCounter() - view.lookedAt < 400 || ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) return;
+                view.followHeld = false;
+                glideOff = view.startSec - want; arrived = true;
+            }
+            const auto ms = Time::getMillisecondCounter();
+            if (ms - glidedAt > 200 && glidedAt != 0 && ! arrived) glideOff = 0.0;          // (stopped on the way: the next start is not late)
+            glidedAt = ms;
+            if (glideOff != 0.0) { glideOff *= 0.85; if (std::abs (glideOff) * view.pxPerSec < 0.5) glideOff = 0.0; want = jmax (0.0, want + glideOff); }
             if (std::abs (want - view.startSec) * view.pxPerSec < 0.5) return;       // (under half a pixel: nothing visible moves yet - the whole arrange was laid out again for it)
             view.startSec = want;
             scrollNow();
@@ -5470,7 +5497,7 @@ public:
             auto anchor = view.xToSec (mx);
             view.pxPerSec = jlimit (0.5, pxMost, view.pxPerSec * std::exp ((double) way * ArrangeView::zoomSpeed()));
             view.startSec = jmax (0.0, anchor - mx / view.pxPerSec);
-            holdFollow();
+            holdFollow (true);
         }
         else if (shift || ! vertical)
         {
@@ -5493,24 +5520,38 @@ public:
         const auto anchor = view.xToSec (mx);
         view.pxPerSec = jlimit (0.5, pxMost, view.pxPerSec * scale);
         view.startSec = jmax (0.0, anchor - mx / view.pxPerSec);
-        holdFollow();
+        holdFollow (true);
         view.changed();
     }
     // (2026-12-26, control-7) playing with Follow on, the user looks somewhere else: the view stays there until the playhead is back in it,
     // the song is stopped, or a key moves the playhead (it was pulled back at once)
-    void holdFollow()
+    void holdFollow (bool zoomed = false)
     {
         auto& tr = project.getEdit().getTransport();
-        if (! view.autoScroll || view.scrollInPlay || ! tr.isPlaying() || view.followHeld) return;
+        if (! (view.autoScroll || view.scrollInPlay) || ! tr.isPlaying()) return;
         const double x = view.secToX (tr.getPosition().inSeconds());
-        if (x >= 0.0 && x <= laneArea.getWidth() * 0.85) return;
-        view.followHeld = true;
+        if (view.scrollInPlay)          // (2026-12-26, user) every scroll by hand holds it: the next frame pulled the view back. A zoom stays around the playhead
+        {
+            if (zoomed && ! view.followHeld) return;
+            view.lookedAt = Time::getMillisecondCounter(); glideOff = 0.0;
+            const bool out = x < 0.0 || x > laneArea.getWidth();
+            if (! view.followHeld) saidHeld = false;
+            view.followHeld = true;
+            if (! out || std::exchange (saidHeld, true)) return;
+        }
+        else
+        {
+            if (view.followHeld || (x >= 0.0 && x <= laneArea.getWidth() * 0.85)) return;
+            view.followHeld = true;
+        }
         if (onStatus) onStatus ("The view stays here while playing; it follows again when the playhead is back in it");
     }
+    double glideOff = 0.0;          // Scroll in Play on its way back to the playhead: how far the view still is from it (seconds)
+    bool saidHeld = false; uint32 glidedAt = 0;
     // (2026-12-26, control-8) a key moved the playhead, or picked a clip, out of sight: the view goes there
     void revealTime (double sec, double endSec = -1.0)
     {
-        view.followHeld = false;
+        view.followHeld = false; glideOff = 0.0;
         const double w = laneArea.getWidth(), x = view.secToX (sec), x2 = endSec > sec ? view.secToX (endSec) : x;
         if (w < 10.0 || (view.scrollInPlay && project.getEdit().getTransport().isPlaying())) return;
         if (x2 >= (endSec > sec ? 8.0 : 0.0) && x <= w - 8.0) return;       // (some of it shows)
@@ -5534,7 +5575,7 @@ public:
         const auto a = laneArea.getScreenBounds();
         constexpr int zone = 24, meant = 8;
         auto past = [] (int p, int from, int lo, int hi) { return p > hi - zone && p - from > meant ? p - (hi - zone) : p < lo + zone && from - p > meant ? p - (lo + zone) : 0; };
-        const bool gliding = view.scrollInPlay && project.getEdit().getTransport().isPlaying();       // (the song glides by itself)
+        const bool gliding = view.scrollInPlay && ! view.followHeld && project.getEdit().getTransport().isPlaying();       // (the song glides by itself)
         const int px = horizontal && ! gliding ? past (now.x, down.x, a.getX(), a.getRight()) : 0;
         const int py = vertical ? past (now.y, down.y, a.getY(), a.getBottom()) : 0;
         if (px == 0 && py == 0) return;
@@ -5789,7 +5830,7 @@ private:
             int x = group (8, { { "edit", "Edit", "", true, false, {} }, { "functions", "Functions", "", true, false, {} }, { "view", "View", "", true, false, {} } });
             x = group (x, { { "globals", "", "Global tracks: tempo, chords, markers... on / off (Shift+G)", false, false, {} }, { "tall", "", "Tall tracks / normal tracks", false, false, {} } });
             x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
-            x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it", false, false, {} } });
+            x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it. Scrolled away, the view waits until the playhead is back in it", false, false, {} } });
             // (2026-12-26, design-3) snap with the grid first: he needs it more often than the tools. What finds no place goes in this
             // order: more, the Cmd tool, the tool, the two fits, snap
             int end = right > 0 ? right : getWidth();
@@ -5914,7 +5955,7 @@ private:
     // Scroll in Play on / off (the icon: the playhead with the song moving under it)
     struct ScrollPlayButton : public Button
     {
-        ScrollPlayButton() : Button ("Scroll in Play") { setClickingTogglesState (true); setTooltip ("Scroll in Play: while playing, the playhead stays in the middle and the song glides under it"); }
+        ScrollPlayButton() : Button ("Scroll in Play") { setClickingTogglesState (true); setTooltip ("Scroll in Play: while playing, the playhead stays in the middle and the song glides under it. Scrolled away, the view waits until the playhead is back in it"); }
         void paintButton (Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -5944,7 +5985,7 @@ public:
     double scrollCost = 0.0;            // ms a scroll takes (averaged; tests)
     void setScrollInPlay (bool on)
     {
-        view.scrollInPlay = on;
+        view.scrollInPlay = on; view.followHeld = false; glideOff = 0.0;
         if (Prefs::flag ("view.scrollInPlay") != on) Prefs::S().set ("view.scrollInPlay", on);
         scrollPlayB.setToggleState (on, dontSendNotification);
     }

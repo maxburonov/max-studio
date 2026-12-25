@@ -103,7 +103,7 @@ public:
             view.press (e.x); dragFrom = m->getPosition().getStart().inSeconds();
             project.getEdit().getTransport().setPosition (m->getPosition().getStart());
         }
-        else project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        else project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
     }
     void mouseDrag (const MouseEvent& e) override
     {
@@ -119,7 +119,7 @@ public:
     void mouseDoubleClick (const MouseEvent& e) override
     {
         if (auto* m = markerAt (e.x)) rename (m);
-        else add (snap (e.x, e.mods.isCommandDown()));
+        else add (snap (e.x, e.mods.isCommandDown() || e.mods.isShiftDown()));
     }
 
 private:
@@ -260,7 +260,7 @@ public:
                 return;
             }
         if (e.mods.isPopupMenu()) { showSigMenu (-1, barStartAt (e.x)); return; }
-        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
     }
     void mouseDoubleClick (const MouseEvent& e) override { showSigMenu (-1, barStartAt (e.x)); }
 

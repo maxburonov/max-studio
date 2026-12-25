@@ -456,7 +456,7 @@ public:
             return;
         }
         if (! selected.isValid())
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+            project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
         repaint();
     }
 

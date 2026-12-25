@@ -120,7 +120,7 @@ public:
             auto& it = items[(size_t) dragCtl];
             if (! dragCtlBegun)
             {
-                if (! e.mouseWasDraggedSinceMouseDown()) return;
+                if (! reallyDragged (e)) return;
                 dragCtlBegun = true; askLabel = {};
                 model.beginEdit (it.text);
             }

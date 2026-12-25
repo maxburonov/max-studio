@@ -114,7 +114,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragIndex < 0) return;
-        if (! dragging && e.getDistanceFromDragStart() < 3) return;       // (arrange-16: a click with a shaking hand changes nothing)
+        if (! dragging && ! reallyDragged (e)) return;       // (arrange-16: a click with a shaking hand changes nothing)
         dragging = true;
         auto& ts = project.getEdit().tempoSequence;
         if (auto* t = ts.getTempo (dragIndex))

@@ -626,7 +626,7 @@ private:
         // (2026-12-26, plugins-16) by the way of the wheel: a trackpad sends dozens of small moves, each was 5 % (control-18: not by momentum)
         void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
         {
-            const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX; if (d == 0.0f || w.isInertial) return;
+            const float d = Wheel::turn (w); if (d == 0.0f || w.isInertial) return;
             if (onWheel) onWheel();
             set (value + d * (e.mods.isShiftDown() ? 0.02f : 0.2f));
         }

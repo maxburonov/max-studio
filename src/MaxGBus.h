@@ -338,12 +338,12 @@ public:
         {
             auto* p = paramOf (knobs()[(size_t) i].param);
             const int steps = stepsOf (knobs()[(size_t) i].param);
-            if (w.deltaY == 0.0f || w.isInertial) return;           // (a sideways scroll turned them down; 2026-12-26, control-18: and the momentum of a swipe)
+            if (Wheel::turn (w) == 0.0f || w.isInertial) return;    // (2026-12-26, control-18: not by the momentum of a swipe)
             static Wheel::Steps notch;
-            const int notches = steps > 0 ? notch.take (w) : 0;     // (a stepped knob flew through its places on a trackpad)
+            const int notches = steps > 0 ? notch.turn (w) : 0;     // (a stepped knob flew through its places on a trackpad)
             if (steps > 0 && notches == 0) return;
             MaxWheel::step (plugin, p, "Max G-Bus");
-            const float d = steps > 0 ? (float) notches / (float) (steps - 1) : w.deltaY * 0.05f;
+            const float d = steps > 0 ? (float) notches / (float) (steps - 1) : Wheel::turn (w) * (e.mods.isShiftDown() ? 0.01f : 0.05f);
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + d), sendNotification);
             repaint();
         }
