@@ -44,6 +44,8 @@ namespace MaxAI::SongTools
         {
             if (! only.isEmpty() && ! only.contains (t)) continue;
             auto* ct = dynamic_cast<te::ClipTrack*> (t); const auto k = kindOf (t->getName()); if (ct == nullptr || ! k) continue;
+            if (*k == S::Kind::drums && t->getName().containsIgnoreCase ("beat") && ! t->getName().containsIgnoreCase ("drum"))       // (tools-44: "... Beat" may be the whole instrumental)
+                if (auto* at = dynamic_cast<te::AudioTrack*> (t)) if (auto* mc = AI::mainClipOf (*at); mc != nullptr && AI::classify (mc->edit.engine, mc->getOriginalFile()).kind == "audio") continue;
             StemRef r; r.name = t->getName(); r.track = t->itemID; r.kind = *k;
             for (auto* c : ct->getClips())
                 if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())        // (tools-16: a muted clip is not in the song)

@@ -8119,6 +8119,7 @@ public:
                          {
                              Array<te::AudioTrack*> again;
                              for (auto id : keep) if (auto at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), id))) again.add (at);
+                             if (! keep.isEmpty() && again.isEmpty()) return;             // (2026-12-26: the chosen tracks are gone; an empty list would mean all of them)
                              setStatus (AI::nameTracks (project.getEdit(), again, renameAll));
                              arrange.repaint();
                          });
@@ -12826,8 +12827,10 @@ public:
         h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
         h.status = [this] (const String& s) { setStatus (s); };
         h.refresh = [this] { arrange.repaintClips(); };
+        h.background = [this] (std::function<void()> work, std::function<void()> done) { runInBackground ("Rebuild Song: listening to the stems", std::move (work), std::move (done)); };
         auto* w = new Rebuild::Window (project, std::move (h));
-        w->dropFiles = [this] (const StringArray& files) { arrange.dropFiles (files, 300, 5000); };
+        // (2026-12-26, tools-35) each stem on a track of its own from the start of the song, no question (it was where x = 300 of the view happened to be)
+        w->dropFiles = [this] (const StringArray& files) { arrange.placeFiles (files, nullptr, {}, ArrangeComponent::MultiDrop::separateTracks); arrange.repaintClips(); };
         showToolWindow ("Rebuild Song", w, this, true, commands.getKeyMappings());
     }
 

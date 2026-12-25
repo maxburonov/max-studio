@@ -235,6 +235,10 @@ namespace AI
         if (auto k = kindFromName (f.getFileNameWithoutExtension()); k.isNotEmpty())
         {
             r.kind = k; r.confidence = 0.95f; r.why = "the file name";
+            // (2026-12-26, tools-44) "beat", "break", "top" are also what a whole instrumental is called ("Sevgi Beat.wav"): a long file is
+            // listened to, and a full mix stays a full mix
+            if (Features x; k == "drums" && ! f.getFileNameWithoutExtension().containsIgnoreCase ("drum") && listen (engine, f, x) && x.totalSec > 25.0)
+                if (const auto heard = decide (x); heard.kind == "audio") r = heard;
         }
         else
         {
