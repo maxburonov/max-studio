@@ -8269,6 +8269,12 @@ public:
             m.addSubMenu ("Bass line on the selected track", bass);
         }
         m.addItem ("Melody on the selected track (follows the chords)", [this] { aiMelody(); });
+        addExtra (m, "Rebuild Song...");
+        {
+            PopupMenu sounds;                       // (2026-12-26, commands-39)
+            addExtra (sounds, "Learn my sounds..."); addExtra (sounds, "Learn my sounds: stop");
+            m.addSubMenu ("Learn my sounds", sounds);
+        }
         m.addSectionHeader ("MIX");
         m.addItem ("Balance the mix (faders and pans from the sound)", [this] { aiMix(); });
         m.addSectionHeader ("SONG STRUCTURE (ARRANGER TRACK)");
@@ -14794,85 +14800,97 @@ public:
 
     // Logic's "Cut Section" / "Insert Silence" between the locators (the loop range), on every track
     // (309) a time range copied from every track (clips, automation), pasted later at the playhead
-    // (2026-12-26, commands-3) where that content lies now, not where it was: a paste pushes it along, and Undo of the paste
-    // brings the range back with it (a tree of its own, written through the project's undo). Not valid: copy again
-    ValueTree copiedTime;
-    te::TimeRange copiedRange() const
+    // (2026-12-26, commands-3) the content itself is kept, not where it was: moving or deleting clips after Copy Time, a paste or
+    // Undo cannot change what the next paste puts in. Tracks and parameters are kept by their IDs, never by pointers
+    struct TimeCopy
     {
-        return { te::TimePosition::fromSeconds ((double) copiedTime.getProperty ("start", 0.0)), te::TimePosition::fromSeconds ((double) copiedTime.getProperty ("end", 0.0)) };
-    }
-    void setCopiedRange (te::TimeRange r, UndoManager* um)
-    {
-        copiedTime.setProperty ("start", r.getStart().inSeconds(), um);
-        copiedTime.setProperty ("end", r.getEnd().inSeconds(), um);
-    }
-    // everything from `at` on was moved or cut: a copied range that reaches past it no longer holds what was copied
-    void forgetCopiedRangeAfter (te::TimePosition at) { if (copiedTime.isValid() && copiedRange().getEnd() > at) setCopiedRange ({}, &project.getEdit().getUndoManager()); }
+        struct Piece { te::EditItemID track; ValueTree state; double at = 0; };                  // at: seconds from the start of the range
+        struct Point { double at; float value, curve; };
+        struct Auto { te::EditItemID owner; String param; float startV = 0, endV = 0; std::vector<Point> points; };
+        double seconds = 0;
+        std::vector<Piece> pieces;
+        std::vector<Auto> autos;
+        File base;                                     // the project file its relative audio paths are seen from
+    };
+    TimeCopy copiedTime;
 
-    // the range [src] of every track (clips trimmed to it, automation points in it) put in again at `at`: room is made
-    // first (everything from `at` on moves right by the length), so nothing is written over. One undo step.
-    int pasteTimeRange (te::TimeRange src, te::TimePosition at, const String& undoName)
+    // the clips of every track in [src] (trimmed to it: the audio stays where it plays) and the automation in it
+    TimeCopy copyTimeRange (te::TimeRange src)
     {
         auto& e = project.getEdit();
         auto& ts = e.tempoSequence;
-        const auto len = src.getLength();
-        if (len.inSeconds() < 0.01) return 0;
-        e.getUndoManager().beginNewTransaction (undoName);
-        // the automation of the source, read before anything moves
-        struct Auto { te::AutomatableParameter* p; float startV, endV; std::vector<std::pair<double, std::pair<float, float>>> pts; };
-        std::vector<Auto> autos;
+        TimeCopy out;
+        out.seconds = src.getLength().inSeconds();
+        if (e.editFileRetriever) out.base = e.editFileRetriever();
         for (auto* t : te::getAllTracks (e))
             for (auto* p : t->getAllAutomatableParams())
             {
                 auto& c = p->getCurve();
                 if (c.getNumPoints() == 0) continue;
-                Auto a { p, c.getValueAt (src.getStart(), p->getCurrentValue()), c.getValueAt (src.getEnd(), p->getCurrentValue()), {} };
+                TimeCopy::Auto a { p->getOwnerID(), p->paramID, c.getValueAt (src.getStart(), p->getCurrentValue()), c.getValueAt (src.getEnd(), p->getCurrentValue()), {} };
                 for (auto& pt : c.getPointsInRegion (src))
-                    a.pts.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), { pt.value, pt.curve } });
-                autos.push_back (std::move (a));
+                    a.points.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), pt.value, pt.curve });
+                out.autos.push_back (std::move (a));
             }
-        te::insertSpaceIntoEdit (e, { at, len });
-        // where the source lies now: moved right with everything after `at`; `at` inside it - in two parts (2026-12-24)
-        struct Part { te::TimeRange src; te::TimeDuration shift; };
-        std::vector<Part> parts;
-        if (src.getStart() >= at)      parts.push_back ({ src + len, at - (src.getStart() + len) });
-        else if (src.getEnd() <= at)   parts.push_back ({ src, at - src.getStart() });
-        else
-        {
-            parts.push_back ({ { src.getStart(), at }, at - src.getStart() });
-            parts.push_back ({ { at + len, src.getEnd() + len }, (at + (at - src.getStart())) - (at + len) });
-        }
-        int copies = 0;
-        std::vector<std::pair<te::Clip*, Part>> over;         // (listed before anything is added)
-        for (auto& part : parts)
-            for (auto* ct : te::getClipTracks (e))
-                for (auto* c : ct->getClips())
-                    if (c->getPosition().time.overlaps (part.src)) over.push_back ({ c, part });
-        {
-            for (auto& [c, part] : over)
+        const double rs = src.getStart().inSeconds(), re = src.getEnd().inSeconds();
+        for (auto* ct : te::getClipTracks (e))
+            for (auto* c : ct->getClips())
             {
-                TrackHelpers::captureARAForCopy (*c);
-                auto copy = te::duplicateClip (*c);
-                TrackHelpers::clearARACapture (*c);
-                if (copy == nullptr) continue;
-                // trimmed to the range (the audio stays where it plays), then moved to the new place
-                if (copy->getPosition().getStart() < part.src.getStart()) copy->setStart (part.src.getStart(), true, false);
-                if (copy->getPosition().getEnd() > part.src.getEnd()) copy->setEnd (part.src.getEnd(), true);
-                copy->setStart (copy->getPosition().getStart() + part.shift, false, true);
-                ++copies;
+                const auto pos = c->getPosition();
+                if (! pos.time.overlaps (src)) continue;
+                const double cs = pos.getStart().inSeconds(), ce = pos.getEnd().inSeconds(), ns = jmax (cs, rs), ne = jmin (ce, re);
+                auto v = TrackHelpers::copyClipState (*c);              // (with its Melodyne edits)
+                v.setProperty (te::IDs::length, ne - ns, nullptr);
+                v.setProperty (te::IDs::offset, pos.getOffset().inSeconds() + (ns - cs), nullptr);
+                // a fade belongs to the clip's own end: none at a side cut here (as the marquee's copy)
+                if (ns > cs + 1.0e-6) v.setProperty (te::IDs::fadeIn, 0.0, nullptr);
+                else if (v.hasProperty (te::IDs::fadeIn)) v.setProperty (te::IDs::fadeIn, jmin ((double) v[te::IDs::fadeIn], ne - ns), nullptr);
+                if (ne < ce - 1.0e-6) v.setProperty (te::IDs::fadeOut, 0.0, nullptr);
+                else if (v.hasProperty (te::IDs::fadeOut)) v.setProperty (te::IDs::fadeOut, jmin ((double) v[te::IDs::fadeOut], ne - ns), nullptr);
+                out.pieces.push_back ({ ct->itemID, v, ns - rs });
             }
-        }
-        for (auto& a : autos)
+        return out;
+    }
+
+    // a copied time put in at `at` on every track: room is made first (everything from `at` on moves right by the length), so
+    // nothing is written over. One undo step. A track deleted since then is left out
+    int pasteTimeCopy (const TimeCopy& copy, te::TimePosition at, const String& undoName)
+    {
+        auto& e = project.getEdit();
+        const auto len = te::TimeDuration::fromSeconds (copy.seconds);
+        if (copy.seconds < 0.01) return 0;
+        auto* um = &e.getUndoManager();
+        um->beginNewTransaction (undoName);
+        te::insertSpaceIntoEdit (e, { at, len });
+        const bool moved = copy.base != File() && e.editFileRetriever && e.editFileRetriever() != copy.base;        // (Save As since the copy)
+        int copies = 0;
+        for (auto& piece : copy.pieces)
         {
-            auto& c = a.p->getCurve();
-            auto* um = &e.getUndoManager();
-            c.addPoint (at, a.startV, 0.0f, um);
-            for (auto& [dt, vc] : a.pts) c.addPoint (at + te::TimeDuration::fromSeconds (dt), vc.first, vc.second, um);
-            c.addPoint (at + len - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
+            auto* ct = dynamic_cast<te::ClipTrack*> (te::findTrackForID (e, piece.track));
+            if (ct == nullptr) continue;
+            auto v = piece.state.createCopy();
+            if (moved) Project::absoluteSources (v, copy.base);
+            te::EditItemID::remapIDs (v, nullptr, e);
+            v.setProperty (te::IDs::start, at.inSeconds() + piece.at, nullptr);
+            if (te::insertClipCopy (*ct, te::ClipCopy::fromClipboardState (v, false)) != nullptr) ++copies;
         }
+        if (! copy.autos.empty())
+            for (auto* t : te::getAllTracks (e))
+                for (auto* p : t->getAllAutomatableParams())
+                    for (auto& a : copy.autos)
+                    {
+                        if (a.owner != p->getOwnerID() || a.param != p->paramID) continue;
+                        auto& c = p->getCurve();
+                        c.addPoint (at, a.startV, 0.0f, um);
+                        for (auto& pt : a.points) c.addPoint (at + te::TimeDuration::fromSeconds (pt.at), pt.value, pt.curve, um);
+                        c.addPoint (at + len - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
+                        break;
+                    }
         arrange.repaintClips();
         return copies;
     }
+    // the range [src] of every track put in again at `at`
+    int pasteTimeRange (te::TimeRange src, te::TimePosition at, const String& undoName) { return pasteTimeCopy (copyTimeRange (src), at, undoName); }
 
     void sectionEdit (bool cut)
     {
@@ -14883,7 +14901,6 @@ public:
         e.getUndoManager().beginNewTransaction (cut ? "Cut Section" : "Insert Silence");
         if (cut) te::deleteRegionOfTracks (e, r, false, te::CloseGap::yes, nullptr);
         else     te::insertSpaceIntoEdit (e, r);
-        forgetCopiedRangeAfter (r.getStart());
         setStatus ((cut ? "Removed " : "Inserted ") + String (r.getLength().inSeconds(), 2) + " s "
                    + (cut ? "from every track" : "of silence on every track"));
         arrange.repaintClips();
@@ -15040,7 +15057,7 @@ public:
         add ("Load FX Chain...", "Track", [this] { loadChainMenu(); });
         for (int i = 1; i <= 4; ++i)
         {
-            add ("Store Mix Snapshot " + String (i), "Track", [this, i] { Tools::storeSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " stored"); });
+            add ("Store Mix Snapshot " + String (i), "Track", [this, i] { storeMixSnapshot (i); });
             add ("Recall Mix Snapshot " + String (i), "Track", [this, i] { setStatus (Tools::recallSnapshot (project.getEdit(), i) ? "Mix snapshot " + String (i) + " recalled" : "Mix snapshot " + String (i) + " is empty: store it first"); });
         }
         add ("Restore Plugins Taken Out in Safe Mode", "Track", [this] { setStatus (String (project.restoreSafeModePlugins()) + " plugin(s) restored"); });
@@ -15525,19 +15542,15 @@ public:
             {
                 auto r = project.getEdit().getTransport().getLoopRange();
                 if (r.getLength().inSeconds() < 0.01) { setStatus ("Set the locators first (the loop range)"); break; }
-                copiedTime = ValueTree ("COPIEDTIME");
-                setCopiedRange (r, nullptr);
+                copiedTime = copyTimeRange (r);
                 setStatus ("Copied " + String (r.getLength().inSeconds(), 2) + " s of every track (Paste Time puts it in at the playhead)");
                 break;
             }
             case Cmd::pasteTime:
             {
-                const auto from = copiedRange();
-                if (from.getLength().inSeconds() < 0.01) { setStatus (copiedTime.isValid() ? "The copied part has moved since: Copy Time again" : "Copy Time first (the range between the locators)"); break; }
-                const auto at = project.getEdit().getTransport().getPosition();
-                auto n = pasteTimeRange (from, at, "Paste Time");
-                setCopiedRange ({ at, at + from.getLength() }, &e.getUndoManager());        // (the fresh copy holds exactly that content)
-                setStatus ("Pasted " + String (from.getLength().inSeconds(), 2) + " s at the playhead (" + String (n) + " clips); what was after it moved right");
+                if (copiedTime.seconds < 0.01) { setStatus ("Copy Time first (the range between the locators)"); break; }
+                auto n = pasteTimeCopy (copiedTime, project.getEdit().getTransport().getPosition(), "Paste Time");
+                setStatus ("Pasted " + String (copiedTime.seconds, 2) + " s at the playhead (" + String (n) + " clips); what was after it moved right");
                 break;
             }
             case Cmd::duplicateTime:
@@ -15545,7 +15558,6 @@ public:
                 auto r = project.getEdit().getTransport().getLoopRange();
                 if (r.getLength().inSeconds() < 0.01) { setStatus ("Set the locators first (the loop range)"); break; }
                 auto n = pasteTimeRange (r, r.getEnd(), "Duplicate Time");
-                forgetCopiedRangeAfter (r.getEnd());
                 setStatus ("Duplicated " + String (r.getLength().inSeconds(), 2) + " s of every track after itself (" + String (n) + " clips)");
                 break;
             }
@@ -16199,6 +16211,14 @@ public:
         return m;
     }
 
+    // (2026-12-26, commands-11) storing is an undo step: the snapshot that was in the slot comes back with it
+    void storeMixSnapshot (int i)
+    {
+        const bool had = Tools::hasSnapshot (project.getEdit(), i);
+        Tools::storeSnapshot (project.getEdit(), i);
+        setStatus ("Mix snapshot " + String (i) + (had ? " stored over the old one (Cmd+Z brings the old one back)" : " stored"));
+    }
+
     // an action of the Action List in a menu, with its key
     void addExtra (PopupMenu& m, const String& key) { for (auto& x : extras) if (x.key == key) { m.addCommandItem (&commands, x.id); return; } }
 
@@ -16380,6 +16400,7 @@ public:
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Add Clip FX\xe2\x80\xa6")), [this] { for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) { showClipFxSearch (*c); break; } });
                 m.addItem ("Gain staging: clip RMS to -18 dBFS", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -18.0f, true); }, "Gain staging"); });
+                addExtra (m, "Gain Staging: Every Audio Clip in the Project (RMS -18 dBFS)");
                 break;
             case 5: add (Cmd::trackManager); m.addSeparator(); add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::duplicateTracks); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);
                 m.addSeparator();
@@ -16403,12 +16424,15 @@ public:
                     }
                     snaps.addSeparator();
                     for (int i = 1; i <= 4; ++i)
-                        snaps.addItem ("Store current mix as snapshot " + String (i), [this, i] { Tools::storeSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " stored"); });
+                        snaps.addItem ("Store current mix as snapshot " + String (i), [this, i] { storeMixSnapshot (i); });
                     m.addSubMenu ("Mix snapshots", snaps);
                     addExtra (m, "Reload Plug-ins That Did Not Load");
                     PopupMenu guide;
                     for (auto* n : { "Max Guide: Analyse the Selected Track (Key and Tempo)", "Max Guide: Set the Project's Key to the Found One", "Max Guide: Set the Project's Tempo to the Found One" }) addExtra (guide, n);
                     m.addSubMenu ("Max Guide", guide);
+                    PopupMenu slots;
+                    for (int id = Cmd::openSlot1; id <= Cmd::openSlot10; ++id) slots.addCommandItem (&commands, id);
+                    m.addSubMenu ("Open Plug-in in Slot", slots);
                     {
                         auto n = project.countSafeModePlugins();
                         m.addItem ("Restore plugins taken out in safe mode" + (n > 0 ? " (" + String (n) + ")" : String()), n > 0, false, [this]
@@ -16447,7 +16471,7 @@ public:
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); add (Cmd::mouseActions); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::mixerWindow); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); add (Cmd::maxAI); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::mixerWindow); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::showEditors); add (Cmd::chordPads); add (Cmd::maxAI); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }
