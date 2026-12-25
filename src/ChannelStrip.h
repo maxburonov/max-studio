@@ -157,7 +157,8 @@ private:
             if (db > level[ch]) level[ch] = db;
             else                level[ch] = jmax (-100.0f, level[ch] - fallDb);
 
-            if (db >= peak[ch]) { peak[ch] = db; peakTime[ch] = now; peakHoldDb[ch] = db; }
+            peakHoldDb[ch] = jmax (peakHoldDb[ch], db);          // (2026-12-26, ui-7: the highest since the reset, not the last one that passed the falling line)
+            if (db >= peak[ch]) { peak[ch] = db; peakTime[ch] = now; }
             else if (now - peakTime[ch] > holdMs) peak[ch] = jmax (-100.0f, peak[ch] - 3.0f);
         }
         // only redraw what is on screen and actually moving (a silent or hidden meter costs nothing)
@@ -1419,7 +1420,8 @@ public:
                     s.plugin->deleteFromParent();
                     triggerAsyncUpdate();
                 }
-                else if (selectionChanges && e.getNumberOfClicks() == 1 && ! e.mods.isCommandDown()) TrackHelpers::openWhenReady (s.plugin, 0);
+                // (2026-12-26, ui-6) the mixer's strips stay when another track is chosen: there it waits for the release and can be dragged
+                else if (selectionChanges && (inspectorStrip || isMaster) && e.getNumberOfClicks() == 1 && ! e.mods.isCommandDown()) TrackHelpers::openWhenReady (s.plugin, 0);
                 else pressedPlugin = s.plugin;          // opens on mouse-up unless it gets dragged
             }
             else if (onEmptySlotClicked)

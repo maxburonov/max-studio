@@ -408,7 +408,8 @@ private:
                 rows.push_back (t);
             }
             {
-                Row f { "Fine Tune", Kind::number, -50, 50, 1, {}, {}, {} };
+                // (2026-12-26, ui-1) up to 49: at 50 the whole part was rounded up, and every move of a held drag added a semitone
+                Row f { "Fine Tune", Kind::number, -49, 49, 1, {}, {}, {} };
                 f.enabled = fa != nullptr;
                 f.get = [fa] { return fa != nullptr ? std::round ((fa->getPitchChange() - std::round (fa->getPitchChange())) * 100.0) : 0.0; };
                 f.set = [self] (double v)
@@ -435,21 +436,29 @@ private:
                 };
                 fl.set = [self] (double v)
                 {
+                    // (2026-12-26, ui-9) a lower choice takes off what it does not have (only Off did); (ui-10) the file is read in the
+                    // background, and only for a choice that needs to know it
+                    Array<te::WaveAudioClip*> toRead;
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
-                        auto info = Warp::analyse (a->edit.engine, a->getOriginalFile());
+                        auto* undo = &a->edit.getUndoManager();
+                        if (v > 1.5 || (v > 0.5 && ! a->getAutoTempo())) { toRead.add (a); continue; }
                         if (v < 0.5)
                         {
                             a->setAutoTempo (false);
-                            a->state.removeProperty ("maxSampleBpm", &a->edit.getUndoManager());
-                            if (a->state.hasProperty ("maxSampleKey")) { a->setPitchChange (0.0f); a->state.removeProperty ("maxSampleKey", &a->edit.getUndoManager()); }
-                            a->state.removeProperty ("maxFollowChords", &a->edit.getUndoManager());
-                            continue;
+                            a->state.removeProperty ("maxSampleBpm", undo);
                         }
-                        if (! a->getAutoTempo()) Warp::followTempo (*a, info);
-                        if (v > 1.5 && v < 2.5) Warp::followKey (*a, info);
-                        if (v > 2.5) Warp::followChords (*a, info);
+                        Warp::dropKey (*a);
                     }
+                    if (toRead.isEmpty()) return;
+                    Warp::withInfo (self->project.getEdit(), toRead, "Clip: Follow", [v] (te::WaveAudioClip& a, const Warp::Info& info)
+                    {
+                        if (v < 1.5) Warp::dropKey (a);
+                        else if (v < 2.5) a.state.removeProperty ("maxFollowChords", &a.edit.getUndoManager());
+                        if (! a.getAutoTempo()) Warp::followTempo (a, info);
+                        if (v > 1.5 && v < 2.5) Warp::followKey (a, info);
+                        if (v > 2.5) Warp::followChords (a, info);
+                    });
                 };
                 fl.text = [fl] { return fl.choices[(int) fl.get()]; };
                 rows.push_back (fl);

@@ -66,7 +66,7 @@ public:
             if (! pat.isValid()) return;
             auto& e = project.getEdit();
             auto pos = e.getTransport().getPosition();
-            auto b = std::floor (e.tempoSequence.toBeats (pos).inBeats() / 4.0) * 4.0;
+            const auto b = ArrangeView::barOf (e.tempoSequence, e.tempoSequence.toBeats (pos).inBeats()).start;       // (2026-12-26, ui-12: the signature's bar)
             pm().placePattern (pat, e.tempoSequence.toTime (te::BeatPosition::fromBeats (b)));
         };
         addChannel.onClick = [this]

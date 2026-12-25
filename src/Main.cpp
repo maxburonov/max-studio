@@ -15401,7 +15401,7 @@ public:
         // (2026-11-14, review Q2) by the bars the tempo map really has (6/8, 7/8 and time signature changes): it counted
         // a bar as numerator x 4 / denominator quarter notes while the engine's beat is the denominator's note
         auto bb = ts.toBarsAndBeats (pos);
-        const bool onBar = bb.beats.inBeats() < 1.0e-6;
+        const bool onBar = TopBar::onBarLine (tr, ts);          // (2026-12-26, ui-8)
         int target = dir > 0 ? bb.bars + 1 : (onBar ? bb.bars - 1 : bb.bars);
         tracktion::tempo::BarsAndBeats to; to.bars = jmax (0, target);
         tr.setPosition (ts.toTime (to));

@@ -241,6 +241,10 @@ private:
                         if (t->isSolo (false) != it->second.solo) ++solosMoved[g];
                     }
 
+        // (2026-12-26, ui-3) moved from outside: what a fader's end had cut off before is no longer wanted
+        for (auto t : tracks)
+            if (const int g = Groups::groupOf (*t); g == 0 || levelsMoved[g] > 1) wanted.erase (t->itemID);
+
         for (auto t : tracks)
         {
             auto vp = TrackHelpers::faderOf (*t);
@@ -269,7 +273,7 @@ private:
                     // (2026-12-24) what the end of the fader cuts off is remembered, so the balance is back when the leader comes back
                     auto w = wanted.find (o->itemID);
                     const float to = (w != wanted.end() ? w->second : ovp->getVolumeDb()) + dDb;
-                    wanted[o->itemID] = to;
+                    if (to < -100.0f || to > 6.0f) wanted[o->itemID] = to; else wanted.erase (o->itemID);      // (ui-3: only what was really cut off)
                     ovp->setVolumeDb (jlimit (-100.0f, 6.0f, to));
                 }
                 if (muteChanged) o->setMute (now.mute);

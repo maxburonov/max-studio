@@ -26,7 +26,7 @@ public:
         addB (tempoB, "Follow the project tempo", [this] { withClip ("Follow tempo", [] (te::WaveAudioClip& c)
         {
             if (c.getAutoTempo()) c.setAutoTempo (false);
-            else Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile()));
+            else Warp::withInfo (c.edit, { &c }, "Follow tempo", [] (te::WaveAudioClip& w, const Warp::Info& info) { Warp::followTempo (w, info); });      // (2026-12-26, ui-10)
         }); });
         addB (revB, "Reverse", [this] { withClip ("Reverse", [] (te::WaveAudioClip& c) { c.setIsReversed (! c.getIsReversed()); }); });
         addB (normB, "Normalize to -1 dB peak", [this] { withClip ("Normalize", [] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }); });
@@ -306,7 +306,7 @@ public:
         if (m >= 0 && (e.mods.isAltDown() || e.mods.isPopupMenu()))
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Remove warp marker");
-            clip->getWarpTimeManager().removeMarker (m);
+            StretchMarkers::remove (*clip, m);           // (2026-12-26, ui-16)
             hoverMarker = -1; repaint();
             return;
         }

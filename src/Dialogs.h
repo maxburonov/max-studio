@@ -269,13 +269,16 @@ public:
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (src));
             if (reader == nullptr) return;
             auto rate = reader->sampleRate;
-            auto speed = jmax (0.001, c.getSpeedRatio());
+            // (2026-12-26, ui-2) reversed (counted from the file's end), warped, looped or following the tempo (its beats are the whole
+            // file's): the whole file is copied and the clip's place in it stays
+            const bool whole = c.getIsReversed() || c.getWarpTime() || c.isLooping() || c.getAutoTempo();
+            auto speed = Tools::fileRate (c);
             auto usedStart = c.getPosition().getOffset().inSeconds() * speed;
             auto usedLen = c.getPosition().getLength().inSeconds() * speed;
             auto handle = 1.0;
             auto from = jmax (0.0, usedStart - handle);
             auto to = jmin ((double) reader->lengthInSamples / rate, usedStart + usedLen + handle);
-            auto s0 = (int64) (from * rate), n = (int64) ((to - from) * rate);
+            auto s0 = whole ? (int64) 0 : (int64) (from * rate), n = whole ? reader->lengthInSamples : (int64) ((to - from) * rate);
             {
                 std::unique_ptr<FileOutputStream> os (copy.createOutputStream());
                 if (os == nullptr) return;
@@ -285,9 +288,10 @@ public:
                 (void) os.release();          // (the writer owns the stream now)
                 wr->writeFromAudioReader (*reader, s0, n);
             }
-            auto newOffset = (usedStart - from) / speed;
+            auto newOffset = whole ? c.getPosition().getOffset().inSeconds() : (usedStart - from) / speed;
+            c.edit.getUndoManager().beginNewTransaction ("Open in external editor");
             c.getSourceFileReference().setToFile (copy, te::SourceFileReference::PathStyle::alwaysAbsolute, false); c.sourceMediaChanged();
-            c.setOffset (te::TimeDuration::fromSeconds (newOffset));
+            if (! whole) c.setOffset (te::TimeDuration::fromSeconds (newOffset));
             auto* w = new ExternalEditWatcher (p, c, copy);
             juce::ignoreUnused (w);
            #if JUCE_MAC

@@ -1230,7 +1230,14 @@ public:
     {
         auto* w = dynamic_cast<te::WaveAudioClip*> (c);
         if (w == nullptr) return;
-        keyCache()[w->getOriginalFile().getFullPathName()] = Warp::analyse (project.engine, w->getOriginalFile());
-        repaint();
+        // (2026-12-26, ui-10: on the window's thread before)
+        const auto f = w->getOriginalFile();
+        auto done = [sp = SafePointer<SmartInspector> (this), f, &engine = project.engine]
+        {
+            keyCache()[f.getFullPathName()] = Warp::analyse (engine, f);       // (known now)
+            if (sp != nullptr) sp->repaint();
+        };
+        if (Warp::Info known; Warp::known (f, known) || ! Tools::background()) { done(); return; }
+        Tools::background() ("Listening to " + f.getFileName(), [f, &engine = project.engine] { Warp::analyse (engine, f); }, done);
     }
 };
