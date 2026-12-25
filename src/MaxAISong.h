@@ -188,7 +188,7 @@ namespace MaxAI::SongTools
     // the library's single notes that fit the role, each played with the part and set beside the stem; nearest first
     inline std::vector<Pick> pickSounds (const PickJob& j)
     {
-        const auto ref = S::look (j.stem48); double rs = 0; for (auto v : j.stem48) rs += v * v; const double refDb = 10 * std::log10 (rs / (double) jmax<size_t> (1, j.stem48.size()) + 1e-12);
+        const auto ref = S::look (j.stem48); double rs = 0; for (auto v : j.stem48) rs += v * v; const double refDb = 10 * std::log10 (rs / jmax (1.0, (double) j.stem48.size()) + 1e-12);
         std::vector<double> ps; for (auto& n : j.notes) ps.push_back (n.pitch); std::sort (ps.begin(), ps.end()); const double mid = ps.empty() ? 60 : ps[ps.size() / 2];
         const auto ask = BrowserIndex::queryWords (j.words); StringArray roles;
         if (j.bass) roles = { "bass", "808", "sub", "reese" }; else roles = { "pluck", "synth", "stab", "key", "piano", "guitar", "string", "pad", "lead", "brass", "organ", "rhodes", "note", "mallet", "flute", "sax", "choir" };
