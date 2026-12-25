@@ -99,7 +99,7 @@ public:
         input = MidiInput::openDevice (inInfo.identifier, this);
         output = MidiOutput::openDevice (outInfo.identifier);
         if (input == nullptr || output == nullptr) { close(); status = "The Komplete Kontrol DAW port could not be opened"; return; }
-        inName = inInfo.name;
+        inName = inInfo.name; inId = inInfo.identifier;
         Project::surfacePorts().addIfNotAlreadyThere (inName);      // the DAW port never plays notes on a track
         if (project.hasEdit()) project.routeMidiTo (project.selectedAudioTrack());
         input->start();
@@ -113,7 +113,7 @@ public:
         if (input != nullptr) input->stop();
         input.reset(); output.reset();
         if (inName.isNotEmpty()) Project::surfacePorts().removeString (inName);
-        inName.clear();
+        inName.clear(); inId.clear();
         connected = false;
         forget();
     }
@@ -158,6 +158,8 @@ public:
                 // record with a count-in (one bar when the project has none set)
                 if (edit.getCountInMode() == te::Edit::CountIn::none) { edit.setCountInMode (te::Edit::CountIn::oneBar); restoreCountIn = true; }
                 run ("record");
+                // (2026-12-26, commands-33) it did not start (nothing armed): the count-in goes back at once
+                if (restoreCountIn && ! tr.isRecording()) { edit.setCountInMode (te::Edit::CountIn::none); restoreCountIn = false; }
                 break;
             case KK::stop:     if (tr.isPlaying() || tr.isRecording()) run ("playStop"); else run ("goStart"); break;
             case KK::clear:    run ("deleteItems"); break;
@@ -214,7 +216,7 @@ private:
     Project& project;
     std::unique_ptr<MidiInput> input;
     std::unique_ptr<MidiOutput> output;
-    String inName, status { "Not started" };
+    String inName, inId, status { "Not started" };
     bool connected = false, dirty = true, restoreCountIn = false, wasRecording = false;
     int helloTries = 0, helloWait = 0, scanWait = 0, bank = 0, vuTick = 0;
     bool midiListChanged = false;
@@ -496,6 +498,14 @@ private:
     void timerCallback() override
     {
         if (! enabledSetting()) { if (input != nullptr) close(); return; }
+        // (2026-12-26, commands-7) unplugged: let go of the port, so that it is opened anew when the keyboard is back
+        if (input != nullptr && midiListChanged)
+        {
+            midiListChanged = false;
+            bool there = false;
+            for (auto& d : MidiInput::getAvailableDevices()) there = there || d.identifier == inId;
+            if (! there) { close(); status = "Komplete Kontrol keyboard unplugged"; midiListChanged = true; return; }
+        }
         if (! connected)
         {
             // not answered yet: say hello again (the service may still be starting), else look for the keyboard

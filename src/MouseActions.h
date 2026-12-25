@@ -264,7 +264,20 @@ namespace MouseActions
     };
 
     inline String exportText() { return Settings::get().getValue ("mouseActions"); }
-    inline void importText (const String& s) { Settings::get().setValue ("mouseActions", s); load(); }
+    // (2026-12-26, commands-32) false: no line of it is a mouse action - the present table stays
+    inline bool importText (const String& s)
+    {
+        int good = 0;
+        for (auto& l : StringArray::fromLines (s))
+        {
+            auto t = StringArray::fromTokens (l, "\t", {});
+            if (t.size() < 3 || ! isPositiveAndBelow (t[1].getIntValue(), (int) numCombos)) continue;
+            if (auto* p = place (t[0])) for (auto& a : p->actions) if (t[2] == a.key) { ++good; break; }
+        }
+        if (good == 0) return false;
+        Settings::get().setValue ("mouseActions", s); load();
+        return true;
+    }
 
     //==========================================================================
     // the window: places on the left, one row per modifier on the right (design/307_mouse_actions.png)
@@ -403,7 +416,7 @@ namespace MouseActions
         {
             chooser = std::make_unique<FileChooser> ("Import mouse actions", File::getSpecialLocation (File::userDocumentsDirectory), "*.txt");
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                                  [this] (const FileChooser& fc) { auto f = fc.getResult(); if (f.existsAsFile()) { importText (f.loadFileAsString()); show (current); } });
+                                  [this] (const FileChooser& fc) { auto f = fc.getResult(); if (f.existsAsFile()) { sub.setText (importText (f.loadFileAsString()) ? "Mouse actions imported: " + f.getFileName() : "Not a mouse actions file: " + f.getFileName() + " - nothing was changed", dontSendNotification); show (current); } });
         }
     };
 }

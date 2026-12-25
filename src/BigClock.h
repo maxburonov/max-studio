@@ -79,7 +79,12 @@ private:
     String last;
     void timerCallback() override
     {
-        auto now = barsText() + timeText() + String ((int) project.getEdit().getTransport().isPlaying());
+        // (2026-12-26, commands-31) everything that is drawn: tempo, signature and recording too
+        auto& e = project.getEdit();
+        auto& tr = e.getTransport();
+        const auto& sig = e.tempoSequence.getTimeSigAt (tr.getPosition());
+        auto now = barsText() + timeText() + String ((int) tr.isPlaying()) + String ((int) tr.isRecording()) + "|" + String (e.tempoSequence.getTempoAt (tr.getPosition()).getBpm(), 2)
+                   + "|" + String (sig.numerator.get()) + "/" + String (sig.denominator.get());
         if (now != last) { last = now; repaint(); }
     }
 };

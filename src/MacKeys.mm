@@ -24,7 +24,8 @@ void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler)
                         (f & NSEventModifierFlagShift) != 0,
                         (f & NSEventModifierFlagControl) != 0,
                         (f & NSEventModifierFlagNumericPad) != 0,
-                        (bool) [e isARepeat], (double) [e timestamp], (__bridge void*) e };
+                        (bool) [e isARepeat], (double) [e timestamp], (__bridge void*) e,
+                        (bool) [[[e window] firstResponder] isKindOfClass: [NSText class]] };
         return gKeyHandler (k) ? nil : e;
     }];
 }

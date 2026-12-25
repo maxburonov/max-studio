@@ -19,10 +19,9 @@ namespace TempoEdit
         return e.tempoSequence.getTempoAt (e.getTransport().getPosition()).getBpm();
     }
 
-    inline te::TempoSetting* target (te::Edit& e)
+    inline te::TempoSetting* target (te::Edit& e, te::TimePosition pos)
     {
         auto& ts = e.tempoSequence;
-        auto pos = e.getTransport().getPosition();
         if (! trackShown)
             return ts.getNumTempos() <= 1 ? ts.getTempo (0) : &ts.getTempoAt (pos);
         auto beat = std::floor (ts.toBeats (pos).inBeats() + 1.0e-6);
@@ -34,12 +33,13 @@ namespace TempoEdit
 
     // audio stays exactly where it is in time (recordings, cuts, Flex / warp markers); MIDI parts stay on their
     // bars and beats, as their notes do
-    inline void set (te::Edit& e, double bpm)
+    inline void set (te::Edit& e, double bpm, te::TimePosition pos)
     {
-        auto* t = target (e);
+        auto* t = target (e, pos);
         if (t == nullptr) return;
         TempoEdit::setBpm (e, *t, bpm);      // (review Q1: the one rule - see TempoEdit.h)
     }
+    inline void set (te::Edit& e, double bpm) { set (e, bpm, e.getTransport().getPosition()); }
 }
 
 //==============================================================================
@@ -257,7 +257,7 @@ namespace ControlBar
     inline const std::vector<Item>& items()
     {
         static const std::vector<Item> v {
-            { "views",    "View buttons (Inspector, Help, Toolbar, Mixer, Editors)", "Views",     true },
+            { "views",    "View buttons (Inspector, Toolbar)",                       "Views",     true },
             { "toStart",  "Go to Beginning",                                         "Transport", true },
             { "rewind",   "Rewind / Forward (one bar)",                              "Transport", true },
             { "record",   "Record",                                                  "Transport", true },
@@ -525,11 +525,12 @@ public:
         dragStartBpm = TempoEdit::bpmHere (project.getEdit());
         auto at = [&] (int i) { return ! cells[i].isEmpty() && cells[i].contains (e.getPosition()); };
         draggingBpm = at (1);
+        dragTempo = nullptr;
         if (draggingBpm) project.getEdit().getUndoManager().beginNewTransaction ("Tempo");
         if (at (0) && e.mods.isPopupMenu()) { showPositionMenu(); return; }
         if (at (2)) showTimeSigMenu();
         if (at (3) && onKeyClicked) onKeyClicked();
-        if (at (4)) { auto& t = project.getEdit().getTransport(); t.looping = ! t.looping.get(); }
+        if (at (4) && onToggleCycle) onToggleCycle();          // (2026-12-26, commands-27: as the button; it makes a range when there is none)
         if (at (5) && onCustomize) onCustomize();
     }
 
@@ -537,8 +538,19 @@ public:
     {
         if (! draggingBpm) return;
         auto bpm = jlimit (20.0, 300.0, dragStartBpm - e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.05 : 0.5));
-        TempoEdit::set (project.getEdit(), std::round (bpm * 100.0) / 100.0);
+        // (2026-12-26, commands-12) one drag changes one tempo point, the one under the playhead when it began (playing, every
+        // mouse move made a new point where the playhead was by then)
+        auto& ed = project.getEdit();
+        bpm = std::round (bpm * 100.0) / 100.0;
+        if (dragTempo == nullptr)
+        {
+            if (std::abs (bpm - dragStartBpm) < 0.005) return;
+            dragTempo = TempoEdit::target (ed, ed.getTransport().getPosition());
+        }
+        if (dragTempo != nullptr && dragTempo->state.getParent().isValid()) TempoEdit::setBpm (ed, *dragTempo, bpm);
     }
+
+    void mouseUp (const MouseEvent&) override { dragTempo = nullptr; draggingBpm = false; }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -546,16 +558,19 @@ public:
         if (! cells[0].isEmpty() && cells[0].contains (e.getPosition())) { typePosition(); return; }
         if (cells[1].isEmpty() || ! cells[1].contains (e.getPosition())) return;
         auto* ed = new TextEditor();
-        ed->setText (String (TempoEdit::bpmHere (project.getEdit()), 2));
+        const String before (TempoEdit::bpmHere (project.getEdit()), 2);
+        const auto where = project.getEdit().getTransport().getPosition();
+        ed->setText (before);
         ed->setJustification (Justification::centred);
         ed->setBounds (cells[1].reduced (6, 8));
         addAndMakeVisible (ed);
         ed->grabKeyboardFocus();
         ed->selectAll();
-        auto commit = [this, ed]
+        auto commit = [this, ed, before, where]
         {
             auto v = ed->getText().getDoubleValue();
-            if (v >= 20 && v <= 300) { project.getEdit().getUndoManager().beginNewTransaction ("Tempo"); TempoEdit::set (project.getEdit(), v); }
+            if (ed->getText().trim() != before && v >= 20 && v <= 300)      // (nothing typed: nothing changed)
+                { project.getEdit().getUndoManager().beginNewTransaction ("Tempo"); TempoEdit::set (project.getEdit(), v, where); }
             MessageManager::callAsync ([ed] { delete ed; });
         };
         ed->onReturnKey = commit;
@@ -568,6 +583,7 @@ public:
     {
         auto now = Time::getMillisecondCounterHiRes();
         if (! taps.isEmpty() && now - taps.getLast() > 2000.0) taps.clear();
+        if (taps.isEmpty()) tapFrom = project.getEdit().getTransport().getPosition();       // (the tempo changes from the first tap on)
         taps.add (now);
         while (taps.size() > 8) taps.remove (0);
         if (taps.size() >= 3)
@@ -587,14 +603,14 @@ public:
         if (! pendingBpm || taps.isEmpty()) return;
         if (Time::getMillisecondCounterHiRes() - taps.getLast() < 1600.0) return;
         project.getEdit().getUndoManager().beginNewTransaction ("Tap tempo");
-        TempoEdit::set (project.getEdit(), *pendingBpm);
+        TempoEdit::set (project.getEdit(), *pendingBpm, tapFrom);
         pendingBpm.reset();
         taps.clear();
         repaint();
     }
 
     String keyName = "Cm";
-    std::function<void()> onCustomize;
+    std::function<void()> onCustomize, onToggleCycle;
     std::function<double()> getGrid;                 // beats per grid step (4 = bar ... 1/32 = 0.03125)
     std::function<void (double)> setGrid;
 
@@ -617,7 +633,7 @@ public:
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this));
     }
 
-    // double-click the position: type a bar (29, 29.3) or a time (1:23.5) and go there
+    // double-click the position: type a bar (29, 29.3, 29.3.2.1) or a time (1:23.5, 00:01:23.500) and go there
     void typePosition()
     {
         auto* ed = new TextEditor();
@@ -632,16 +648,17 @@ public:
             auto& e = project.getEdit();
             if (t.containsChar (':'))
             {
-                auto mins = t.upToFirstOccurrenceOf (":", false, false).getDoubleValue();
-                auto sec = t.fromFirstOccurrenceOf (":", false, false).getDoubleValue();
-                e.getTransport().setPosition (te::TimePosition::fromSeconds (mins * 60.0 + sec));
+                double s = 0;                                       // (2026-12-26, commands-13: hours too, as it is shown)
+                for (auto& p : StringArray::fromTokens (t, ":", {})) s = s * 60.0 + p.getDoubleValue();
+                e.getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, s)));
             }
             else if (t.isNotEmpty())
             {
                 auto parts = StringArray::fromTokens (t, ". ", {});
                 auto bar = jmax (1, parts[0].getIntValue()), beat = jmax (1, parts.size() > 1 ? parts[1].getIntValue() : 1);
                 auto& ts = e.tempoSequence;
-                auto beats = ts.toBeats (te::tempo::BarsAndBeats { bar - 1, te::BeatDuration::fromBeats (beat - 1) });
+                const int six = jlimit (1, 4, parts.size() > 2 ? parts[2].getIntValue() : 1), tick = jlimit (1, 240, parts.size() > 3 ? parts[3].getIntValue() : 1);
+                auto beats = ts.toBeats (te::tempo::BarsAndBeats { bar - 1, te::BeatDuration::fromBeats (beat - 1 + (six - 1) * 0.25 + (tick - 1) / 960.0) });
                 e.getTransport().setPosition (ts.toTime (beats));
             }
             MessageManager::callAsync ([ed] { delete ed; });
@@ -658,6 +675,8 @@ private:
     double dragStartBpm = 120;
     Array<double> taps;
     std::optional<double> pendingBpm;
+    te::TimePosition tapFrom;
+    te::TempoSetting::Ptr dragTempo;
 
     std::array<int, 6> widths() const
     {
@@ -699,17 +718,21 @@ private:
             for (auto beats : { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125 })
                 m.addItem (gridName (beats), true, std::abs (curGrid - beats) < 1.0e-6, [this, beats] { setGrid (beats); repaint(); });
         }
+        // (2026-12-26, commands-14) the signature shown (at the playhead now), not the one at bar 1
+        const auto sigPos = project.getEdit().getTransport().getPosition();
+        const auto& sigNow = project.getEdit().tempoSequence.getTimeSigAt (sigPos);
+        const auto sigText = String (sigNow.numerator.get()) + "/" + String (sigNow.denominator.get());
         PopupMenu sigMenu;
         for (auto s : { "4/4", "3/4", "6/8", "12/8", "2/4", "5/8", "7/8", "9/8" })
-            sigMenu.addItem (s, [this, s]
+            sigMenu.addItem (s, true, sigText == s, [this, s, sigPos]
             {
                 auto parts = StringArray::fromTokens (s, "/", {});
                 project.getEdit().getUndoManager().beginNewTransaction ("Time signature");   // (review Q10)
-                auto& sig = *project.getEdit().tempoSequence.getTimeSig (0);
+                auto& sig = project.getEdit().tempoSequence.getTimeSigAt (sigPos);
                 TempoEdit::change (project.getEdit(), [&] { sig.numerator = parts[0].getIntValue(); sig.denominator = parts[1].getIntValue(); });
             });
         m.addSeparator();
-        m.addSubMenu ("Time signature (" + String (project.getEdit().tempoSequence.getTimeSig (0)->numerator.get()) + "/" + String (project.getEdit().tempoSequence.getTimeSig (0)->denominator.get()) + ")", sigMenu);
+        m.addSubMenu ("Time signature (" + sigText + ")", sigMenu);
 
         // every swing / groove lives in its own folder, the list stays short
         auto& edit = project.getEdit();
@@ -1418,7 +1441,9 @@ public:
         }
         const int bars = (int) e.state.getProperty ("maxPreRoll", 0);
         preRollOrigin.reset();
-        if (bars > 0 && ! t.isPlaying() && ! e.recordingPunchInOut.get())
+        // (2026-12-26, commands-15) not with the cycle on: the engine records from the cycle's start, and the part before the
+        // playhead was hidden as if it were the pre-roll
+        if (bars > 0 && ! t.isPlaying() && ! e.recordingPunchInOut.get() && ! t.looping.get())
         {
             auto& ts = e.tempoSequence;
             auto origin = t.getPosition();
@@ -1434,6 +1459,7 @@ public:
             }
         }
         t.record (false);
+        if (preRollOrigin && ! t.isRecording()) { t.setPosition (*preRollOrigin); preRollOrigin.reset(); }      // (it did not start: nothing armed)
     }
 
 private:

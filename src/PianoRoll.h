@@ -476,7 +476,7 @@ public:
             for (auto n : clip->getSequence().getNotes()) selected.add (n->state);
             repaint(); return true;
         }
-        if (code == 'Q' && ! mods.isCommandDown()) { quantize(); return true; }
+        if (code == 'Q' && ! mods.isAnyModifierKeyDown()) { quantize(); return true; }
         // zoom like the arrange: Cmd + Left / Right (or G / H) = time, Cmd + Up / Down = note height
         if (mods.isCommandDown() && ! mods.isAltDown() && (code == KeyPress::leftKey || code == KeyPress::rightKey))
             { zoomBy (code == KeyPress::rightKey ? 1.25 : 1.0 / 1.25, 1.0); return true; }

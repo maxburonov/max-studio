@@ -57,7 +57,8 @@ namespace Tools
     }
 
     //==============================================================================
-    // Mix snapshots: volume, pan, mute, solo and plugin bypass of every track + master
+    // Mix snapshots: volume, pan, mute, solo, send levels and plugin bypass of every track and folder bus + master
+    // (2026-12-26, commands-11: folders and sends were left out; a snapshot stored before has none and leaves them alone)
     inline const Identifier snapsID ("MAXSNAPSHOTS");
 
     inline void storeSnapshot (te::Edit& edit, int index)
@@ -68,11 +69,15 @@ namespace Tools
         ValueTree snap ("SNAP");
         snap.setProperty ("index", index, nullptr);
         snap.setProperty ("time", Time::getCurrentTime().toString (true, true), nullptr);
-        for (auto t : te::getAudioTracks (edit))
+        for (auto t : te::getAllTracks (edit))
         {
+            auto* folder = dynamic_cast<te::FolderTrack*> (t);
+            auto* audio = dynamic_cast<te::AudioTrack*> (t);
+            if (folder == nullptr && audio == nullptr) continue;
             ValueTree tr ("T");
             tr.setProperty ("id", t->itemID.toString(), nullptr);
-            if (auto vp = t->getVolumePlugin())
+            if (folder != nullptr && TrackHelpers::hasFolderLevel (*folder)) tr.setProperty ("vol", TrackHelpers::folderSliderPos (*folder), nullptr);
+            if (auto vp = folder != nullptr ? folder->getVolumePlugin() : audio->getVolumePlugin())
             {
                 tr.setProperty ("vol", vp->getSliderPos(), nullptr);
                 tr.setProperty ("pan", vp->getPan(), nullptr);
@@ -84,6 +89,7 @@ namespace Tools
                 ValueTree pl ("P");
                 pl.setProperty ("id", p->itemID.toString(), nullptr);
                 pl.setProperty ("on", p->isEnabled(), nullptr);
+                if (auto* send = dynamic_cast<te::AuxSendPlugin*> (p)) pl.setProperty ("send", send->getGainDb(), nullptr);
                 tr.appendChild (pl, nullptr);
             }
             snap.appendChild (tr, nullptr);
@@ -109,10 +115,14 @@ namespace Tools
         for (auto tr : snap)
         {
             auto id = te::EditItemID::fromVar (tr.getProperty ("id"));
-            for (auto t : te::getAudioTracks (edit))
+            for (auto t : te::getAllTracks (edit))
             {
                 if (t->itemID != id) continue;
-                if (auto vp = t->getVolumePlugin())
+                auto* folder = dynamic_cast<te::FolderTrack*> (t);
+                auto* audio = dynamic_cast<te::AudioTrack*> (t);
+                if (folder == nullptr && audio == nullptr) continue;
+                if (folder != nullptr && tr.hasProperty ("vol")) TrackHelpers::setFolderSliderPos (*folder, (float) tr.getProperty ("vol"));
+                if (auto vp = folder != nullptr ? folder->getVolumePlugin() : audio->getVolumePlugin())
                 {
                     vp->setSliderPos ((float) tr.getProperty ("vol", vp->getSliderPos()));
                     vp->setPan ((float) tr.getProperty ("pan", vp->getPan()));
@@ -122,7 +132,10 @@ namespace Tools
                 for (auto pl : tr)
                     for (auto p : t->pluginList)
                         if (p->itemID.toString() == pl.getProperty ("id").toString())
+                        {
                             p->setEnabled ((bool) pl.getProperty ("on", true));
+                            if (auto* send = dynamic_cast<te::AuxSendPlugin*> (p); send != nullptr && pl.hasProperty ("send")) send->setGainDb ((float) pl.getProperty ("send"));
+                        }
             }
         }
         if (auto mv = edit.getMasterVolumePlugin())

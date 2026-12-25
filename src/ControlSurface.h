@@ -72,7 +72,7 @@ public:
         if (inInfo.identifier.isNotEmpty())
         {
             input = MidiInput::openDevice (inInfo.identifier, this);
-            if (input != nullptr) { input->start(); inName = inInfo.name; }
+            if (input != nullptr) { input->start(); inName = inInfo.name; inId = inInfo.identifier; }
         }
         if (outInfo.identifier.isNotEmpty())
         {
@@ -93,7 +93,7 @@ public:
         input.reset();
         if (output != nullptr) allLedsOff();
         output.reset();
-        inName.clear(); outName.clear();
+        inName.clear(); outName.clear(); inId.clear();
         activePort() = {};
     }
 
@@ -117,7 +117,8 @@ public:
         if (m.isPitchWheel())
         {
             auto pos = jlimit (0.0f, 1.0f, (float) m.getPitchWheelValue() / 16383.0f);
-            if (auto* vp = faderTarget())
+            if (auto* ft = vcaTarget()) { TrackHelpers::setFolderSliderPos (*ft, pos); lastFaderSent = (int) std::lround (pos * 16383.0f); }      // (a plain folder: its VCA)
+            else if (auto* vp = faderTarget())
             {
                 if (! touched && ! gesture) { beginGesture (*vp); gestureTimeout = 6; }
                 vp->setSliderPos (pos);
@@ -160,7 +161,8 @@ public:
         if (! down) return;
 
         auto& tr = edit->getTransport();
-        auto* t = project.selectedAudioTrack();
+        auto* t = selected();                    // (2026-12-26, commands-6: a folder bus too; it did nothing on one)
+        auto* at = dynamic_cast<te::AudioTrack*> (t);
         switch (n)
         {
             case FP::play:    if (! tr.isPlaying()) run ("playStop"); else if (shiftHeld) run ("playStop"); break;
@@ -172,22 +174,16 @@ public:
             case FP::next:    run (shiftHeld ? "redo" : "nextTrack"); break;
             case FP::mute:    if (t != nullptr) t->setMute (! t->isMuted (false)); break;
             case FP::solo:    if (t != nullptr) t->setSolo (! t->isSolo (false)); break;
-            case FP::muteClear: for (auto at : te::getAllTracks (*edit)) at->setMute (false); break;
-            case FP::soloClear: for (auto at : te::getAllTracks (*edit)) at->setSolo (false); break;
-            case FP::arm:     if (t != nullptr) toggleArm (*edit, *t); break;
-            case FP::bypass:
-                if (t != nullptr)
-                {
-                    bool anyOn = false;
-                    for (auto pl : t->pluginList) if (isInsert (*pl) && pl->isEnabled()) anyOn = true;
-                    for (auto pl : t->pluginList) if (isInsert (*pl)) pl->setEnabled (! anyOn);
-                }
-                break;
+            case FP::muteClear: for (auto x : te::getAllTracks (*edit)) x->setMute (false); break;
+            case FP::soloClear: for (auto x : te::getAllTracks (*edit)) x->setSolo (false); break;
+            case FP::arm:     if (at != nullptr) toggleArm (*edit, *at); break;
+            // (commands-19) as the strip's power button: back on come only the plug-ins it switched off, one undo step
+            case FP::bypass:  if (auto* list = fxList()) TrackHelpers::toggleAllFx (*list, *edit); break;
             case FP::read:    { auto& a = edit->getAutomationRecordManager(); a.setReadingAutomation (! a.isReadingAutomation()); break; }
             case FP::write:
             case FP::touchMode: { auto& a = edit->getAutomationRecordManager(); a.setWritingAutomation (! a.isWritingAutomation()); break; }
             case FP::knobPush:
-                if (mode == Mode::pan && t != nullptr) { if (auto* vp = t->getVolumePlugin()) vp->setPan (0.0f); }
+                if (mode == Mode::pan && t != nullptr) { if (auto* vp = volOf (t)) vp->setPan (0.0f); }
                 else if (mode == Mode::marker) run ("addMarker");
                 else if (mode == Mode::master) { if (auto vp = edit->getMasterVolumePlugin()) vp->setVolumeDb (0.0f); }
                 break;
@@ -209,7 +205,50 @@ private:
     Project& project;
     std::unique_ptr<MidiInput> input;
     std::unique_ptr<MidiOutput> output;
-    String inName, outName, status { "Not started" };
+    String inName, outName, inId, status { "Not started" };
+    // (2026-12-26, commands-7) unplugged and plugged in again: the port that went away is let go of, so it is opened anew
+    std::atomic<bool> midiListChanged { false };
+    MidiDeviceListConnection midiListWatch = MidiDeviceListConnection::make ([this] { midiListChanged = true; });
+    void checkPorts()
+    {
+        if (! midiListChanged.exchange (false) || ! enabledSetting()) return;
+        bool there = false, any = false;
+        const auto saved = Settings::get().getValue ("fp.in");
+        for (auto& d : MidiInput::getAvailableDevices())
+        {
+            there = there || (inId.isNotEmpty() && d.identifier == inId);
+            any = any || (saved.isNotEmpty() ? d.name == saved : looksLikeFaderPort (d.name));
+        }
+        if (input != nullptr && ! there)
+        {
+            touched = false; held = -1; shiftHeld = false;
+            if (gesture) endGesture();
+            close();
+            status = "FaderPort unplugged";
+        }
+        if (input == nullptr && any) reconnect();
+    }
+
+    te::Track* selected() const { return project.masterSelected ? nullptr : project.selectedTrack.get(); }
+    te::PluginList* fxList()
+    {
+        if (! project.hasEdit()) return nullptr;
+        if (project.masterSelected) return TrackHelpers::pluginListFor (project.getEdit(), nullptr);
+        return project.selectedTrack != nullptr ? &project.selectedTrack->pluginList : nullptr;
+    }
+    static te::VolumeAndPanPlugin* volOf (te::Track* t)
+    {
+        if (auto* at = dynamic_cast<te::AudioTrack*> (t)) return at->getVolumePlugin();
+        if (auto* ft = dynamic_cast<te::FolderTrack*> (t)) return ft->getVolumePlugin();
+        return nullptr;
+    }
+    // a plain folder has no volume of its own, its fader is a VCA
+    te::FolderTrack* vcaTarget()
+    {
+        if (mode == Mode::master) return nullptr;
+        auto* ft = dynamic_cast<te::FolderTrack*> (selected());
+        return ft != nullptr && ft->getVolumePlugin() == nullptr && ft->getVCAPlugin() != nullptr ? ft : nullptr;
+    }
     Mode mode = Mode::pan;
     bool shiftHeld = false, touched = false, gesture = false;
     int gestureTimeout = 0, held = -1, heldTicks = 0, lastFaderSent = -1;
@@ -221,11 +260,6 @@ private:
     StringArray log;
 
     void run (const char* what) { if (action) action (what); }
-
-    static bool isInsert (te::Plugin& p)
-    {
-        return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr;
-    }
 
     // the parameter the touch began on is the one it ends on (the track may be changed while the fader is held)
     te::EditItemID gestureOn;
@@ -241,19 +275,18 @@ private:
     te::VolumeAndPanPlugin* faderTarget()
     {
         if (! project.hasEdit()) return nullptr;
-        if (mode == Mode::master) return project.getEdit().getMasterVolumePlugin().get();
-        if (auto* t = project.selectedAudioTrack()) return t->getVolumePlugin();
-        return nullptr;
+        if (mode == Mode::master || project.masterSelected) return project.getEdit().getMasterVolumePlugin().get();
+        return volOf (project.selectedTrack.get());
     }
 
     void knob (int steps)
     {
         auto& edit = project.getEdit();
-        auto* t = project.selectedAudioTrack();
+        auto* t = selected();
         switch (mode)
         {
             case Mode::pan:
-                if (t != nullptr) if (auto* vp = t->getVolumePlugin()) vp->setPan (jlimit (-1.0f, 1.0f, vp->getPan() + 0.02f * (float) steps));
+                if (auto* vp = volOf (t)) vp->setPan (jlimit (-1.0f, 1.0f, vp->getPan() + 0.02f * (float) steps));
                 break;
             case Mode::master:
                 if (auto vp = edit.getMasterVolumePlugin()) vp->setVolumeDb (jlimit (-60.0f, 6.0f, vp->getVolumeDb() + 0.5f * (float) steps));
@@ -292,13 +325,12 @@ private:
     {
         auto& edit = project.getEdit();
         auto& tr = edit.getTransport();
-        auto& ts = edit.tempoSequence.getTimeSigAt (tr.getPosition());
-        auto beatsPerBar = (double) ts.numerator.get();
-        auto now = edit.tempoSequence.toBeats (tr.getPosition()).inBeats();
-        auto bar = std::floor (now / beatsPerBar + 1.0e-6);
-        if (bars < 0 && now - bar * beatsPerBar > 0.25) bar += 1;      // first back = start of this bar
-        auto target = jmax (0.0, (bar + bars) * beatsPerBar);
-        tr.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (target)));
+        // (2026-12-26, commands-20) by the bars the tempo map really has, as the control bar's buttons do
+        auto& ts = edit.tempoSequence;
+        const auto bb = ts.toBarsAndBeats (tr.getPosition());
+        int bar = bb.bars + bars;
+        if (bars < 0 && bb.beats.inBeats() > 0.25) bar += 1;           // first back = start of this bar
+        tr.setPosition (ts.toTime (ts.toBeats (te::tempo::BarsAndBeats { jmax (0, bar), {} })));
     }
 
 public:
@@ -375,6 +407,7 @@ private:
 
     void timerCallback() override
     {
+        checkPorts();
         if (! project.hasEdit()) return;
         auto& edit = project.getEdit();
         // fader moves without a touch note (some firmware): close the automation gesture after a pause
@@ -387,7 +420,8 @@ private:
 
         if (output == nullptr) return;
         auto& tr = edit.getTransport();
-        auto* t = project.selectedAudioTrack();
+        auto* t = selected();
+        auto* at = dynamic_cast<te::AudioTrack*> (t);
         led (FP::play, tr.isPlaying());
         led (FP::stop, ! tr.isPlaying());
         led (FP::record, tr.isRecording());
@@ -397,11 +431,10 @@ private:
         led (FP::mute, t != nullptr && t->isMuted (false));
         led (FP::solo, t != nullptr && t->isSolo (false));
         bool armed = false;
-        if (t != nullptr) for (auto in : edit.getAllInputDevices()) if (te::isOnTargetTrack (*in, *t, 0) && in->isRecordingEnabled (t->itemID)) armed = true;
+        if (at != nullptr) for (auto in : edit.getAllInputDevices()) if (te::isOnTargetTrack (*in, *at, 0) && in->isRecordingEnabled (at->itemID)) armed = true;
         led (FP::arm, armed);
-        bool bypassed = false;
-        if (t != nullptr) for (auto pl : t->pluginList) if (isInsert (*pl) && ! pl->isEnabled()) bypassed = true;
-        led (FP::bypass, bypassed);
+        auto* list = fxList();
+        led (FP::bypass, list != nullptr && TrackHelpers::allFxBypassed (*list));
         auto& a = edit.getAutomationRecordManager();
         led (FP::read, a.isReadingAutomation());
         led (FP::write, a.isWritingAutomation());
@@ -414,10 +447,13 @@ private:
         led (FP::section, mode == Mode::section);
         // motor fader follows the selected track (or the master)
         if (! touched && ! gesture)
-            if (auto* vp = faderTarget())
+        {
+            auto* folder = vcaTarget();
+            if (auto* vp = folder != nullptr ? nullptr : faderTarget(); folder != nullptr || vp != nullptr)
             {
-                auto v = (int) std::lround (jlimit (0.0f, 1.0f, vp->getSliderPos()) * 16383.0f);
+                auto v = (int) std::lround (jlimit (0.0f, 1.0f, folder != nullptr ? TrackHelpers::folderSliderPos (*folder) : vp->getSliderPos()) * 16383.0f);
                 if (std::abs (v - lastFaderSent) > 8) { output->sendMessageNow (MidiMessage::pitchWheel (1, v)); lastFaderSent = v; }
             }
+        }
     }
 };
