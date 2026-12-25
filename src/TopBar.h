@@ -1418,7 +1418,8 @@ public:
         }
         const int bars = (int) e.state.getProperty ("maxPreRoll", 0);
         preRollOrigin.reset();
-        if (bars > 0 && ! t.isPlaying() && ! e.recordingPunchInOut.get())
+        // (2026-12-26, session-11) not with the cycle on: the recording begins at the cycle's start then, wherever the playhead is
+        if (bars > 0 && ! t.isPlaying() && ! e.recordingPunchInOut.get() && ! t.looping.get())
         {
             auto& ts = e.tempoSequence;
             auto origin = t.getPosition();
@@ -1434,9 +1435,17 @@ public:
             }
         }
         t.record (false);
+        // (session-2) it could not begin (no input, a read-only drive): the playhead goes back to where it was
+        if (preRollOrigin && ! t.isRecording())
+        {
+            const auto origin = *preRollOrigin;
+            preRollOrigin.reset();
+            t.setPosition (origin);
+        }
     }
 
 private:
+    bool wasRecording = false;
     std::optional<te::TimePosition> preRollOrigin;
     std::set<uint64> clipsBeforeRecording;
     bool sawRecording = false;
@@ -1466,6 +1475,7 @@ private:
             if (t.isRecording()) sawRecording = true;
             else if (sawRecording) { sawRecording = false; finishPreRoll(); }
         }
+        if (std::exchange (wasRecording, t.isRecording()) && ! wasRecording) project.followSelectionWithMidi();      // (2026-12-26, session-21)
         playB.setToggleState (t.isPlaying(), dontSendNotification);
         recB.setToggleState (t.isRecording(), dontSendNotification);
         loopB.setToggleState (t.looping.get(), dontSendNotification);

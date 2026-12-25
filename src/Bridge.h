@@ -458,13 +458,13 @@ public:
             midi.addEvent (it.data, jlimit (1, 3, it.size), (int) jlimit ((int64_t) 0, (int64_t) n - 1, it.pos + pipeline - readPos));
         }
         // knob moves in the plugin's window
-        lastBlock = Time::getMillisecondCounter();
-        readMoves();
+        if (! windowReadsMoves.load()) readMoves();
     }
 
-    // knob moves (and where a move begins and ends, for Undo) from the helper: the audio thread reads them; while the plug-in
-    // rests (stopped transport) the open window does, so the project is known to have changed (2026-12-24)
-    std::atomic<uint32> lastBlock { 0 };
+    // knob moves (and where a move begins and ends, for Undo) from the helper. (2026-12-26, session-23) while the plug-in's
+    // window is open the window reads them all, 60 times a second: a begin / end taken on the audio thread was lost, so
+    // there was no Undo step while the song played. With no window the audio thread reads the values
+    std::atomic<bool> windowReadsMoves { false };
     SpinLock movesLock;
     void readMoves()
     {
@@ -595,11 +595,14 @@ private:
             plugin.openEditor = this;
             setSize (plugin.editorW > 0 ? plugin.editorW : 480, plugin.editorH > 0 ? plugin.editorH : 300);
             plugin.showWindow (true);
-            startTimerHz (60);      // the plugin's window follows Max Studio's window while it is dragged (macOS reports the move late)
+            plugin.windowReadsMoves = true;
+            startTimerHz (60);     // the plugin's window follows Max Studio's window while it is dragged (macOS reports the move late)
         }
         ~Editor() override
         {
             stopTimer();
+            plugin.readMoves();                  // (the end of a move that was going on)
+            plugin.windowReadsMoves = false;
             plugin.showWindow (false);
             // the processor must forget this editor, or it never makes a new one: the window would not open again
             processor.editorBeingDeleted (this);
@@ -629,7 +632,7 @@ private:
             // (the helper hides the window unless it is itself in front)
             const bool bg = ! Process::isForegroundProcess();
             sendPlace (bg && ++ticks % 15 == 0);
-            if (Time::getMillisecondCounter() - plugin.lastBlock.load() > 200) plugin.readMoves();
+            plugin.readMoves();
             if (plugin.hasCrashed() && ticks % 15 == 0) repaint();
         }
         int ticks = 0;

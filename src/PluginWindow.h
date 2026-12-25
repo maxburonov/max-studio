@@ -101,6 +101,7 @@ namespace PluginPresets
     // the plugin's whole state (what the edit stores), base64
     inline String stateOf (te::ExternalPlugin& p)
     {
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26: saving a preset emptied Redo)
         p.flushPluginStateToValueTree();
         return p.state.getProperty (te::IDs::state).toString();
     }
@@ -132,7 +133,7 @@ namespace PluginPresets
     }
 }
 
-// (2026-12-24) a preset, a reset, pasted settings or A / B: Undo gives the plug-in its whole state back (only the text kept
+// (2026-12-24) a preset, a reset or pasted settings: Undo gives the plug-in its whole state back (only the text kept
 // in the project went back before - the sound stayed new)
 struct PluginStateUndo
 {
@@ -874,10 +875,12 @@ private:
         if (pi == nullptr) return;
         pi->getStateInformation (abState[abSlot]);
         ignoreChangesUntil = Time::getMillisecondCounter() + 400;
-        if (abState[slot].getSize() > 0) PluginStateUndo::run (*ext, "A / B", [&] { pi->setStateInformation (abState[slot].getData(), (int) abState[slot].getSize()); });
+        // (2026-12-26, session-14) listening, not an edit: as an Undo step it gave A's sound back with B still lit, and the next
+        // click wrote A over B; every comparison emptied Redo too
+        if (abState[slot].getSize() > 0) pi->setStateInformation (abState[slot].getData(), (int) abState[slot].getSize());
         else abState[slot] = abState[abSlot];          // first time: B starts as a copy of A
         abSlot = slot;
-        ext->flushPluginStateToValueTree();
+        { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); ext->flushPluginStateToValueTree(); }
         updateLabels(); aB.repaint(); bB.repaint();
     }
 
