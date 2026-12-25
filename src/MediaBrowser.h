@@ -946,6 +946,7 @@ private:
         auto& edit = project.getEdit();
         const bool inst = it.plugin.isInstrument;
         te::Track* t = nullptr;
+        edit.getUndoManager().beginNewTransaction ("Add " + (it.kind == Kind::preset ? it.title : it.plugin.name));       // (2026-12-26, session-33)
         if (inst && ! onSelected && makeInstrumentTrack) t = makeInstrumentTrack (it.kind == Kind::preset ? it.title : it.plugin.name);
         else t = project.selectedAudioTrack();
         if (inst && t == nullptr) return;

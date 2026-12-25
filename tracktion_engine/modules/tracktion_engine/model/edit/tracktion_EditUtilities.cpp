@@ -1365,6 +1365,10 @@ juce::Result prepareAndPunchRecord (InputDeviceInstance& instance, EditItemID ta
     InputDeviceInstance::RecordingParameters params;
     params.punchRange   = { instance.context.getPosition(), Edit::getMaximumEditTimeRange().getEnd() };
 
+    // Max Studio (2026-12-26, session-10): in a cycle the file begins at the cycle's start, as in getDefaultRecordingParameters
+    if (instance.context.transport.looping && ! instance.edit.recordingPunchInOut && instance.context.isLooping())
+        params.punchRange = params.punchRange.withStart (instance.context.getLoopTimes().getStart());
+
     if (auto [recContexts, errors] = extract (instance.prepareToRecord (params)); errors.isEmpty())
         instance.startRecording (std::move (recContexts));
     else

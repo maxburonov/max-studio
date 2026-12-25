@@ -645,6 +645,7 @@ void EditPlaybackContext::clearNodes()
     {
         InputDeviceInstance::StopRecordingParameters params;
         params.discardRecordings = true;
+        params.keepDiscardedFiles = true;       // Max Studio (2026-12-26, session-6): nobody asked to throw the take away here
 
         for (auto mi : midiInputs)
             mi->prepareToStopRecording (params.targetsToStop);
@@ -841,10 +842,10 @@ void EditPlaybackContext::prepareForPlaying (TimePosition startTime)
     createPlayAudioNodesIfNeeded (startTime);
 }
 
-void EditPlaybackContext::prepareForRecording (TimePosition startTime, TimePosition punchIn)
+juce::Result EditPlaybackContext::prepareForRecording (TimePosition startTime, TimePosition punchIn)
 {
     createPlayAudioNodesIfNeeded (startTime);
-    startRecording (startTime, punchIn);
+    return startRecording (startTime, punchIn);     // Max Studio (2026-12-26, session-2): the reason was thrown away
 }
 
 static SelectionManager* findAppropriateSelectionManager (Edit& ed)

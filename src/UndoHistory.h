@@ -15,8 +15,9 @@ public:
         list.setColour (ListBox::backgroundColourId, P().bg1);
         addAndMakeVisible (list);
         for (auto* b : { &undoB, &redoB, &clearB }) addAndMakeVisible (b);
-        undoB.onClick = [this] { um.undo(); };
-        redoB.onClick = [this] { um.redo(); };
+        // (2026-12-26, session-6) not under a recording: the track being recorded could go with its take
+        undoB.onClick = [this] { if (! project.getEdit().getTransport().isRecording()) project.getEdit().undo(); };
+        redoB.onClick = [this] { if (! project.getEdit().getTransport().isRecording()) project.getEdit().redo(); };
         clearB.setTooltip ("Forget the history (frees memory; it can't be undone)");
         clearB.onClick = [this] { um.clearUndoHistory(); };
         refresh();
@@ -60,6 +61,7 @@ public:
     void goTo (int row)
     {
         if (! isPositiveAndBelow (row, rows.size())) return;
+        if (project.getEdit().getTransport().isRecording()) return;
         busy = true;
         for (int i = current; i > row; --i) if (! um.undo()) break;
         for (int i = current; i < row; ++i) if (! um.redo()) break;
@@ -99,20 +101,15 @@ private:
 // one window at a time; closed when another project is opened (its history belongs to the old one)
 struct UndoHistoryWindow
 {
-    static Component::SafePointer<DialogWindow>& window() { static Component::SafePointer<DialogWindow> w; return w; }
+    static Component::SafePointer<Component>& window() { static Component::SafePointer<Component> w; return w; }
 
-    static void toggle (Project& p, Component* parent)
+    // (2026-12-26, session-33) a tool window: the arrange beside it works on while it is open (it was modal)
+    static void toggle (Project& p, Component* parent, KeyListener* keys)
     {
         if (auto* w = window().getComponent()) { delete w; return; }
-        DialogWindow::LaunchOptions o;
-        o.dialogTitle = "Undo History";
-        o.dialogBackgroundColour = P().bg2;
-        o.escapeKeyTriggersCloseButton = true;
-        o.useNativeTitleBar = true;
-        o.resizable = true;
-        o.componentToCentreAround = parent;
-        o.content.setOwned (new UndoHistoryPanel (p));
-        window() = o.launchAsync();
+        auto* panel = new UndoHistoryPanel (p);
+        showToolWindow ("Undo History", panel, parent, true, keys);
+        window() = panel->getTopLevelComponent();
         if (auto* w = window().getComponent()) w->setAlwaysOnTop (true);
     }
 

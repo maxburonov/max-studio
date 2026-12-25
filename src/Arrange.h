@@ -574,6 +574,8 @@ public:
         mouseDownStd (MouseActions::withMods (e0, r.mods));
     }
 
+    std::function<void (const String&)> onStatus;
+
     void mouseDownStd (const MouseEvent& e)
     {
         auto& tr = project.getEdit().getTransport();
@@ -586,16 +588,17 @@ public:
             m.addItem ("Move the playhead here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
             m.addItem ("Play from here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
             m.addSeparator();
-            m.addItem ("Cycle starts here", [this, &tr, sec]
+            const bool rec = tr.isRecording();      // (2026-12-26, session-3: the cycle stays as it is during a recording)
+            m.addItem ("Cycle starts here", ! rec, false, [this, &tr, sec]
             {
                 auto l = tr.getLoopRange(); const double e2 = l.getEnd().inSeconds() > sec + 0.05 ? l.getEnd().inSeconds() : sec + 4.0 * 60.0 / project.getEdit().tempoSequence.getBpmAt (te::TimePosition::fromSeconds (sec)) * 4.0;
                 tr.setLoopRange ({ te::TimePosition::fromSeconds (sec), te::TimePosition::fromSeconds (e2) }); tr.looping = true; repaint();
             });
-            m.addItem ("Cycle ends here", hasLoop() && tr.getLoopRange().getStart().inSeconds() < sec - 0.05, false, [this, &tr, sec]
+            m.addItem ("Cycle ends here", ! rec && hasLoop() &&tr.getLoopRange().getStart().inSeconds() < sec - 0.05, false, [this, &tr, sec]
             {
                 tr.setLoopRange ({ tr.getLoopRange().getStart(), te::TimePosition::fromSeconds (sec) }); tr.looping = true; repaint();
             });
-            m.addItem ("Cycle on / off", hasLoop(), tr.looping.get(), [this, &tr] { tr.looping = ! tr.looping.get(); repaint(); });
+            m.addItem ("Cycle on / off", ! rec && hasLoop(), tr.looping.get(), [this, &tr] { tr.looping = ! tr.looping.get(); repaint(); });
             m.addSeparator();
             m.addItem ("Add a marker here", [this, sec]
             {
@@ -612,6 +615,12 @@ public:
         ignoreUp = false;
         if (e.y < stripH)
         {
+            if (tr.isRecording())       // (2026-12-26, session-3) it stopped the take
+            {
+                if (onStatus) onStatus ("Stop the recording first, then change the cycle");
+                loopDrag = LoopDrag::none; ignoreUp = true;
+                return;
+            }
             loopDrag = zoneAt (e.x);
             startLoop = tr.getLoopRange();
             project.getEdit().getUndoManager().beginNewTransaction ("Cycle");
@@ -963,6 +972,7 @@ public:
         onB.onClick = [this]
         {
             const bool off = ! (bool) track->state.getProperty ("maxTrackOff", false);
+            project.getEdit().getUndoManager().beginNewTransaction (off ? "Track Off" : "Track On");      // (2026-12-26, session-33)
             track->state.setProperty ("maxTrackOff", off, &project.getEdit().getUndoManager());
             track->setProcessing (! off);
             project.getEdit().restartPlayback();
@@ -986,7 +996,7 @@ public:
             update();
         };
         if ((bool) track->state.getProperty ("maxTrackOff", false)) track->setProcessing (false);
-        muteB.onClick = [this] { track->setMute (! track->isMuted (false)); update(); };
+        muteB.onClick = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Mute"); track->setMute (! track->isMuted (false)); update(); };
         soloB.onClick = [this] { SoloSafe::click (*track); update(); repaint(); };
         recB.onClick  = [this] { if (! RecSafe::intercept (*track)) toggleArm(); update(); repaint(); };
         addAndMakeVisible (autoB);
@@ -1407,7 +1417,7 @@ public:
         ed->setBounds (nameLabel.getBounds().expanded (2));
         addAndMakeVisible (ed);
         ed->grabKeyboardFocus(); ed->selectAll();
-        auto commit = [this, ed] { track->setName (ed->getText()); MessageManager::callAsync ([ed] { delete ed; }); };
+        auto commit = [this, ed] { if (ed->getText() != track->getName()) { track->edit.getUndoManager().beginNewTransaction ("Rename Track"); track->setName (ed->getText()); }MessageManager::callAsync ([ed] { delete ed; }); };
         ed->onReturnKey = commit; ed->onFocusLost = commit;
         ed->addKeyListener (&renameTab);
         ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
@@ -1753,12 +1763,7 @@ public:
         item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
         m.addSeparator();
-        item (several > 1 ? "Delete " + String (several) + " tracks" : String ("Delete track"), "trash", "delete", [this]
-        {
-            auto list = FinderSel::chosenTracks (project, track.get());
-            auto* pr = &project;
-            MessageManager::callAsync ([list, pr] { FinderSel::deleteTracks (*pr, list); });
-        }, true);
+        item (several > 1 ? "Delete " + String (several) + " tracks" : String ("Delete track"), "trash", "delete", act ("delete"), true);      // (2026-12-26, session-6: by the main window, never during a recording)
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
     }
 
@@ -4953,6 +4958,7 @@ public:
         addChildComponent (chordLane);
         addChildComponent (arrangerLane);
         arrangerLane.onStatus = [this] (const String& m) { if (onStatus) onStatus (m); };
+        ruler.onStatus = [this] (const String& m) { if (onStatus) onStatus (m); };
         addAndMakeVisible (headerArea);
         addAndMakeVisible (laneArea);
         laneArea.painter = [this] (Graphics& g)

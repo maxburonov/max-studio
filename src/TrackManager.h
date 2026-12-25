@@ -236,7 +236,7 @@ private:
     {
         if (! rename.isVisible()) return;
         rename.setVisible (false);
-        if (keep && renaming != nullptr && rename.getText().trim().isNotEmpty()) renaming->setName (rename.getText().trim());
+        if (keep && renaming != nullptr && rename.getText().trim().isNotEmpty()) { project.getEdit().getUndoManager().beginNewTransaction ("Rename Track"); renaming->setName (rename.getText().trim()); }
         renaming = nullptr;
         refresh();
     }

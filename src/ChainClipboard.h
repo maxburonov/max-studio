@@ -45,6 +45,7 @@ namespace ChainClipboard
     {
         auto* list = TrackHelpers::pluginListFor (edit, track);
         if (list == nullptr) return 0;
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26: a copy emptied Redo)
         ValueTree v ("MAXCHAIN");
         v.setProperty ("project", projectToken (edit), nullptr);
         if (track != nullptr)
@@ -125,6 +126,7 @@ namespace ChainClipboard
 
     inline void copyRouting (te::AudioTrack& t)
     {
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26)
         ValueTree v ("MAXROUTING");
         v.setProperty ("project", projectToken (t.edit), nullptr);
         auto& o = t.getOutput();

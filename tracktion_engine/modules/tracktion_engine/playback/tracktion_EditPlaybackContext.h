@@ -50,7 +50,7 @@ public:
 
     // Prepares the graph but doesn't actually start the playhead
     void prepareForPlaying (TimePosition startTime);
-    void prepareForRecording (TimePosition startTime, TimePosition punchIn);
+    [[nodiscard]] juce::Result prepareForRecording (TimePosition startTime, TimePosition punchIn);
 
     // Plays this context in sync with another context
     void syncToContext (EditPlaybackContext* contextToSyncTo, TimePosition previousBarTime, TimeDuration syncInterval);

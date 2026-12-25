@@ -1459,10 +1459,17 @@ public:
             }
         }
         t.record (false);
-        if (preRollOrigin && ! t.isRecording()) { t.setPosition (*preRollOrigin); preRollOrigin.reset(); }      // (it did not start: nothing armed)
+        // (session-2) it could not begin (no input, a read-only drive): the playhead goes back to where it was
+        if (preRollOrigin && ! t.isRecording())
+        {
+            const auto origin = *preRollOrigin;
+            preRollOrigin.reset();
+            t.setPosition (origin);
+        }
     }
 
 private:
+    bool wasRecording = false;
     std::optional<te::TimePosition> preRollOrigin;
     std::set<uint64> clipsBeforeRecording;
     bool sawRecording = false;
@@ -1492,6 +1499,7 @@ private:
             if (t.isRecording()) sawRecording = true;
             else if (sawRecording) { sawRecording = false; finishPreRoll(); }
         }
+        if (std::exchange (wasRecording, t.isRecording()) && ! wasRecording) project.followSelectionWithMidi();      // (2026-12-26, session-21)
         playB.setToggleState (t.isPlaying(), dontSendNotification);
         recB.setToggleState (t.isRecording(), dontSendNotification);
         loopB.setToggleState (t.looping.get(), dontSendNotification);

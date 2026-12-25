@@ -17,6 +17,7 @@ namespace Tools
     {
         auto* list = TrackHelpers::pluginListFor (t.edit, &t);
         if (list == nullptr) return false;
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26: saving emptied Redo)
         XmlElement root ("MAXCHAIN");
         root.setAttribute ("name", f.getFileNameWithoutExtension());
         for (auto& [slot, plugin] : TrackHelpers::fxSlots (*list))
@@ -328,7 +329,16 @@ namespace Tools
         const auto f = c.getOriginalFile();
         const auto key = f.getFullPathName();
         auto& cache = hitCache();
-        if (auto it = cache.find (key); it != cache.end()) return it->second.hits;
+        if (auto it = cache.find (key); it != cache.end())
+        {
+            // (2026-12-26, session-30) the file may have been changed in another editor: its date is looked at once a second
+            static std::map<String, uint32> looked;
+            const auto now = Time::getMillisecondCounter();
+            auto& last = looked[key];
+            if (last != 0 && now - last < 1000) return it->second.hits;
+            last = jmax ((uint32) 1, now);
+            if (! f.existsAsFile() || it->second.mod == f.getLastModificationTime()) return it->second.hits;
+        }
         if (! background()) return sourceTransients (c);
         static std::map<String, std::shared_ptr<std::atomic<bool>>> running;
         if (auto it = running.find (key); it != running.end() && ! it->second->load()) return none;

@@ -431,17 +431,19 @@ namespace TrackHelpers
     inline int setLowLatency (te::Edit& e, bool on, double limitMs = 3.0)
     {
         int n = 0;
+        // (2026-12-26, session-13) a mode, not an edit: past Undo like its marks (Undo switched the plug-ins off again, unseen)
+        auto enable = [] (te::Plugin& p, bool b) { p.state.setProperty (te::IDs::enabled, b, nullptr); if (b) p.reset(); };
         auto visit = [&] (te::PluginList& list)
         {
             for (auto p : list.getPlugins())
             {
                 if (on)
                 {
-                    if (p->isEnabled() && ! p->isSynth() && p->getLatencySeconds() * 1000.0 > limitMs)
-                    { p->state.setProperty (llBypassed, true, nullptr); p->setEnabled (false); ++n; }
+                    if (p->isEnabled() && p->canBeDisabled() && ! p->isSynth() && p->getLatencySeconds() * 1000.0 > limitMs)
+                    { p->state.setProperty (llBypassed, true, nullptr); enable (*p, false); ++n; }
                 }
                 else if (p->state.getProperty (llBypassed, false))
-                { p->state.removeProperty (llBypassed, nullptr); p->setEnabled (true); ++n; }
+                { p->state.removeProperty (llBypassed, nullptr); enable (*p, true); ++n; }
             }
         };
         for (auto t : te::getAllTracks (e)) if (t->isAudioTrack() || t->isFolderTrack()) visit (t->pluginList);      // (2026-12-24: folder buses too)

@@ -7,6 +7,8 @@
 #include "PeakFiles.h"
 #include "PerfLog.h"
 
+inline StringArray missingAudioFiles (te::Edit&);      // (MissingAudio.h)
+
 //==============================================================================
 // Owns the engine and the current Edit (project). Handles new/open/save,
 // templates, backups and crash recovery.
@@ -209,7 +211,7 @@ public:
         const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
         preloadBridged (state);
         auto e = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
-                                                           te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), {} });
+                                                           te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), resolverForNext() });
         BridgeSupport::Preload::end();
         if (const int n = std::exchange (BridgeSupport::Preload::handedOut(), 0); n > 0) { PerfLog::write ("OPEN " + String (n) + " Intel plug-ins were loaded ahead"); lastLoadedAhead = n; }
         if (e != nullptr && ! hadMaster) if (auto mv = e->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
@@ -225,6 +227,42 @@ public:
         return [h] { return *h; };
     }
     std::shared_ptr<File> nextRef, editRef;
+    // (2026-12-26, session-12) the places the project had before Save As: an Undo brings back clips whose paths were
+    // written from there, so a file that is not beside the project now is looked for there too
+    struct OldBases
+    {
+        CriticalSection lock; Array<File> files;
+        void add (const File& f)   { const ScopedLock sl (lock); files.addIfNotAlreadyThere (f); }
+        File find (const String& p) const
+        {
+            const ScopedLock sl (lock);
+            for (int i = files.size(); --i >= 0;) if (auto f = files.getReference (i).getSiblingFile (p); f.existsAsFile()) return f;
+            return {};
+        }
+        bool isEmpty() const       { const ScopedLock sl (lock); return files.isEmpty(); }
+    };
+    std::shared_ptr<OldBases> nextOldBases, editOldBases;
+    std::function<File (const String&)> resolverForNext()        // (after retrieverFor: it uses the same shared cell)
+    {
+        nextOldBases = std::make_shared<OldBases>();
+        return [h = nextRef, old = nextOldBases] (const String& p) -> File
+        {
+            if (File::isAbsolutePath (p)) return File (p);
+            const auto f = h->getSiblingFile (p);
+            if (! old->isEmpty() && ! f.existsAsFile()) if (const auto o = old->find (p); o != File()) return o;
+            return f;
+        };
+    }
+    // ... and a file written now gets such paths whole (else they were lost at the next opening)
+    void wholeOldPaths (ValueTree v) const
+    {
+        if (editRef == nullptr || editOldBases == nullptr || editOldBases->isEmpty()) return;
+        if (v.hasType (te::IDs::AUDIOCLIP) || v.getParent().hasType (te::IDs::TAKES))
+            if (const auto src = v[te::IDs::source].toString(); src.isNotEmpty() && ! File::isAbsolutePath (src) && ! te::ProjectItemID (src).isValid()
+                                                                && ! editRef->getSiblingFile (src).existsAsFile())
+                if (const auto o = editOldBases->find (src); o != File()) v.setProperty (te::IDs::source, o.getFullPathName(), nullptr);
+        for (auto c : v) wholeOldPaths (c);
+    }
     // the base written into every saved copy, so a backup or the recovery copy can be opened against the right folder
     static inline const Identifier baseFileID { "maxBaseFile" };
     static File baseFileOf (const ValueTree& state)
@@ -278,7 +316,7 @@ public:
         {
             auto id = te::ProjectItemID::createNewID (te::ProjectID {});
             setEdit (te::Edit::createEdit (te::Edit::Options { engine, te::loadEditFromFile (engine, File(), id), id, liveRole, nullptr,
-                                                               te::Edit::getDefaultNumUndoLevels(), retrieverFor (tmp), {} }), {});
+                                                               te::Edit::getDefaultNumUndoLevels(), retrieverFor (tmp), resolverForNext() }), {});
         }
         {
             // the defaults for new projects (Settings > General)
@@ -341,7 +379,7 @@ public:
                                                       + (loaded > 0 ? " (reading + plug-ins " + String (roundToInt (loaded - t0)) + " ms, views " + String (roundToInt (now - loaded)) + " ms" + (split.isNotEmpty() ? ": " + split : String()) + ")" : String())); } } openLog { f, setEditSplit, openT0 };
         if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
-        if (! f.existsAsFile()) return false;
+        if (! f.existsAsFile() || f.getSize() == 0) return false;     // (2026-12-26, session-28: 0 bytes opened as an empty song)
         // (2026-11-14, review D12) a copy from a Backups folder (File > Open, Finder): opened against the project it was
         // made from - its audio resolves from there and Cmd+S saves the project, not into Backups (where pruning would
         // delete it later)
@@ -350,10 +388,11 @@ public:
             waitForWrites();
             const auto base = baseOfCopy (f, te::loadEditFromFile (engine, f, storedID (f)));
             // (2026-12-24) "Recovered" and "Unsaved Backups" too; a song never saved, or made from a template, stays untitled
-            if (base == File() || isNoProject (base))
+            // (2026-12-26, session-5) ... and one whose project's folder is not there now: its audio is still looked for there
+            if (base == File() || isNoProject (base) || ! base.getParentDirectory().isDirectory())
             {
                 auto state = te::loadEditFromFile (engine, f, storedID (f));
-                auto copyEdit = makeEdit (state, base.existsAsFile() ? base : f);
+                auto copyEdit = makeEdit (state, base != File() ? base : f);
                 if (copyEdit == nullptr) return false;
                 setEdit (std::move (copyEdit), {});
                 edit->markAsChanged();
@@ -361,12 +400,9 @@ public:
                 warnMissingMedia();
                 return true;
             }
-            if (base.getParentDirectory().isDirectory())
-            {
-                if (! restoreBackup (f, base)) return false;
-                addRecent (base);
-                return true;
-            }
+            if (! restoreBackup (f, base)) return false;
+            addRecent (base);
+            return true;
         }
 
         StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
@@ -424,17 +460,9 @@ public:
     // said once when it opens, with the first few names - the clips stay (silent) and play again once the files are back
     StringArray missingMedia() const
     {
-        StringArray out;
-        if (edit == nullptr) return out;
-        for (auto t : te::getAudioTracks (*edit))
-            for (auto c : t->getClips())
-                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
-                {
-                    auto f = w->getOriginalFile();
-                    if (! f.existsAsFile()) out.addIfNotAlreadyThere (f == File() ? w->getName() : f.getFullPathName());
-                }
-        return out;
+        return edit != nullptr ? missingAudioFiles (*edit) : StringArray();       // (2026-12-26, session-32: takes, sampler and Step Rack sounds too)
     }
+    std::function<void()> onFindMissing;
     void warnMissingMedia()
     {
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty()) return;     // (test runs)
@@ -443,9 +471,12 @@ public:
         String list;
         for (int i = 0; i < jmin (8, miss.size()); ++i) list << "\n" << miss[i];
         if (miss.size() > 8) list << "\n... and " << (miss.size() - 8) << " more";
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Missing audio files",
+        AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, "Missing audio files",
             String (miss.size()) + (miss.size() == 1 ? " audio file this project uses was" : " audio files this project uses were")
-            + " not found:" + list + "\n\nTheir clips stay in place, silent. Put the files back (or plug in the drive) and open the project again.");
+            + " not found:" + list + "\n\nTheir clips stay in place, silent. Plug in their drive and open the project again, or look for them now"
+              " (also later: File > Find Missing Audio).",
+            "Find them", "Later", nullptr,
+            ModalCallbackFunction::create ([this, serial = editSerial, alive = aliveFlag] (int r) { if (r == 1 && *alive && serial == editSerial && onFindMissing) onFindMissing(); }));
     }
 
     //==============================================================================
@@ -475,9 +506,11 @@ public:
         return n;
     }
 
-    int openProjectSafe (const File& f, const File& keepAs)
+    int openProjectSafe (const File& f, File keepAs)
     {
-        if (! f.existsAsFile()) return -1;
+        if (edit != nullptr && edit->isRendering()) return -1;
+        if (! f.existsAsFile() || f.getSize() == 0) return -1;
+        waitForWrites();
         auto state = te::loadEditFromFile (engine, f, storedID (f));
         if (! state.isValid()) return -1;
         auto removed = stripExternalPlugins (state);
@@ -485,10 +518,12 @@ public:
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID{}); state.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         // (a recovery copy or a backup: its audio paths are relative to the project it came from)
-        const auto base = isCopy (f) && baseOfCopy (f, state).existsAsFile() ? baseOfCopy (f, state) : f;
+        const auto base = isCopy (f) && baseOfCopy (f, state) != File() ? baseOfCopy (f, state) : f;
+        // (2026-12-26, session-27) Cmd+S saves over the project the copy was made from, never into Backups
+        if (isCopy (f) && keepAs == f) keepAs = base == f || isNoProject (base) || ! base.getParentDirectory().isDirectory() ? File() : base;
         const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
         auto newEdit = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
-                                                                  te::Edit::getDefaultNumUndoLevels(), retrieverFor (base), {} });
+                                                                  te::Edit::getDefaultNumUndoLevels(), retrieverFor (base), resolverForNext() });
         if (newEdit == nullptr) return -1;
         if (! hadMaster) if (auto mv = newEdit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
         setEdit (std::move (newEdit), keepAs);
@@ -548,16 +583,20 @@ public:
     // opens a backup but keeps the project's own file name, so ⌘S saves over the project (not into Backups)
     bool restoreBackup (const File& backup, File original = {})
     {
+        if (edit != nullptr && edit->isRendering()) return false;
+        if (! backup.existsAsFile() || backup.getSize() == 0) return false;
         if (original == File()) original = file;
         waitForWrites();
         auto state = te::loadEditFromFile (engine, backup, storedID (backup));
         // its audio paths are relative to the project it was made from (not to the Backups folder it sits in)
-        const auto base = original.existsAsFile() ? original : (baseFileOf (state).existsAsFile() ? baseFileOf (state) : backup);
+        // (2026-12-26, session-5: only its folder's name is needed, it need not be there now)
+        const auto base = original != File() ? original : (baseFileOf (state) != File() ? baseFileOf (state) : backup);
         auto newEdit = makeEdit (state, base);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), original);
         edit->markAsChanged();
         sendChangeMessage();
+        warnMissingMedia();
         return true;
     }
 
@@ -574,11 +613,13 @@ public:
         const auto t1 = Time::getMillisecondCounterHiRes();
         auto copy = edit->state.createCopy();
         if (editRef != nullptr) copy.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
+        wholeOldPaths (copy);
         if (markAsSaved) markSaved();
         lastMessageThreadSaveMs = Time::getMillisecondCounterHiRes() - t0;
         PerfLog::write (String ("SAVE ") + what + ": the screen held " + String (roundToInt (lastMessageThreadSaveMs)) + " ms (plug-in states "
                         + String (roundToInt (t1 - t0)) + " ms)" + (edit->getTransport().isPlaying() ? ", while playing" : ""));
         ++writesPending;
+        if (f == recoveryFile() || alsoTo == recoveryFile()) recoveryIsOurs = true;
         auto alive = aliveFlag;
         const auto recoveryAfterSave = recoveryFile();
         // (2026-11-14, review D7) a save keeps the file it replaces as Backups/<title>_previous.maxs: a bad state that
@@ -739,6 +780,25 @@ public:
         // the clips' audio paths: found from the old place, written again from the new one (relative inside the
         // project folder, absolute outside it); then recordings and collected audio go to the new folder too
         const auto oldBase = editRef != nullptr ? *editRef : file;
+        // (2026-12-26, session-1) another file = another project: an ID of its own. Frozen tracks are kept by it, so two songs
+        // with the same ID played each other's frozen vocal. The frozen files made so far come along
+        const auto oldID = edit->getProjectItemRef();
+        const auto oldTemp = edit->getTempDirectory (false);
+        if (target != file)
+        {
+            edit->setProjectItemRef (te::ProjectItemRef (te::ProjectItemID::createNewID (te::ProjectID {})));
+            edit->setTempDirectory (File());
+            for (auto& fz : oldTemp.findChildFiles (File::findFiles, false, "*.freeze"))
+                if (! fz.copyFileTo (edit->getTempDirectory (true).getChildFile (fz.getFileName())))
+                {
+                    // (no room for them: it stays as it was, else the frozen tracks would be silent)
+                    const auto newTemp = edit->getTempDirectory (false);
+                    if (newTemp != oldTemp && newTemp.getFileName().startsWith ("edit_")) newTemp.deleteRecursively();
+                    edit->setProjectItemRef (oldID);
+                    edit->setTempDirectory (oldTemp);
+                    break;
+                }
+        }
         // (2026-11-14, review D5) the takes too (comp lanes, take 1 of Match to Reference): their paths stayed relative to the
         // old place, so after Save As into another folder they went missing
         std::vector<std::pair<ValueTree, File>> sources;
@@ -757,11 +817,15 @@ public:
         if (! writeTo (target, true, takePreview (true)))
         {
             if (editRef != nullptr) *editRef = oldBase;
+            edit->setProjectItemRef (oldID);
+            edit->setTempDirectory (oldTemp);
             for (auto& [tree, af] : sources)
                 tree.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (oldBase.getParentDirectory())), nullptr);
             if (madeTarget && target.getSize() == 0) target.deleteFile();     // (the empty file made above)
             return false;
         }
+        if (editOldBases != nullptr && oldBase != File() && oldBase != target) editOldBases->add (oldBase);      // (session-12)
+        if (edit->getProjectItemRef() != oldID && edit->getTempDirectory (false).isDirectory()) edit->restartPlayback();   // (the frozen tracks play from their new place)
         file = target;
         lastSaveFailed = false;
         recoveryFile().deleteFile();      // (2026-12-24) it belonged to the old name: after a crash it was offered over this newer file
@@ -790,9 +854,16 @@ public:
         return saveAs (f);
     }
 
+    // (2026-12-26, session-19) the file of a template; File() for a name that is empty
+    static File templateFile (const String& name)
+    {
+        const auto n = File::createLegalFileName (name.trim()).trim();
+        return n.isEmpty() || n.startsWithChar ('.') ? File() : Settings::templatesDir().getChildFile (n + ".maxs");
+    }
     bool saveAsTemplate (const String& name)
     {
-        auto f = Settings::templatesDir().getChildFile (File::createLegalFileName (name) + ".maxs");
+        auto f = templateFile (name);
+        if (f == File()) return false;
         waitForWrites();
         // (2026-12-24) the audio's paths whole: they were relative to this song and not found from the Templates folder
         flushTimed ("template");
@@ -816,8 +887,11 @@ public:
                                                             PerfLog::write ("OPEN template " + f.getFileName() + ": " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms"); } } loads { tmpl, t0 };
         if (beginWait) beginWait ("New from " + tmpl.getFileNameWithoutExtension(), "Reading the template, loading its plugins");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
+        if (tmpl.getSize() == 0) return false;
         leaveHeavyProject();
-        auto newEdit = loadLive (tmpl);
+        waitForWrites();
+        // (2026-12-26, session-1) an ID of its own, not the template's: songs from one template shared their frozen tracks
+        auto newEdit = makeEdit (te::loadEditFromFile (engine, tmpl, te::ProjectItemID::createNewID (te::ProjectID {})), tmpl);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), {});
         recoveryFile().deleteFile();
@@ -851,9 +925,10 @@ public:
         return Settings::unsavedBackupDir();
     }
 
-    void backupNow()
+    // (2026-12-26, session-17) done: whether it is on the disk
+    void backupNow (std::function<void (bool)> done = {})
     {
-        if (edit == nullptr) return;
+        if (edit == nullptr) { if (done) done (false); return; }
         // the Startup card's picture kept fresh during the work (a quit uses it), only when nothing plays (about 30 ms)
         if (snapshotForPreview && ! edit->getTransport().isPlaying() && ! edit->getTransport().isRecording()
              && ! ModifierKeys::currentModifiers.isAnyMouseButtonDown())          // (not in the middle of a drag)
@@ -865,9 +940,18 @@ public:
         auto stamp = Time::getCurrentTime().formatted ("%d.%m.%Y_%H-%M-%S");
         auto f = backupDirForProject().getChildFile (getTitle() + "_" + stamp + ".maxs");
         // one copy of the state for both files (288: it was asked for twice - every plug-in's state, on the screen's thread)
-        writeInBackground (f, false, {}, {}, "backup", recoveryFile());
+        writeInBackground (f, false, std::move (done), {}, "backup", recoveryFile());
         lastRecovery = Time::getCurrentTime();
         pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)), getTitle() + "_");
+    }
+
+    // (2026-12-26, session-18) a backup of the open song, not of another one in the same folder ("Song" / "Song_2" / "Song-v02")
+    bool isBackupOfThis (const File& f) const
+    {
+        const auto n = f.getFileNameWithoutExtension(), prefix = getTitle() + "_";
+        if (! n.startsWith (prefix)) return false;
+        const auto rest = n.substring (prefix.length());
+        return rest == "previous" || (rest.length() == 19 && rest.containsOnly ("0123456789._-"));
     }
 
     // Restore after a crash: the recovery copy opened against the folder it was made from, saved back to its own
@@ -877,7 +961,14 @@ public:
         auto st = te::loadEditFromFile (const_cast<te::Engine&> (engine), recoveryFile(), te::ProjectItemID {});
         auto b = baseFileOf (st);
         // (2026-12-24: a song started from a template is still untitled - saving it must not write over the template)
-        return b.existsAsFile() && ! b.isAChildOf (const_cast<te::Engine&> (engine).getTemporaryFileManager().getTempDirectory()) && ! b.isAChildOf (Settings::templatesDir()) ? b : File();
+        // (2026-12-26, session-5: also while its drive is not plugged in - it had lost its name)
+        return b != File() && ! isNoProject (b) ? b : File();
+    }
+    // the folder of the crashed song when it is not there now (its drive is not plugged in); File() when all is well
+    File recoveryFolderMissing() const
+    {
+        const auto b = recoveryProject();
+        return b != File() && ! b.getParentDirectory().isDirectory() ? b.getParentDirectory() : File();
     }
     bool openRecovery()
     {
@@ -886,13 +977,16 @@ public:
         waitForWrites();
         auto state = te::loadEditFromFile (engine, rf, storedID (rf));
         if (! state.isValid()) return false;
-        const auto base = baseFileOf (state).existsAsFile() ? baseFileOf (state) : rf;
+        // (2026-12-26, session-5) the place it was made from, also when it is not there now: the recovery file itself was taken,
+        // and the next save wrote that wrong place into every clip
+        const auto base = baseFileOf (state) != File() ? baseFileOf (state) : rf;
         const auto keepAs = recoveryProject();
         auto newEdit = makeEdit (state, base);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), keepAs);
         edit->markAsChanged();
         sendChangeMessage();
+        warnMissingMedia();
         return true;
     }
 
@@ -965,6 +1059,8 @@ public:
         for (int i = 20; i < old.size(); ++i) old.getReference (i).deleteFile();
     }
     bool crashedLastTime() const        { return previousSessionCrashed; }
+    // (2026-12-26, session-4) this run has written its own recovery copy: it is not the crashed song's any more (that one is in Recovered)
+    bool recoveryIsOurs = false;
 
     // (2026-11-14, review D11) after a crash: audio files written in the project folder (or the unsaved project's
     // recording folder) after `since` that the open project does not use - takes recorded after the last copy
@@ -1009,6 +1105,9 @@ public:
     void routeMidiTo (te::AudioTrack* t)
     {
         if (edit == nullptr || t == nullptr) return;
+        // (2026-12-26, session-21) the inputs cannot move during a recording: the keyboard follows when it has ended
+        // (followSelectionWithMidi). It was noted as moved, so it stayed on the old instrument for good
+        if (edit->getTransport().isRecording()) return;
         midiTarget = t->itemID;
         edit->getTransport().ensureContextAllocated();
         // (2026-12-22, the user: "selecting was slow") a selection is not an edit: the routing is not put on the undo
@@ -1028,13 +1127,25 @@ public:
                     continue;
                 }
                 if (targets.size() == 1 && targets.getFirst() == t->itemID) continue;       // already there
+                // (session-21) a track armed by the user is armed again when the keyboard comes back to it
+                for (auto id : targets) if (id != t->itemID && instance->isRecordingEnabled (id)) midiArmed.insert (id.getRawID());
                 [[maybe_unused]] auto res = instance->setTarget (t->itemID, true, nullptr, 0);
+                if (midiArmed.count (t->itemID.getRawID()) > 0) instance->setRecordingEnabled (t->itemID, true);
                 changed = true;
             }
         }
+        if (changed) midiArmed.erase (t->itemID.getRawID());
         if (changed) edit->restartPlayback();
     }
+    std::set<uint64> midiArmed;
+    // (session-21) after a recording: the keyboard goes to the instrument selected meanwhile
+    void followSelectionWithMidi()
+    {
+        if (auto* at = selectedAudioTrack(); at != nullptr && midiTarget != at->itemID && TrackHelpers::findInstrument (at) != nullptr) routeMidiTo (at);
+    }
 
+    std::function<void (const File& dir)> onBackupFailed;
+    bool backupsFailing = false;
     std::function<void (const String&)> onDevicesChanged;
     // called synchronously before the current Edit is destroyed: every view must drop
     // its track / clip / plugin / parameter references, or they would dangle (crash)
@@ -1144,6 +1255,8 @@ private:
     {
         SplitHold::end();
         editRef = nextRef;
+        editOldBases = nextOldBases;
+        midiArmed.clear();
         // older projects stored the engine's Lagrange resampling on every clip: those get the sinc one (not undoable,
         // the edit is new here)
         if (newEdit != nullptr)
@@ -1156,6 +1269,7 @@ private:
         {
             edit->getTransport().stop (false, true);
             if (onEditAboutToChange) onEditAboutToChange();
+            lastSaveFailed = false;      // (2026-12-26, session-29) the song that could not be saved was given up: the next clean quit is clean
             engine.getExternalControllerManager().detachFromEdit (edit.get());
             if (selection) engine.getExternalControllerManager().detachFromSelectionManager (selection.get());
         }
@@ -1548,6 +1662,7 @@ private:
         if (! preview.info.isEmpty())
         {
             auto tree = edit->state.createCopy();
+            wholeOldPaths (tree);
             putPreview (tree, preview);
             if (auto xml = tree.createXml()) ok = xml->writeTo (f);
         }
@@ -1636,7 +1751,17 @@ private:
             if (changed.sinceBackup || savedSinceBackup)
             {
                 savedSinceBackup = false;
-                backupNow();
+                // (2026-12-26, session-17) one that could not be written is made again next time, and said once per outage
+                backupNow ([this, serial = editSerial, dir = backupDirForProject()] (bool ok)
+                {
+                    if (serial != editSerial) return;
+                    if (! ok)
+                    {
+                        savedSinceBackup = true;
+                        if (! backupsFailing && onBackupFailed) onBackupFailed (dir);
+                    }
+                    backupsFailing = ! ok;
+                });
                 edit->resetChangedStatus();
                 changed.sinceBackup = false;
             }

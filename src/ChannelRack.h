@@ -320,7 +320,7 @@ public:
             auto* t = chans[row];
             auto nameR = Rectangle<int> (rackArea.getX() + 56, rowY (row) + 6, 160, rowH - 12);
             auto ledR = Rectangle<int> (rackArea.getX() + 30, rowY (row), 18, rowH);
-            if (ledR.contains (e.getPosition())) { t->setMute (! t->isMuted (false)); repaint(); return; }
+            if (ledR.contains (e.getPosition())) { t->edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); repaint(); return; }
             if (nameR.contains (e.getPosition()))
             {
                 setSelected (t);
@@ -470,7 +470,7 @@ private:
             aw->addTextEditor ("n", t.getName());
             aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-            aw->enterModalState (true, ModalCallbackFunction::create ([aw, live] (int r) { if (r == 1) if (auto* t2 = live()) t2->setName (aw->getTextEditorContents ("n")); }), true);
+            aw->enterModalState (true, ModalCallbackFunction::create ([aw, live] (int r) { if (r == 1) if (auto* t2 = live()) { t2->edit.getUndoManager().beginNewTransaction ("Rename Track"); t2->setName (aw->getTextEditorContents ("n")); } }), true);
         });
         m.addItem ("Clear steps", [this, live]
         {
@@ -517,6 +517,8 @@ private:
                 if (safe == nullptr || safe->project.getEditPtr() == nullptr) return;
                 auto& e = safe->project.getEdit();
                 if (te::findTrackForID (e, tp->itemID) != tp.get()) return;
+                if (e.getTransport().isRecording()) return;                        // (2026-12-26, session-6)
+                e.getUndoManager().beginNewTransaction ("Delete Track");
                 e.deleteTrack (tp.get());
                 safe->refresh();
             });

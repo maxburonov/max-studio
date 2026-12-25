@@ -52,6 +52,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "TrackManager.h"
 #include "BigClock.h"
 #include "UnusedAudio.h"
+#include "MissingAudio.h"
 #include "AudioDevicePanel.h"
 #include "BatchFades.h"
 #include "AudioQuantize.h"
@@ -298,6 +299,12 @@ public:
         // the track menu's actions and keys
         TrackHeader::trackAction = [this] (const String& a, te::Track& t)
         {
+            if (a == "delete")      // (2026-12-26, session-6) after the menu: its header goes with the track
+            {
+                MessageManager::callAsync ([sp = SafePointer<MainComponent> (this), keep = te::Track::Ptr (&t), serial = project.editSerial]
+                { if (sp != nullptr && sp->project.editSerial == serial && keep->state.getParent().isValid()) sp->deleteTrackNow (keep); });
+                return;
+            }
             // (user 2026-11-13) plug-in chain / routing: copy from this track, paste onto the selection (or this one)
             if (a.startsWith ("copyFx") || a.startsWith ("pasteFx") || a == "copyRouting" || a == "pasteRouting")
             {
@@ -495,6 +502,8 @@ public:
             if (faderPort != nullptr && ! faderPort->isConnected() && FaderPortDriver::enabledSetting()) faderPort->reconnect();   // plugged in later
             if (kk != nullptr && ! kk->hasPort() && KompleteKontrolDriver::enabledSetting()) kk->reconnect();
         };
+        project.onFindMissing = [this] { showMissingAudio(); };
+        project.onBackupFailed =[this] (const File& dir) { setStatus ("The backup could not be written to " + dir.getFullPathName()); };
         project.onProjectInUse = [this] (const String& who)
         {
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "This project is open somewhere else",
@@ -5847,6 +5856,7 @@ public:
 
     bool saveTrackTemplateTo (te::Track& t, const File& f)
     {
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);    // (2026-12-26, session-26: it emptied Redo)
         for (auto* p : t.pluginList) if (p != nullptr) p->flushPluginStateToValueTree();      // (the knobs as they are now)
         if (auto xml = templateStateOf (t).createXml()) return xml->writeTo (f);
         return false;
@@ -5918,14 +5928,18 @@ public:
         aw->addTextEditor ("n", t->getName());
         aw->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
         aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-        te::Track::Ptr keep (t.get());
-        aw->enterModalState (true, ModalCallbackFunction::create ([this, aw, keep] (int r)
+        aw->enterModalState (true, ModalCallbackFunction::create ([this, aw, id = t->itemID, serial = project.editSerial] (int r)
         {
             auto name = File::createLegalFileName (aw->getTextEditorContents ("n").trim());
             if (r == 1 && name.isNotEmpty())
             {
                 auto f = trackTemplatesDir().getChildFile (name + ".maxtrack");
-                setStatus (saveTrackTemplateTo (*keep, f) ? "Track template saved: " + name : String ("The template could not be saved"));
+                // (2026-12-26, session-19, session-31) asks before replacing; the track may be gone by the time of the answer
+                replaceOrNot (f, [this, name, f, id, serial]
+                {
+                    auto* now = project.editSerial == serial ? te::findTrackForID (project.getEdit(), id) : nullptr;
+                    setStatus (now != nullptr && saveTrackTemplateTo (*now, f) ? "Track template saved: " + name : String ("The template could not be saved"));
+                });
             }
         }), true);
     }
@@ -6019,6 +6033,41 @@ public:
         (void) safe;
     }
 
+    // (2026-12-26, session-32) File > Find Missing Audio...
+    void showMissingAudio()
+    {
+        auto* panel = new MissingAudio::Panel (project);
+        panel->onSearch = [this] (const File& folder) { findMissingIn (folder, {}); };
+        panel->onLocate = [this] (const File& missing, const File& is) { findMissingIn (is.getParentDirectory(), { { missing.getFullPathName(), is } }); };
+        showToolWindow ("Find Missing Audio", panel, this, true, commands.getKeyMappings());
+    }
+    // `known`: a file pointed at by hand; the others are looked for in the folder
+    void findMissingIn (const File& folder, std::map<String, File> known)
+    {
+        std::vector<MissingAudio::Item> wanted;
+        for (auto& i : MissingAudio::list (project.getEdit())) if (known.count (i.file.getFullPathName()) == 0) wanted.push_back (i);
+        auto found = std::make_shared<MissingAudio::Found>();
+        auto stopped = std::make_shared<bool> (false);
+        runInBackground ("Looking for the missing audio in " + folder.getFileName(),
+                         [folder, wanted, found, stopped]
+                         {
+                             const int job = Jobs::currentJob;
+                             *found = MissingAudio::search (folder, wanted, [job] { return Jobs::isCancelled (job); });
+                             *stopped = Jobs::isCancelled (job);
+                         },
+                         [this, known, found, stopped]
+        {
+            if (*stopped && known.empty()) { setStatus ("Looking for the missing audio was stopped"); return; }
+            if (stopRecordingFirst()) return;
+            auto to = found->to;
+            for (auto& [path, f] : known) to[path] = f;
+            if (! to.empty()) { MissingAudio::apply (project.getEdit(), to); project.getEdit().restartPlayback(); arrange.repaintClips(); }
+            const int left = (int) MissingAudio::list (project.getEdit()).size();
+            setStatus (String ((int) to.size()) + (to.size() == 1 ? " file" : " files") + " found again" + (left > 0 ? ", " + String (left) + " still missing" : String())
+                       + (found->several > 0 ? " (" + String (found->several) + " had copies: the closest folder was taken)" : String()));
+        }, {}, true);
+    }
+
     // (2026-11-14, review D11) after a crash: takes recorded after the last saved / recovery copy are on disk but not in
     // the project - offered back on new tracks (their place in the song was not saved: they start at the beginning)
     void offerOrphanedRecordings (Time since)
@@ -6062,33 +6111,32 @@ public:
         auto folder = pf.getParentDirectory();
         auto audio = folder.getChildFile ("Audio");
         auto& e = project.getEdit();
-        e.getUndoManager().beginNewTransaction ("Collect media");
+        // (2026-12-26, session-16) past Undo: nothing changes to the ear, but every save put a step there and emptied Redo
         std::map<String, File> copied;
         int n = 0;
         // one file into Audio/ (once, however many clips / takes use it); File() when it could not be copied
         auto copyIn = [&] (const File& f) -> File
         {
+            if (collectFailed.contains (f.getFullPathName())) return {};
             auto& dest = copied[f.getFullPathName()];
             if (dest == File())
             {
-                audio.createDirectory();
-                dest = audio.getChildFile (f.getFileName());
-                // (2026-11-14, review D4 / Q4 / C7) a file of the same name there is used only if its CONTENT is the
-                // same - two different "Vocal.wav" of the same length (same size) were swapped silently before
-                if (dest.existsAsFile() && ! dest.hasIdenticalContentTo (f)) dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
-                if (! dest.existsAsFile() && ! f.copyFileTo (dest)) { dest = File(); return {}; }
+                // (session-16) mostly copied already, in the background (collectThen)
+                if (auto it = collectReady.find (f.getFullPathName()); it != collectReady.end() && it->second.existsAsFile()) dest = it->second;
+                else dest = copyInto (audio, f);
+                if (dest == File()) { collectFailed.addIfNotAlreadyThere (f.getFullPathName()); return {}; }
                 ++n;
             }
             return dest;
         };
+        auto point = [&e] (ValueTree v, const File& dest) { v.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (e, dest, true), nullptr); };
         for (auto t : te::getAudioTracks (e))
             for (auto c : t->getClips())
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
                 {
                     auto f = w->getOriginalFile();
                     if (f.existsAsFile() && ! f.isAChildOf (folder))
-                        if (auto dest = copyIn (f); dest != File())
-                            w->getSourceFileReference().setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
+                        if (auto dest = copyIn (f); dest != File()) point (w->state, dest);
                     // (review D5) the takes too: comp lanes and Match's take 1 were left outside the project
                     for (auto take : w->state.getChildWithName (te::IDs::TAKES))
                         if (take.hasProperty (te::IDs::source))
@@ -6096,10 +6144,142 @@ public:
                             te::SourceFileReference sfr (e, take, te::IDs::source);
                             auto tf = sfr.getFile();
                             if (tf.existsAsFile() && ! tf.isAChildOf (folder))
-                                if (auto dest = copyIn (tf); dest != File()) sfr.setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
+                                if (auto dest = copyIn (tf); dest != File()) point (take, dest);
                         }
                 }
         return n;
+    }
+
+    // (any thread) one file into the Audio folder; File() when it could not be copied (nothing half-written stays)
+    static File copyInto (const File& audio, const File& f)
+    {
+        audio.createDirectory();
+        auto dest = audio.getChildFile (f.getFileName());
+        // (2026-11-14, review D4 / Q4 / C7) a file of the same name there is used only if its CONTENT is the
+        // same - two different "Vocal.wav" of the same length (same size) were swapped silently before
+        if (dest.existsAsFile())
+        {
+            if (dest.hasIdenticalContentTo (f)) return dest;
+            dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
+        }
+        // (2026-12-26, session-16) under another name until it is whole
+        const auto part = dest.getSiblingFile (dest.getFileName() + ".maxpart");
+        if (f.copyFileTo (part) && part.getSize() == f.getSize() && part.moveFileTo (dest)) return dest;
+        part.deleteFile();
+        return {};
+    }
+    std::map<String, File> collectReady;          // (while the copies made in the background are given to the clips)
+    StringArray collectFailed, collectSaid;       // (could not be copied; said so already)
+    bool collectRunning = false;
+    std::vector<std::function<void()>> collectWaiting;
+
+    // the audio of clips and takes that lies outside the project's folder
+    Array<File> audioOutside()
+    {
+        Array<File> out;
+        const auto folder = project.getFile().getParentDirectory();
+        auto add = [&] (const File& f) { if (f.existsAsFile() && ! f.isAChildOf (folder)) out.addIfNotAlreadyThere (f); };
+        auto& e = project.getEdit();
+        for (auto t : te::getAudioTracks (e))
+            for (auto c : t->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                {
+                    add (w->getOriginalFile());
+                    for (auto take : w->state.getChildWithName (te::IDs::TAKES))
+                        if (take.hasProperty (te::IDs::source)) add (te::SourceFileReference (e, take, te::IDs::source).getFile());
+                }
+        return out;
+    }
+
+    // (2026-12-26, session-16) Collecting after a save, or asked for: the project is on the disk already; the files are copied in
+    // the background, then the clips point to the copies and the project is written once more. `then` (quitting, another
+    // project) waits for all of it.
+    void collectThen (std::function<void()> then, bool asked = false)
+    {
+        auto go = [then] { if (then) then(); };
+        if (! project.getFile().existsAsFile() || (! asked && ! Prefs::flag ("project.collect"))) { go(); return; }
+        if (collectRunning) { if (then) collectWaiting.push_back (then); return; }
+        collectFailed.clear();
+        const auto from = audioOutside();
+        if (from.isEmpty())
+        {
+            const int n = collectMedia();
+            finishCollect (n, n > 0, then, asked);
+            return;
+        }
+        struct Work { std::map<String, File> to; StringArray failed; };
+        auto work = std::make_shared<Work>();
+        const auto pf = project.getFile();
+        const auto audio = pf.getParentDirectory().getChildFile ("Audio");
+        collectRunning = true;
+        runInBackground ("Copying " + String (from.size()) + (from.size() == 1 ? " audio file" : " audio files") + " into the project folder",
+                         [work, from, audio]
+        {
+            for (auto& old : audio.findChildFiles (File::findFiles, false, "*.maxpart")) old.deleteFile();      // (ours, from a copy that was cut off)
+            for (int i = 0; i < from.size(); ++i)
+            {
+                Jobs::updateCurrent ((float) i / (float) from.size(), from[i].getFileName());
+                if (auto d = copyInto (audio, from[i]); d != File()) work->to[from[i].getFullPathName()] = d;
+                else work->failed.add (from[i].getFullPathName());
+            }
+        },
+                         [this, work, pf, then, asked]
+        {
+            auto waiting = std::exchange (collectWaiting, {});
+            auto all = [then, waiting] { if (then) then(); for (auto& w : waiting) w(); };
+            const bool someoneWaits = then != nullptr || ! waiting.empty();
+            int n = 0;
+            const bool changedMeanwhile = project.hasChanged();
+            auto& e = project.getEdit();
+            // (not under a recording or a render: the copies are found there at the next save)
+            if (project.getFile() == pf && ! e.isRendering() && ! e.getTransport().isRecording())
+            {
+                collectReady = work->to; collectFailed = work->failed;
+                n = collectMedia();
+                collectReady.clear();
+            }
+            // (worked on since the save, and nobody waits: written with the next save, it was not asked for now)
+            finishCollect (n, n > 0 && (someoneWaits || ! changedMeanwhile), someoneWaits ? std::function<void()> (all) : std::function<void()>(), asked);
+        },
+                         [this, serial = project.editSerial]
+        {
+            collectRunning = false;
+            if (project.editSerial != serial)            // (another project now: whoever waits is served by a new round)
+                for (auto& w : std::exchange (collectWaiting, {})) collectThen (w);
+        });
+    }
+
+    void finishCollect (int n, bool write, std::function<void()> then, bool asked)
+    {
+        if (write)
+        {
+            if (then) { if (! project.saveBlocking()) { saySaveFailed(); return; } }
+            else project.save();
+        }
+        const auto files = [] (int k) { return String (k) + (k == 1 ? " audio file" : " audio files"); };
+        if (collectFailed.isEmpty())
+        {
+            if (n > 0 || asked) setStatus (asked ? files (n) + " copied into the project's Audio folder" : "Saved (" + files (n) + " collected into the project folder)");
+            if (then) then();
+            return;
+        }
+        String names;
+        for (int i = 0; i < jmin (8, collectFailed.size()); ++i) names << "\n" << collectFailed[i];
+        if (collectFailed.size() > 8) names << "\n... and " << (collectFailed.size() - 8) << " more";
+        const auto text = files (collectFailed.size()) + " could not be copied into the project folder:\n" + names
+                          + "\n\nThe project is saved and plays them from where they are now. Is there room on its drive?";
+        if (then)
+            AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, "Audio not collected", text, "Go on", "Stay here", nullptr,
+                                          ModalCallbackFunction::create ([then] (int r) { if (r == 1) then(); }));
+        else if (asked || collectSaid != collectFailed)          // (the same ones are not said again at every save)
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Audio not collected", text);
+        collectSaid = collectFailed;
+    }
+    void saySaveFailed()
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
+                                          "The project could not be written to\n" + project.getFile().getFullPathName()
+                                          + "\n\nNothing was closed. Check the drive, then save again (or Save As).");
     }
 
     //==============================================================================
@@ -8362,6 +8542,7 @@ public:
     // P: the selection becomes the cycle (and the cycle goes on)
     void cycleToSelection()
     {
+        if (stopRecordingFirst()) return;
         auto& tr = project.getEdit().getTransport();
         auto r = cycleRangeFromSelection (false);
         if (r.getLength().inSeconds() < 0.01) return;
@@ -8373,9 +8554,25 @@ public:
         arrange.repaint();
     }
 
+    // (2026-12-26, session-3, session-6) what would end or lose the take that is being recorded is not done under it
+    bool stopRecordingFirst()
+    {
+        if (! project.getEdit().getTransport().isRecording()) return false;
+        setStatus ("Stop the recording first");
+        return true;
+    }
+
+    // Shift+Delete and the track menu
+    void deleteTrackNow (te::Track::Ptr t)
+    {
+        if (t == nullptr || stopRecordingFirst()) return;
+        FinderSel::deleteTracks (project, FinderSel::chosenTracks (project, t.get()));      // (commands-8: the whole selection when it is in it)
+    }
+
     // the Cycle button: on / off; turning it on with no cycle drawn makes one (selection or 4 bars here)
     void toggleCycle()
     {
+        if (stopRecordingFirst()) return;
         auto& tr = project.getEdit().getTransport();
         if (! tr.looping.get() && tr.getLoopRange().getLength().inSeconds() < 0.01)
             tr.setLoopRange (cycleRangeFromSelection (true));
@@ -13840,6 +14037,7 @@ public:
             if (t == nullptr || t->isMasterTrack() || t->isTempoTrack() || t->isMarkerTrack() || t->isChordTrack() || t->isArrangerTrack()) return "no such track to delete";
             done.label = "Delete track"; done.to = t->getName(); done.track = {};
             if (aiNewTrack.get() == t) aiNewTrack = nullptr;
+            if (e.getTransport().isRecording()) return "a recording is running - stop it first";
             if (project.selectedTrack.get() == t) project.selectedTrack = nullptr;
             e.deleteTrack (t); arrange.repaint(); return {};
         }
@@ -14575,6 +14773,7 @@ public:
         if (project.openProject (f)) return true;
         AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio",
                                           f.existsAsFile() ? "Could not open \"" + f.getFileName() + "\"."
+                                                               + (f.getSize() == 0 ? " The file is empty. Its backups are in\n" + f.getSiblingFile ("Backups").getFullPathName() : String())     // (2026-12-26, session-28)
                                                            : "\"" + f.getFileName() + "\" is not there:\n" + f.getFullPathName() + "\n\nIs its drive plugged in?");
         return false;
     }
@@ -14597,7 +14796,9 @@ public:
 
     void saveAsDialog (std::function<void()> then = {})
     {
-        auto fc = std::make_shared<FileChooser> ("Save project", Settings::projectsDir().getChildFile (project.getTitle() + ".maxs"), "*.maxs");
+        // (2026-12-26, session-34) a song that has a file: the chooser opens in its folder (when that is there)
+        auto fc = std::make_shared<FileChooser> ("Save project", project.hasFile() && project.getFile().getParentDirectory().isDirectory()
+                                                                     ? project.getFile() : Settings::projectsDir().getChildFile (project.getTitle() + ".maxs"), "*.maxs");
         fc->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this, fc, then] (const FileChooser& c)
         {
             auto f = c.getResult();
@@ -14612,11 +14813,12 @@ public:
                 dir.createDirectory();
                 if (project.saveAs (target))
                 {
-                    const int n = collectOnSave();
-                    if (n > 0) project.save();
-                    setStatus (n > 0 ? "Saved (" + String (n) + " file" + (n == 1 ? "" : "s") + " collected into the project folder)" : String ("Saved"));
-                    if (then) then();
+                    setStatus ("Saved");
+                    collectThen (then);
                 }
+                else      // (2026-12-26, session-8) nothing was said
+                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
+                                                      "The project could not be written to\n" + target.getFullPathName() + "\n\nNothing was closed. Choose another place.");
             };
             // the chooser only warned about the name typed - the project goes into its own folder, so the file actually
             // written may be another one: ask before replacing it (unless it is this very project)
@@ -14637,12 +14839,12 @@ public:
     {
         if (project.hasFile())
         {
-            const int n = collectOnSave();
-            if (project.save()) setStatus (n > 0 ? "Saved (" + String (n) + " file" + (n == 1 ? "" : "s") + " collected into the project folder)" : String ("Saved"));
+            if (project.save()) { setStatus ("Saved"); collectThen ({}); }
         }
         else saveAsDialog();
     }
-    // Settings > General > Saving: audio used from other folders is copied into <project>/Audio when saving
+    // Settings > General > Saving: audio used from other folders is copied into <project>/Audio when saving (tests: at once;
+    // the program itself uses collectThen)
     int collectOnSave()
     {
         if (! Prefs::flag ("project.collect")) return 0;
@@ -14657,8 +14859,23 @@ public:
         aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
         aw->enterModalState (true, ModalCallbackFunction::create ([this, aw] (int r)
         {
-            if (r == 1 && project.saveAsTemplate (aw->getTextEditorContents ("n"))) setStatus ("Template saved");
+            if (r != 1) return;
+            // (2026-12-26, session-19) no name = asked again; one that is there is not replaced without a question
+            const auto name = aw->getTextEditorContents ("n");
+            const auto f = Project::templateFile (name);
+            if (f == File()) { MessageManager::callAsync ([sp = SafePointer<MainComponent> (this)] { if (sp != nullptr) { sp->setStatus ("Type a name for the template"); sp->saveTemplateDialog(); } }); return; }
+            replaceOrNot (f, [this, name]
+            {
+                if (project.saveAsTemplate (name)) setStatus ("Template saved");
+                else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "The template could not be saved in\n" + Settings::templatesDir().getFullPathName());
+            });
         }), true);
+    }
+    void replaceOrNot (const File& f, std::function<void()> write)
+    {
+        if (! f.existsAsFile()) { write(); return; }
+        AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Replace template?", "A template called \"" + f.getFileNameWithoutExtension() + "\" is there already.",
+                                      "Replace", "Cancel", nullptr, ModalCallbackFunction::create ([write, sp = SafePointer<MainComponent> (this)] (int r) { if (r == 1 && sp != nullptr) write(); }));
     }
 
     // the cards window (design/new_from_template_v1.png); kind 0 = an empty project (no tracks), 1 = Beat starter, 2 = a template file
@@ -14668,7 +14885,7 @@ public:
         {
             if (kind == 0) project.newProject (false);
             else if (kind == 1) project.newProject (true);
-            else project.newFromTemplate (f);
+            else if (! project.newFromTemplate (f)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open the template \"" + f.getFileNameWithoutExtension() + "\".");
         }), this, false);
     }
 
@@ -15568,7 +15785,8 @@ public:
             case Cmd::saveTemplate:     saveTemplateDialog(); break;
             case Cmd::newFromTemplate:  confirmDiscard ([this] { newFromTemplateMenu(); }); break;
             case Cmd::render:           renderDialog(); break;
-            case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
+            case Cmd::backupNow:        project.backupNow ([this, dir = project.backupDirForProject()] (bool ok)        // (2026-12-26, session-17: said "saved" before it was)
+                                         { setStatus (ok ? String ("Backup saved") : "The backup could not be written to " + dir.getFullPathName()); }); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
             case Cmd::shortcutSheet:    showToolWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true, commands.getKeyMappings()); break;
             case Cmd::scrollInPlay:     arrange.setScrollInPlay (! arrange.view.scrollInPlay); setStatus (arrange.view.scrollInPlay ? "Scroll in Play on" : "Scroll in Play off"); break;
@@ -15626,7 +15844,7 @@ public:
             case Cmd::showRack:         toggleRack(); break;
             case Cmd::showPiano:        showPianoForSelection(); break;
             case Cmd::loopToMarquee:
-                if (arrange.view.hasMarquee())
+                if (arrange.view.hasMarquee() && ! stopRecordingFirst())
                 {
                     auto& t = project.getEdit().getTransport();
                     t.setLoopRange ({ te::TimePosition::fromSeconds (arrange.view.marqueeStart), te::TimePosition::fromSeconds (arrange.view.marqueeEnd) });
@@ -15684,6 +15902,7 @@ public:
             case Cmd::nextTake: case Cmd::prevTake:
             {
                 int n = 0;
+                e.getUndoManager().beginNewTransaction (info.commandID == Cmd::nextTake ? "Next Take" : "Previous Take");
                 for (auto c : selClips)
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
                         if (w->hasAnyTakes())
@@ -15784,11 +16003,12 @@ public:
             case Cmd::showArrange:      if (rackVisible) toggleRack(); if (mixerVisible) toggleMixer(); break;
             case Cmd::quickFx:          showQuickFx(); break;
             case Cmd::addTrack:         showAddTrack (&top); break;
-            case Cmd::addAudioTrack:    addTrack (false); break;
-            case Cmd::addMidiTrack:     addTrack (true); break;
+            case Cmd::addAudioTrack:    e.getUndoManager().beginNewTransaction ("Add Audio Track"); addTrack (false); break;      // (session-33: the steps have names)
+            case Cmd::addMidiTrack:     e.getUndoManager().beginNewTransaction ("Add Instrument Track"); addTrack (true); break;
             // (2026-12-26, commands-8) every selected track, not only the one clicked last; nothing while the master is chosen
             case Cmd::deleteTracks:
             {
+                if (stopRecordingFirst()) break;                 // (session-6)
                 const int n = FinderSel::deleteTracks (project, FinderSel::chosenTracks (project));
                 setStatus (n == 0 ? String ("Select a track first") : n == 1 ? String ("Track deleted") : String (n) + " tracks deleted (Cmd+Z brings them back)");
                 break;
@@ -15938,9 +16158,10 @@ public:
             case Cmd::externalEdit:
                 for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { ClipProperties::openInEditor (project, c, 0); break; }
                 break;
-            case Cmd::undo:             e.getUndoManager().undo(); break;
-            case Cmd::redo:             e.getUndoManager().redo(); break;
-            case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this); break;
+            // (2026-12-26, session-6) not under a recording: the track being recorded could go with its take
+            case Cmd::undo:             if (! stopRecordingFirst()) e.undo(); break;
+            case Cmd::redo:             if (! stopRecordingFirst()) e.redo(); break;
+            case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this, commands.getKeyMappings()); break;
             case Cmd::selectAll:
                 project.getSelection().deselectAll();
                 for (auto t : te::getAudioTracks (e)) for (auto c : t->getClips()) project.getSelection().addToSelection (c);
@@ -15998,6 +16219,7 @@ public:
             case Cmd::addMarker:
             {
                 auto& mm = e.getMarkerManager();
+                e.getUndoManager().beginNewTransaction ("Add marker");
                 auto m = mm.createMarker (-1, tr.getPosition(), {}, nullptr);
                 if (m) m->setName ("Marker " + String (mm.getMarkers().size()));
                 break;
@@ -16013,7 +16235,7 @@ public:
                 break;
             }
             case Cmd::exportMidi:       exportMidi(); break;
-            case Cmd::collectMedia:     { auto n = collectMedia(); setStatus (n < 0 ? String ("Save the project first, then collect its media") : String (n) + " audio files copied into the project's Audio folder"); break; }
+            case Cmd::collectMedia:     if (! project.getFile().existsAsFile()) setStatus ("Save the project first, then collect its media"); else if (project.save()) collectThen ({}, true); break;
             case Cmd::saveTrackTemplate: saveTrackTemplate(); break;
             case Cmd::findTrack:        findTrack(); break;
             case Cmd::bounceInPlace:    bounceDialog(); break;
@@ -16288,6 +16510,7 @@ public:
                 m.addSeparator();
                 add (Cmd::save); add (Cmd::saveAs); add (Cmd::saveNewVersion); add (Cmd::saveTemplate); add (Cmd::exportMidi); add (Cmd::collectMedia);
                 m.addItem (String (juce::CharPointer_UTF8 ("Clean Unused Audio\xe2\x80\xa6")), project.hasFile(), false, [this] { cleanUnusedAudio(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Find Missing Audio\xe2\x80\xa6")), [this] { showMissingAudio(); });
                 {
                     // the versions saved with Save New Version (name-v02, -v03...), newest first
                     PopupMenu vers;
@@ -16321,13 +16544,19 @@ public:
                     // restore an earlier version from this project's Backups folder (newest first)
                     PopupMenu backups;
                     auto files = project.backupDirForProject().findChildFiles (File::findFiles, false, "*.maxs");
+                    files.removeIf ([this] (const File& f) { return ! project.isBackupOfThis (f); });      // (2026-12-26, session-18: this song's only)
                     std::sort (files.begin(), files.end(), [] (const File& x, const File& y) { return x.getLastModificationTime() > y.getLastModificationTime(); });
                     int n = 0;
                     for (auto& f : files)
                     {
                         if (++n > 30) break;
-                        backups.addItem (f.getLastModificationTime().formatted ("%d.%m.%Y  %H:%M:%S") + "   " + f.getFileNameWithoutExtension().upToFirstOccurrenceOf ("_", false, false),
-                                         [this, f] { confirmDiscard ([this, f] { project.restoreBackup (f); setStatus ("Restored backup " + f.getFileName() + " (save to keep it)"); }); });
+                        backups.addItem (f.getLastModificationTime().formatted ("%d.%m.%Y  %H:%M:%S") + "   " + project.getTitle()
+                                             + (f.getFileNameWithoutExtension().endsWith ("_previous") ? " (before the last save)" : ""),
+                                         [this, f] { confirmDiscard ([this, f]
+                                         {
+                                             if (project.restoreBackup (f)) setStatus ("Restored backup " + f.getFileName() + " (save to keep it)");
+                                             else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open the backup \"" + f.getFileName() + "\".");
+                                         }); });
                     }
                     if (files.isEmpty()) backups.addItem ("No backups yet", false, false, [] {});
                     backups.addSeparator();
@@ -16714,20 +16943,36 @@ public:
         // (2026-12-24) a take being recorded becomes a clip first, so the question is asked and the save has it
         if (project.getEditPtr() != nullptr && project.getEdit().getTransport().isRecording()) project.getEdit().getTransport().stop (false, false);
         if (! project.hasChanged()) { then(); return; }
+        saveQuestionOpen = true;
         AlertWindow::showYesNoCancelBox (MessageBoxIconType::QuestionIcon, "Save changes?",
             "Do you want to save the changes to \"" + project.getTitle() + "\"?", "Save", "Don't Save", "Cancel", nullptr,
             ModalCallbackFunction::create ([this, then] (int r)
             {
+                saveQuestionOpen = false;
                 if (r == 1)
                 {
                     if (! project.hasFile()) { saveAsDialog (then); return; }
-                    if (project.saveBlocking()) then();          // (written now and checked; no picture taken now)
-                    else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
-                             "The project could not be written to\n" + project.getFile().getFullPathName()
-                             + "\n\nNothing was closed. Check the drive, then save again (or Save As).");
+                    if (project.saveBlocking()) collectThen (then);          // (written now and checked; no picture taken now. 2026-12-26, session-15: its audio is collected as by every save)
+                    else saySaveFailed();
                 }
                 else if (r == 2) then();
             }));
+    }
+    bool saveQuestionOpen = false;
+
+    // (2026-12-26, session-22, session-31) quitting, or a project opened from the Finder, while a dialog or a box is open: they
+    // are closed first (Quit did nothing at all). false = "Save changes?" is on the screen already: brought to the front
+    bool closeQuestionsFirst()
+    {
+        auto* mm = ModalComponentManager::getInstance();
+        if (saveQuestionOpen && mm->getNumModalComponents() > 0)
+        {
+            if (auto* c = mm->getModalComponent (0)) c->getTopLevelComponent()->toFront (true);
+            return false;
+        }
+        closeAllDialogs();
+        mm->cancelAllModalComponents();
+        return true;
     }
 
 private:
@@ -17245,7 +17490,8 @@ public:
         if (window == nullptr || window->main == nullptr) return;
         if (startupWin != nullptr) { startupWin->toFront (true); return; }
         auto* mc = window->main;
-        const bool crashed = project->crashedLastTime() && ! crashHandled;
+        // (2026-12-26, session-4) the red bar only until something was chosen: later it replaced the song being worked on
+        const bool crashed = project->crashedLastTime() && ! crashHandled && ! project->recoveryIsOurs;
         StartupWindow::Actions a;
         // every choice: the window goes first, then the choice is carried out (a new project closes dialogs; the
         // window must not be deleted while its own click is still running)
@@ -17257,32 +17503,32 @@ public:
             if (window != nullptr) window->reveal();
         }); };
         a.close = [then] { then ({}); };
-        a.newProject = [this, mc, then] { then ([this, mc] { mc->confirmDiscard ([this] { project->newProject (false); }); }); };
-        a.openDialog = [this, mc, then] { then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
+        a.newProject = [this, mc, then] { crashHandled = true; then ([this, mc] { mc->confirmDiscard ([this] { project->newProject (false); }); }); };
+        a.openDialog = [this, mc, then] { crashHandled = true; then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
         a.open = [this, mc, then] (const File& f) { crashHandled = true; then ([mc, f] { mc->confirmDiscard ([mc, f] { mc->openOrSay (f); }); }); };
-        a.fromTemplate = [this, mc, then] (const File& f) { then ([this, mc, f] { mc->confirmDiscard ([this, f] { if (f == File()) project->newProject (true); else project->newFromTemplate (f); }); }); };
+        a.fromTemplate = [this, mc, then] (const File& f) { crashHandled = true; then ([this, mc, f] { mc->confirmDiscard ([this, f]
+        {
+            if (f == File()) project->newProject (true);
+            else if (! project->newFromTemplate (f)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open the template \"" + f.getFileNameWithoutExtension() + "\".");
+        }); }); };
         // the From Template tile opens the same cards window as File > New from Template (Empty project = New Project with the Start window's settings)
         a.templateWindow = [this, np = a.newProject, ft = a.fromTemplate]
         {
             showInWindow ("New from Template", new NewFromTemplatePanel ([np, ft] (int kind, const File& f)
             { if (kind == 0) { if (np) np(); } else if (ft) ft (kind == 1 ? File() : f); }), startupWin.get(), false);
         };
-        a.dropFiles = [this, mc, then] (const StringArray& files) { then ([this, mc, files] { mc->confirmDiscard ([this, mc, files] { project->newProject (false); mc->startFromFiles (files); }); }); };
-        a.crash = [this, then] (int r)
+        a.dropFiles = [this, mc, then] (const StringArray& files) { crashHandled = true; then ([this, mc, files] { mc->confirmDiscard ([this, mc, files] { project->newProject (false); mc->startFromFiles (files); }); }); };
+        a.crash = [this, mc, then] (int r)
         {
             crashHandled = true;
-            then ([this, r]
+            then ([this, mc, r] { mc->confirmDiscard ([this, r]        // (2026-12-26, session-4: the only choice that did not ask)
             {
                 auto recent = project->getRecent();
                 // (2026-11-14) Restore = the newest state (never an older recovery copy than the saved project); 2 = the last project
                 const File f = r == 1 ? project->bestRecoverySource (recent)
                                       : (! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : project->bestRecoverySource (recent));
-                const bool isRecovery = f == project->recoveryFile();
-                const auto since = f.getLastModificationTime();
-                if (r == 1 || r == 2) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
-                if (r == 3) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
-                if (r >= 1 && r <= 3 && window != nullptr) window->main->offerOrphanedRecordings (since);
-            });
+                if (r >= 1 && r <= 3) restoreAfterCrash (f, r == 3);
+            }); });
         };
         a.audioSettings = [mc] { Settings::get().setValue ("prefsWin.section", "Audio & Performance"); mc->commands.invokeDirectly (Cmd::settings, true); };
         a.settings = [mc] { mc->commands.invokeDirectly (Cmd::settings, true); };
@@ -17301,8 +17547,42 @@ public:
         w->toFront (true);
         startupWin = std::move (w);
     }
+    // (2026-12-26, session-5) the crashed song comes back: when its drive is not plugged in that is said first (its audio was
+    // silent, without a word), and so is a copy that cannot be opened
+    void restoreAfterCrash (const File& f, bool safe)
+    {
+        const bool isRecovery = f == project->recoveryFile();
+        if (isRecovery)
+            if (const auto gone = project->recoveryFolderMissing(); gone != File())
+            {
+                const auto path = gone.getFullPathName();
+                const auto place = path.startsWith ("/Volumes/") ? path.fromFirstOccurrenceOf ("/Volumes/", false, false).upToFirstOccurrenceOf ("/", false, false) : path;
+                AlertWindow::showYesNoCancelBox (MessageBoxIconType::WarningIcon, "The project's drive is not there",
+                    "The project is on \"" + place + "\", which is not plugged in. Plug it in, then try again.\n\nWithout it the song opens with its clips in place, silent.",
+                    "Try again", "Open without audio", "Cancel", nullptr,
+                    ModalCallbackFunction::create ([this, f, safe] (int r)
+                    {
+                        if (r == 1) restoreAfterCrash (f, safe);
+                        else if (r == 2) restoreNow (f, safe);
+                        else crashHandled = false;            // (offered again in File > Startup Window, until this run writes a copy of its own)
+                    }));
+                return;
+            }
+        restoreNow (f, safe);
+    }
+    void restoreNow (const File& f, bool safe)
+    {
+        const bool isRecovery = f == project->recoveryFile();
+        const auto since = f.getLastModificationTime();
+        const bool ok = safe ? project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f) >= 0
+                             : isRecovery ? project->openRecovery() : project->openProject (f);
+        if (! ok)
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open \"" + f.getFileName() + "\".\n\nEarlier copies are in the project's Backups folder and in\n"
+                                              + Settings::appDataDir().getChildFile ("Recovered").getFullPathName());
+        else if (window != nullptr && window->main != nullptr) window->main->offerOrphanedRecordings (since);
+    }
     bool crashHandled = false;
-    std::unique_ptr<std::thread> benchThread;      // --stem-bench
+    std::unique_ptr<std::thread> benchThread;     // --stem-bench
 
     void initialise (const String& commandLine) override
     {
@@ -17441,12 +17721,9 @@ public:
                     "Restore", "Safe mode", "Start fresh", nullptr,
                     ModalCallbackFunction::create ([this, f] (int r)
                     {
+                        crashHandled = true;       // (2026-12-26, session-4)
                         // (the recovery copy is opened against its own project, and saves go back to that project)
-                        const bool isRecovery = f == project->recoveryFile();
-                        const auto since = f.getLastModificationTime();
-                        if (r == 1) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
-                        if (r == 2) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
-                        if ((r == 1 || r == 2) && window != nullptr) window->main->offerOrphanedRecordings (since);
+                        if (r == 1 || r == 2) restoreAfterCrash (f, r == 2);
                     }));
         }
 
@@ -17502,7 +17779,7 @@ public:
             return;
         }
         if (window == nullptr || window->main == nullptr) { quit(); return; }
-        if (ModalComponentManager::getInstance()->getNumModalComponents() > 0) return;   // (already asking)
+        if (! window->main->closeQuestionsFirst()) return;       // (already asking)
         window->main->confirmDiscard ([] { JUCEApplication::getInstance()->quit(); });
     }
 
@@ -17515,7 +17792,8 @@ public:
             // dropped), and never while a render runs
             if (RenderView::busy()) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendering", "A render is running. Open the project when it has finished."); return; }
             const File f (arg);
-            openedFromFinder = true;
+            if (window != nullptr && window->main != nullptr && ! window->main->closeQuestionsFirst()) return;     // (session-31)
+            openedFromFinder = true; crashHandled = true;
             startupWin = nullptr;                       // (2026-12-24) the project stayed hidden behind the Startup window
             if (window != nullptr) window->reveal();
             if (window != nullptr && window->main != nullptr)
