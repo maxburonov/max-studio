@@ -841,6 +841,10 @@ public:
         juce::MidiMessageSequence recorded;
         TimePosition unloopedStopTime;
 
+        // Max Studio (2026-12-26, session-3): how the recording began. Cycle and Punch can be changed before it is stopped
+        TimeRange loopAtStart;
+        bool looped = false, punched = false;
+
         std::shared_ptr<choc::fifo::SingleReaderSingleWriterFIFO<juce::MidiMessage>> liveNotes;
 
         std::function<void (tl::expected<Clip::Array, juce::String>)> stopCallback;
@@ -862,6 +866,9 @@ public:
             auto recContext = std::make_unique<MidiRecordingContext> (context,
                                                                       targetID,
                                                                       params.punchRange);
+            recContext->loopAtStart = context.transport.getLoopRange();
+            recContext->punched = edit.recordingPunchInOut;
+            recContext->looped = context.transport.looping && ! recContext->punched;
             results.emplace_back (std::move (recContext));
         }
 
@@ -946,7 +953,6 @@ public:
             context.transport.callRecordingAboutToStopListeners (*this, targetID);
             auto contextClips = applyRecording (std::move (recContext),
                                                 params.unloopedTimeToEndRecording,
-                                                params.isLooping, params.markedRange,
                                                 params.discardRecordings);
             context.transport.callRecordingFinishedListeners (*this, targetID, contextClips);
 
@@ -1095,7 +1101,6 @@ public:
 
     Clip::Array applyRecording (std::unique_ptr<MidiRecordingContext> recContext,
                                 TimePosition unloopedEndTime,
-                                bool isLooping, TimeRange loopRange,
                                 bool discardRecordings)
     {
         CRASH_TRACER
@@ -1116,6 +1121,9 @@ public:
         if (! track && ! clipSlot)
             return {};
 
+        bool isLooping = recContext->looped;
+        const auto loopRange = recContext->loopAtStart;
+
         // Never add takes for slot recordings
         if (clipSlot)
             isLooping = false;
@@ -1125,7 +1133,7 @@ public:
         Clip::Array createdClips;
         auto& mi = getMidiInput();
         auto& recorded = recContext->recorded;
-        const bool wasPunchRecording = clipSlot ? false : edit.recordingPunchInOut;
+        const bool wasPunchRecording = clipSlot ? false : recContext->punched;
 
         recorded.updateMatchedPairs();
         auto channelToApply = mi.recordToNoteAutomation ? mi.getChannelToUse()

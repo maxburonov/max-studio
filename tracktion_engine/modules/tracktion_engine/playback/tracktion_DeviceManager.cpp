@@ -404,6 +404,16 @@ void DeviceManager::applyNewMidiDeviceList()
 
     restartMidiCheckTimer();
 
+    // Max Studio (2026-12-26, session-6): a keyboard plugged in during a take rebuilt the device list and threw the take away
+    for (auto tc : TransportControl::getAllActiveTransports (engine))
+    {
+        if (tc->isRecording())
+        {
+            startTimer (1000);
+            return;
+        }
+    }
+
     if (lastMIDIDeviceList == nullptr)
         lastMIDIDeviceList = std::make_unique<MIDIDeviceList>();
 
@@ -783,6 +793,14 @@ void DeviceManager::deviceListChanged (bool reloadAllDevices)
         reloadAllContextDevices();
 }
 
+// Max Studio (2026-12-26, session-6): the audio device changed or went away during a take: the take becomes its clip before
+// the inputs are taken down (they discarded it, and its file was deleted)
+static void keepRunningRecordings (Engine& engine)
+{
+    for (auto tc : TransportControl::getAllActiveTransports (engine))
+        tc->stopIfRecording();
+}
+
 void DeviceManager::handleAsyncUpdate()
 {
     CRASH_TRACER
@@ -795,6 +813,8 @@ void DeviceManager::handleAsyncUpdate()
         return;
 
     const juce::ScopedValueSetter<bool> v (reentrant, true);
+
+    keepRunningRecordings (engine);
 
     TRACKTION_LOG ("Rebuilding Wave Device List...");
 
@@ -1512,6 +1532,8 @@ void DeviceManager::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
 void DeviceManager::prepareToStart()
 {
+    keepRunningRecordings (engine);
+
     if (auto device = deviceManager.getCurrentAudioDevice())
     {
         maxBlockSize = device->getCurrentBufferSizeSamples();
@@ -1611,6 +1633,7 @@ void DeviceManager::clearAllContextDevices()
 
 void DeviceManager::reloadAllContextDevices()
 {
+    keepRunningRecordings (engine);
     const std::shared_lock sl (contextLock);
 
     for (auto c : activeContexts)

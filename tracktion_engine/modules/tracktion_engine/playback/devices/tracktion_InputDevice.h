@@ -191,6 +191,7 @@ public:
         bool isLooping = false;                     /**< Whether to treat the stopped recordings as looped or not. */
         TimeRange markedRange;                      /**< The marked range used for either loop or punch times. */
         bool discardRecordings = false;             /**< Whether to discard recordings or keep them. */
+        bool keepDiscardedFiles = false;            /**< Max Studio (2026-12-26, session-6): no clip is made, but the audio file stays on the disk. */
     };
 
     /** Stops a recording from receiving any more input.

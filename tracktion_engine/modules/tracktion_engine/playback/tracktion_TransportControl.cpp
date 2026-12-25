@@ -1113,6 +1113,10 @@ void TransportControl::timerCallback()
     {
         loopUpdateCounter = 10;
 
+        // Max Studio (2026-12-26, session-3): a recording goes round the cycle it began with, its takes are cut by it
+        if (isRecording())
+            return;
+
         if (looping)
         {
             auto lr = getLoopRange();
@@ -1467,7 +1471,28 @@ std::optional<std::pair<SyncPoint, std::optional<TimeRange>>> TransportControl::
                 const auto currentPos = playbackContext->getPosition();
                 const auto punchInTime = edit.recordingPunchInOut ? getLoopRange().getStart() : currentPos;
 
-                playbackContext->prepareForRecording (currentPos, punchInTime);
+                // Max Studio (2026-12-26, session-2): a take begun behind the punch range ended hidden behind a silent clip
+                if (edit.recordingPunchInOut && currentPos >= getLoopRange().getEnd() - 0.1s)
+                {
+                    engine.getUIBehaviour().showWarningMessage (TRANS("Punch is on and the song is already past the punch range. Start before it, or switch Punch off."));
+                    return std::nullopt;
+                }
+
+                // Max Studio (2026-12-26, session-3): the playhead has the cycle of now (it is brought up to date only now and then)
+                if (looping)
+                {
+                    auto lr = getLoopRange();
+                    playHeadWrapper->setLoopTimes (true, lr.withEnd (std::max (lr.getEnd(), lr.getStart() + 0.001s)));
+                }
+
+                // Max Studio (2026-12-26, session-2): the reason why nothing can be recorded is shown
+                if (auto r = playbackContext->prepareForRecording (currentPos, punchInTime);
+                    r.failed() && ! transportState->allowRecordingIfNoInputsArmed)
+                {
+                    engine.getUIBehaviour().showWarningAlert (TRANS("Recording"), r.getErrorMessage());
+                    return std::nullopt;
+                }
+
                 transportState->safeRecording = engine.getPropertyStorage().getProperty (SettingID::safeRecord, false);
 
                 sendChangeMessage();
@@ -1583,7 +1608,16 @@ std::optional<std::pair<SyncPoint, std::optional<TimeRange>>> TransportControl::
                         TransportHelpers::resyncLauncherClips (*this, punchInPoint, false);
                     }
 
-                    playbackContext->prepareForRecording (prerollStart, transportState->startTime.get());
+                    // Max Studio (2026-12-26, session-2): it showed REC, played and recorded nothing
+                    if (auto r = playbackContext->prepareForRecording (prerollStart, transportState->startTime.get());
+                        r.failed() && ! transportState->allowRecordingIfNoInputsArmed)
+                    {
+                        playingFlag.reset();
+                        playHeadWrapper->stop();
+                        position = transportState->startTime.get();
+                        engine.getUIBehaviour().showWarningAlert (TRANS("Recording"), r.getErrorMessage());
+                        return std::nullopt;
+                    }
 
                     if (edit.getNumCountInBeats() > 0)
                     {
@@ -1679,6 +1713,7 @@ void TransportControl::performStop()
         // grab this before stopping the playhead
         auto recEndTime = playHeadWrapper->getUnloopedPosition();
         auto recEndPos  = playHeadWrapper->getPosition();
+        const bool wasLooping = playHeadWrapper->isLooping();   // Max Studio (2026-12-26, session-3): "looping" may just have been switched
 
         clearPlayingFlags();
         playHeadWrapper->stop();
@@ -1688,7 +1723,7 @@ void TransportControl::performStop()
             .map_error ([this] (auto err) { engine.getUIBehaviour().showWarningAlert (TRANS("Recording"), err); });
 
         position = transportState->discardRecordings ? transportState->startTime.get()
-                                                     : (looping ? recEndPos
+                                                     : (wasLooping ? recEndPos
                                                                 : recEndTime);
 
         listeners.call (&TransportControl::Listener::recordingStopped, *syncPoint, transportState->discardRecordings);
