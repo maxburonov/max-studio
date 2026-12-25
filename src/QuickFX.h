@@ -570,8 +570,10 @@ private:
                     else
                     {
                         g.setColour (c.bg3); g.fillRect (tr);
-                        g.setColour (base.interpolatedWith (Colours::white, 0.35f)); g.setFont (FontOptions (UI::fs (24.0f), Font::bold));
-                        g.drawText (ch.name.substring (0, 1), tr, Justification::centred);
+                        // (2026-12-26, design-19) ten tiles said "M": the two letters after "Max" / "MS"
+                        auto word = ch.name.startsWith ("Max ") ? ch.name.substring (4) : ch.name.startsWith ("MS ") ? ch.name.substring (3) : ch.name;
+                        g.setColour (base); g.setFont (FontOptions (UI::fs (24.0f), Font::bold));
+                        g.drawText (word.trimStart().substring (0, 2), tr, Justification::centred);
                     }
                 }
                 if (sel || hi) { g.setColour (c.accent); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, sel ? 1.8f : 1.0f); }
@@ -593,8 +595,13 @@ private:
 
         static Colour colourFor (const String& cat)
         {
-            auto t = trackColours();
-            return t[(int) (cat.hashCode() & 0x7fffffff) % t.size()];
+            // (2026-12-26, design-19) one colour per type, none twice among the usual ones, no amber (it was chance)
+            struct K { const char* name; int hue, row; };
+            static const K table[] = { { "EQ", 15, 0 }, { "Compressor", 11, 0 }, { "Dynamics", 11, 1 }, { "Limiter", 12, 1 }, { "De-esser", 10, 1 },
+                                       { "Saturation", 1, 0 }, { "Distortion", 1, 1 }, { "Reverb", 17, 0 }, { "Delay", 13, 0 }, { "Modulation", 22, 0 },
+                                       { "Pitch", 0, 0 }, { "Vocal", 23, 0 }, { "Stereo", 14, 1 }, { "Mastering", 6, 1 }, { "Metering", 16, 1 }, { "Instrument", 8, 0 } };
+            for (auto& k : table) if (cat == k.name) return TrackPalette::wide (k.hue, k.row);
+            return Colour (0xff7b8796);
         }
 
         // the tile nearest in a direction (arrows): up / down to the nearest row, left / right along the order

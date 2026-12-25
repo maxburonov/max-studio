@@ -755,7 +755,7 @@ public:
         for (size_t i = 0; i < big.size(); ++i)
         {
             const auto& k = big[i];
-            const auto r = bigKnobR ((int) i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            const auto r = bigCardR ((int) i);
             g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
             const float D = jmin (r.getWidth() - 70, 150.0f);
             const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
@@ -1563,7 +1563,7 @@ private:
         auto sgn = [] (double x, int dec) { return (x > 0 ? "+" : x < 0 ? String::fromUTF8 ("\xe2\x88\x92") : String()) + String (std::abs (x), dec); };
         for (int i = 0; i < 2; ++i)
         {
-            const auto r = bigKnobR (i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            const auto r = bigCardR (i);
             g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
             const float D = jmin (r.getWidth() - 70, 150.0f);
             const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
@@ -1587,7 +1587,7 @@ private:
         for (int i = 0; i < 3; ++i) pill (g, colorModeR (i), mn[i], plugin.colorMode() == i);
         for (int i = 0; i < 2; ++i)
         {
-            const auto r = bigKnobR (i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            const auto r = bigCardR (i);
             g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
             const float D = jmin (r.getWidth() - 70, 150.0f);
             const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
@@ -1732,8 +1732,10 @@ private:
     Rectangle<float> echoFilterR() const { return filterR (0); }
     float filterX (double hz, int k = 0) const { const auto r = filterR (k); return r.getX() + r.getWidth() * (float) (std::log (hz / 20.0) / std::log (1000.0)); }
     double filterHz (float x, int k = 0) const { const auto r = filterR (k); return 20.0 * std::pow (1000.0, jlimit (0.0, 1.0, (double) ((x - r.getX()) / r.getWidth()))); }
-    Rectangle<float> syncR() const { auto d = detailR(); return { d.getRight() - 24 - 108.0f, d.getY() + 12, 100, 30 }; }
-    Rectangle<float> noteR (int i) const { auto d = detailR(); return { d.getRight() - 24 - 108.0f - (3 - i) * 100.0f, d.getY() + 12, 92, 30 }; }
+    // (2026-12-26, design-34) the cards of the two big knobs: equally wide (so the knobs stand level), the second one on the page's right edge
+    Rectangle<float> bigCardR (int i) const { return i == 0 ? bigKnobR (0).withTrimmedRight (9) : bigKnobR (1).withTrimmedLeft (9); }
+    Rectangle<float> syncR() const { auto d = detailR(); return { d.getRight() - 24 - 100.0f, d.getY() + 12, 100, 30 }; }
+    Rectangle<float> noteR (int i) const { auto d = detailR(); return { d.getRight() - 24 - 100.0f - (3 - i) * 100.0f, d.getY() + 12, 92, 30 }; }
     Rectangle<float> bigKnobR (int i) const { const auto b = bigR(); const float w = b.getWidth() / 2; return Rectangle<float> (w, b.getHeight()).withPosition (b.getX() + i * w, b.getY()); }
     void knobCard (Graphics& g, int k, const String& label, const String& value, float v01, bool isSwitch = false, bool switchOn = true)
     {

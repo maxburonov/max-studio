@@ -248,7 +248,7 @@ public:
             if (info.bpm > 0 && ! info.oneShot) sub << String (info.bpm, 1) << " BPM  ";
             if (info.root >= 0) sub << Warp::keyName (info.root, info.minor) << "  ";
             sub << String (clip->getGainDB(), 1) << " dB";
-            if (std::abs (clip->getPitchChange()) > 0.01f) sub << "  " << (clip->getPitchChange() > 0 ? "+" : "") << String (clip->getPitchChange(), 0) << " st";
+            if (std::abs (clip->getPitchChange()) > 0.01f) sub << "  " << (clip->getPitchChange() > 0 ? "+" : "") << UI::tempoText (clip->getPitchChange()) << " st";
             g.drawText (sub, getLocalBounds().removeFromTop (toolH).reduced (12, 5).removeFromLeft (196).withTrimmedTop (16), Justification::centredLeft, true);
         }
     }

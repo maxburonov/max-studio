@@ -66,7 +66,7 @@ namespace StemUI
                 Glass::closeWindowOf (*this);
                 if (cb) cb (w, instr, q);
             };
-            setSize (440, 352);
+            setSize (440, 376);           // (2026-12-26, design-24: the note's third line stood on the buttons)
             update();
         }
 
@@ -119,7 +119,7 @@ namespace StemUI
                  : quality.selected == 1 ? String ("Balanced: one model for all parts, more overlap between chunks (about 1.5 times the model runs of Fast). ")
                                          : String ("Fast: one model for all parts. ");
             note << "Runs on this computer.";
-            if (mb > 0) note << " Downloads once from GitHub: " << String ((double) mb / 1.0e6, 0) << " MB.";
+            if (mb > 0) note << " Downloads once from GitHub: " << UI::whole ((double) mb / 1.0e6) << " MB.";
             repaint();
         }
     };

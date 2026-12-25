@@ -57,8 +57,8 @@ namespace MaxAI::Rebuild
             const double mV = sumV / n, sdV = std::sqrt (jmax (0.0, sumV2 / n - mV * mV));
             o << names[cls] << ": " << n << " hits (" << String (n / (double) bars, 1) << " per bar); on which 16th of the bar (% of bars):";
             for (int s = 0; s < stepsPerBar; ++s) { const int pc = roundToInt (100.0 * hist[(size_t) s] / bars); if (pc >= 5) o << " " << (s + 1) << ":" << pc; }
-            o << "; timing vs the grid: mean " << (mOff >= 0 ? "+" : "") << String (mOff, 0) << " ms, sd " << String (sdOff, 0) << " ms"
-              << (sdOff < 8 ? " (tight)" : sdOff < 18 ? " (human)" : " (loose)") << "; strength mean " << String (mV, 0) << ", sd " << String (sdV, 0) << "\n";
+            o << "; timing vs the grid: mean " << (mOff >= 0 ? "+" : "") << UI::whole (mOff) << " ms, sd " << UI::whole (sdOff) << " ms"
+              << (sdOff < 8 ? " (tight)" : sdOff < 18 ? " (human)" : " (loose)") << "; strength mean " << UI::whole (mV) << ", sd " << UI::whole (sdV) << "\n";
         }
         // the first 8 bars as patterns
         const int showBars = jmin (8, lastBar - firstBar + 1);

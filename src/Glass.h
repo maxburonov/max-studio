@@ -118,14 +118,14 @@ namespace Glass
             Rectangle<float> box (0.0f, cy - 9.0f, 18.0f, 18.0f);
             if (on)
             {
-                g.setColour (violet()); g.fillEllipse (box);
+                g.setColour (violet()); g.fillRoundedRectangle (box, 4.0f);        // (2026-12-26, design-24: square, as every tick box)
                 Path t; t.startNewSubPath (box.getX() + 5.0f, cy); t.lineTo (box.getX() + 8.0f, cy + 3.5f); t.lineTo (box.getX() + 13.5f, cy - 3.5f);
                 g.setColour (Colours::white); g.strokePath (t, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
             }
             else
             {
-                g.setColour (Colours::black.withAlpha (0.25f)); g.fillEllipse (box);
-                g.setColour (Colours::white.withAlpha (0.35f)); g.drawEllipse (box.reduced (0.5f), 1.0f);
+                g.setColour (Colours::black.withAlpha (0.25f)); g.fillRoundedRectangle (box, 4.0f);
+                g.setColour (Colours::white.withAlpha (0.35f)); g.drawRoundedRectangle (box.reduced (0.5f), 4.0f, 1.0f);
             }
             float x = 28.0f;
             if (swatch.getAlpha() > 0)
@@ -166,9 +166,9 @@ namespace Glass
                 Rectangle<float> cell (r.getX() + w * (float) i, r.getY(), w, r.getHeight());
                 if (i == selected)
                 {
-                    g.setColour (violet()); g.fillRoundedRectangle (cell.reduced (2.0f), (r.getHeight() - 4.0f) * 0.5f);
+                    g.setColour (P().neutralOn); g.fillRoundedRectangle (cell.reduced (2.0f), (r.getHeight() - 4.0f) * 0.5f);      // (design-16)
                 }
-                g.setColour (i == selected ? Colours::white : ink().withAlpha (0.8f));
+                g.setColour (i == selected ? P().onNeutral() : ink().withAlpha (0.8f));
                 g.setFont (FontOptions (UI::fs (13.0f), i == selected ? Font::bold : Font::plain));
                 g.drawText (items[i], cell.toNearestInt(), Justification::centred);
             }

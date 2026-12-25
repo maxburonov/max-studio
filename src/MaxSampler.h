@@ -556,7 +556,8 @@ public:
         wave = body;
         chips.clear();
         auto b = bottom.reduced (12.0f, 8.0f);
-        for (float w : { 170.0f, 80.0f, 100.0f, 140.0f, 120.0f, 100.0f }) { chips.push_back (b.removeFromLeft (w)); b.removeFromLeft (10.0f); }
+        const float k = jmax (1.0f, (b.getWidth() - 50.0f) / 710.0f);        // (2026-12-26, design-35: the row fills the window's width, as the panels above it)
+        for (float w : { 170.0f, 80.0f, 100.0f, 140.0f, 120.0f, 100.0f }) { chips.push_back (b.removeFromLeft (w * k)); b.removeFromLeft (10.0f); }
     }
 
     void paint (Graphics& g) override
@@ -629,12 +630,13 @@ public:
                 p.lineTo (xe, yBot);
                 g.setColour (Colours::white.withAlpha (0.85f)); g.strokePath (p, PathStrokeType (1.5f));
                 g.setColour (text); g.setFont (caps (10.0f));
-                g.drawText ("AMP ENVELOPE", Rectangle<float> (xOfMs (s.attack) + 6.0f, yTop + 4.0f, 140.0f, 14.0f), Justification::centredLeft);
+                // (2026-12-26, design-35: the decay line ran through it) between the START and END signs, over the envelope
+                if (xe - xs > 210.0f) g.drawText ("AMP ENVELOPE", Rectangle<float> (xs + 42.0f, wave.getY() + 6.0f, 130.0f, 14.0f), Justification::centredLeft);
             }
             for (auto [x, lab] : { std::pair<float, const char*> { xs, "START" }, { xe, "END" } })
             {
                 g.setColour (ac); g.fillRect (x - 1.0f, inner.getY(), 2.0f, inner.getHeight());
-                auto tag = Rectangle<float> (x - 26.0f, wave.getY() + 4.0f, 52.0f, 18.0f);
+                auto tag = Rectangle<float> (x - 32.0f, wave.getY() + 4.0f, 64.0f, 18.0f);
                 g.fillRoundedRectangle (tag, 9.0f);
                 g.setColour (Colours::black); g.setFont (caps (9.5f)); g.drawText (lab, tag, Justification::centred);
             }

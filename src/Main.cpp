@@ -11809,7 +11809,7 @@ public:
                                 {
                                     last = pc;
                                     Jobs::updateCurrent ((float) got / (float) total,
-                                                         String ((double) got / 1.0e6, 0) + " of " + String ((double) total / 1.0e6, 0) + " MB from GitHub");
+                                                         UI::whole ((double) got / 1.0e6) + " of " + UI::whole ((double) total / 1.0e6) + " MB from GitHub");
                                 }
                                 return ! Jobs::currentCancelled();
                             }))
@@ -12567,7 +12567,7 @@ public:
         };
         for (auto c : root) if (! c.hasType (IDs::PATTERNS)) { ++numTracks; count (c); }
         auto* w = new AlertWindow ("Paste " + String (numTracks) + " track(s)",
-                                   "From a " + String ((double) root[MaxClipboard::tempoID], 0) + " BPM project with " + String (numExternal)
+                                   "From a " + UI::tempoText ((double) root[MaxClipboard::tempoID]) + " BPM project with " + String (numExternal)
                                    + " third-party plugin(s) (VST/AU).\nWhat should come along?", MessageBoxIconType::QuestionIcon);
         w->addButton ("Everything", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Without VST/AU", 2);
@@ -12650,7 +12650,7 @@ public:
                 if (! (self.arrange.showChords && GlobalLanes::isOpen())) self.arrange.setShowChords (true);
                 self.arrange.chordLane.repaint();
                 self.setStatus (String (n) + " chords found, key " + k + (std::abs (result->tuningCents) >= 10
-                                ? ", tuning " + String (result->tuningCents, 0) + " ct" : String())
+                                ? ", tuning " + UI::whole (result->tuningCents) + " ct" : String())
                                 + (players > 0 ? ", " + String (players) + " player(s) updated" : String()));
             });
         }).detach();
@@ -13365,7 +13365,7 @@ public:
             const double bpm = num ("bpm", 0);
             if (bpm < 20 || bpm > 400) return "a tempo of 20 - 400 BPM";
             String t0bpm;
-            if (auto t0 = e.tempoSequence.getTempo (0)) { t0bpm = String (t0->getBpm(), 0); TempoEdit::setBpm (e, *t0, bpm); }
+            if (auto t0 = e.tempoSequence.getTempo (0)) { t0bpm = UI::tempoText (t0->getBpm()); TempoEdit::setBpm (e, *t0, bpm); }
             done.from = t0bpm; done.to = String (bpm, bpm == std::floor (bpm) ? 0 : 2) + " BPM"; return {};
         }
         if (d == "play") { e.getTransport().play (false); return {}; }

@@ -509,7 +509,7 @@ namespace AutoFxUI
             g.drawText ("Auto FX", 42, 0, 110, headerH, Justification::centredLeft);
             {
                 const String dot (CharPointer_UTF8 ("  \xc2\xb7  "));
-                String info; info << "AI listened:  \"" << (source ? source->name : String()) << "\"" << dot << (source ? (int) source->phrases.size() : 0) << " phrases" << dot
+                String info; info << "AI listened:  \"" << (source ? source->name : String()) << "\"" << dot << (source ? (int) source->phrases.size() : 0) << (source && source->phrases.size() == 1 ? " phrase" : " phrases") << dot
                                   << (computing ? String (CharPointer_UTF8 ("making\xe2\x80\xa6")) : String ((int) events.size()) + " FX" + (restored ? "  (as made)" : ""))
                                   << dot << (source ? source->tempoText : String());
                 const int w = GlyphArrangement::getStringWidthInt (FontOptions (12.5f), info) + 50;
@@ -817,7 +817,7 @@ namespace AutoFxUI
                 else
                 {
                     for (double l : { 0.0, -3.0, -6.0, -7.0, -9.0, -12.0, -14.0, -18.0, -24.0 })
-                        m.addItem (String (l, 0).replace ("-", String (CharPointer_UTF8 ("\xe2\x88\x92"))) + " dB", true, std::abs (item.levelDb - l) < 0.01,
+                        m.addItem (UI::whole (l).replace ("-", String (CharPointer_UTF8 ("\xe2\x88\x92"))) + " dB", true, std::abs (item.levelDb - l) < 0.01,
                                    [this, ri, ii, l] { if (ri < (int) recipes.size() && ii < (int) recipes[(size_t) ri].items.size()) { recipes[(size_t) ri].items[(size_t) ii].levelDb = l; recipeChanged(); } });
                 }
                 m.showMenuAsync (PopupMenu::Options().withMousePosition());
@@ -946,7 +946,7 @@ namespace AutoFxUI
                     const String cv = ch.empty() ? String() : String (CharPointer_UTF8 (ch[(size_t) jlimit (0, (int) ch.size() - 1, it.choice)].first.c_str()));
                     const String minus (CharPointer_UTF8 ("\xe2\x88\x92"));
                     pill ({ row.getRight() - 196, row.getCentreY() - 13, 86, 26 }, cv.replace ("-", minus), 1);
-                    pill ({ row.getRight() - 104, row.getCentreY() - 13, 74, 26 }, String (it.levelDb, 0).replace ("-", minus) + " dB", 2);
+                    pill ({ row.getRight() - 104, row.getCentreY() - 13, 74, 26 }, UI::tempoText (it.levelDb).replace ("-", minus) + " dB", 2);
                     Rectangle<float> x (row.getRight() - 26, row.getCentreY() - 10, 20, 20);
                     g.setColour (C::text3); g.setFont (FontOptions (14.0f)); g.drawText (String (CharPointer_UTF8 ("\xc3\x97")), x.toNearestInt(), Justification::centred);
                     itemHits.push_back ({ x, curRecipe, j, 3 });
@@ -1177,11 +1177,12 @@ namespace AutoFxUI
                 auto sw = Rectangle<float> (bg.getX() + 8, bg.getCentreY() - 9, 32, 18);
                 g.setColour (on ? col : K::chipOff); g.fillRoundedRectangle (sw, 9.0f);
                 g.setColour (Colours::white); g.fillEllipse (on ? sw.getRight() - 16 : sw.getX() + 2, sw.getY() + 2, 14, 14);
-                g.setColour (on ? C::text : C::text2); g.setFont (FontOptions (13.0f, Font::bold));
-                g.drawText (kindTitle (r.kind), (int) bg.getX() + 50, r.area.getY() + 3, 200, 16, Justification::centredLeft);
+                // (2026-12-26, design-13: the second line lost its lower edge: both lines inside the 25 px card)
+                g.setColour (on ? C::text : C::text2); g.setFont (FontOptions (12.5f, Font::bold));
+                g.drawText (kindTitle (r.kind), (int) bg.getX() + 50, r.area.getY() + 2, 200, 14, Justification::centredLeft);
                 const auto ch = af::choices ((af::Kind) r.kind, 4);
                 const int textW = chipRect (r, 0, (int) ch.size()).getX() - ((int) bg.getX() + 50) - 6;
-                wrapText (g, kindHelp (r.kind), Rectangle<float> (bg.getX() + 50, (float) r.area.getY() + 17, (float) textW, 13), FontOptions (10.5f), C::text3, 1);
+                wrapText (g, kindHelp (r.kind), Rectangle<float> (bg.getX() + 50, (float) r.area.getY() + 14, (float) textW, 13), FontOptions (10.0f), C::text3, 1);
                 for (int i = 0; i < (int) ch.size(); ++i)
                     chip (g, chipRect (r, i, (int) ch.size()), String (CharPointer_UTF8 (ch[(size_t) i].first.c_str())).replace ("-", String (CharPointer_UTF8 ("\xe2\x88\x92"))),
                           on && manual && settings.choice[r.kind] == i, col, on);

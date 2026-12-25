@@ -361,7 +361,7 @@ public:
             autoBox.setColour (ComboBox::textColourId, Colour (0xff47e07a));
             groupBox.setColour (ComboBox::textColourId, Colours::white.withAlpha (0.85f));
             for (auto* b : { &inputBox, &autoBox, &groupBox }) addAndMakeVisible (b);
-            for (auto* b : { &outB, &inB }) addAndMakeVisible (b);
+            addAndMakeVisible (outB); addAndMakeVisible (inB);
             addAndMakeVisible (commentEd);
             inB.setButtonText ("I");
             recB.setButtonText (juce::CharPointer_UTF8 ("\xe2\x97\x8f"));
@@ -1572,7 +1572,7 @@ private:
             if (spare() < 0) refH = 0;
         }
         listArea = r.removeFromTop (fxRows * (rowH + 1) + 26);
-        auto la = listArea.reduced (3);
+        auto la = listArea.reduced (0, 3);          // (2026-12-26, design-38: on one edge with the rows under it)
         outputRow = la.removeFromBottom (17);
         la.removeFromBottom (3);
         for (int i = 1; i <= fxRows && la.getHeight() >= rowH; ++i)
@@ -1788,7 +1788,7 @@ private:
         // (291) each part only when it is in what is being drawn: the read-outs repaint 24 times a second
         auto inClip = [&g] (Rectangle<int> r) { return ! r.isEmpty() && g.clipRegionIntersects (r.expanded (4)); };
         g.setColour (c.bg3); g.fillRoundedRectangle (outputRow.toFloat(), 4.0f);
-        g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f)));
         g.drawText ("1 / 2", outputRow.reduced (6, 0), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText ("Out", outputRow.reduced (6, 0), Justification::centredRight);
@@ -1981,7 +1981,21 @@ private:
     // fader with dB scale + meter with scale, level read-out, name, delay comp, comments, colour
     ConsoleFaderLook consoleLook;
     ComboBox autoBox, groupBox;
-    UI::FlatButton outB { "Master" };
+    struct OutputField : public UI::FlatButton       // (2026-12-26, design-38: a field like Input, Automation and Group beside it, not a bold button)
+    {
+        using UI::FlatButton::FlatButton;
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (P().bg3.withMultipliedAlpha (0.8f).brighter (over ? 0.10f : 0.0f)); g.fillRoundedRectangle (r, 4.0f);
+            Path p; const float ax = (float) getWidth() - 8.0f, ay = (float) getHeight() * 0.5f;
+            p.startNewSubPath (ax - 2.5f, ay - 1.2f); p.lineTo (ax, ay + 1.3f); p.lineTo (ax + 2.5f, ay - 1.2f);
+            g.setColour (Colours::white.withAlpha (0.5f)); g.strokePath (p, PathStrokeType (1.2f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (Colours::white.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (9.5f)));
+            g.drawText (getButtonText(), getLocalBounds().withTrimmedLeft (8).withTrimmedRight (14), Justification::centredLeft, true);
+        }
+    };
+    OutputField outB { "Master" };
     TextEditor commentEd;
     String cLblInsText;
     int lcdKey = 0x7fffffff;

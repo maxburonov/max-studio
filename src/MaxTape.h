@@ -201,7 +201,7 @@ public:
 
         // the bar
         const Colour barText (0xffe8e8ec), barDim (0xff8a8b93);
-        lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 3.6f);
+        lamp (g, powerC, c1, plugin.isEnabled(), 3.6f);            // (2026-12-26, design-37: top right, not red)
         g.setFont (FontOptions (12.0f)); g.setColour (prevR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x80\xb9"), prevR, Justification::centred, false);
         g.setColour (nextR.contains (mousePos) ? barText : barDim);
@@ -304,7 +304,7 @@ private:
     Image back; int backTape = -1;
     Point<float> mousePos { -100, -100 };
     // the bar
-    const Point<float> powerC { 20, 15 };
+    const Point<float> powerC { 880, 15 };
     const Rectangle<float> prevR { 40, 5, 16, 20 }, nextR { 56, 5, 16, 20 }, presetR { 74, 5, 210, 20 }, aR { 294, 5, 22, 20 }, bR { 320, 5, 22, 20 },
                            undoR { 354, 5, 20, 20 }, redoR { 376, 5, 20, 20 };
     // the display (night glass) and the deck

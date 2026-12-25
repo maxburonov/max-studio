@@ -719,7 +719,7 @@ namespace MaxAI
             out.clear(); int row = 0; float x = 14;
             for (auto& c : shownChips)
             {
-                float w = GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), c) + 34.0f;
+                float w = std::ceil (GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), c)) + 28.0f;      // (2026-12-26, design-23: 12 px each side, 4 to spare)
                 w = jmin (w, (float) mw - 28.0f);
                 if (x + w > (float) mw - 14.0f) { if (row >= 1) break; ++row; x = 14; }
                 out.push_back ({ x, (float) row * 32.0f, w, 26.0f }); x += w + 6;
@@ -1277,7 +1277,7 @@ namespace MaxAI
             }
             const int nt = project.getProperty ("tracks", var()).size();
             ctx.add (String (nt) + (nt == 1 ? " track" : " tracks"));
-            String tk = String ((double) project.getProperty ("tempo", var()), 0) + " BPM";
+            String tk = UI::tempoText ((double) project.getProperty ("tempo", var())) + " BPM";
             if (project.getProperty ("key", var()).toString().isNotEmpty()) tk << String (CharPointer_UTF8 (" \xc2\xb7 ")) << project.getProperty ("key", var()).toString();
             if (project.getProperty ("timeSig", var()).toString().isNotEmpty()) tk << String (CharPointer_UTF8 (" \xc2\xb7 ")) << project.getProperty ("timeSig", var()).toString();
             ctx.add (tk);
@@ -1531,9 +1531,7 @@ namespace MaxAI
             const auto& p = P();
             g.setColour (Colours::white.withAlpha (over ? 0.20f : 0.12f)); g.fillRoundedRectangle (c, c.getHeight() * 0.5f);
             g.setColour ((over ? p.accent : Colours::white).withAlpha (over ? 0.8f : 0.16f)); g.drawRoundedRectangle (c.reduced (0.5f), c.getHeight() * 0.5f, 1.0f);
-            g.setGradientFill (ColourGradient (p.accent, c.getX() + 9, c.getCentreY() - 6, Glass::violet(), c.getX() + 21, c.getCentreY() + 6, false));
-            g.fillRoundedRectangle (c.getX() + 9, c.getCentreY() - 6, 12, 12, 4.0f);
-            g.setColour (Colour (0xffe7e7e7)); g.setFont (FontOptions (12.0f)); g.drawText (t, c.withTrimmedLeft (27).withTrimmedRight (8), Justification::centredLeft, true);
+            g.setColour (Colour (0xffe7e7e7)); g.setFont (FontOptions (12.0f)); g.drawText (t, c.withTrimmedLeft (12).withTrimmedRight (8), Justification::centredLeft, true);
         }
 
         TextEditor input;

@@ -1010,7 +1010,7 @@ private:
         caps (g, "Motion", Rectangle<float> (531, 111, 139, 14), text2());
         for (auto r : { echoR, gateR })
         {
-            g.setColour (text3()); g.setFont (FontOptions (UI::fs (8.0f)));
+            g.setColour (text3()); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (u8 ("\xe2\x96\xbe"), r.withTrimmedLeft (r.getWidth() - 14), Justification::centredLeft, false);
         }
     }

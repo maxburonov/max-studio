@@ -72,7 +72,7 @@ namespace Rebuild
             addAndMakeVisible (leadPreset); leadPreset.setTextToShowWhenEmpty ("preset words (sax, violin, pluck ...)", P().text3);
             addAndMakeVisible (listenT); listenT.setButtonText ("Then: Listen + Balance (first mix levels), say the LUFS"); listenT.setToggleState (true, dontSendNotification);
             addAndMakeVisible (cancelB); cancelB.onClick = [this] { if (running) { stopAsked = true; return; } if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed(); };
-            addAndMakeVisible (goB); goB.setToggleState (true, dontSendNotification); goB.onClick = [this] { start(); };
+            addAndMakeVisible (goB); goB.setToggleState (true, dontSendNotification); goB.onColour = P().accent; goB.onClick = [this] { start(); };
             scan();
             setSize (980, 200 + 66 * jmax (1, (int) rows.size()) + 186);
         }

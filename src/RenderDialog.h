@@ -203,7 +203,10 @@ namespace RenderView
                     auto x = inner.getX() + (float) (t / jmax (1.0e-6, totalSec)) * inner.getWidth();
                     g.setColour (grid); g.fillRect (x, inner.getY(), 1.0f, inner.getHeight());
                     g.setColour (txt3); g.fillRect (x, ruler.getBottom() - 6.0f, 1.0f, 6.0f);
-                    g.drawText (String::formatted ("%d:%02d", (int) t / 60, (int) t % 60), Rectangle<float> (x + 4.0f, ruler.getY(), 50.0f, 14.0f), Justification::centredLeft);
+                    // (2026-12-26, design-25) half seconds say so ("0:00 0:00 0:01 0:01"); the last label does not leave the panel
+                    if (x + 40.0f <= inner.getRight())
+                        g.drawText (step < 1.0 ? String::formatted ("%d:%04.1f", (int) t / 60, std::fmod (t, 60.0)) : String::formatted ("%d:%02d", (int) t / 60, (int) t % 60),
+                                    Rectangle<float> (x + 4.0f, ruler.getY(), 50.0f, 14.0f), Justification::centredLeft);
                 }
             }
 
@@ -349,8 +352,8 @@ namespace RenderView
                 { "ELAPSED", mmssShort (elapsed), txt },
                 { "REMAINING", done ? String ("0:00") : (speed > 0.01 ? mmssShort (left) : String ("--:--")), txt },
                 { "SPEED", String (speed, 1) + "x", txt },
-                { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String ("-inf"), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
-                { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String ("-inf"), txt } };
+                { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String (juce::CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
+                { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String (juce::CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), txt } };
             auto row = r.removeFromTop (64.0f);
             const float tw = (row.getWidth() - 5 * 12.0f) / 6.0f;
             for (int i = 0; i < 6; ++i)
@@ -655,17 +658,18 @@ struct RenderChoice : public Component, public SettableTooltipClient
             const bool on = i == sel;
             if (chips)
             {
-                g.setColour (on ? P().accent.withAlpha (0.16f) : (i == hover ? c.text.withAlpha (0.05f) : Colours::transparentBlack));
+                g.setColour (on ? P().neutralOn.withAlpha (0.45f) : (i == hover        // (2026-12-26, design-16: the choices grey, only "Render" is blue)
+ ? c.text.withAlpha (0.05f) : Colours::transparentBlack));
                 g.fillRoundedRectangle (cr, 14.0f);
-                g.setColour (on ? P().accent : c.line.brighter (0.15f));
+                g.setColour (on ? P().neutralFill : c.line.brighter (0.15f));
                 g.drawRoundedRectangle (cr.reduced (0.5f), 14.0f, 1.0f);
                 g.setColour (on ? c.text : c.text2);
             }
             else
             {
-                if (on) { g.setColour (P().accent); g.fillRoundedRectangle (cr, 6.0f); }
+                if (on) { g.setColour (P().neutralOn); g.fillRoundedRectangle (cr, 6.0f); }
                 else if (i == hover) { g.setColour (c.text.withAlpha (0.06f)); g.fillRoundedRectangle (cr, 6.0f); }
-                g.setColour (on ? Colours::white : c.text2);
+                g.setColour (on ? P().onNeutral() : c.text2);
             }
             g.drawText (labels[i], cr, Justification::centred, false);
         }
@@ -755,7 +759,8 @@ public:
         startTimerHz (4);        // (the window stays open while the song is edited: the range follows the cycle / selection / clips)
         cancelB.onClick = [this] { close(); };
         queueB.setButtonText (String (CharPointer_UTF8 ("Queue\xe2\x80\xa6")));
-        renderB.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
+        renderB.setToggleState (true, dontSendNotification); renderB.onColour = P().accent;          // (the main button: drawn in the accent colour)
+        UI::styleField (nameEd);
         folderB.setTooltip ("Click to choose the folder");
         queueB.setEnabled (queue.add != nullptr);
         // the choices with few items are one click each (the boxes behind them stay hidden)
@@ -793,8 +798,8 @@ public:
                 auto x0 = r.getX() + 3.0f + (float) (rg.getStart() / len) * (r.getWidth() - 6.0f);
                 auto x1 = r.getX() + 3.0f + (float) (rg.getEnd() / len) * (r.getWidth() - 6.0f);
                 auto hr = Rectangle<float> (x0, r.getY() + 3.0f, jmax (2.0f, x1 - x0), r.getHeight() - 6.0f);
-                g.setColour (P().accent.withAlpha (0.22f)); g.fillRoundedRectangle (hr, 4.0f);
-                g.setColour (P().accent); g.fillRect (hr.removeFromLeft (2.0f)); g.fillRect (Rectangle<float> (x1 - 2.0f, r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f));
+                g.setColour (P().neutralFill.withAlpha (0.25f)); g.fillRoundedRectangle (hr, 4.0f);
+                g.setColour (P().neutralFill); g.fillRect (hr.removeFromLeft (2.0f)); g.fillRect (Rectangle<float> (x1 - 2.0f, r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f));
             }
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (rangeText, rangeStrip.translated (0, rangeStrip.getHeight() + 2).withHeight (18), Justification::centredLeft);
@@ -903,7 +908,21 @@ private:
     ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
     ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT;
     TextEditor nameEd;
-    UI::FlatButton folderB { "" }, renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
+    struct FolderField : public UI::FlatButton      // (2026-12-26, design-38: a bare bold path; nothing said that a click changes it)
+    {
+        using UI::FlatButton::FlatButton;
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            g.setColour (P().bg3.brighter (over ? 0.08f : 0.0f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f);
+            auto r = getLocalBounds().reduced (10, 0);
+            g.setFont (FontOptions (UI::fs (12.5f)));
+            g.setColour (P().text2);
+            g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), r.removeFromRight (64), Justification::centredRight);
+            g.drawText ("Folder:", r.removeFromLeft (52), Justification::centredLeft);
+            g.setColour (P().text); g.drawFittedText (getButtonText(), r, Justification::centredLeft, 1, 0.8f);
+        }
+    } folderB { "" };
+    UI::FlatButton renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
     File folder; bool intoProject = false;
     String summary, summaryTitle, rangeText;
     Rectangle<int> summaryArea, footer, rangeStrip;
@@ -962,7 +981,7 @@ private:
                    pr != File(), intoProject, [this] { intoProject = true; Settings::get().setValue ("render.intoProject", true); updateSummary(); });
         m.addItem ("Folder: " + folder.getFullPathName(), true, ! intoProject, [this] { intoProject = false; Settings::get().setValue ("render.intoProject", false); updateSummary(); });
         m.addSeparator();
-        m.addItem ("Choose another folder...", [this] { pickFolder(); });
+        m.addItem (String (CharPointer_UTF8 ("Choose Another Folder\xe2\x80\xa6")), [this] { pickFolder(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderB));
     }
     void pickFolder()
@@ -1065,7 +1084,7 @@ private:
         n = n.replace ("$project", project.getTitle())
              .replace ("$track", track)
              .replace ("$region", region == "song" ? String() : region)
-             .replace ("$bpm", String (edit.tempoSequence.getTempo (0)->getBpm(), 0) + "bpm")
+             .replace ("$bpm", UI::tempoText (edit.tempoSequence.getTempo (0)->getBpm()) + "bpm")      // (2026-12-26, design-9: "127.5", never "127.49999")
              .replace ("$key", edit.state.getProperty ("maxKey").toString())
              .replace ("$date", Time::getCurrentTime().formatted ("%Y-%m-%d"));
         if (track.isNotEmpty() && ! nameEd.getText().contains ("$track")) n << " " << track;

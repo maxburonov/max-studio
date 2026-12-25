@@ -177,7 +177,7 @@ public:
         if (back.isNull()) back = buildBack();
         g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
         bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Natural Vocal").toString(),
-                   (int) plugin.state.getProperty ("abSlot", 0) == 1);
+                   (int) plugin.state.getProperty ("abSlot", 0) == 1, accent);
 
         auto& core = plugin.getCore();
         // left: Auto-learn and what it learnt

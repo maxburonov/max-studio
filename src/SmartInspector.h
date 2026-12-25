@@ -45,7 +45,20 @@ public:
             const float top = (float) items[i + 1].r.getY() - 2.0f, bottom = (float) items[k - 1].r.getBottom() + 3.0f;
             g.setColour (Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (4.0f, top, (float) getWidth() - 8.0f, bottom - top, 8.0f);
         }
-        for (auto& it : items) paintItem (g, it);
+        // (2026-12-26, design-38) a control that does not fit whole at the lower edge is not drawn: a small arrow says that there is more
+        const int visibleTo = scroll + getHeight();
+        bool cut = false;
+        for (auto& it : items)
+        {
+            if (it.type == Item::ctl && it.r.getY() < visibleTo && it.r.getBottom() > visibleTo) { cut = true; continue; }
+            paintItem (g, it);
+        }
+        if (cut)
+        {
+            Path ch; const float ax = (float) getWidth() * 0.5f, ay = (float) visibleTo - 6.0f;
+            ch.startNewSubPath (ax - 4.0f, ay - 2.0f); ch.lineTo (ax, ay + 2.0f); ch.lineTo (ax + 4.0f, ay - 2.0f);
+            g.setColour (c.text2); g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
         if (dragPlugin != nullptr && dragMoved)
         {
             // where it lands: a line between the rows
