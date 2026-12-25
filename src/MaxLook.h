@@ -237,6 +237,9 @@ namespace MaxUndo
     }
     // a window asks in its timer whether its undo arrows look different now
     struct Watch { int last = -1; bool moved (te::Plugin& p) { const int now = (isMine (p, false) ? 1 : 0) + (isMine (p, true) ? 2 : 0); return std::exchange (last, now) != now; } };
+    // the arrows' colour in the slim bars: grey when the last step is not this plug-in's
+    inline Colour ink (te::Plugin& p, bool redo, bool hover)
+    { return isMine (p, redo) ? (hover ? Colour (0xffe8e8ec) : Colour (0xff8a8b93)) : Colour (0xff8a8b93).withAlpha (0.35f); }
     inline bool run (te::Plugin& p, bool redo)       // false: the last step is not this plug-in's, nothing is done
     {
         if (! isMine (p, redo)) return false;
@@ -287,8 +290,22 @@ namespace MaxType
             sp->repaint();
         });
     }
-    // "25 %" -> 0.25 for the parameters that go 0 .. 1
-    inline float percent (const String& s) { return s.retainCharacters ("0123456789.,-").replaceCharacter (',', '.').getFloatValue() / 100.0f; }
+    // what a typed text means (2026-12-26, plugins-14): "25 %" -> 0.25 for the parameters that go 0 .. 1; "1.2 k" -> 1200; "1.5 s" -> 1500 ms
+    inline float number (const String& s) { return s.retainCharacters ("0123456789.,-").replaceCharacter (',', '.').getFloatValue(); }
+    inline float percent (const String& s) { return number (s) / 100.0f; }
+    inline float hertz (const String& s)   { return number (s) * (s.containsIgnoreCase ("k") ? 1000.0f : 1.0f); }
+    inline float millis (const String& s)  { const auto t = s.trim().toLowerCase(); return number (t) * (t.endsWith ("s") && ! t.endsWith ("ms") ? 1000.0f : 1.0f); }
+    // a knob with n steps: the step with that text, else the one whose number is nearest
+    inline std::function<float (const String&)> steps (int n, std::function<String (float)> text)
+    {
+        return [n, text] (const String& s)
+        {
+            int best = 0; float d = 1.0e9f;
+            for (int i = 0; i < n; ++i) if (text ((float) i).trim().equalsIgnoreCase (s.trim())) return (float) i;
+            for (int i = 0; i < n; ++i) if (const auto t = text ((float) i); t.containsAnyOf ("0123456789")) if (const float e = std::abs (number (t) - number (s)); e < d) { d = e; best = i; }
+            return (float) best;
+        };
+    }
 }
 
 //==============================================================================

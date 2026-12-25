@@ -44,6 +44,9 @@ namespace maxdsp
             double outputDb = 0.0;
             double headroomDbu = 16.0;               // 4 .. 28
             bool power = true;
+            // (2026-12-26, plugins-19) Link off = a gain of its own for each side; false: the sound of projects saved before
+            // (one common gain from the mean of the two)
+            bool ownSides = true;
         };
 
         using Table = std::array<std::array<float, numLevel>, numAmount>;
@@ -80,6 +83,7 @@ namespace maxdsp
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         std::atomic<float> grDb { 0.0f };            // for the meter: the loudest band's gain change, dB
+        std::atomic<float> gainDb { 0.0f };          // the same with its sign (reduction is below zero)
         std::atomic<float> inDb { -100.0f };
 
         // (tools) the static gain of a band at a band level, dB, for the knobs set
@@ -106,7 +110,10 @@ namespace maxdsp
         std::array<Biquad, 5> band;                 // Lo, Lo-Mid (hp1), Lo-Mid (lp1), Hi-Mid, Hi
         std::array<Biquad, 5> det;                  // the same for the detector, after the SC filter
         std::array<Biquad, 2> scf;                  // the SC filter
-        std::array<double, 4> env {}, gdb {}, gateG {};
+        std::array<double, 4> env[2] {}, gdb[2] {}, gateG[2] {};     // [side]: one detector when linked
+        // (2026-12-26, plugins-39) output, mix and band levels glide (20 ms), a new mode comes in over 2 x 8 ms through the dry sound
+        double outS = 1.0, mixS = 1.0, modeMix = 1.0, glide = 0; std::array<double, 4> bandS {}; bool fresh = true, changing = false; Knobs next;
+        void settle(); void run (float* const* ch, int numChannels, int numSamples, float& gr, float& peak, bool& broken);
         double ca = 0, cr = 0, cga = 0, cgr = 0, cgate = 0;
         std::array<double, 4> bandLin {};
         double outLin = 1.0;

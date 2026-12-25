@@ -1,6 +1,7 @@
 #include "maxdsp/GBus.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace maxdsp
 {
@@ -30,7 +31,7 @@ namespace maxdsp
     void GBus::setKnobs (const Knobs& k) { knobs = k; knobs.attack = std::clamp (k.attack, 0, numAttack - 1);
                                            knobs.release = std::clamp (k.release, 0, numRelease - 1); knobs.ratio = std::clamp (k.ratio, 0, numRatio - 1); coeffs(); }
     void GBus::setFit (const Fit& f) { fit = f; coeffs(); }
-    void GBus::reset() { v1 = v2 = (logDet ? fit.floorDb : 0.0); grS = 0; fadeDb = 0.0; }   // a fade starts from where it is pressed
+    void GBus::reset() { v1 = v2 = (logDet ? fit.floorDb : 0.0); grS = 0; fadeDb = 0.0; mkS = knobs.makeupDb; fresh = true; }   // a fade starts from where it is pressed
 
     void GBus::coeffs()
     {
@@ -58,9 +59,11 @@ namespace maxdsp
         if (! knobs.in) return;
         const double thr = knobs.thresholdDb - fit.detOffsetDb + fit.ratioThrDb[(size_t) knobs.ratio];
         const double lastSlope = fit.slope[(size_t) knobs.ratio][Fit::numNodes - 1];
-        const double mk = knobs.makeupDb;
+        mkGlide = 1.0 - std::exp (-1.0 / (0.02 * sr));
+        if (std::exchange (fresh, false)) mkS = knobs.makeupDb;
         for (int i = 0; i < numSamples; ++i)
         {
+            mkS += (knobs.makeupDb - mkS) * mkGlide;
             double r = 0;
             for (int c = 0; c < numChannels; ++c) { const double x = ch[c][i]; r = std::max (r, std::abs (x) + fit.asym * x); }
             double lvl;
@@ -85,7 +88,7 @@ namespace maxdsp
             else { const int i0 = (int) fi; const double f = fi - i0; gr = grTable[(size_t) i0] + (grTable[(size_t) i0 + 1] - grTable[(size_t) i0]) * f; }
             grS += (gr - grS) * (gr > grS ? cga : cgr);
             if (knobs.fadeOut) fadeDb = std::max (-80.0, fadeDb - fadeStep); else fadeDb = std::min (0.0, fadeDb + fadeStep);
-            const double g = std::exp ((mk - grS + (fadeDb <= -80.0 ? -400.0 : fadeDb)) * 0.11512925464970229);
+            const double g = std::exp ((mkS - grS + (fadeDb <= -80.0 ? -400.0 : fadeDb)) * 0.11512925464970229);
             for (int c = 0; c < numChannels; ++c) ch[c][i] = (float) (ch[c][i] * g);
         }
         grDb.store ((float) grS);
