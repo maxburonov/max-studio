@@ -553,7 +553,7 @@ public:
         isMaster = master;
         meter.master = master;
         meter.detach();
-        gang.end();
+        gang.end(); renameEd.reset();        // (they hold the track; also on the way out: the destructor comes here)
         fader.onValueChange = nullptr;
         // drop every reference into the previous track / edit right now (not on the async relayout)
         slotRects.clear();
