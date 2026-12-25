@@ -718,6 +718,7 @@ namespace TrackHelpers
     // right) keeps the hidden notes in its sequence; a looped clip plays its loop only
     inline bool noteHeard (te::MidiClip& c, const te::MidiNote& n)
     {
+        if (n.isMute()) return false;                 // (2026-12-26, midi-45: a note muted in the piano roll)
         const double s = n.getStartBeat().inBeats(), e = n.getEndBeat().inBeats();
         if (c.isLooping())
         {
