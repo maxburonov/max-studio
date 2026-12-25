@@ -992,7 +992,7 @@ public:
     {
         const auto& ps = presets();
         if (index < 0 || index >= (int) ps.size()) return;
-        edit.getUndoManager().beginNewTransaction (String ("Max EQ Preset: ") + ps[(size_t) index].name);
+        MaxUndo::begin (*this, String ("Max EQ Preset: ") + ps[(size_t) index].name);
         for (int b = 0; b < ChannelEQ::numBands; ++b) removeBand (b);
         for (auto& pb : ps[(size_t) index].bands)
         {
@@ -1578,7 +1578,6 @@ public:
     {
         drag = {};
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         // top bar
         if (prevB.contains (pos) || nextB.contains (pos))
         {
@@ -1594,7 +1593,7 @@ public:
             if (phaseRects[i].contains (pos))
             {
                 // Linear: no phase shift (for the master, parallel paths, drum buses), at the cost of a delay the engine makes up
-                um.beginNewTransaction ("Max EQ Phase");
+                MaxUndo::begin (plugin, "Max EQ Phase");
                 plugin.linearValue = i == 1;
                 repaint(); return;
             }
@@ -1604,17 +1603,17 @@ public:
                 const int m = i == 0 ? 0 : (i == 1 ? 2 : 1);
                 plugin.analyzerMode = m; plugin.state.setProperty ("analyzerMode", m, nullptr); spectrum.clear(); repaint(); return;
             }
-        if (undoB.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoB.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoB.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         // the band's bar
         for (auto& it : barItems)
             if (it.area.contains (pos)) { barAction (it.id); return; }
         // bottom
-        if (autoGainB.contains (pos)) { um.beginNewTransaction ("Max EQ Auto Gain"); plugin.autoGainValue = ! plugin.autoGainValue.get(); repaint(); return; }
+        if (autoGainB.contains (pos)) { MaxUndo::begin (plugin, "Max EQ Auto Gain"); plugin.autoGainValue = ! plugin.autoGainValue.get(); repaint(); return; }
         if (selected < 0 && bandPanel.contains (pos) && plugin.bandsInUse() == 0)
         {
-            um.beginNewTransaction ("Max EQ Add Band");
+            MaxUndo::begin (plugin, "Max EQ Add Band");
             selected = plugin.addBand (1000.0f, 0.0f);
             repaint(); return;
         }
@@ -1624,12 +1623,12 @@ public:
             for (int i = 0; i < modeRects.size(); ++i)
                 if (modeRects[i].contains (pos) && ChannelEQ::hasGain (v.shape.get())) { setMode (selected, i); return; }
             for (int i = 0; i < stereoRects.size(); ++i)
-                if (stereoRects[i].contains (pos)) { um.beginNewTransaction ("Max EQ Stereo"); v.stereo = i; repaint(); return; }
+                if (stereoRects[i].contains (pos)) { MaxUndo::begin (plugin, "Max EQ Stereo"); v.stereo = i; repaint(); return; }
 
         }
         if (auto* prm = knobAt (pos))
         {
-            um.beginNewTransaction ("Max EQ");
+            MaxUndo::begin (plugin, "Max EQ");
             drag.param = prm; drag.startNorm = prm->getCurrentNormalisedValue(); drag.startY = pos.y;
             prm->parameterChangeGestureBegin();
             return;
@@ -1642,7 +1641,7 @@ public:
             if (best >= 0 && e.mods.isPopupMenu()) { showBandMenu (best); return; }
             if (best >= 0)
             {
-                um.beginNewTransaction ("Max EQ");
+                MaxUndo::begin (plugin, "Max EQ");
                 drag.band = best; drag.qMode = e.mods.isAltDown(); drag.startY = pos.y;
                 auto& pr = plugin.params[(size_t) best];
                 drag.startNorm = pr.q->getCurrentNormalisedValue();
@@ -1698,10 +1697,9 @@ public:
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        auto& um = plugin.edit.getUndoManager();
         if (auto* prm = knobAt (e.position))
         {
-            um.beginNewTransaction ("Max EQ Default");
+            MaxUndo::begin (plugin, "Max EQ Default");
             if (auto d = prm->getDefaultValue()) prm->setParameter (*d, sendNotification);
             repaint(); return;
         }
@@ -1710,13 +1708,13 @@ public:
         const int hit = pointAt (e.position);
         if (hit >= 0)
         {
-            um.beginNewTransaction ("Max EQ Band On / Off");
+            MaxUndo::begin (plugin, "Max EQ Band On / Off");
             auto& on = *plugin.params[(size_t) hit].on;
             on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification);
         }
         else
         {
-            um.beginNewTransaction ("Max EQ Add Band");
+            MaxUndo::begin (plugin, "Max EQ Add Band");
             const int b = plugin.addBand ((float) xToFreq (e.position.x), (float) yToDb (e.position.y));
             if (b >= 0) selected = b;
         }
@@ -1728,7 +1726,7 @@ public:
         te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
-        MaxWheel::step (plugin.edit.getUndoManager(), prm, "Max EQ " + prm->getParameterName());
+        MaxWheel::step (plugin, prm, "Max EQ " + prm->getParameterName());
         wheelParam = prm; wheelUntil = Time::getMillisecondCounterHiRes() + 600.0;
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         prm->setNormalisedParameter (jlimit (0.0f, 1.0f, prm->getCurrentNormalisedValue() + step), sendNotification);
@@ -1739,7 +1737,7 @@ public:
     {
         if ((k == KeyPress::backspaceKey || k == KeyPress::deleteKey) && selected >= 0)
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band");
+            MaxUndo::begin (plugin, "Max EQ Remove Band");
             plugin.removeBand (selected); selected = -1; repaint(); return true;
         }
         // arrows nudge the picked band: left / right = frequency (a semitone, Shift a tenth of one), up / down = gain (0.5 dB, Shift 0.1)
@@ -1889,7 +1887,7 @@ private:
 
     void setMode (int b, int md)
     {
-        plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Mode");
+        MaxUndo::begin (plugin, "Max EQ Mode");
         plugin.values[(size_t) b].mode = md;
         if (md != 0 && std::abs (plugin.params[(size_t) b].range->getCurrentValue()) < 0.1f) plugin.params[(size_t) b].range->setParameter (-6.0f, sendNotification);
         repaint();
@@ -1949,18 +1947,17 @@ private:
     void barAction (int id)
     {
         if (selected < 0) return;
-        auto& um = plugin.edit.getUndoManager();
         const int b = selected;
         switch (id)
         {
-            case 0: { um.beginNewTransaction ("Max EQ Band On / Off"); auto& on = *plugin.params[(size_t) b].on; on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); break; }
+            case 0: { MaxUndo::begin (plugin, "Max EQ Band On / Off"); auto& on = *plugin.params[(size_t) b].on; on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); break; }
             case 1:
             {
                 PopupMenu m;
                 for (int s = 0; s < ChannelEQ::numShapes; ++s)
                     m.addItem (ChannelEQ::shapeName (s), true, plugin.values[(size_t) b].shape.get() == s, [this, b, s]
                     {
-                        plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Shape");
+                        MaxUndo::begin (plugin, "Max EQ Shape");
                         auto& vv = plugin.values[(size_t) b];
                         vv.shape = s;
                         if (! ChannelEQ::hasGain (s)) vv.mode = ChannelEQ::staticMode;
@@ -1972,7 +1969,7 @@ private:
                     const char* sl[] = { "6 dB/Oct", "12 dB/Oct", "24 dB/Oct", "48 dB/Oct" };
                     for (int i = 0; i < 4; ++i)
                         m.addItem (sl[i], true, roundToInt (plugin.params[(size_t) b].slope->getCurrentValue()) == i,
-                                   [this, b, i] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Slope"); plugin.params[(size_t) b].slope->setParameter ((float) i, sendNotification); repaint(); });
+                                   [this, b, i] { MaxUndo::begin (plugin, "Max EQ Slope"); plugin.params[(size_t) b].slope->setParameter ((float) i, sendNotification); repaint(); });
                 }
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
                 return;
@@ -1992,12 +1989,12 @@ private:
                 PopupMenu m;
                 for (int s = 0; s < 5; ++s)
                     m.addItem (ChannelEQ::stereoName (s), true, plugin.values[(size_t) b].stereo.get() == s,
-                               [this, b, s] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Stereo"); plugin.values[(size_t) b].stereo = s; repaint(); });
+                               [this, b, s] { MaxUndo::begin (plugin, "Max EQ Stereo"); plugin.values[(size_t) b].stereo = s; repaint(); });
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
                 return;
             }
             case 4: plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; break;
-            case 5: um.beginNewTransaction ("Max EQ Remove Band"); plugin.removeBand (b); selected = -1; break;
+            case 5: MaxUndo::begin (plugin, "Max EQ Remove Band"); plugin.removeBand (b); selected = -1; break;
             default: break;
         }
         repaint();
@@ -2008,7 +2005,7 @@ private:
         selected = b;
         PopupMenu m;
         m.addItem ("Solo (hear only this band)", true, plugin.soloBand.load() == b, [this, b] { plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; repaint(); });
-        m.addItem ("Remove Band", [this, b] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band"); plugin.removeBand (b); selected = -1; repaint(); });
+        m.addItem ("Remove Band", [this, b] { MaxUndo::begin (plugin, "Max EQ Remove Band"); plugin.removeBand (b); selected = -1; repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

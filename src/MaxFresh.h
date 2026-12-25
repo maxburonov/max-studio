@@ -178,7 +178,6 @@ namespace MaxFresh
         template <typename PluginT>
         bool click (Component& owner, PluginT& plugin, Point<float> pos) const
         {
-            auto& um = plugin.edit.getUndoManager();
             const int n = (int) PluginT::presets().size();
             const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
             if (pos.getDistanceFrom (powerC) < 12) { plugin.setEnabled (! plugin.isEnabled()); return true; }
@@ -198,8 +197,8 @@ namespace MaxFresh
                 if (bR.contains (pos) != isB) MaxAB::switchTo (plugin, isB ? 0 : 1);
                 return true;
             }
-            if (undoR.contains (pos)) { um.undo(); return true; }
-            if (redoR.contains (pos)) { um.redo(); return true; }
+            if (undoR.contains (pos)) { MaxUndo::run (plugin, false); return true; }
+            if (redoR.contains (pos)) { MaxUndo::run (plugin, true); return true; }
             return false;
         }
     };

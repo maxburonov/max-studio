@@ -181,7 +181,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Glow Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Glow Preset: ") + p.name);
         modelV = p.model; vocalV = p.vocal;
         compression->setParameter (p.comp, sendNotification); level->setParameter (p.level, sendNotification);
         dry->setParameter (p.dry, sendNotification); wet->setParameter (p.wet, sendNotification);
@@ -333,7 +333,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = (int) MaxGlowPlugin::presets().size();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -352,19 +351,19 @@ public:
             if (bR.contains (pos) != ((int) plugin.state.getProperty ("abSlot", 0) == 1)) switchAB();
             repaint(); return;
         }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 12 || pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (pos.getDistanceFrom (autoKey) < keyR + 4)
         {
-            um.beginNewTransaction ("Max Glow Auto Gain");
+            MaxUndo::begin (plugin, "Max Glow Auto Gain");
             plugin.matchV = ! plugin.matchV.get(); repaint(); return;
         }
-        if (key361.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 0; repaint(); return; }
-        if (key180.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 1; repaint(); return; }
+        if (key361.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Glow Model"); plugin.modelV = 0; repaint(); return; }
+        if (key180.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Glow Model"); plugin.modelV = 1; repaint(); return; }
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Glow");
+            MaxUndo::begin (plugin, "Max Glow");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -381,14 +380,14 @@ public:
     {
         if (auto* p = paramAt (e.position))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Default");
+            MaxUndo::begin (plugin, "Max Glow Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
-            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Glow " + p->getParameterName()),
+            MaxWheel::step (plugin, p, "Max Glow " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
@@ -530,8 +529,8 @@ private:
     {
         PopupMenu m;
         m.addSectionHeader ("Max Glow");
-        m.addItem ("Vocal mode", true, plugin.vocalV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); });
-        m.addItem ("Auto gain (output as loud as the input)", true, plugin.matchV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Auto Gain"); plugin.matchV = ! plugin.matchV.get(); repaint(); });
+        m.addItem ("Vocal mode", true, plugin.vocalV.get(), [this] { MaxUndo::begin (plugin, "Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); });
+        m.addItem ("Auto gain (output as loud as the input)", true, plugin.matchV.get(), [this] { MaxUndo::begin (plugin, "Max Glow Auto Gain"); plugin.matchV = ! plugin.matchV.get(); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

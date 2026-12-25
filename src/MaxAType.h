@@ -131,7 +131,7 @@ public:
     {
         if (i < 0 || i >= numPresets()) return;
         const auto& p = maxdsp::atypePresets()[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max A-Type Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max A-Type Preset: ") + p.name);
         mode->setParameter ((float) p.mode, sendNotification);
         amount->setParameter ((float) p.amountPct, sendNotification);
         mix->setParameter ((float) p.mixPct, sendNotification);
@@ -264,7 +264,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = MaxATypePlugin::numPresets();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -278,29 +277,29 @@ public:
             return;
         }
         if (backR.contains (pos)) { plugin.backV = ! plugin.backV.get(); repaint(); return; }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 12 || powerSwR.expanded (6).contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         for (int i = 0; i < 5; ++i)
-            if (modeR[(size_t) i].expanded (4).contains (pos)) { um.beginNewTransaction ("Max A-Type Mode"); plugin.mode->setParameter ((float) i, sendNotification); repaint(); return; }
+            if (modeR[(size_t) i].expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max A-Type Mode"); plugin.mode->setParameter ((float) i, sendNotification); repaint(); return; }
         if (scSwitchR.expanded (6).contains (pos))
         {
-            um.beginNewTransaction ("Max A-Type SC Filter");
+            MaxUndo::begin (plugin, "Max A-Type SC Filter");
             plugin.scFilter->setParameter ((float) ((roundToInt (plugin.scFilter->getCurrentValue()) + 1) % 3), sendNotification); repaint(); return;
         }
-        if (pos.getDistanceFrom (inGrC) < 18) { um.beginNewTransaction ("Max A-Type Meter"); plugin.meterGrV = ! plugin.meterGrV.get(); repaint(); return; }
+        if (pos.getDistanceFrom (inGrC) < 18) { MaxUndo::begin (plugin, "Max A-Type Meter"); plugin.meterGrV = ! plugin.meterGrV.get(); repaint(); return; }
         if (plugin.backV.get())
         {
             for (auto& c : backControls())
                 if (c.r.contains (pos))
                 {
-                    um.beginNewTransaction ("Max A-Type");
+                    MaxUndo::begin (plugin, "Max A-Type");
                     if (c.toggle) { c.toggle(); repaint(); return; }
                     startDrag (c.p, pos, c.steps); return;
                 }
         }
-        if (pos.getDistanceFrom (amountC) < bigR) { um.beginNewTransaction ("Max A-Type Amount"); startDrag (plugin.amount.get(), pos, 0); return; }
-        if (pos.getDistanceFrom (mixC) < bigR) { um.beginNewTransaction ("Max A-Type Mix"); startDrag (plugin.mix.get(), pos, 0); return; }
+        if (pos.getDistanceFrom (amountC) < bigR) { MaxUndo::begin (plugin, "Max A-Type Amount"); startDrag (plugin.amount.get(), pos, 0); return; }
+        if (pos.getDistanceFrom (mixC) < bigR) { MaxUndo::begin (plugin, "Max A-Type Mix"); startDrag (plugin.mix.get(), pos, 0); return; }
     }
     void mouseDrag (const MouseEvent& e) override
     {
@@ -320,7 +319,7 @@ public:
         else if (e.position.getDistanceFrom (mixC) < bigR) p = plugin.mix.get();
         else if (plugin.backV.get()) for (auto& c : backControls()) if (c.r.contains (e.position) && c.p != nullptr) p = c.p;
         if (p == nullptr) return;
-        plugin.edit.getUndoManager().beginNewTransaction ("Max A-Type Default");
+        MaxUndo::begin (plugin, "Max A-Type Default");
         if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         repaint();
     }

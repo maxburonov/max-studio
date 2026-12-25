@@ -321,7 +321,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Compressor Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Compressor Preset: ") + p.name);
         characterV = p.character; ratioModeV = p.ratioMode; scHzV = p.scHz;
         amount->setParameter (p.amount, sendNotification);
         output->setParameter (p.output, sendNotification);
@@ -443,7 +443,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int nPresets = (int) MaxCompPlugin::presets().size();
         if (presetR.contains (pos))
@@ -465,8 +464,8 @@ public:
             if (wantB != ((int) plugin.state.getProperty ("abSlot", 0) == 1)) switchAB();
             repaint(); return;
         }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 14) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
 
         // toggles (the ratio's lower label opens the ratio choices)
@@ -476,7 +475,7 @@ public:
             for (int i = 1; i < MagicComp::numRatios; ++i)
                 m.addItem (String (MagicComp::ratioValue (i), 0) + " : 1", true, manualRatio() == i, [this, i]
                 {
-                    plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio");
+                    MaxUndo::begin (plugin, "Max Compressor Ratio");
                     plugin.state.setProperty ("ratioManual", i, plugin.getUndoManager());
                     plugin.ratioModeV = i;
                 });
@@ -485,19 +484,19 @@ public:
         }
         if (toggleArea (ratioC).contains (pos))
         {
-            um.beginNewTransaction ("Max Compressor Ratio");
+            MaxUndo::begin (plugin, "Max Compressor Ratio");
             plugin.ratioModeV = plugin.ratioModeV.get() == 0 ? manualRatio() : 0;
             repaint(); return;
         }
-        if (toggleArea (kneeC).contains (pos))   { um.beginNewTransaction ("Max Compressor Knee");    plugin.softKneeV = ! plugin.softKneeV.get(); repaint(); return; }
-        if (toggleArea (makeupC).contains (pos)) { um.beginNewTransaction ("Max Compressor Make-Up"); plugin.autoMakeupV = ! plugin.autoMakeupV.get(); repaint(); return; }
+        if (toggleArea (kneeC).contains (pos))   { MaxUndo::begin (plugin, "Max Compressor Knee");    plugin.softKneeV = ! plugin.softKneeV.get(); repaint(); return; }
+        if (toggleArea (makeupC).contains (pos)) { MaxUndo::begin (plugin, "Max Compressor Make-Up"); plugin.autoMakeupV = ! plugin.autoMakeupV.get(); repaint(); return; }
 
         // the character: a click on its name, or turning the switch
         for (int i = 0; i < MagicComp::numChars; ++i)
         {
             const float a = degreesToRadians (charAngle (i));
             if (Rectangle<float> (56, 16).withCentre ({ charC.x + 52 * std::cos (a), charC.y + 52 * std::sin (a) }).contains (pos))
-            { um.beginNewTransaction ("Max Compressor Character"); plugin.characterV = i; repaint(); return; }
+            { MaxUndo::begin (plugin, "Max Compressor Character"); plugin.characterV = i; repaint(); return; }
         }
         // right-click on the plate: back to the new look
         if (e.mods.isPopupMenu() && paramAt (pos) == nullptr)
@@ -508,7 +507,7 @@ public:
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
-        um.beginNewTransaction ("Max Compressor");
+        MaxUndo::begin (plugin, "Max Compressor");
         drag.startY = pos.y;
         if      (pos.getDistanceFrom (amountC) < 58) { drag.p = plugin.amount.get(); }
         else if (pos.getDistanceFrom (outputC) < 34) { drag.p = plugin.output.get(); }
@@ -535,7 +534,7 @@ public:
     {
         auto* p = paramAt (e.position);
         if (p == nullptr) return;
-        plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Default");
+        MaxUndo::begin (plugin, "Max Compressor Default");
         if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
@@ -543,7 +542,7 @@ public:
         if (w.deltaY == 0.0f && w.deltaX == 0.0f) return;
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         const void* target = paramAt (e.position) != nullptr ? (const void*) paramAt (e.position) : e.position.getDistanceFrom (scC) < 26 ? (const void*) &scC : (const void*) &charC;
-        MaxWheel::step (plugin.edit.getUndoManager(), target, "Max Comp");
+        MaxWheel::step (plugin, target, "Max Comp");
         if (auto* p = paramAt (e.position)) p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + step), sendNotification);
         else if (e.position.getDistanceFrom (scC) < 26) setScIndex (jlimit (0, 4, scIndex() + (step > 0 ? 1 : -1)));
         else if (e.position.getDistanceFrom (charC) < 36) plugin.characterV = jlimit (0, MagicComp::numChars - 1, plugin.characterV.get() + (step > 0 ? 1 : -1));
@@ -784,37 +783,36 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         if (classicR.contains (pos)) { Settings::get().setValue ("maxcomp.classic", true); reopen(); return; }
         if (bar.click (*this, plugin, pos)) { repaint(); return; }
         for (int i = 0; i < MagicComp::numChars; ++i)
-            if (charR (i).expanded (2).contains (pos)) { um.beginNewTransaction ("Max Compressor Character"); plugin.characterV = i; repaint(); return; }
+            if (charR (i).expanded (2).contains (pos)) { MaxUndo::begin (plugin, "Max Compressor Character"); plugin.characterV = i; repaint(); return; }
         if (pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
-        if (pos.getDistanceFrom (autoKey) < keyR + 4) { um.beginNewTransaction ("Max Compressor Make-Up"); plugin.autoMakeupV = ! plugin.autoMakeupV.get(); repaint(); return; }
+        if (pos.getDistanceFrom (autoKey) < keyR + 4) { MaxUndo::begin (plugin, "Max Compressor Make-Up"); plugin.autoMakeupV = ! plugin.autoMakeupV.get(); repaint(); return; }
         if (optR (0).contains (pos))
         {
             PopupMenu m;
-            m.addItem ("Auto (follows Amount)", true, plugin.ratioModeV.get() == 0, [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio"); plugin.ratioModeV = 0; repaint(); });
+            m.addItem ("Auto (follows Amount)", true, plugin.ratioModeV.get() == 0, [this] { MaxUndo::begin (plugin, "Max Compressor Ratio"); plugin.ratioModeV = 0; repaint(); });
             for (int i = 1; i < MagicComp::numRatios; ++i)
                 m.addItem (String (MagicComp::ratioValue (i), 0) + " : 1", true, plugin.ratioModeV.get() == i, [this, i]
-                { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio"); plugin.state.setProperty ("ratioManual", i, plugin.getUndoManager()); plugin.ratioModeV = i; repaint(); });
+                { MaxUndo::begin (plugin, "Max Compressor Ratio"); plugin.state.setProperty ("ratioManual", i, plugin.getUndoManager()); plugin.ratioModeV = i; repaint(); });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
-        if (optR (1).contains (pos)) { um.beginNewTransaction ("Max Compressor Knee"); plugin.softKneeV = ! plugin.softKneeV.get(); repaint(); return; }
+        if (optR (1).contains (pos)) { MaxUndo::begin (plugin, "Max Compressor Knee"); plugin.softKneeV = ! plugin.softKneeV.get(); repaint(); return; }
         if (optR (2).contains (pos))
         {
             PopupMenu m;
             for (float hz : { 0.0f, 60.0f, 100.0f, 150.0f, 250.0f })
                 m.addItem (hz <= 0 ? String ("Off") : String (roundToInt (hz)) + " Hz", true, std::abs (plugin.scHzV.get() - hz) < 1.0f, [this, hz]
-                { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Sidechain HPF"); plugin.scHzV = hz; repaint(); });
+                { MaxUndo::begin (plugin, "Max Compressor Sidechain HPF"); plugin.scHzV = hz; repaint(); });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Compressor");
+            MaxUndo::begin (plugin, "Max Compressor");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -831,14 +829,14 @@ public:
     {
         if (auto* p = paramAt (e.position))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Default");
+            MaxUndo::begin (plugin, "Max Compressor Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
-            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Compressor " + p->getParameterName()),
+            MaxWheel::step (plugin, p, "Max Compressor " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 

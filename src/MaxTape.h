@@ -130,7 +130,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Tape Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Tape Preset: ") + p.name);
         tapeV = p.tape; speedV = p.speed; machineV = p.machine; biasV = p.bias;
         input->setParameter ((p.inDb + 18.0f) / 36.0f, sendNotification); output->setParameter ((p.outDb + 18.0f) / 36.0f, sendNotification);
         wow->setParameter (p.wow / 2.0f, sendNotification); mix->setParameter (p.mix, sendNotification);
@@ -236,7 +236,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = (int) MaxTapePlugin::presets().size();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -254,15 +253,15 @@ public:
             if (bR.contains (pos) != ((int) plugin.state.getProperty ("abSlot", 0) == 1)) MaxAB::switchTo (plugin, slotBNow() ? 0 : 1);
             repaint(); return;
         }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 12 || pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         auto pick = [&] (const std::vector<Rectangle<float>>& rs, CachedValue<int>& v, const char* what)
         {
             for (int i = 0; i < (int) rs.size(); ++i)
                 if (rs[(size_t) i].expanded (2).contains (pos))
                 {
-                    um.beginNewTransaction (String ("Max Tape ") + what);
+                    MaxUndo::begin (plugin, String ("Max Tape ") + what);
                     v = i; repaint(); return true;
                 }
             return false;
@@ -271,7 +270,7 @@ public:
             || pick (biasPills(), plugin.biasV, "Bias") || pick (hissPills(), plugin.hissV, "Hiss")) return;
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Tape");
+            MaxUndo::begin (plugin, "Max Tape");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -288,14 +287,14 @@ public:
     {
         if (auto* p = paramAt (e.position))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Tape Default");
+            MaxUndo::begin (plugin, "Max Tape Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
-            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Tape " + p->getParameterName()),
+            MaxWheel::step (plugin, p, "Max Tape " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 

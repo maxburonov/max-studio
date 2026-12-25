@@ -82,7 +82,7 @@ public:
     float echoLevelNow() const { return mv.spaceStage().echoLevelDb(); }
     float reverbLevelNow() const { return mv.spaceStage().reverbLevelDb(); }
     float duckNow() const      { return mv.spaceStage().duckDb(); }
-    void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction (undo); state.removeProperty (key, getUndoManager()); applyState(); }
+    void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; MaxUndo::begin (*this, undo); state.removeProperty (key, getUndoManager()); applyState(); }
     // ---- the module pages (design/324_mod_tone / _dyn / _tame.png) and the cards' on / off ----
     void applyStateNow() { applyState(); }
     // ---- TUNE (design/324_mod_tune.png) ----
@@ -144,13 +144,13 @@ public:
     // what the stage does now, for the display: a copy with the same settings (not the one the audio thread runs)
     const std::array<double, 10>& colorHarmonics() const { return colorHarm; }
     double colorTransfer (double x) const { return colorPreview.transfer (x); }
-    void resetColor (const char* key) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction ("Max Voice Color"); state.removeProperty (key, getUndoManager()); applyState(); }
-    void setAirAuto() { if (airAuto()) return; edit.getUndoManager().beginNewTransaction ("Max Voice Air"); state.removeProperty ("airDb", getUndoManager()); applyState(); }
+    void resetColor (const char* key) { if (! state.hasProperty (key)) return; MaxUndo::begin (*this, "Max Voice Color"); state.removeProperty (key, getUndoManager()); applyState(); }
+    void setAirAuto() { if (airAuto()) return; MaxUndo::begin (*this, "Max Voice Air"); state.removeProperty ("airDb", getUndoManager()); applyState(); }
     double airCurveDb (double hz) const { return mv.airCurveDb (hz); }
     void set (const Identifier& id, const var& v, const String& undoName)
     {
         if (state.getProperty (id) == v) return;
-        if (undoName.isNotEmpty()) edit.getUndoManager().beginNewTransaction (undoName);
+        if (undoName.isNotEmpty()) MaxUndo::begin (*this, undoName);
         { const ScopedValueSetter<bool> ours (applying, true); state.setProperty (id, v, getUndoManager()); }
         applyState();
     }
@@ -185,7 +185,7 @@ public:
         for (int i = 0; i < maxLen; ++i) mono[(size_t) i] = b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i);
         m.learnFeed (mono.data(), maxLen);
         if (! m.learnStop()) { message = "Too little voice in this file (needs singing above -50 dBFS)."; return false; }
-        edit.getUndoManager().beginNewTransaction ("Max Voice Reference");
+        MaxUndo::begin (*this, "Max Voice Reference");
         state.setProperty ("refSpec", toText (m.referenceDb()), getUndoManager());
         state.setProperty ("refName", f.getFileNameWithoutExtension(), getUndoManager());
         mv.updateTone();
@@ -194,7 +194,7 @@ public:
     void clearReference()
     {
         mv.matchEq().clearReference(); mv.updateTone();
-        edit.getUndoManager().beginNewTransaction ("Max Voice Reference");
+        MaxUndo::begin (*this, "Max Voice Reference");
         state.removeProperty ("refSpec", getUndoManager()); state.removeProperty ("refName", getUndoManager());
     }
     String referenceName() const { return state.getProperty ("refName", "").toString(); }
@@ -211,7 +211,7 @@ public:
     void switchAB (int slot)
     {
         if (slot == abSlot()) return;
-        edit.getUndoManager().beginNewTransaction (slot == 0 ? "Max Voice A" : "Max Voice B");
+        MaxUndo::begin (*this, slot == 0 ? "Max Voice A" : "Max Voice B");
         auto other = state.getChildWithName ("AB_OTHER");
         ValueTree now ("AB_OTHER");
         for (auto& k : abKeys()) if (state.hasProperty (k)) now.setProperty (k, state[k], nullptr);
@@ -322,7 +322,7 @@ public:
     {
         analysing = false; *analyseP = 1.0f;
         if (! ok) return;
-        edit.getUndoManager().beginNewTransaction ("Max Voice Learn whole song");
+        MaxUndo::begin (*this, "Max Voice Learn whole song");
         state.setProperty ("voiceSpec", toText (voice), getUndoManager());
         state.setProperty ("learnt", learntText, getUndoManager());
         restoreSpectra(); applyState();
@@ -547,7 +547,7 @@ private:
             finishAfterBlock = -1;
             if (mv.finishLearning())
             {
-                edit.getUndoManager().beginNewTransaction ("Max Voice Listen");
+                MaxUndo::begin (*this, "Max Voice Listen");
                 state.setProperty ("voiceSpec", toText (mv.matchEq().voiceDb()), getUndoManager());
                 learnFailed = false;
             }
@@ -771,7 +771,6 @@ public:
     }
     void pageMouseDown (Point<float> p)
     {
-        auto& um = plugin.edit.getUndoManager();
         if (colorModeR (0).contains (p) || colorModeR (1).contains (p) || colorModeR (2).contains (p))
         {
             const int i = colorModeR (0).contains (p) ? 0 : colorModeR (1).contains (p) ? 1 : 2;
@@ -788,16 +787,16 @@ public:
         if (selected == tone)
         {
             for (int i = 0; i < 5; ++i) if (nodePos (i).getDistanceFrom (p) < 14.0f)
-            { dragKind = 340 + i; dragPos0 = p; dragSpecs = rowSpecs(); dragStart = specValue (dragSpecs[(size_t) (i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : i)]); um.beginNewTransaction ("Max Voice Tone"); return; }
-            if (smoothR().expanded (0, 10).contains (p)) { dragKind = 330; pageDrag (p); um.beginNewTransaction ("Max Voice Smooth"); return; }
-            if (orbR().contains (p)) { dragKind = 2; dragStart = plugin.matchShown(); um.beginNewTransaction ("Max Voice Match"); return; }
+            { dragKind = 340 + i; dragPos0 = p; dragSpecs = rowSpecs(); dragStart = specValue (dragSpecs[(size_t) (i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : i)]); MaxUndo::begin (plugin, "Max Voice Tone"); return; }
+            if (smoothR().expanded (0, 10).contains (p)) { dragKind = 330; pageDrag (p); MaxUndo::begin (plugin, "Max Voice Smooth"); return; }
+            if (orbR().contains (p)) { dragKind = 2; dragStart = plugin.matchShown(); MaxUndo::begin (plugin, "Max Voice Match"); return; }
         }
         const auto big = bigSpecs();
         for (size_t i = 0; i < big.size(); ++i) if (bigKnobR ((int) i).contains (p))
-        { dragKind = 320 + (int) i; dragSpecs = big; dragStart = specValue (big[i]); um.beginNewTransaction ("Max Voice"); return; }
+        { dragKind = 320 + (int) i; dragSpecs = big; dragStart = specValue (big[i]); MaxUndo::begin (plugin, "Max Voice"); return; }
         const auto row = rowSpecs();
         for (size_t i = 0; i < row.size(); ++i) if (rowKnob ((int) i).contains (p))
-        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); um.beginNewTransaction ("Max Voice"); return; }
+        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); MaxUndo::begin (plugin, "Max Voice"); return; }
     }
     void setSpec (const KSpec& k, double v)
     {
@@ -852,7 +851,7 @@ public:
         m.addSubMenu ("Tame mode", tm);
         m.addItem ("Every knob back to automatic", [this]
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice automatic");
+            MaxUndo::begin (plugin, "Max Voice automatic");
             for (auto* k : { "tSmooth", "tDeess", "tSens", "tRange", "tSpeed", "tHarsh", "tFocus", "tWide", "tDelta", "dStyle", "dAmount", "dMix", "dThr", "dRatio",
                              "dAtk", "dRel", "dMakeup", "uLowCut", "uMud", "uBody", "uPres", "uSmooth", "match", "airDb" })
                 plugin.state.removeProperty (k, plugin.getUndoManager());
@@ -1008,7 +1007,7 @@ public:
         if (tuneChipR (0).contains (p)) { tuneKeyMenu(); return; }
         if (tuneChipR (1).contains (p))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Auto key");
+            MaxUndo::begin (plugin, "Max Voice Auto key");
             const bool a = ! plugin.tuneAuto();
             if (a) plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.set ("tuneAuto", a, {}); repaint(); return;
@@ -1017,14 +1016,14 @@ public:
         if (tuneChipR (3).contains (p)) { plugin.set ("tuneForm", ! plugin.flag ("tuneForm", true), "Max Voice Formant"); repaint(); return; }
         if (const int pc = wheelNoteAt (p); pc >= 0)
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Scale");
+            MaxUndo::begin (plugin, "Max Voice Scale");
             const unsigned m = plugin.tuneMask() ^ (1u << pc);
             plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
             plugin.set ("tuneMask", (int) (m == 0 ? (1u << pc) : m), {}); repaint(); return;
         }
         const auto row = rowSpecs();
         for (size_t i = 0; i < row.size(); ++i) if (rowKnob ((int) i).contains (p))
-        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Tune"); return; }
+        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); MaxUndo::begin (plugin, "Max Voice Tune"); return; }
     }
     void tuneKeyMenu()
     {
@@ -1032,7 +1031,7 @@ public:
         PopupMenu m, ma, mi;
         auto pick = [this] (int r, bool minor)
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Key");
+            MaxUndo::begin (plugin, "Max Voice Key");
             plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
             plugin.state.setProperty ("tuneMinor", minor, plugin.getUndoManager());
@@ -1042,7 +1041,7 @@ public:
         m.addSubMenu ("Major", ma); m.addSubMenu ("Minor", mi);
         m.addItem ("Chromatic (every note)", [this]
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Key");
+            MaxUndo::begin (plugin, "Max Voice Key");
             plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
             plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.state.removeProperty ("tuneKey", plugin.getUndoManager()); plugin.applyStateNow(); repaint();
@@ -1074,25 +1073,25 @@ public:
         if (gearR().contains (p)) { gearMenu(); return; }
         if (analysisR().contains (p)) { showAnalysis = true; repaint(); return; }
         if (againR().contains (p)) { learnSong(); return; }
-        if (inputR().contains (p))  { dragKind = 3; dragStart = plugin.inDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Input"); return; }
-        if (outputR().contains (p)) { dragKind = 4; dragStart = plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Output"); return; }
-        if (mixR().contains (p))    { dragKind = 23; dragStart = plugin.mixPct(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Mix"); return; }
-        if (intensityR().contains (p)) { dragKind = 1; dragStart = plugin.intensity(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Intensity"); return; }
+        if (inputR().contains (p))  { dragKind = 3; dragStart = plugin.inDb(); MaxUndo::begin (plugin, "Max Voice Input"); return; }
+        if (outputR().contains (p)) { dragKind = 4; dragStart = plugin.outDb(); MaxUndo::begin (plugin, "Max Voice Output"); return; }
+        if (mixR().contains (p))    { dragKind = 23; dragStart = plugin.mixPct(); MaxUndo::begin (plugin, "Max Voice Mix"); return; }
+        if (intensityR().contains (p)) { dragKind = 1; dragStart = plugin.intensity(); MaxUndo::begin (plugin, "Max Voice Intensity"); return; }
         if (selected == air) for (int k = 0; k < 4; ++k) if (rowKnob (k).contains (p))
         {
             dragKind = 5 + k; dragStart = k == 0 ? plugin.airShownDb() : k == 1 ? plugin.widthPct() : k == 2 ? plugin.doublerPct() : plugin.airHz();
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Air"); return;
+            MaxUndo::begin (plugin, "Max Voice Air"); return;
         }
         if (selected == color)
         {
             for (int i = 0; i < 3; ++i) if (colorModeR (i).contains (p)) { plugin.set ("colorMode", i, "Max Voice Color mode"); repaint(); return; }
             for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
-            { dragKind = 9 + i; dragStart = i == 0 ? plugin.colorDriveShown() : plugin.colorMix(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Color"); return; }
+            { dragKind = 9 + i; dragStart = i == 0 ? plugin.colorDriveShown() : plugin.colorMix(); MaxUndo::begin (plugin, "Max Voice Color"); return; }
             for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
             {
                 dragKind = 11 + k;
                 dragStart = k == 0 ? plugin.colorWarmth() : k == 1 ? plugin.colorEO() : k == 2 ? plugin.colorTone() : k == 3 ? plugin.colorFocus() : plugin.colorOut();
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Color"); return;
+                MaxUndo::begin (plugin, "Max Voice Color"); return;
             }
             return;
         }
@@ -1103,20 +1102,20 @@ public:
             if (echoFilterR().expanded (6, 8).contains (p))
             {
                 dragKind = std::abs (p.x - filterX (plugin.echoLo())) < std::abs (p.x - filterX (plugin.echoHi())) ? 24 : 25;
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Echo filter"); return;
+                MaxUndo::begin (plugin, "Max Voice Echo filter"); return;
             }
             if (filterR (1).expanded (6, 8).contains (p))
             {
                 dragKind = std::abs (p.x - filterX (plugin.revLo(), 1)) < std::abs (p.x - filterX (plugin.revHi(), 1)) ? 26 : 27;
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Reverb EQ"); return;
+                MaxUndo::begin (plugin, "Max Voice Reverb EQ"); return;
             }
             for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
-            { dragKind = 16 + i; dragStart = i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return; }
+            { dragKind = 16 + i; dragStart = i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb(); MaxUndo::begin (plugin, "Max Voice Space"); return; }
             for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
             {
                 dragKind = 18 + k;
                 dragStart = k == 0 ? plugin.echoFb() : k == 1 ? plugin.decaySec() : k == 2 ? plugin.preDelayMs() : k == 3 ? (double) plugin.room() : plugin.duckPct();
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return;
+                MaxUndo::begin (plugin, "Max Voice Space"); return;
             }
             return;
         }

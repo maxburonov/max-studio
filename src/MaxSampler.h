@@ -685,24 +685,23 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto p = e.position;
-        auto& um = plugin.edit.getUndoManager();
-        if (undoB.contains (p)) { um.undo(); repaint(); return; }
-        if (redoB.contains (p)) { um.redo(); repaint(); return; }
+        if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (loadB.contains (p)) { chooseFile(); return; }
         for (int i = 0; i < 3; ++i) if (tabR[(size_t) i].contains (p)) { tab = i; repaint(); return; }
         for (int i = 0; i < MaxSamp::numLayers; ++i)
             if (layerR[(size_t) i].contains (p))
             {
-                if (e.mods.isPopupMenu() || i == layer) { if (plugin.sound (i) != nullptr) um.beginNewTransaction ("Max Sampler: layer on / off"), plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
+                if (e.mods.isPopupMenu() || i == layer) { if (plugin.sound (i) != nullptr) MaxUndo::begin (plugin, "Max Sampler: layer on / off"), plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
                 layer = i; repaint(); return;
             }
-        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { um.beginNewTransaction ("Max Sampler: mode"); plugin.modeV = i; repaint(); return; }
+        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { MaxUndo::begin (plugin, "Max Sampler: mode"); plugin.modeV = i; repaint(); return; }
         for (size_t i = 0; i < chips.size(); ++i)
             if (chips[i].contains (p))
             {
                 if (i == 0) { rootMenu(); return; }
-                um.beginNewTransaction ("Max Sampler: option");
+                MaxUndo::begin (plugin, "Max Sampler: option");
                 if (i == 1) plugin.setValue (layer, "loop", ! (bool) plugin.get (layer, "loop", false));
                 if (i == 2) plugin.setValue (layer, "reverse", ! (bool) plugin.get (layer, "reverse", false));
                 if (i == 3) plugin.setValue (layer, "sync", ! (bool) plugin.get (layer, "sync", false));
@@ -715,8 +714,8 @@ public:
         for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
             if (knobR[i].contains (p))
             {
-                if (e.getNumberOfClicks() > 1) { um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
-                dragKnob = (int) i; dragStart = valueOf (ks[i]); um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase());
+                if (e.getNumberOfClicks() > 1) { MaxUndo::begin (plugin, "Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
+                dragKnob = (int) i; dragStart = valueOf (ks[i]); MaxUndo::begin (plugin, "Max Sampler: " + ks[i].label.toLowerCase());
                 return;
             }
         // the trim handles on the waveform
@@ -726,7 +725,7 @@ public:
             const float st = (float) plugin.get (layer, "start", 0.0f), en = (float) plugin.get (layer, "end", 1.0f);
             const float xs = inner.getX() + inner.getWidth() * st, xe = inner.getX() + inner.getWidth() * en;
             dragTrim = std::abs (p.x - xs) < std::abs (p.x - xe) ? 1 : 2;
-            um.beginNewTransaction ("Max Sampler: trim");
+            MaxUndo::begin (plugin, "Max Sampler: trim");
             mouseDrag (e);
         }
     }
@@ -765,13 +764,13 @@ public:
         dropHover = false;
         auto paths = StringArray::fromLines (d.description.toString().fromFirstOccurrenceOf ("mediafile:", false, false));
         // several sounds: one per layer from the selected one
-        plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: load sounds");
+        MaxUndo::begin (plugin, "Max Sampler: load sounds");
         for (int i = 0; i < paths.size() && layer + i < MaxSamp::numLayers; ++i) plugin.setSoundFile (layer + i, File (paths[i]));
         repaint();
     }
 
 private:
-    void loadInto (const File& f) { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: load " + f.getFileName()); plugin.setSoundFile (layer, f); repaint(); }
+    void loadInto (const File& f) { MaxUndo::begin (plugin, "Max Sampler: load " + f.getFileName()); plugin.setSoundFile (layer, f); repaint(); }
     void chooseFile()
     {
         chooser = std::make_unique<FileChooser> ("A sound for layer " + String::charToString ((juce_wchar) ('A' + layer)), File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.caf");
@@ -791,13 +790,13 @@ private:
             for (int pc = 0; pc < 12; ++pc)
             {
                 const int n = (oct + 2) * 12 + pc - 24 + 24;
-                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
+                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { MaxUndo::begin (plugin, "Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
             }
             m.addSubMenu ("Octave " + String (oct), o);
         }
         if (plugin.lastPlayed.load() >= 0)
             m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 5 + Prefs::middleC()) + ")",
-                       [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
+                       [this] { MaxUndo::begin (plugin, "Max Sampler: root"); plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
     }
     void timerCallback() override { if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); } }

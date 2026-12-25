@@ -129,7 +129,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Breath Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Breath Preset: ") + p.name);
         under->setParameter (p.under, sendNotification);
         maxCut->setParameter (p.maxCut, sendNotification);
         sensitivity->setParameter (p.sensitivity, sendNotification);
@@ -212,15 +212,14 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         if (bar.click (*this, plugin, pos)) { repaint(); return; }
         if (pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
-        if (pos.getDistanceFrom (listenKey) < keyR + 4) { um.beginNewTransaction ("Max Breath Listen"); plugin.listenV = ! plugin.listenV.get(); repaint(); return; }
-        if (learnR.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Breath Auto-learn"); plugin.learnV = ! plugin.learnV.get(); repaint(); return; }
+        if (pos.getDistanceFrom (listenKey) < keyR + 4) { MaxUndo::begin (plugin, "Max Breath Listen"); plugin.listenV = ! plugin.listenV.get(); repaint(); return; }
+        if (learnR.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Breath Auto-learn"); plugin.learnV = ! plugin.learnV.get(); repaint(); return; }
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Breath");
+            MaxUndo::begin (plugin, "Max Breath");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -237,14 +236,14 @@ public:
     {
         if (auto* p = paramAt (e.position))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Breath Default");
+            MaxUndo::begin (plugin, "Max Breath Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
-            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Breath " + p->getParameterName()),
+            MaxWheel::step (plugin, p, "Max Breath " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 

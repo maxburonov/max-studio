@@ -192,7 +192,6 @@ namespace MaxModule
         void mouseDown (const MouseEvent& e) override
         {
             const auto pos = e.position;
-            auto& um = plugin.edit.getUndoManager();
             drag = {};
             if (prevB.contains (pos) || nextB.contains (pos))
             {
@@ -215,21 +214,21 @@ namespace MaxModule
                 return;
             }
             if (abB.contains (pos)) { switchAB(); repaint(); return; }
-            if (undoB.contains (pos)) { um.undo(); repaint(); return; }
-            if (redoB.contains (pos)) { um.redo(); repaint(); return; }
+            if (undoB.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+            if (redoB.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
             if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
             for (auto& s : segments)
                 if (s->r.contains (pos))
                 {
                     const int i = jlimit (0, s->items.size() - 1, (int) ((pos.x - s->r.getX()) / s->r.getWidth() * (float) s->items.size()));
-                    um.beginNewTransaction (title + " " + s->caption);
+                    MaxUndo::begin (plugin, title + " " + s->caption);
                     s->set (i); repaint(); return;
                 }
-            for (auto& b : buttons) if (b->visible() && b->r.contains (pos)) { um.beginNewTransaction (title + " " + b->text()); b->click(); repaint(); return; }
+            for (auto& b : buttons) if (b->visible() && b->r.contains (pos)) { MaxUndo::begin (plugin, title + " " + b->text()); b->click(); repaint(); return; }
             if (mouseDownExtra (e)) return;
             if (auto* k = knobAt (pos))
             {
-                um.beginNewTransaction (title + " " + k->label);
+                MaxUndo::begin (plugin, title + " " + k->label);
                 drag.k = k; drag.startY = pos.y; drag.start = fracOf (*k);
                 if (k->param != nullptr) k->param->parameterChangeGestureBegin();
             }
@@ -251,7 +250,7 @@ namespace MaxModule
         {
             if (auto* k = knobAt (e.position); k != nullptr && k->param != nullptr)
             {
-                plugin.edit.getUndoManager().beginNewTransaction (title + " Default");
+                MaxUndo::begin (plugin, title + " Default");
                 if (auto d = k->param->getDefaultValue()) k->param->setParameter (*d, sendNotification);
             }
         }
@@ -259,7 +258,7 @@ namespace MaxModule
         {
             if (auto* k = knobAt (e.position))
             {
-                MaxWheel::step (plugin.edit.getUndoManager(), k, title + " " + k->label);
+                MaxWheel::step (plugin, k, title + " " + k->label);
                 const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
                 setFrac (*k, jlimit (0.0f, 1.0f, fracOf (*k) + step));
             }

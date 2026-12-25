@@ -698,7 +698,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Verb Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Verb Preset: ") + p.name);
         modeV = p.mode;
         te::AutomatableParameter* prm[] = { mix.get(), predelay.get(), size.get(), decay.get(), diffusion.get(), early.get(), lowCut.get(), highCut.get(),
                                             bassMult.get(), damping.get(), trebleMult.get(), modDepth.get(), modRate.get(), width.get(), duck.get() };
@@ -841,9 +841,8 @@ public:
     {
         if (auto* k = knobAt (e.position))
         {
-            auto& um = plugin.edit.getUndoManager();
-            if (k->label == "Space") { um.beginNewTransaction ("Max Verb Default"); plugin.setSpace (0.5f); return; }
-            if (k->label == "Tone")  { um.beginNewTransaction ("Max Verb Default"); plugin.setTone (0.5f); return; }
+            if (k->label == "Space") { MaxUndo::begin (plugin, "Max Verb Default"); plugin.setSpace (0.5f); return; }
+            if (k->label == "Tone")  { MaxUndo::begin (plugin, "Max Verb Default"); plugin.setTone (0.5f); return; }
         }
         Editor::mouseDoubleClick (e);
     }
@@ -872,7 +871,7 @@ private:
         const auto& names = MaxVerbPlugin::noteNames();
         for (int i = 0; i < names.size(); ++i)
             m.addItem (i == 0 ? String ("Milliseconds") : names[i], true, s->get() == i,
-                       [this, s, i, what] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb " + what); *s = i; });
+                       [this, s, i, what] { MaxUndo::begin (plugin, "Max Verb " + what); *s = i; });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
     void showEchoMenu()
@@ -882,15 +881,15 @@ private:
         for (int i = 1; i < names.size(); ++i)
             times.addItem (names[i], true, plugin.echoSyncV.get() == i, [this, i]
             {
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Echo Time");
+                MaxUndo::begin (plugin, "Max Verb Echo Time");
                 plugin.echoSyncV = i;
                 if (plugin.echoLevel->getCurrentValue() < 0.001f) plugin.echoLevel->setParameter (0.3f, sendNotification);
             });
         m.addSubMenu ("Time", times);
-        m.addItem ("Ping-Pong", true, plugin.echoBounceV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Ping-Pong"); plugin.echoBounceV = ! plugin.echoBounceV.get(); });
+        m.addItem ("Ping-Pong", true, plugin.echoBounceV.get(), [this] { MaxUndo::begin (plugin, "Max Verb Ping-Pong"); plugin.echoBounceV = ! plugin.echoBounceV.get(); });
         for (int k : { 15, 30, 45, 60, 75 })
             fb.addItem (String (k) + " %", true, std::abs (plugin.echoFeedback->getCurrentValue() * 100.0f - (float) k) < 3.0f,
-                        [this, k] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Echo Feedback"); plugin.echoFeedback->setParameter ((float) k / 100.0f, sendNotification); });
+                        [this, k] { MaxUndo::begin (plugin, "Max Verb Echo Feedback"); plugin.echoFeedback->setParameter ((float) k / 100.0f, sendNotification); });
         m.addSubMenu ("Feedback", fb);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
@@ -901,7 +900,7 @@ private:
         for (int i = 1; i < names.size(); ++i)
             m.addItem (names[i], true, plugin.gateNoteV.get() == i, [this, i]
             {
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Gate Rate");
+                MaxUndo::begin (plugin, "Max Verb Gate Rate");
                 plugin.gateNoteV = i;
                 plugin.gateOnV = true;
             });
@@ -911,17 +910,16 @@ private:
     bool mouseDownExtra (const MouseEvent& e) override
     {
         if (advanced || ! plugin.gateOnV.get() || ! display.contains (e.position)) return false;
-        auto& um = plugin.edit.getUndoManager();
         if (gateRateR.contains (e.position)) { showGateMenu(); return true; }
         if (gateRandomR.contains (e.position))
         {
-            um.beginNewTransaction ("Max Verb Gate Random");
+            MaxUndo::begin (plugin, "Max Verb Gate Random");
             Random rnd;
             for (int i = 0; i < 8; ++i) { const float r = rnd.nextFloat(); plugin.setGateLevel (i, r < 0.2f ? 0.0f : r < 0.45f ? 0.35f : r < 0.65f ? 0.6f : 1.0f); }
             plugin.setGateLevel (0, 1.0f);          // the downbeat stays
             return true;
         }
-        um.beginNewTransaction ("Max Verb Gate Step");
+        MaxUndo::begin (plugin, "Max Verb Gate Step");
         draggingSteps = true; setStepFrom (e.position);
         return true;
     }

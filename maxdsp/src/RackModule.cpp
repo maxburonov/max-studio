@@ -492,8 +492,7 @@ namespace maxdsp
     {
         take();
         base.reset(); for (auto& [c, b] : bands) b->reset();
-        for (auto& c : chains) c.c.reset();
-        for (auto& e : extra) if (e.state.load (std::memory_order_acquire) == 2) e.c.reset();
+        for (int k : { wantA, wantB }) if (k >= 0 && ! chains.empty()) chainAt (k).reset();     // (the others are cleared when they are chosen)
         for (auto& h : hist) std::fill (h.begin(), h.end(), 0.0f);
         for (auto& d : dryLine) std::fill (d.begin(), d.end(), 0.0f);
         histPos = dryPos = 0; fadeLeft = 0; oldA = oldB = -1; behind = 0;

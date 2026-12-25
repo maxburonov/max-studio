@@ -374,7 +374,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Remix FX Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Remix FX Preset: ") + p.name);
         filterModeV = p.filterMode; gateStepsV = p.steps; gateRateV = p.gateRate; syncV = p.sync;
         xP->setParameter (p.x, sendNotification); yP->setParameter (p.y, sendNotification);
         filterP->setParameter (p.filter ? 1.0f : 0.0f, sendNotification);
@@ -595,9 +595,8 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto p = e.position;
-        auto& um = plugin.edit.getUndoManager();
-        if (undoB.contains (p)) { um.undo(); repaint(); return; }
-        if (redoB.contains (p)) { um.redo(); repaint(); return; }
+        if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (prevB.contains (p) || nextB.contains (p))
         {
