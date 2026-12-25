@@ -26,7 +26,7 @@ struct ArrangeView : public ChangeBroadcaster
     double marqueeStart = -1, marqueeEnd = -1;
     std::set<te::EditItemID> marqueeTracks;
     bool hasMarquee() const { return marqueeEnd > marqueeStart && ! marqueeTracks.empty(); }
-    void clearMarquee()     { marqueeStart = marqueeEnd = -1; marqueeTracks.clear(); }
+    void clearMarquee()     { marqueeStart = marqueeEnd = -1; marqueeTracks.clear(); marqueeAuto = false; }
 
     double xToSec (double x) const          { return startSec + x / pxPerSec; }
     double secToX (double s) const          { return (s - startSec) * pxPerSec; }
@@ -80,6 +80,27 @@ struct ArrangeView : public ChangeBroadcaster
     }
     double snapBeats (te::TempoSequence& ts, double beat) const { return nearestLine (ts, beat, gridBeats); }
     double stepBeats (te::TempoSequence& ts, double beat) const { return stepAt (ts, beat, gridBeats); }
+
+    // (2026-12-26, arrange-35) a drag held at the edge of the lanes scrolls them. A drag counts from the time and the row under the mouse at the
+    // press, not from pixels, so it goes on right while the view moves (also with Follow and Scroll in Play)
+    double pressSec = 0.0;
+    int pressScroll = 0;
+    void press (double laneX)     { pressSec = xToSec (laneX); pressScroll = scrollY; }
+    double pressX() const         { return secToX (pressSec); }
+    int scrolledSincePress() const { return scrollY - pressScroll; }
+    std::function<void (Point<int> now, Point<int> down, bool horizontal, bool vertical)> onEdge;       // set by the arrange
+    // scrolls when needed; the same event with its places counted in `c` as it lies now
+    MouseEvent edgeScrolled (const MouseEvent& e, Component& c, bool horizontal, bool vertical) const
+    {
+        if (onEdge == nullptr || ! (horizontal || vertical)) return e;
+        const auto now = c.localPointToGlobal (e.position), down = c.localPointToGlobal (e.mouseDownPosition);
+        onEdge (now.roundToInt(), down.roundToInt(), horizontal, vertical);
+        return MouseEvent (e.source, c.getLocalPoint (nullptr, now), e.mods, e.pressure, e.orientation, e.rotation, e.tiltX, e.tiltY, e.eventComponent, e.originalComponent,
+                           e.eventTime, c.getLocalPoint (nullptr, down), e.mouseDownTime, e.getNumberOfClicks(), e.mouseWasDraggedSinceMouseDown());
+    }
+
+    // (2026-12-26, arrange-38) the range was drawn on an automation line: Delete, Cut, Copy and Paste work on its points, not on the clips
+    bool marqueeAuto = false;
 
     // (2026-12-26, arrange-34) a closed folder stands for the tracks in it
     void addMarqueeTrack (te::Track& t)
@@ -608,6 +629,7 @@ public:
     {
         auto& tr = project.getEdit().getTransport();
         downSec = snapSec (view.xToSec (e.x));
+        view.press (e.x);
         if (e.mods.isPopupMenu())
         {
             // right-click: what can be done at this point of the song
@@ -652,9 +674,10 @@ public:
         Playback::scrub (tr, true);
     }
 
-    void mouseDrag (const MouseEvent& e) override
+    void mouseDrag (const MouseEvent& e0) override
     {
         if (ignoreUp) return;          // (a right-click menu is open)
+        const auto e = view.edgeScrolled (e0, *this, loopDrag != LoopDrag::none, false);       // (2026-12-26, arrange-35)
         auto& tr = project.getEdit().getTransport();
         if (loopDrag == LoopDrag::none) { tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))); return; }
         if (e.getDistanceFromDragStart() < 3) return;
@@ -667,7 +690,7 @@ public:
             case LoopDrag::end:   b = jmax (s, a + 0.05); break;
             case LoopDrag::move:
             {
-                auto d = snapSec (startLoop.getStart().inSeconds() + view.xToSec (e.x) - view.xToSec (e.getMouseDownX())) - a;
+                auto d = snapSec (startLoop.getStart().inSeconds() + view.xToSec (e.x) - view.pressSec) - a;
                 d = jmax (-a, d);
                 a += d; b += d;
                 break;
@@ -1399,7 +1422,11 @@ public:
             setMouseCursor (MouseCursor::DraggingHandCursor);
             setAlpha (0.55f);
         }
-        if (reordering && onReorder) onReorder (*this, e.getScreenY(), false);
+        if (reordering)       // (2026-12-26, arrange-35: the list scrolls at its top and bottom edge)
+        {
+            const auto e2 = view.edgeScrolled (e, *this, false, true);
+            if (onReorder) onReorder (*this, e2.getScreenY(), false);
+        }
     }
 
     void mouseUp (const MouseEvent& e) override
@@ -2676,6 +2703,7 @@ public:
     void mouseDownStd (const MouseEvent& e)
     {
         editStepOpen = false;
+        view.press (getX() + e.position.x);       // (2026-12-26, arrange-35)
         auto& sel = project.getSelection();
         if (! fxChip.isEmpty() && fxChip.contains (e.position) && ! e.mods.isPopupMenu())
         {
@@ -2821,11 +2849,14 @@ public:
         getParentComponent()->repaint();
     }
 
-    void mouseDragStd (const MouseEvent& e)
+    void mouseDragStd (const MouseEvent& e0)
     {
         if (mode == Mode::none) return;
-        if (mode == Mode::envelope) { envelopeDrag (e); return; }
-        auto delta = e.getDistanceFromDragStartX() / view.pxPerSec;
+        if (mode == Mode::envelope) { envelopeDrag (e0); return; }
+        // (2026-12-26, arrange-35) at the edge of the lanes the view goes on; the distance is the time between the press and the mouse now
+        const bool across = mode == Mode::move || mode == Mode::trimStart || mode == Mode::trimEnd || mode == Mode::stretchStart || mode == Mode::stretchEnd || mode == Mode::select;
+        const auto e = view.edgeScrolled (e0, *this, across, mode == Mode::move || mode == Mode::select);
+        auto delta = view.xToSec (getX() + e.position.x) - view.pressSec;
         auto snapped = [this] (double sec)
         {
             // Shift (or Cmd) = free, off the grid
@@ -2869,15 +2900,15 @@ public:
             case Mode::select:
             {
                 if (e.getDistanceFromDragStart() < 4) return;
-                auto x0 = getX() + e.getMouseDownX(), x1 = getX() + e.x;
-                auto a = snapped (view.xToSec (x0)), b = snapped (view.xToSec (x1));
+                auto a = snapped (view.pressSec), b = snapped (view.xToSec (getX() + e.x));
+                view.marqueeAuto = false;
                 view.marqueeStart = jmax (0.0, jmin (a, b));
                 view.marqueeEnd = jmax (a, b);
                 view.marqueeTracks.clear();
                 if (auto t = clip->getTrack()) view.marqueeTracks.insert (t->itemID);
                 // (2026-12-26, arrange-34) dragged up / down too: every track between, as in an empty lane (a hand's small slip up or down does not count)
-                if (tracksBetween && std::abs (e.getDistanceFromDragStartY()) > 12)
-                    for (auto* t : tracksBetween (e.getMouseDownScreenY(), e.getScreenY())) view.addMarqueeTrack (*t);
+                if (const int downY = e.getMouseDownScreenY() - view.scrolledSincePress(); tracksBetween && std::abs (e.getScreenY() - downY) > 12)
+                    for (auto* t : tracksBetween (downY, e.getScreenY())) view.addMarqueeTrack (*t);
                 project.getEdit().state.setProperty ("maxMarqueeStart", view.marqueeStart, nullptr); project.getEdit().state.setProperty ("maxMarqueeEnd", view.marqueeEnd, nullptr);
                 if (auto* lane = getParentComponent())
                     if (auto* lanes = lane->getParentComponent()) for (auto* sib : lanes->getChildren()) sib->repaint();
@@ -4643,10 +4674,11 @@ public:
         if (view.hasMarquee() && view.marqueeTracks.count (track->itemID))
         {
             auto x1 = (float) view.secToX (view.marqueeStart), x2 = (float) view.secToX (view.marqueeEnd);
-            auto r = Rectangle<float> (x1, 0.0f, x2 - x1, (float) getHeight());
+            const float top = view.marqueeAuto ? (float) view.baseHeightOf (*track) : 0.0f;       // (2026-12-26, arrange-38: a range on the automation line only)
+            auto r = Rectangle<float> (x1, top, x2 - x1, (float) getHeight() - top);
             g.setColour (P().accent.withAlpha (0.18f)); g.fillRect (r);
             g.setColour (P().accent.withAlpha (0.8f));
-            g.fillRect (r.removeFromLeft (1.0f)); g.fillRect (Rectangle<float> (x2 - 1.0f, 0.0f, 1.0f, (float) getHeight()));
+            g.fillRect (r.removeFromLeft (1.0f)); g.fillRect (Rectangle<float> (x2 - 1.0f, top, 1.0f, (float) getHeight() - top));
         }
     }
 
@@ -4689,16 +4721,19 @@ public:
     void mouseDrag (const MouseEvent& e0) override
     {
         if (laneSpecial != 0) return;
-        const auto e = MouseActions::withMods (e0, MouseActions::resolve ("lane", e0.mods).mods);
+        if (e0.mods.isPopupMenu()) return;
+        // (2026-12-26, arrange-35) the lanes scroll at their edges; the press is a time and a row, not a pixel
+        const auto e = view.edgeScrolled (MouseActions::withMods (e0, MouseActions::resolve ("lane", e0.mods).mods), *this, true, ! (e0.mods.isCommandDown() && canDrawMidi()));
         if (e.mods.isPopupMenu() || e.getDistanceFromDragStart() < 4) return;
+        const int downX = roundToInt (view.pressX()), downScreenX = getScreenX() + downX, downScreenY = e.getMouseDownScreenY() - view.scrolledSincePress();
         if (e.mods.isCommandDown() && canDrawMidi())
         {
-            auto a = snappedSec (e.getMouseDownX(), true), b = snappedSec (e.x, true);
+            auto a = snappedSec (downX, true), b = snappedSec (e.x, true);
             if (std::abs (b - a) < 1.0e-4)      // at least one grid step
             {
                 auto& ts = project.getEdit().tempoSequence;
                 const double at = ts.toBeats (te::TimePosition::fromSeconds (a)).inBeats();
-                auto beat = e.x >= e.getMouseDownX() ? at + view.stepBeats (ts, at) : at - view.stepBeats (ts, jmax (0.0, at - 0.001));
+                auto beat = e.x >= downX ? at + view.stepBeats (ts, at) : at - view.stepBeats (ts, jmax (0.0, at - 0.001));
                 b = ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, beat))).inSeconds();
             }
             drawA = a; drawB = b;
@@ -4710,18 +4745,19 @@ public:
         // ⌥ (Option) + drag: a time range across the tracks (for cutting / deleting / looping a section)
         if (! e.mods.isAltDown() && onBand)
         {
-            onBand (Rectangle<int>::leftTopRightBottom (jmin (e.getMouseDownScreenX(), e.getScreenX()), jmin (e.getMouseDownScreenY(), e.getScreenY()),
-                                                        jmax (e.getMouseDownScreenX(), e.getScreenX()) + 1, jmax (e.getMouseDownScreenY(), e.getScreenY()) + 1),
+            onBand (Rectangle<int>::leftTopRightBottom (jmin (downScreenX, e.getScreenX()), jmin (downScreenY, e.getScreenY()),
+                                                        jmax (downScreenX, e.getScreenX()) + 1, jmax (downScreenY, e.getScreenY()) + 1),
                     e.mods.isShiftDown() || e.mods.isCommandDown(), false);
             banding = true;
             return;
         }
-        auto a = snappedSec (e.getMouseDownX()), b = snappedSec (e.x);
+        auto a = snappedSec (downX), b = snappedSec (e.x);
+        view.marqueeAuto = false;
         view.marqueeStart = jmin (a, b);
         view.marqueeEnd = jmax (a, b);
         view.marqueeTracks.clear();
         if (tracksBetween)
-            for (auto t : tracksBetween (e.getMouseDownScreenY(), e.getScreenY())) view.addMarqueeTrack (*t);       // (2026-12-26, arrange-34)
+            for (auto t : tracksBetween (downScreenY, e.getScreenY())) view.addMarqueeTrack (*t);       // (2026-12-26, arrange-34)
         else
             view.addMarqueeTrack (*track);
         project.getEdit().state.setProperty ("maxMarqueeStart", view.marqueeStart, nullptr); project.getEdit().state.setProperty ("maxMarqueeEnd", view.marqueeEnd, nullptr);
@@ -4801,6 +4837,7 @@ public:
     {
         drawA = drawB = -1;
         banding = false;
+        view.press (e.position.x);
         setMouseCursor (MouseCursor::NormalCursor);
         if (e.mods.isPopupMenu()) { project.selectTrack (track.get()); showLaneMenu (e.x); return; }
         project.selectTrack (track.get());
@@ -5115,6 +5152,7 @@ public:
             scrollNow();
         };
         addTrackButton.onClick = [this] { if (onAddTrack) onAddTrack (&addTrackButton); };
+        view.onEdge = [this] (Point<int> now, Point<int> down, bool h, bool v) { edgeScroll (now, down, h, v); };
         attach();
     }
 
@@ -5266,6 +5304,35 @@ public:
     void fileDragExit (const StringArray&) override { hideDropGhost(); }
     void itemDragMove (const SourceDetails& d) override { showDropGhost (d.localPosition.x, d.localPosition.y); }
     void itemDragExit (const SourceDetails&) override { hideDropGhost(); }
+
+    // (2026-12-26, arrange-35) the mouse of a drag within 24 px of the lanes' edge, or past it: the view moves on, faster the further out. Only when
+    // the drag went towards that edge (a press close to it does nothing by itself). While it is held there the drag is sent again by itself
+    uint32 lastEdgeMs = 0;
+    void edgeScroll (Point<int> now, Point<int> down, bool horizontal, bool vertical)
+    {
+        const auto a = laneArea.getScreenBounds();
+        constexpr int zone = 24, meant = 8;
+        auto past = [] (int p, int from, int lo, int hi) { return p > hi - zone && p - from > meant ? p - (hi - zone) : p < lo + zone && from - p > meant ? p - (lo + zone) : 0; };
+        const bool gliding = view.scrollInPlay && project.getEdit().getTransport().isPlaying();       // (the song glides by itself)
+        const int px = horizontal && ! gliding ? past (now.x, down.x, a.getX(), a.getRight()) : 0;
+        const int py = vertical ? past (now.y, down.y, a.getY(), a.getBottom()) : 0;
+        if (px == 0 && py == 0) return;
+        const auto ms = Time::getMillisecondCounter();
+        const double dt = ms - lastEdgeMs > 100 ? 0.016 : (double) (ms - lastEdgeMs) * 0.001;
+        lastEdgeMs = ms;
+        auto speed = [] (int p) { return (p > 0 ? 1.0 : -1.0) * jmin (2400.0, 120.0 + 20.0 * std::abs (p)); };      // px a second
+        const double start = view.startSec; const int scroll = view.scrollY;
+        if (px != 0) view.startSec = jmax (0.0, view.startSec + speed (px) * dt / view.pxPerSec);
+        if (py != 0)
+        {
+            edgeRest += speed (py) * dt;                       // (whole pixels; the rest is kept for the next time)
+            const int whole = (int) edgeRest; edgeRest -= whole;
+            view.scrollY = jlimit (0, jmax (0, totalHeight + vScrollExtra - laneArea.getHeight()), view.scrollY + whole);
+        }
+        if (view.startSec != start || view.scrollY != scroll) { layoutTracks(); UiPulse::poke(); }
+        Component::beginDragAutoRepeat (33);
+    }
+    double edgeRest = 0.0;
 
     // (2026-12-26, arrange-24) the time a drop at x means: on the grid (Shift: free), never before the part that shows
     te::TimePosition dropTime (int x)

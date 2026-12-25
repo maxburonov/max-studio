@@ -12308,8 +12308,29 @@ public:
         for (auto it = joined.rbegin(); it != joined.rend(); ++it) rippleAfter (it->track, it->start + it->len, it->len);
     }
 
+    // (2026-12-26, arrange-38) the range is on an automation line: Cut, Copy and Delete take its points. False: it is an ordinary range
+    bool automationRange (bool copy, bool remove)
+    {
+        auto& v = arrange.view;
+        if (! v.hasMarquee() || ! v.marqueeAuto) return false;
+        auto* t = te::findTrackForID (project.getEdit(), *v.marqueeTracks.begin());
+        auto* p = t != nullptr ? Automation::current (*t) : nullptr;
+        if (p == nullptr) return false;
+        if (copy) MaxClipboard::put (AutoRange::copy (*p, v.marqueeStart, v.marqueeEnd));
+        if (remove)
+        {
+            auto& um = project.getEdit().getUndoManager();
+            um.beginNewTransaction (copy ? "Cut automation" : "Delete automation points");
+            const int n = AutoRange::remove (*p, v.marqueeStart, v.marqueeEnd, &um);
+            setStatus ((copy ? "Cut " : "Deleted ") + String (n) + " point(s) of " + Automation::displayName (*p));
+        }
+        else setStatus ("Copied the automation of " + Automation::displayName (*p) + " - Cmd+V puts it on the selected track's line at the playhead");
+        return true;
+    }
+
     void cutSelection()
     {
+        if (automationRange (true, true)) return;
         if (arrange.view.hasMarquee())
         {
             auto n = MaxClipboard::copyRange (project.getEdit(), arrange.view.marqueeTracks, arrange.view.marqueeStart, arrange.view.marqueeEnd);
@@ -12518,6 +12539,7 @@ public:
     // ⌘C / ⌘V between projects
     void copySelection()
     {
+        if (automationRange (true, false)) return;
         if (arrange.view.hasMarquee())
         {
             auto n = MaxClipboard::copyRange (project.getEdit(), arrange.view.marqueeTracks, arrange.view.marqueeStart, arrange.view.marqueeEnd);
@@ -12554,6 +12576,20 @@ public:
     {
         auto root = MaxClipboard::get();
         if (! root.isValid()) { setStatus ("Nothing from Max Studio on the clipboard"); return; }
+        if (root[MaxClipboard::kindID].toString() == "automation")       // (2026-12-26, arrange-38)
+        {
+            auto* t = project.selectedTrack.get();
+            auto* p = t != nullptr && ! t->isFolderTrack() ? Automation::current (*t) : nullptr;
+            if (p == nullptr) { setStatus ("Select the track whose automation line gets the points"); return; }
+            auto& e = project.getEdit(); auto& tr = e.getTransport();
+            e.getUndoManager().beginNewTransaction ("Paste automation");
+            const double at = tr.getPosition().inSeconds();
+            AutoRange::paste (*p, root, at, &e.getUndoManager());
+            if (! Automation::isShown (*t)) { Automation::setShown (*t, true); arrange.view.changed(); }
+            if (! tr.isPlaying() && Prefs::flag ("edit.pasteMoves")) tr.setPosition (te::TimePosition::fromSeconds (at + (double) root[AutoRange::lenID]));
+            setStatus ("Pasted the automation onto " + Automation::displayName (*p) + " of " + t->getName());
+            return;
+        }
         if (root[MaxClipboard::kindID].toString() == "clips")
         {
             auto n = MaxClipboard::pasteClips (project, root);
@@ -15185,6 +15221,14 @@ public:
     }
 
     // (2026-12-26, arrange-43) a frozen track plays its render: a change of its clips would not be heard. True (and said) when a selected clip is on one
+    // (a time range: Delete and Cut work on its tracks, not on the selected clips)
+    bool frozenRange()
+    {
+        if (arrange.view.marqueeAuto) return false;
+        for (auto t : te::getAudioTracks (project.getEdit()))
+            if (arrange.view.marqueeTracks.count (t->itemID) != 0 && t->isFrozen (te::Track::anyFreeze)) { setStatus ("The track is frozen: unfreeze it to edit (" + t->getName() + ")"); return true; }
+        return false;
+    }
     bool frozenClips()
     {
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
@@ -15482,7 +15526,7 @@ public:
             case Cmd::split: case Cmd::deleteItems: case Cmd::cut: case Cmd::muteItem: case Cmd::soloItem: case Cmd::glue: case Cmd::duplicate: case Cmd::clipTrackUp: case Cmd::clipTrackDown:
             case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipGainUp: case Cmd::clipGainDown: case Cmd::clipGainReset: case Cmd::clipPitchUp: case Cmd::clipPitchDown:
             case Cmd::clipOctaveUp: case Cmd::clipOctaveDown: case Cmd::clipPitchReset: case Cmd::audioQuantize: case Cmd::batchFades:
-                if (frozenClips()) return true;
+                if ((info.commandID == Cmd::deleteItems || info.commandID == Cmd::cut) && arrange.view.hasMarquee() ? frozenRange() : frozenClips()) return true;
                 break;
             default: break;
         }
@@ -15784,6 +15828,7 @@ public:
                 break;
             }
             case Cmd::deleteItems:
+                if (automationRange (false, true)) break;
                 if (arrange.view.hasMarquee()) deleteMarqueeRange();
                 else deleteClipsRippling (selClips);
                 break;
