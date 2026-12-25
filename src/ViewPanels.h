@@ -75,7 +75,7 @@ public:
         if (track && plugins.isEmpty())
         {
             g.setColour (c.text3);
-            g.drawText ("No plugins on this track yet", knobArea, Justification::centred);
+            g.drawText ("No plug-ins on this track yet", knobArea, Justification::centred);
         }
         g.setColour (c.line);
         g.fillRect (panKnob.getRight() + 18, header.getBottom() + 10, 1, getHeight() - header.getBottom() - 20);
@@ -105,7 +105,7 @@ private:
     Array<te::Plugin::Ptr> plugins;
     te::Plugin::Ptr current;
     ComboBox pluginBox;
-    UI::FlatButton openB { String (juce::CharPointer_UTF8 ("Open plugin\xe2\x80\xa6")) };
+    UI::FlatButton openB { String (juce::CharPointer_UTF8 ("Open plug-in\xe2\x80\xa6")) };
     ParamKnob volKnob, panKnob;
     OwnedArray<ParamKnob> knobs;
     StringArray names;

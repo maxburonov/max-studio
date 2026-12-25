@@ -265,7 +265,7 @@ namespace ControlBar
             { "click",    "Metronome",                                               "Modes",     true },
             { "countIn",  "Count-in",                                                "Modes",     true },
             { "punch",    "Autopunch",                                               "Modes",     false },
-            { "lowLat",   "Low Latency (bypass plugins that delay the sound)",       "Modes",     true },
+            { "lowLat",   "Low Latency (bypass plug-ins that delay the sound)",       "Modes",     true },
             { "lcd",      "Display",                                                 "Display",   true },
             { "dPos",     "Position (bars and time)",                                "Display",   true },
             { "dTempo",   "Tempo",                                                   "Display",   true },
@@ -908,7 +908,7 @@ public:
         fwdB.setTooltip ("Forward one bar");
         countB.setTooltip ("Count-in (right-click: length)");
         punchB.setTooltip ("Autopunch: record only inside the cycle");
-        lowLatB.setTooltip ("Low Latency: bypass the plugins that delay the sound (for recording / playing live). Click again: they come back");
+        lowLatB.setTooltip ("Low Latency: bypass the plug-ins that delay the sound (for recording / playing live). Click again: they come back");
         lowLatB.onClick = [this] { if (onToggleLowLatency) onToggleLowLatency(); };
         startB.onClick = [this] { project.getEdit().getTransport().setPosition (te::TimePosition()); };
         fwdB.onClick = [this] { stepBars (1); };

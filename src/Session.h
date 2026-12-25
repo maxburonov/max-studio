@@ -512,7 +512,7 @@ namespace TrackHelpers
     {
         auto& um = edit.getUndoManager();
         const bool back = allFxBypassed (list);
-        um.beginNewTransaction (back ? "Plugins Back On" : "Bypass All Plugins");
+        um.beginNewTransaction (back ? "Plug-ins Back On" : "Bypass All Plug-ins");
         for (auto& s : fxSlots (list))
         {
             auto& p = *s.second;
@@ -607,7 +607,7 @@ namespace TrackHelpers
         list.insertPlugin (plugin, jmax (0, index), nullptr);
     }
 
-    // "Next free slot after the last plugin". On master the last plugin stays pinned
+    // "Next free slot after the last plug-in". On master the last plugin stays pinned
     // (limiter rule): the new plugin goes into the nearest free slot before it.
     inline int nextSlot (te::Edit& edit, te::Track* track)
     {

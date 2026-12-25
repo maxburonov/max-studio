@@ -85,7 +85,7 @@ public:
             if (! e.mods.isPopupMenu()) { pl->showWindowExplicitly(); return; }
             PopupMenu m;
             m.addItem (pl->isEnabled() ? "Bypass" : "Turn on", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Bypass"); pl->setEnabled (! pl->isEnabled()); repaint(); });
-            m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove plugin"); pl->deleteFromParent(); resized(); repaint(); });
+            m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove plug-in"); pl->deleteFromParent(); resized(); repaint(); });
             m.showMenuAsync (PopupMenu::Options().withMousePosition());
             return;
         }

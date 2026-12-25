@@ -618,7 +618,7 @@ public:
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText ("Last from the keyboard: " + (msgs.isEmpty() ? String ("nothing yet") : msgs.joinIntoString ("   ")), 16, 78, getWidth() - 32, 16, Justification::centredLeft, true);
             g.drawFittedText ("Transport, Loop, Metro, Undo / Redo, Quantize, Auto; 4D encoder = tracks / markers / bank; Mixer view = volume and pan of 8 tracks with names and meters; "
-                              "on a track with the Komplete Kontrol plugin the knobs, Light Guide and browser go to that plugin.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
+                              "on a track with the Komplete Kontrol plug-in the knobs, Light Guide and browser go to that plug-in.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
         }
         g.addTransform (AffineTransform::translation (0.0f, (float) kkH));
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
@@ -804,7 +804,7 @@ public:
             { "rippleMode", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0 },
             { "dropMulti", "Several files dropped at once", "The last choice of the Insert Multiple Media Items question", { "Separate tracks", "One after another on a track", "Takes (lanes) on one track" }, 0 },
             { "defaultEqOnNewTracks", "Channel EQ on every new track", "Flat, so it costs nothing to the sound until you use it", {}, 1 },
-            { "lowLatencyMs", "Low Latency bypasses plugins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
+            { "lowLatencyMs", "Low Latency bypasses plug-ins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
         }), true);
         tabs.addTab ("Audio files", P().bg2, new OptionsPage ("Audio files & AI", {
             { "followOnDrop", "Dropped loops follow the project tempo and key", "Loops with a tempo snap to the song; one-shots stay as they are", {}, 1 },
@@ -813,7 +813,7 @@ public:
         }), true);
         tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
             { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "A media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
-            { "perf.dropBypassed", "Bypassed plugins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
+            { "perf.dropBypassed", "Bypassed plug-ins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
             { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 0 },
         }), true);
         tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);

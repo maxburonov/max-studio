@@ -73,7 +73,7 @@ public:
         transport.setGain ((float) volume.getValue());
 
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search sounds, plugins, presets\xe2\x80\xa6")), P().text3);
+        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search sounds, plug-ins, presets\xe2\x80\xa6")), P().text3);
         UI::styleField (search);
         search.onTextChange = [this] { startTimer (250); };   // search after typing pauses
         search.onEscapeKey = [this] { search.clear(); refresh(); };

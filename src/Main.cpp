@@ -384,8 +384,8 @@ public:
             auto on = ! TrackHelpers::lowLatencyOn (e);
             const double limits[] = { 1.0, 3.0, 5.0, 10.0, 20.0 };
             auto n = TrackHelpers::setLowLatency (e, on, limits[jlimit (0, 4, Settings::get().getIntValue ("lowLatencyMs", 1))]);
-            setStatus (on ? (n > 0 ? "Low Latency: " + String (n) + " plugin(s) that delay the sound are bypassed" : String ("Low Latency on (no plugin delays the sound now)"))
-                          : "Low Latency off: " + String (n) + " plugin(s) back");
+            setStatus (on ? (n > 0 ? "Low Latency: " + String (n) + " plug-in(s) that delay the sound are bypassed" : String ("Low Latency on (no plug-in delays the sound now)"))
+                          : "Low Latency off: " + String (n) + " plug-in(s) back");
         };
         toolWindowBlocker() = [] { return RenderView::busy(); };
         TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
@@ -633,7 +633,7 @@ public:
                 }
             return false;
         });
-        BridgeSupport::onHostKey = [this] (int key, double at) { if (key == 49) { spaceLog ("from an Intel plugin window"); spacePressed (at > 0 ? at : maxUptime()); } };
+        BridgeSupport::onHostKey = [this] (int key, double at) { if (key == 49) { spaceLog ("from an Intel plug-in window"); spacePressed (at > 0 ? at : maxUptime()); } };
         // Space while a plugin holds the mouse in its own window (holding an EQ band's "listen" button): no key event
         // reaches the app then, so the key is read from the window server
         // (a thread reads the key; the press is handed to the main thread inside the plugin's own run-loop mode,
@@ -3101,7 +3101,7 @@ public:
                 {
                     auto& um = project.getEdit().getUndoManager();
                     if (auto tracks = te::getAudioTracks (project.getEdit()); ! tracks.isEmpty())
-                        for (auto n : { "Rename track", "Move clip", "Volume", "Add plugin", "Split" }) { um.beginNewTransaction (n); tracks.getFirst()->setName (n); }
+                        for (auto n : { "Rename track", "Move clip", "Volume", "Add plug-in", "Split" }) { um.beginNewTransaction (n); tracks.getFirst()->setName (n); }
                     um.undo(); um.undo();
                     commands.invokeDirectly (Cmd::undoHistory, false);
                 });
@@ -5849,7 +5849,7 @@ public:
         int n = 0;
         for (auto c : v)
             if (c.hasType (te::IDs::PLUGIN)) { t.pluginList.insertPlugin (c.createCopy(), -1); ++n; }
-        setStatus ("Template " + f.getFileNameWithoutExtension() + " loaded onto " + t.getName() + " (" + String (n) + " plugins)");
+        setStatus ("Template " + f.getFileNameWithoutExtension() + " loaded onto " + t.getName() + " (" + String (n) + " plug-ins)");
         return true;
     }
 
@@ -5877,7 +5877,7 @@ public:
     {
         auto t = project.selectedTrack;
         if (t == nullptr) { setStatus ("Select a track first"); return; }
-        auto* aw = new AlertWindow ("Save Track as Template", "Name of the template (plugins, sends and settings are kept, clips are not):", MessageBoxIconType::NoIcon);
+        auto* aw = new AlertWindow ("Save Track as Template", "Name of the template (plug-ins, sends and settings are kept, clips are not):", MessageBoxIconType::NoIcon);
         aw->addTextEditor ("n", t->getName());
         aw->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
         aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
@@ -6981,7 +6981,7 @@ public:
                 t << "Audio: " << d->getTypeName() << " / " << d->getName() << ", " << d->getCurrentSampleRate() << " Hz, buffer " << d->getCurrentBufferSizeSamples()
                   << ", latency in " << d->getInputLatencyInSamples() << " out " << d->getOutputLatencyInSamples() << " samples\n";
             else t << "Audio: no device\n";
-            t << "Plugins known: " << project.engine.getPluginManager().knownPluginList.getNumTypes() << "\n"
+            t << "Plug-ins known: " << project.engine.getPluginManager().knownPluginList.getNumTypes() << "\n"
               << "Tracks: " << te::getAudioTracks (project.getEdit()).size() << "\n\nSettings (changed from default):\n";
             for (auto& d : Prefs::S().all())
                 if (! Prefs::S().isDefault (d.key) && d.type != Prefs::Type::folder && d.type != Prefs::Type::text)
@@ -11944,11 +11944,11 @@ public:
         if (t == nullptr) { setStatus ("Select a track to freeze"); return; }
         bool frozen = t->isFrozen (te::Track::individualFreeze);
         Jobs::Scoped wait (frozen ? "Unfreezing " + t->getName() : "Freezing " + t->getName(),
-                           frozen ? "Putting the plugins back" : "Rendering the track with its plugins to audio");
+                           frozen ? "Putting the plug-ins back" : "Rendering the track with its plug-ins to audio");
         jobsOverlay.refreshNow();
         auto r = t->setFrozen (! frozen, te::Track::individualFreeze);
         if (r.failed()) setStatus ("Freeze: " + r.getErrorMessage());
-        else setStatus (t->getName() + (frozen ? " unfrozen" : " frozen (plugins bypassed, CPU freed)"));
+        else setStatus (t->getName() + (frozen ? " unfrozen" : " frozen (plug-ins bypassed, CPU freed)"));
         arrange.repaint();
     }
 
@@ -12066,7 +12066,7 @@ public:
                         auto txt = n > 0 ? m.getTextForRow (n - 1) : std::pair<String, String> {};
                         setStatus ("MIDI learned: " + txt.second + "  <-  " + txt.first + "   (MIDI Learn stays on, press again to stop)");
                     }
-                    else setStatus (active ? "MIDI Learn: touch a plugin knob or fader, then move a controller knob"
+                    else setStatus (active ? "MIDI Learn: touch a plug-in knob or fader, then move a controller knob"
                                            : "MIDI Learn off");
                 });
             });
@@ -12528,7 +12528,7 @@ public:
             Array<te::Track*> ts;
             for (auto t : tracks) ts.add (t);
             auto n = MaxClipboard::copyTracks (project, ts);
-            setStatus ("Copied " + String (n) + " track(s) with clips and plugins - paste them into any project with Cmd+V");
+            setStatus ("Copied " + String (n) + " track(s) with clips and plug-ins - paste them into any project with Cmd+V");
             return;
         }
         auto clips = sel.getItemsOfType<te::Clip>();
@@ -12568,7 +12568,7 @@ public:
         for (auto c : root) if (! c.hasType (IDs::PATTERNS)) { ++numTracks; count (c); }
         auto* w = new AlertWindow ("Paste " + String (numTracks) + " track(s)",
                                    "From a " + UI::tempoText ((double) root[MaxClipboard::tempoID]) + " BPM project with " + String (numExternal)
-                                   + " third-party plugin(s) (VST/AU).\nWhat should come along?", MessageBoxIconType::QuestionIcon);
+                                   + " third-party plug-in(s) (VST/AU).\nWhat should come along?", MessageBoxIconType::QuestionIcon);
         w->addButton ("Everything", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Without VST/AU", 2);
         w->addButton ("Audio & MIDI only", 3);
@@ -12578,7 +12578,7 @@ public:
             if (r == 0) return;
             auto mode = r == 1 ? MaxClipboard::PluginMode::all : r == 2 ? MaxClipboard::PluginMode::builtInOnly : MaxClipboard::PluginMode::none;
             auto n = MaxClipboard::pasteTracks (project, root, mode);
-            setStatus ("Pasted " + String (n) + " track(s)" + (r == 1 ? String (" with all plugins") : r == 2 ? String (" without VST/AU") : String (" (audio & MIDI only)")));
+            setStatus ("Pasted " + String (n) + " track(s)" + (r == 1 ? String (" with all plug-ins") : r == 2 ? String (" without VST/AU") : String (" (audio & MIDI only)")));
         }), true);
     }
 
@@ -12688,8 +12688,8 @@ public:
         for (auto& f : files)
         {
             PopupMenu sub;
-            sub.addItem ("Replace current plugins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, true)) + " plugins loaded"); });
-            sub.addItem ("Add to current plugins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, false)) + " plugins loaded"); });
+            sub.addItem ("Replace current plug-ins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, true)) + " plug-ins loaded"); });
+            sub.addItem ("Add to current plug-ins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, false)) + " plug-ins loaded"); });
             m.addSubMenu (f.getFileNameWithoutExtension(), sub);
         }
         if (files.isEmpty()) m.addItem ("No saved chains yet", false, false, [] {});
@@ -14504,7 +14504,7 @@ public:
             {
                 auto n = project.openProjectSafe (f, f);
                 if (n < 0) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open this project.");
-                else setStatus ("Safe mode: " + String (n) + " plugin(s) taken out. Track > Restore plugins puts them back.");
+                else setStatus ("Safe mode: " + String (n) + " plug-in(s) taken out. Track > Restore plug-ins puts them back.");
             });
         });
     }
@@ -14627,7 +14627,7 @@ public:
         if (araVisible && araPanel.isShowingClip (clips.getFirst())) { araVisible = false; resized(); return; }
        #if TRACKTION_ENABLE_ARA
         auto desc = araPlugin (project.engine);
-        if (! desc) { setStatus ("Melodyne (ARA) not found - scan your plugins in Settings"); return; }
+        if (! desc) { setStatus ("Melodyne (ARA) not found - scan your plug-ins in Settings"); return; }
         project.getEdit().getUndoManager().beginNewTransaction ("Edit in Melodyne");
         for (auto* c : clips)
             if (! c->isUsingARA())
@@ -14954,7 +14954,7 @@ public:
             add ("Store Mix Snapshot " + String (i), "Track", [this, i] { Tools::storeSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " stored"); });
             add ("Recall Mix Snapshot " + String (i), "Track", [this, i] { Tools::recallSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " recalled"); });
         }
-        add ("Restore Plugins Taken Out in Safe Mode", "Track", [this] { setStatus (String (project.restoreSafeModePlugins()) + " plugin(s) restored"); });
+        add ("Restore Plugins Taken Out in Safe Mode", "Track", [this] { setStatus (String (project.restoreSafeModePlugins()) + " plug-in(s) restored"); });
         add ("Open in Safe Mode...", "File", [this] { openSafeDialog(); });
         add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
         add ("Rebuild Song...", "Track", [this] { showRebuildSong(); });
@@ -15256,7 +15256,7 @@ public:
             case Cmd::openSlot6: case Cmd::openSlot7: case Cmd::openSlot8: case Cmd::openSlot9: case Cmd::openSlot10:
             {
                 auto n = id - Cmd::openSlot1 + 1;
-                info.setInfo ("Open Plugin in Slot " + String (n), {}, "Track", 0);
+                info.setInfo ("Open Plug-in in Slot " + String (n), {}, "Track", 0);
                 info.addDefaultKeypress (n == 10 ? '0' : '0' + n, ModifierKeys::altModifier);   // top-row digits, not the numpad
                 break;
             }
@@ -15327,13 +15327,13 @@ public:
             case Cmd::toggleAutoScroll: info.setInfo ("Follow the Playhead", "The view scrolls along while playing", "View", 0); info.addDefaultKeypress ('f', 0); info.setTicked (arrange.view.autoScroll); break;
             case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folder\xe2\x80\xa6")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
             case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDI\xe2\x80\xa6")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
-            case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
+            case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plug-ins, sends and settings (no clips)", "Track", 0); break;
             case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Track\xe2\x80\xa6")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
             case Cmd::autoFx:         info.setInfo (String (CharPointer_UTF8 ("Auto FX\xe2\x80\xa6")), "Vocal throws on the project's tempo for the selected vocal clip: delays, stutters, reverb, pan, doubles - on FX tracks", "Item", 0); break;
             case Cmd::audioQuantize:  info.setInfo (String (juce::CharPointer_UTF8 ("Audio Quantize\xe2\x80\xa6")), "The selected audio clips' hits onto the grid: stretch or cut, triplets / 6/8 feel, strength, swing, range", "Item", 0); break;
             case Cmd::batchFades:     info.setInfo (String (juce::CharPointer_UTF8 ("Batch Fades\xe2\x80\xa6")), "Fade in / crossfade / fade out for every selected clip at once", "Item", 0);
                                       info.addDefaultKeypress ('f', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); break;
-            case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
+            case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plug-ins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
             case Cmd::toggleFlex:     info.setInfo ("Word Stretch", "Stretch markers on the waveform: click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
             case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); info.setTicked (MonitorPlugin::mono.load()); break;
@@ -15565,7 +15565,7 @@ public:
             {
                 auto p = lastTouched.get();
                 auto* t = p != nullptr ? p->getTrack() : nullptr;
-                if (p == nullptr || t == nullptr) { setStatus ("Move a plugin knob first, then press F9"); break; }
+                if (p == nullptr || t == nullptr) { setStatus ("Move a plug-in knob first, then press F9"); break; }
                 t->state.setProperty (Automation::paramID, Automation::keyFor (*p), nullptr);
                 Automation::setShown (*t, true);
                 project.selectTrack (t);
@@ -16144,17 +16144,17 @@ public:
                     backups.addItem (String (juce::CharPointer_UTF8 ("Show backups folder\xe2\x80\xa6")), [this] { project.backupDirForProject().revealToUser(); });
                     m.addSubMenu ("Restore from backup", backups);
                 }
-                m.addItem (String (juce::CharPointer_UTF8 ("Open in Safe Mode (plugins off)\xe2\x80\xa6")), [this] { openSafeDialog(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Open in Safe Mode (plug-ins off)\xe2\x80\xa6")), [this] { openSafeDialog(); });
                 {
                     PopupMenu pd;
-                    pd.addItem (String (juce::CharPointer_UTF8 ("Write plugin diagnostics report\xe2\x80\xa6")), [this] { BridgeSupport::writeDiagnostics (project.engine).revealToUser(); });
+                    pd.addItem (String (juce::CharPointer_UTF8 ("Write plug-in diagnostics report\xe2\x80\xa6")), [this] { BridgeSupport::writeDiagnostics (project.engine).revealToUser(); });
                     pd.addItem ("Show Max Bridge log", [] { BridgeSupport::logFile().revealToUser(); });
                     auto bl = BridgeSupport::blacklist();
                     PopupMenu blm;
                     for (auto& path : bl) blm.addItem ("Allow again: " + File (path).getFileName(), [path] { BridgeSupport::removeFromBlacklist (path); });
                     if (bl.isEmpty()) blm.addItem ("(none)", false, false, [] {});
-                    pd.addSubMenu ("Blocked plugins (crashed while scanning)", blm);
-                    m.addSubMenu ("Plugin diagnostics", pd);
+                    pd.addSubMenu ("Blocked plug-ins (crashed while scanning)", blm);
+                    m.addSubMenu ("Plug-in diagnostics", pd);
                 }
                #if ! JUCE_MAC
                 // (the Mac has Quit in the application menu; elsewhere it belongs at the end of File)
@@ -16285,10 +16285,10 @@ public:
                     m.addSubMenu ("Mix snapshots", snaps);
                     {
                         auto n = project.countSafeModePlugins();
-                        m.addItem ("Restore plugins taken out in safe mode" + (n > 0 ? " (" + String (n) + ")" : String()), n > 0, false, [this]
+                        m.addItem ("Restore plug-ins taken out in safe mode" + (n > 0 ? " (" + String (n) + ")" : String()), n > 0, false, [this]
                         {
                             auto r = project.restoreSafeModePlugins();
-                            setStatus (String (r) + " plugin(s) restored");
+                            setStatus (String (r) + " plug-in(s) restored");
                         });
                     }
 
@@ -17165,7 +17165,7 @@ public:
         if (auto png = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SPLASH_PNG", {}); png.isNotEmpty())
         {
             SplashWindow sw;
-            sw.stage (String (CharPointer_UTF8 ("Reading the plugin list\xe2\x80\xa6 132 / 214")), 0.62f);
+            sw.stage (String (CharPointer_UTF8 ("Reading the plug-in list\xe2\x80\xa6 132 / 214")), 0.62f);
             File f (png); f.deleteFile();
             FileOutputStream os (f); PNGImageFormat fmt; fmt.writeImageToStream (sw.snapshot(), os);
             std::cout << "SPLASHPNG " << f.getFullPathName() << std::endl;
@@ -17174,7 +17174,7 @@ public:
         {
             splash = std::make_unique<SplashWindow>();
             splash->show();
-            splash->stage (String (CharPointer_UTF8 ("Starting the audio engine and reading the plugin list\xe2\x80\xa6")), 0.08f);
+            splash->stage (String (CharPointer_UTF8 ("Starting the audio engine and reading the plug-in list\xe2\x80\xa6")), 0.08f);
         }
         StartupLog::stage ("  making the engine...");
         project = std::make_unique<Project>();
@@ -17231,8 +17231,8 @@ public:
             if (f.existsAsFile())
                 AlertWindow::showYesNoCancelBox (MessageBoxIconType::QuestionIcon, "Recover session?",
                     "Max Studio did not close normally last time.\n\nRestore the session as it was, or open it in safe mode: "
-                    "third-party plugins are taken out and kept, so a crashing plugin can't stop you. "
-                    "Put them back later with Track > Restore plugins.",
+                    "third-party plug-ins are taken out and kept, so a crashing plug-in can't stop you. "
+                    "Put them back later with Track > Restore plug-ins.",
                     "Restore", "Safe mode", "Start fresh", nullptr,
                     ModalCallbackFunction::create ([this, f] (int r)
                     {
@@ -17249,8 +17249,8 @@ public:
              && SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isEmpty())
             Timer::callAfterDelay (800, [this]
             {
-                AlertWindow::showOkCancelBox (MessageBoxIconType::InfoIcon, "Scan plugins?",
-                    "Max Studio has not scanned your AU / VST3 plugins yet. Scan now?", "Scan", "Later", nullptr,
+                AlertWindow::showOkCancelBox (MessageBoxIconType::InfoIcon, "Scan plug-ins?",
+                    "Max Studio has not scanned your AU / VST3 plug-ins yet. Scan now?", "Scan", "Later", nullptr,
                     ModalCallbackFunction::create ([this] (int r) { if (r == 1 && window && window->main) window->main->pluginWatch->lookNow(); }));
             });
     }

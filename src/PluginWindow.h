@@ -185,9 +185,9 @@ public:
         moreB.onClick = [this] { showMoreMenu(); };
         moreB.setTooltip ("More: generic controls, copy / paste settings, randomize, rename, reload");
         power.onClick = [this] { plugin.setEnabled (! plugin.isEnabled()); repaint(); };
-        power.setTooltip ("Bypass: the plugin is skipped while off");
+        power.setTooltip ("Bypass: the plug-in is skipped while off");
         trackB.onClick = [this] { showTrackMenu(); };
-        trackB.setTooltip ("The track and slot of this plugin: click to open another plugin of the track");
+        trackB.setTooltip ("The track and slot of this plug-in: click to open another plug-in of the track");
         presetB.onClick = [this] { showPresetMenu(); };
         presetB.setTooltip ("Presets: your own and factory ones, Save, Set as default (a dot: changed since it was loaded)");
         prevB.onClick = [this] { stepPreset (-1); };
@@ -231,7 +231,7 @@ public:
     }
     ~PluginFrame() override
     {
-        // (after "Reload plugin" the old instance is gone: only the one we listen to is told)
+        // (after "Reload plug-in" the old instance is gone: only the one we listen to is told)
         if (instance != nullptr && ext != nullptr && ext->getAudioPluginInstance() == instance) instance->removeListener (this);
     }
 
@@ -648,8 +648,8 @@ private:
         starB.lit = [this] { return isFavourite (presetName); };
         undoB.enabledFn = [this] { return undoIsOurs (false); };
         redoB.enabledFn = [this] { return undoIsOurs (true); };
-        undoB.setTooltip (undoIsOurs (false) ? "Undo " + plugin.edit.getUndoManager().getUndoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Undo (this plugin's changes only)"));
-        redoB.setTooltip (undoIsOurs (true) ? "Redo " + plugin.edit.getUndoManager().getRedoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Redo (this plugin's changes only)"));
+        undoB.setTooltip (undoIsOurs (false) ? "Undo " + plugin.edit.getUndoManager().getUndoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Undo (this plug-in's changes only)"));
+        redoB.setTooltip (undoIsOurs (true) ? "Redo " + plugin.edit.getUndoManager().getRedoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Redo (this plug-in's changes only)"));
         copyB.label = String (abSlot == 0 ? "A" : "B") + String (CharPointer_UTF8 ("\xe2\x86\x92")) + String (abSlot == 0 ? "B" : "A");
         presetB.label = presetName;
         presetB.modified = changedSinceLoad.load();
@@ -677,7 +677,7 @@ private:
             for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == id) src = t;
             scB.label = src != nullptr ? src->getName() : String ("off");
             scB.lit = [this] { return plugin.getSidechainSourceID().isValid(); };
-            scB.setTooltip ("Side chain: " + (src != nullptr ? src->getName() : String ("off")) + " (click: which track feeds the plugin's side-chain input)");
+            scB.setTooltip ("Side chain: " + (src != nullptr ? src->getName() : String ("off")) + " (click: which track feeds the plug-in's side-chain input)");
             scB.repaint();
         }
         presetB.repaint(); copyB.repaint();
@@ -742,8 +742,8 @@ private:
             te::AutomatableParameter::Ptr pp (prm);
             all.addItem (prm->getParameterName(), [pp] { automateParam (pp); });
         }
-        if (n == 0) m.addItem ("This plugin has no parameters to automate", false, false, [] {});
-        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plugin, or pick one:"); m.addSubMenu ("All parameters", all); }
+        if (n == 0) m.addItem ("This plug-in has no parameters to automate", false, false, [] {});
+        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plug-in, or pick one:"); m.addSubMenu ("All parameters", all); }
         else m.addSubMenu ("All parameters", all);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (autoB.isVisible() ? (Component*) &autoB : (Component*) &moreB));
     }
@@ -950,7 +950,7 @@ private:
             });
         m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this]
         {
-            auto* aw = new AlertWindow ("Rename plugin", "A name for this plugin (empty = its own name):", MessageBoxIconType::NoIcon);
+            auto* aw = new AlertWindow ("Rename plug-in", "A name for this plug-in (empty = its own name):", MessageBoxIconType::NoIcon);
             aw->addTextEditor ("name", plugin.getCustomName());
             aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
@@ -964,7 +964,7 @@ private:
             }), true);
         });
         if (ext != nullptr)
-            m.addItem ("Reload plugin", [this] { ext->forceFullReinitialise(); });
+            m.addItem ("Reload plug-in", [this] { ext->forceFullReinitialise(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreB));
     }
 

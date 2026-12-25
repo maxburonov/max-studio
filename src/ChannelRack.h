@@ -362,7 +362,7 @@ public:
 private:
     Project& project;
     UI::FlatButton newPattern { "+ New pattern" }, clonePattern { "Clone" }, sendToPlaylist { juce::CharPointer_UTF8 ("Send to Arrange \xe2\x86\xb5") },
-                   addChannel { "+ Sample or plugin" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
+                   addChannel { "+ Sample or plug-in" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
                    loadSample { String (juce::CharPointer_UTF8 ("Replace sample\xe2\x80\xa6")) };
     ComboBox stepsBox;
     Slider swing;

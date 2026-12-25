@@ -223,7 +223,7 @@ public:
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
             g.drawText ("Max Studio closed unexpectedly last time.", crashR.withTrimmedLeft (28).withTrimmedTop (8).withHeight (16), Justification::centredLeft, true);
             g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText ("Open the automatic backup, the project as it was saved, or in safe mode (its third-party plugins taken out)",
+            g.drawText ("Open the automatic backup, the project as it was saved, or in safe mode (its third-party plug-ins taken out)",
                         crashR.withTrimmedLeft (28).withTrimmedTop (26).withHeight (16).withTrimmedRight (330), Justification::centredLeft, true);
             for (int i = 0; i < 3; ++i)
             {

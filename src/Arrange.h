@@ -1375,7 +1375,7 @@ public:
             }
         if (auto f = dynamic_cast<te::FolderTrack*> (track.get())) return kind + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (f->getAllSubTracks (false).size()) + " tracks";
         const String dot (CharPointer_UTF8 (" \xc2\xb7 "));
-        return kind + dot + String (clips) + (clips == 1 ? " clip" : " clips") + dot + String (plugins) + (plugins == 1 ? " plugin" : " plugins");
+        return kind + dot + String (clips) + (clips == 1 ? " clip" : " clips") + dot + String (plugins) + (plugins == 1 ? " plug-in" : " plug-ins");
     }
 
     // the card at the top: the icon on a tile of the track's colour, the name, what it holds
@@ -3307,7 +3307,7 @@ private:
             fx.addSubMenu (p->getName() + (p->isEnabled() ? String() : String ("  (bypassed)")), one);
         }
         fx.addSeparator();
-        fx.addItem (String (juce::CharPointer_UTF8 ("Add plugin to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+        fx.addItem (String (juce::CharPointer_UTF8 ("Add plug-in to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
         fx.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (fxChip.toNearestInt())));
     }
 
@@ -4013,7 +4013,7 @@ private:
                 fx.addSubMenu (p->getName(), one);
             }
             if (ac->getPluginList()->size() > 0) fx.addSeparator();
-            fx.addItem (String (juce::CharPointer_UTF8 ("Add plugin to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+            fx.addItem (String (juce::CharPointer_UTF8 ("Add plug-in to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
             m.addSubMenu ("Clip FX" + (ac->getPluginList()->size() > 0 ? "  (" + String (ac->getPluginList()->size()) + ")" : String()), fx);
         }
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))

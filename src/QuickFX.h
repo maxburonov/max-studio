@@ -68,7 +68,7 @@ struct MissingVst3Scan : public Component, private Timer
         auto bar = r.removeFromTop (6).toFloat();
         g.setColour (P().bg0); g.fillRoundedRectangle (bar, 3.0f);
         g.setColour (P().accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) index / (float) jmax (1, files.size())), 3.0f);
-        g.setColour (P().text3); g.drawText ("Found " + String (added) + " plugin(s) so far", r.removeFromTop (22), Justification::centredLeft);
+        g.setColour (P().text3); g.drawText ("Found " + String (added) + " plug-in(s) so far", r.removeFromTop (22), Justification::centredLeft);
     }
 
     void timerCallback() override
@@ -91,7 +91,7 @@ struct MissingVst3Scan : public Component, private Timer
 
     void finish()
     {
-        String msg = "Added " + String (added) + " plugin(s).";
+        String msg = "Added " + String (added) + " plug-in(s).";
         if (! failed.isEmpty())
             msg << "\n\nNothing found in:\n" << failed.joinIntoString ("\n").substring (0, 1500)
                 << "\n\nIf these are shell plug-ins (one file that holds many, as some makers ship them), open that maker's licence manager, make sure the licences are activated, then try again.";
@@ -129,8 +129,8 @@ public:
         search.addKeyListener (&navKeys);     // arrows from the search box walk the results
 
         addAndMakeVisible (hint);
-        String what = mode == Mode::slot ? (slot == 0 ? String ("Search instruments") : "Search plugins for slot " + String (slot))
-                                         : "Search plugins for " + (target == nullptr ? String ("Master") : target->getName());
+        String what = mode == Mode::slot ? (slot == 0 ? String ("Search instruments") : "Search plug-ins for slot " + String (slot))
+                                         : "Search plug-ins for " + (target == nullptr ? String ("Master") : target->getName());
         hint.setText (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (name, maker or type)")), dontSendNotification);
         if (mode == Mode::palette && instruments) updateHint();
         hint.setColour (Label::textColourId, P().text3);
@@ -237,13 +237,13 @@ public:
             if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX" && ! instruments)
             {
                 g.setFont (FontOptions (UI::fs (11.0f)));
-                g.drawFittedText (String (juce::CharPointer_UTF8 ("Type to find a plugin; \xe2\x8c\x98-click one to pin it here")),
+                g.drawFittedText (String (juce::CharPointer_UTF8 ("Type to find a plug-in; \xe2\x8c\x98-click one to pin it here")),
                                   sectionLabel.withTrimmedLeft (70), Justification::centredLeft, 1, 0.85f);
             }
         }
         else
         {
-            g.drawText (targetSlot == 0 ? "Instruments" : "Plugins  " + String (shown.size()), sectionLabel, Justification::centredLeft);
+            g.drawText (targetSlot == 0 ? "Instruments" : "Plug-ins  " + String (shown.size()), sectionLabel, Justification::centredLeft);
             // sortable column header
             g.setColour (c.bg1); g.fillRoundedRectangle (header.toFloat(), 4.0f);
             for (int i = 0; i < 4; ++i)
@@ -589,7 +589,7 @@ private:
             if (owner->shown.isEmpty())
             {
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-                g.drawText (owner->search.getText().isEmpty() ? String ("No plug-ins yet - Plugin manager... scans for them") : String ("No plugins found"), getLocalBounds(), Justification::centred);
+                g.drawText (owner->search.getText().isEmpty() ? String ("No plug-ins yet - Plug-in manager... scans for them") : String ("No plug-ins found"), getLocalBounds(), Justification::centred);
             }
         }
 
@@ -648,7 +648,7 @@ private:
     struct VP : public Viewport { std::function<void()> onMove; void visibleAreaChanged (const Rectangle<int>&) override { if (onMove) onMove(); } };
     VP viewport;
     ButtonGrid grid;
-    UI::FlatButton manage { String (juce::CharPointer_UTF8 ("Plugin manager\xe2\x80\xa6")) };
+    UI::FlatButton manage { String (juce::CharPointer_UTF8 ("Plug-in manager\xe2\x80\xa6")) };
     UI::FlatButton sortB { "Sort" };
     void updateSortButton()
     {
@@ -702,7 +702,7 @@ private:
     {
         if (mode != Mode::palette) return;
         hint.setText (instruments ? String (juce::CharPointer_UTF8 ("Search instruments\xe2\x80\xa6  (click: a new track, \xe2\x8c\xa5 click: the selected track, \xe2\x8c\x98 click: pin)"))
-                                  : "Search plugins for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (\xe2\x8c\x98 click: pin to Quick FX)")),
+                                  : "Search plug-ins for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (\xe2\x8c\x98 click: pin to Quick FX)")),
                       dontSendNotification);
     }
 
@@ -916,10 +916,10 @@ private:
     {
         PopupMenu m;
         auto& pm = project.engine.getPluginManager();
-        m.addItem ("Scan for new or changed plugins", [this] { showPluginScanner(); });
+        m.addItem ("Scan for new or changed plug-ins", [this] { showPluginScanner(); });
         m.addItem ("Clear list and rescan everything", [&pm, this] { pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); showPluginScanner(); });
         m.addSeparator();
-        m.addItem ("Find missing VST3 plugins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
+        m.addItem ("Find missing VST3 plug-ins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&manage));
     }
 

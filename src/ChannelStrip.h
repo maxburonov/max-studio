@@ -269,7 +269,7 @@ public:
         const auto pos = getMouseXYRelative();
         for (auto& sl : slotRects)
             if (sl.area.contains (pos))
-                return sl.plugin == nullptr ? String ("Click to insert a plugin")
+                return sl.plugin == nullptr ? String ("Click to insert a plug-in")
                                             : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain and more"));
         return {};
     }
@@ -320,7 +320,7 @@ public:
             meter.fullScale = true;
             meter.scaleW = 18.0f;
             addAndMakeVisible (fxBarB);
-            fxBarB.setTooltip ("Add a plugin to the next free slot");
+            fxBarB.setTooltip ("Add a plug-in to the next free slot");
             fxBarB.onClick = [this]
             {
                 if (! onEmptySlotClicked) return;
@@ -888,7 +888,7 @@ public:
             for (auto pl : currentTrack->pluginList.getPlugins())
                 if (dynamic_cast<te::AuxSendPlugin*> (pl)) ++numSends;
 
-        // the track icon + "double-click to add a plugin" stay as a small header; right
+        // the track icon + "double-click to add a plug-in" stay as a small header; right
         // under it the list starts: instrument, numbered plugin slots filling the space,
         // then the sends (used ones + free rows)
         int sendRows = isMaster ? 0 : jmax (numSends + 1, 3);
@@ -971,7 +971,7 @@ public:
             g.fillRoundedRectangle (topSpace.toFloat().reduced (1.0f), 5.0f);
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), topSpace.toFloat().withSizeKeepingCentre (28.0f, 28.0f).withY ((float) topSpace.getY() + 8.0f), tc);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
-            g.drawFittedText ("double-click\nto add a plugin", topSpace.withTrimmedTop (40).withHeight (26), Justification::centred, 2);
+            g.drawFittedText ("double-click\nto add a plug-in", topSpace.withTrimmedTop (40).withHeight (26), Justification::centred, 2);
         }
 
         // plugin list well
@@ -1281,12 +1281,12 @@ public:
                 if (e.mods.isPopupMenu()) showPluginMenu (s.plugin, s.slot);
                 else if (e.mods.isShiftDown())
                 {
-                    project.getEdit().getUndoManager().beginNewTransaction (s.plugin->isEnabled() ? "Bypass plugin" : "Plugin on");
+                    project.getEdit().getUndoManager().beginNewTransaction (s.plugin->isEnabled() ? "Bypass plug-in" : "Plug-in on");
                     s.plugin->setEnabled (! s.plugin->isEnabled());
                 }
                 else if (e.mods.isAltDown())
                 {
-                    project.getEdit().getUndoManager().beginNewTransaction ("Delete plugin " + s.plugin->getName());
+                    project.getEdit().getUndoManager().beginNewTransaction ("Delete plug-in " + s.plugin->getName());
                     if (auto* ws = s.plugin->windowState.get()) ws->closeWindowExplicitly();
                     s.plugin->deleteFromParent();
                     triggerAsyncUpdate();
@@ -1410,7 +1410,7 @@ public:
         auto* target = isMaster ? nullptr : (te::Track*) currentTrack.get();
         if (slot < 1) slot = TrackHelpers::nextSlot (edit, target);
         const bool copy = ModifierKeys::getCurrentModifiers().isCommandDown() || ModifierKeys::getCurrentModifiers().isAltDown();
-        edit.getUndoManager().beginNewTransaction (copy ? "Copy plugin" : "Move plugin");
+        edit.getUndoManager().beginNewTransaction (copy ? "Copy plug-in" : "Move plug-in");
         if (copy)
         {
             plugin->flushPluginStateToValueTree();
@@ -1463,7 +1463,7 @@ private:
     // the power switch for all of a strip's effects (Session.h toggleAllFx)
     struct BypassAllButton : public Button
     {
-        BypassAllButton() : Button ("bypassAll") { setTooltip ("Bypass all plugins (click again: the same ones back on)"); }
+        BypassAllButton() : Button ("bypassAll") { setTooltip ("Bypass all plug-ins (click again: the same ones back on)"); }
         bool bypassed = false;
         void paintButton (Graphics& g, bool over, bool down) override
         {
@@ -2537,12 +2537,12 @@ private:
         if (ext != nullptr && ext->isMissing())
         {
             auto err = ext->getLoadError();
-            m.addSectionHeader (! ext->isProcessingEnabled() ? String ("The track is off: its plugins are not loaded")
-                                                             : err.isNotEmpty() ? err.substring (0, 60) : String ("Plugin not loaded"));
+            m.addSectionHeader (! ext->isProcessingEnabled() ? String ("The track is off: its plug-ins are not loaded")
+                                                             : err.isNotEmpty() ? err.substring (0, 60) : String ("Plug-in not loaded"));
         }
         m.addItem ("Open", [plugin] { TrackHelpers::openWhenReady (plugin, 0); });
         if (ext != nullptr)
-            m.addItem ("Generic controls (if the plugin window stays blank)", [this, plugin]
+            m.addItem ("Generic controls (if the plug-in window stays blank)", [this, plugin]
             {
                 DialogWindow::LaunchOptions o;
                 o.dialogTitle = plugin->getName() + " - controls";
@@ -2554,7 +2554,7 @@ private:
                 o.launchAsync();
             });
         if (ext != nullptr)
-            m.addItem ("Reload plugin", [this, plugin]
+            m.addItem ("Reload plug-in", [this, plugin]
             {
                 if (auto e = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
                 {
