@@ -5574,8 +5574,43 @@ public:
     // (2026-11-27) MIDI files: each one a clip at the drop position, on the instrument track under the pointer, else on a new
     // instrument track (its sound is then picked, as for any new instrument track)
     std::function<te::AudioTrack* (const String&)> onNewInstrumentTrack;
+    std::function<te::AudioTrack* (const String&)> onNewPartTrack;       // (midi-24: the same without the search for its sound)
+    int midiDropMode = -1;       // -1 ask when a file has several parts, 0 all on one track, 1 a track per part
+    // (2026-12-26, midi-24) a file with several parts (piano, bass, drums ...) went onto one instrument
+    bool askMidiParts (const StringArray& midi, int x, int y)
+    {
+        size_t most = 0;
+        for (auto& m : midi) if (const auto n = MidiImport::partsOf (File (m)).size(); n > most) most = n;
+        if (most < 2) return false;
+        PopupMenu menu;
+        menu.addSectionHeader (String ((int) most) + " parts in this MIDI file");
+        for (int mode : { 1, 0 })
+            menu.addItem (mode == 1 ? "One track per part" : "All on one track", [sp = Component::SafePointer<ArrangeComponent> (this), midi, x, y, mode]
+            {
+                if (sp == nullptr) return;
+                const ScopedValueSetter<int> chosen (sp->midiDropMode, mode);
+                sp->dropMidi (midi, x, y);
+            });
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+        return true;
+    }
+    int dropMidiParts (const File& f, double beat, String& msg)
+    {
+        int made = 0;
+        for (auto& p : MidiImport::partsOf (f))
+        {
+            auto* trk = onNewPartTrack ? onNewPartTrack (p.name) : nullptr;
+            if (trk == nullptr) continue;
+            auto r = MidiImport::intoTrack (*trk, f, beat, 0, p.channel, p.name, p.track);
+            if (r.clip != nullptr) { r.clip->setColour (TrackHelpers::colourOf (*trk)); ++made; }
+            else msg = r.error;
+        }
+        if (made > 0) msg = f.getFileNameWithoutExtension() + ": " + String (made) + " parts on " + String (made) + " new tracks - give each its instrument";
+        return made;
+    }
     void dropMidi (const StringArray& midi, int x, int y)
     {
+        if (midiDropMode < 0 && forcedDropMode < 0 && askMidiParts (midi, x, y)) return;
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Insert MIDI");
         auto t = te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x - laneArea.getX())));
@@ -5585,6 +5620,7 @@ public:
         for (int i = 0; i < midi.size(); ++i)
         {
             File f (midi[i]);
+            if (midiDropMode == 1 && MidiImport::partsOf (f).size() > 1) { dropMidiParts (f, beat, msg); continue; }
             auto* under = dynamic_cast<te::AudioTrack*> (trackAtY (y));
             te::AudioTrack* trk = (i == 0 && under != nullptr && TrackHelpers::findInstrument (under) != nullptr) ? under : nullptr;
             if (trk == nullptr && onNewInstrumentTrack) trk = onNewInstrumentTrack (f.getFileNameWithoutExtension());

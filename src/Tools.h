@@ -203,6 +203,35 @@ namespace Tools
         return -1;
     }
 
+    // (2026-12-26, midi-12) where a note really plays, in the song's beats: the clip's Quantize and swing counted, as the engine does.
+    // offset = the song's beat of the content's beat 0; quant / groove: which of the two to count
+    struct Played { double start, end; };
+    inline Played playedAt (te::MidiClip& c, const te::MidiNote& n, double offset, bool quant = true, bool groove = true)
+    {
+        double s = n.getStartBeat().inBeats() + offset;
+        if (quant) s = c.getQuantisation().roundBeatToNearest (te::BeatPosition::fromBeats (s)).inBeats();
+        double e = s + n.getLengthBeats().inBeats();
+        if (groove && c.getGrooveTemplate().isNotEmpty())
+            if (auto* t = c.edit.engine.getGrooveTemplateManager().getTemplateByName (c.getGrooveTemplate()); t != nullptr && ! t->isEmpty())
+            {
+                s = t->beatsTimeToGroovyTime (te::BeatPosition::fromBeats (s), c.getGrooveStrength()).inBeats();
+                e = t->beatsTimeToGroovyTime (te::BeatPosition::fromBeats (e), c.getGrooveStrength()).inBeats();
+            }
+        return { s, jmax (s + 0.01, e) };
+    }
+    // a controller of a MIDI clip as a message; false = nothing to send
+    inline bool controllerMessage (const te::MidiControllerEvent& e, int channel, MidiMessage& m)
+    {
+        const int type = e.getType(), v = e.getControllerValue();
+        if (isPositiveAndBelow (type, 128))                               m = MidiMessage::controllerEvent (channel, type, jlimit (0, 127, v >> 7));
+        else if (type == te::MidiControllerEvent::pitchWheelType)         m = MidiMessage::pitchWheel (channel, jlimit (0, 16383, v));
+        else if (type == te::MidiControllerEvent::channelPressureType)    m = MidiMessage::channelPressureChange (channel, jlimit (0, 127, v >> 7));
+        else if (type == te::MidiControllerEvent::aftertouchType)         m = MidiMessage::aftertouchChange (channel, jlimit (0, 127, e.getMetadata()), jlimit (0, 127, v >> 7));
+        else if (type == te::MidiControllerEvent::programChangeType)      m = MidiMessage::programChange (channel, jlimit (0, 127, v >> 7));
+        else return false;
+        return true;
+    }
+
     // (2026-12-26, midi-29) what a clip plays of its file, taken on the window's thread, so that a background thread can read it
     struct ClipPart
     {

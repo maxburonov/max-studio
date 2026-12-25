@@ -474,6 +474,7 @@ public:
         };
         arrange.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onNewInstrumentTrack = [this] (const String& n) { return addTrack (true, n, true); };
+        arrange.onNewPartTrack = [this] (const String& n) { return addTrack (true, n, false); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
         arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
@@ -5733,10 +5734,22 @@ public:
                     // bar late, with the hidden notes too) and only inside the clip
                     const double clipStart = mc->getStartBeat().inBeats(), clipEnd = mc->getEndBeat().inBeats();
                     const double offset = ts.toBeats (mc->getTimeOfContentBeat (te::BeatPosition())).inBeats();
-                    for (auto n : (mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence()).getNotes())      // (every pass of a looped clip)
+                    auto& played = mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence();      // (every pass of a looped clip)
+                    // (2026-12-26, midi-12) pedal, mod wheel, pitch bend, aftertouch: were left out
+                    for (auto ev : played.getControllerEvents())
                     {
-                        auto s = jmax (clipStart, n->getStartBeat().inBeats() + offset);
-                        auto en = jmin (clipEnd, n->getEndBeat().inBeats() + offset);
+                        const double b = ev->getBeatPosition().inBeats() + offset;
+                        MidiMessage m;
+                        if (b < clipStart - 1.0e-6 || b >= clipEnd || ! Tools::controllerMessage (*ev, ch, m)) continue;
+                        m.setTimeStamp (ticks (jmax (clipStart, b)));
+                        seq.addEvent (m);
+                    }
+                    for (auto n : played.getNotes())
+                    {
+                        if (n->isMute()) continue;
+                        const auto at = Tools::playedAt (*mc, *n, offset);           // (midi-12: with the clip's Quantize and swing, as it is heard)
+                        auto s = jmax (clipStart, at.start);
+                        auto en = jmin (clipEnd, at.end);
                         if (en <= s) continue;
                         auto on = MidiMessage::noteOn (ch, n->getNoteNumber(), (uint8) jlimit (1, 127, n->getVelocity()));
                         on.setTimeStamp (ticks (s));
@@ -7889,7 +7902,19 @@ public:
         auto start = clips.getFirst()->getPosition().getStart();
         auto end = start;
         for (auto c : clips) end = jmax (end, c->getPosition().getEnd());
-        struct N { int pitch, vel; double beat, len; };
+        // (2026-12-26, midi-12) Quantize and swing: all the same - the glued clip gets them; different - the notes are written where they were heard
+        auto* first = clips.getFirst();
+        bool sameQuant = true, sameGroove = true;
+        for (auto c : clips)
+        {
+            const auto& a = c->getQuantisation(); const auto& b = first->getQuantisation();
+            if (a.getType (false) != b.getType (false) || std::abs (a.getProportion() - b.getProportion()) > 0.001f) sameQuant = false;
+            if (c->getGrooveTemplate() != first->getGrooveTemplate() || std::abs (c->getGrooveStrength() - first->getGrooveStrength()) > 0.001f) sameGroove = false;
+        }
+        const auto quantType = first->getQuantisation().getType (false); const float quantAmount = first->getQuantisation().getProportion();
+        const auto grooveName = first->getGrooveTemplate(); const float grooveAmount = first->getGrooveStrength();
+        if (! sameGroove) sameQuant = false;                   // (the swing counts from the quantized places)
+        struct N { int pitch, vel; double beat, len; bool mute; };
         struct CC { int type, value, meta; double beat; };
         std::vector<N> notes;
         std::vector<CC> ccs;
@@ -7913,10 +7938,11 @@ public:
             auto& seq = c->isLooping() ? c->getSequenceLooped() : c->getSequence();
             for (auto n : seq.getNotes())
             {
-                auto b0 = content + n->getStartBeat().inBeats();
-                auto b1 = jmin (to, b0 + n->getLengthBeats().inBeats());
+                const auto at = Tools::playedAt (*c, *n, content, ! sameQuant, ! sameGroove);
+                auto b0 = at.start;
+                auto b1 = jmin (to, at.end);
                 if (b0 < from - 1.0e-6 || b0 >= to) continue;      // hidden by the clip's edges
-                notes.push_back ({ n->getNoteNumber(), jlimit (1, 127, roundToInt (n->getVelocity() * velGain)), b0, b1 - b0 });
+                notes.push_back ({ n->getNoteNumber(), jlimit (1, 127, roundToInt (n->getVelocity() * velGain)), b0, b1 - b0, n->isMute() });
             }
             // controllers (CC, pitch bend, aftertouch...) and sysex come along too
             for (auto e : seq.getControllerEvents())
@@ -7941,8 +7967,12 @@ public:
         if (allMuted) mc->setMuted (true);
         if (same && sameGain < 0.0f) mc->setVolumeDb (sameGain);
         auto startBeat = ts.toBeats (start).inBeats();
+        if (sameQuant) { mc->getQuantisation().setType (quantType); mc->getQuantisation().setProportion (quantAmount); }
+        if (sameGroove) { mc->setGrooveTemplate (grooveName); mc->setGrooveStrength (grooveAmount); }
+        else mc->state.setProperty ("maxOwnGroove", true, nullptr);           // (the swing is in the notes: Groove::Watcher adds none)
         for (auto& n : notes)
-            mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr);
+            if (auto* nn = mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr))
+                if (n.mute) nn->setMute (true, nullptr);
         for (auto& e : ccs)
             mc->getSequence().addControllerEvent (te::BeatPosition::fromBeats (e.beat - startBeat), e.type, e.value, e.meta, nullptr);
         for (auto& [b, m] : sysex)

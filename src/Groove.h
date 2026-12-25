@@ -170,6 +170,7 @@ namespace Groove
                 for (auto c : t->getClips())
                     if (auto* mc = dynamic_cast<te::MidiClip*> (c))
                     {
+                        if (mc->state.hasProperty ("maxOwnGroove")) continue;                 // (glued: the swing is in its notes)
                         if (std::find (fresh.begin(), fresh.end(), mc->state) != fresh.end()) todo.push_back (mc);
                         else if (mc->getGrooveTemplate() != name) return;
                     }
