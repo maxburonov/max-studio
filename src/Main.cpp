@@ -7791,6 +7791,7 @@ public:
             {
                 // (2026-12-26, midi-3 / 6 / 7) from the loop's own start, and the grid in the bars of the time signature
                 const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats() - (mc->isLooping() ? mc->getLoopStartBeats().inBeats() : 0.0);
+                if (mc->state.hasProperty (Players::playerID)) mc->state.removeProperty (Players::playerID, &um);      // (midi-25: his notes now)
                 const double step = gb >= 4.0 - 1.0e-6 ? 0.0 : gb * Tools::beatsPerQuarter (e.tempoSequence, mc->getPosition().getStart());
                 for (auto* n : mc->getSequence().getNotes())
                 {
@@ -12642,19 +12643,22 @@ public:
         {
             auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));
             Jobs::finish (pj);
-            MessageManager::callAsync ([safe, result, editAtStart]
+            MessageManager::callAsync ([safe, result, editAtStart, from = job.fromBeat, to = job.toBeat]
             {
                 if (safe == nullptr) return;
                 auto& self = *safe;
                 self.chordJobRunning = false;
                 if (self.project.editSerial != editAtStart) return;   // another project was opened meanwhile
-                auto n = Chords::apply (self.project.getEdit(), *result);
+                // (2026-12-26, midi-20) only where the clips are; a key that is set stays, another one that is heard is said
+                const auto heardKey = Chords::keyOf (*result);
+                auto n = Chords::apply (self.project.getEdit(), *result, from, to);
+                if (n == 0) { self.setStatus ("No chords found there - the chord track is as it was"); return; }
                 auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
                 auto k = self.project.getEdit().state.getProperty ("maxKey").toString();
                 self.top.lcd.keyName = k; self.top.lcd.repaint();
                 if (! (self.arrange.showChords && GlobalLanes::isOpen())) self.arrange.setShowChords (true);
                 self.arrange.chordLane.repaint();
-                self.setStatus (String (n) + " chords found, key " + k + (std::abs (result->tuningCents) >= 10
+                self.setStatus (String (n) + " chords found, key " + k + (heardKey.isNotEmpty() && heardKey != k ? " (the audio sounds like " + heardKey + ")" : String()) + (std::abs (result->tuningCents) >= 10
                                 ? ", tuning " + String (result->tuningCents, 0) + " ct" : String())
                                 + (players > 0 ? ", " + String (players) + " player(s) updated" : String()));
             });
