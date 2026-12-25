@@ -124,6 +124,10 @@ public:
     /** Max Studio (2026-11-14): offline / real-time for both instances (the dual-mono right one too). Takes effect at the
         next initialise() (it prepares again when the mode changed). */
     void setNonRealtimeForRender (bool nonRealtime);
+
+    /** Max Studio (2026-12-26, plugins-28): the whole state of the left instance to the dual-mono right one (after a preset,
+        A / B, pasted settings or their Undo: what is no parameter stayed old on the right). Message thread. */
+    void syncDualMono();
     bool isNonRealtimeForRender() const;
     bool noTail() override;
     double getTailLength() const override;
@@ -242,7 +246,12 @@ private:
     std::unique_ptr<juce::AudioPluginInstance> dualMonoR;
     juce::MidiBuffer dualMonoMidi;
     std::unique_ptr<juce::AudioPluginInstance> pendingTwin;
-    void syncDualMono();
+
+    // Max Studio (2026-12-26, plugins-2): the dry part of MIX waits for the plug-in's latency (one line per instance; the
+    // input always goes in). Empty = no delay: no latency, or a project saved before (its state has no "maxVersion").
+    struct DryLine { juce::AudioBuffer<float> buffer; int pos = 0; float dry = -1.0f, wet = -1.0f; };
+    DryLine dryLines[2];
+    void prepareDryLines (bool clear);
     MPESourceID midiSourceID = createUniqueMPESourceID();
     std::atomic<bool> midiPanicNeeded { false };
 

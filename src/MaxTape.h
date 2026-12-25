@@ -18,11 +18,13 @@ public:
     MaxTapePlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, float def, std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, { 0.0f, 1.0f }, toS, num);
+            // (2026-12-26, plugins-14) typed as shown: "-6 dB", "50 %", wow up to 200 %
+            const bool dB = toS (0.5f).contains ("dB"); const float full = String (id) == "wow" ? 2.0f : 1.0f;
+            p = addParam (id, name, { 0.0f, 1.0f }, toS, [dB, full] (const String& s) { return dB ? (MaxType::number (s) + 18.0f) / 36.0f : MaxType::percent (s) / full; });
             p->attachToCurrentValue (v);
         };
         auto dbText = [] (float v) { const float d = 36.0f * v - 18.0f; return (d >= 0 ? "+" : "") + String (d, 1) + " dB"; };
@@ -130,12 +132,13 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Tape Preset: ") + p.name);
-        tapeV = p.tape; speedV = p.speed; machineV = p.machine; biasV = p.bias;
+        MaxUndo::begin (*this, String ("Max Tape Preset: ") + p.name);
+        tapeV = p.tape; speedV = p.speed; machineV = p.machine; biasV = p.bias; hissV = 2;      // (2026-12-26, plugins-21: a preset is the whole sound)
         input->setParameter ((p.inDb + 18.0f) / 36.0f, sendNotification); output->setParameter ((p.outDb + 18.0f) / 36.0f, sendNotification);
         wow->setParameter (p.wow / 2.0f, sendNotification); mix->setParameter (p.mix, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
         state.setProperty ("presetIndex", i, nullptr);
+        MaxPresets::mark (*this);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -208,7 +211,7 @@ public:
         g.drawText (u8 ("\xe2\x80\xba"), nextR, Justification::centred, false);
         g.setColour (Colour (0xff202127).brighter (presetR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (presetR, 4);
         g.setFont (FontOptions (11.0f)); g.setColour (barText);
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetR.reduced (10, 0), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetR.reduced (10, 0), Justification::centredLeft, true);
         g.setColour (barDim); g.drawText (u8 ("\xe2\x96\xbe"), presetR.reduced (8, 0), Justification::centredRight, false);
         const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
         for (auto [r, t, on] : { std::tuple<Rectangle<float>, const char*, bool> { aR, "A", ! slotB }, { bR, "B", slotB } })
@@ -217,9 +220,9 @@ public:
             g.setFont (FontOptions (11.0f, Font::bold)); g.setColour (on ? Colours::white : barDim);
             g.drawText (t, r, Justification::centred, false);
         }
-        g.setFont (FontOptions (12.0f)); g.setColour (undoR.contains (mousePos) ? barText : barDim);
+        g.setFont (FontOptions (12.0f)); g.setColour (MaxUndo::ink (plugin, false, undoR.contains (mousePos)));
         g.drawText (u8 ("\xe2\x86\xb6"), undoR, Justification::centred, false);
-        g.setColour (redoR.contains (mousePos) ? barText : barDim);
+        g.setColour (MaxUndo::ink (plugin, true, redoR.contains (mousePos)));
         g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
 
         paintDisplay (g, c1, c2);
@@ -227,7 +230,7 @@ public:
         // the deck: knobs, pills, power
         for (auto& k : knobs()) paintKnob (g, k, c1, c2);
         deckPills (g, biasPills(), plugin.biasV.get(), c1);
-        deckPills (g, hissPills(), plugin.hissV.get(), c1);
+        deckPills (g, hissPills(), plugin.hissV.get() == 1 ? 0 : 1, c1);
         roundKey (g, powerKey, plugin.isEnabled(), c1);
     }
 
@@ -236,7 +239,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = (int) MaxTapePlugin::presets().size();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -246,6 +248,7 @@ public:
         {
             PopupMenu m;
             for (int i = 0; i < n; ++i) m.addItem (MaxTapePlugin::presets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
+            MaxPresets::addTo (m, plugin, *this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
@@ -254,24 +257,28 @@ public:
             if (bR.contains (pos) != ((int) plugin.state.getProperty ("abSlot", 0) == 1)) MaxAB::switchTo (plugin, slotBNow() ? 0 : 1);
             repaint(); return;
         }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 12 || pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         auto pick = [&] (const std::vector<Rectangle<float>>& rs, CachedValue<int>& v, const char* what)
         {
             for (int i = 0; i < (int) rs.size(); ++i)
                 if (rs[(size_t) i].expanded (2).contains (pos))
                 {
-                    um.beginNewTransaction (String ("Max Tape ") + what);
+                    MaxUndo::begin (plugin, String ("Max Tape ") + what);
                     v = i; repaint(); return true;
                 }
             return false;
         };
         if (pick (tapePills(), plugin.tapeV, "Tape") || pick (speedPills(), plugin.speedV, "Speed") || pick (machinePills(), plugin.machineV, "Machine")
-            || pick (biasPills(), plugin.biasV, "Bias") || pick (hissPills(), plugin.hissV, "Hiss")) return;
+            || pick (biasPills(), plugin.biasV, "Bias") ) return;
+        // (2026-12-26, plugins-34) HISS: On / Off ("Auto" did the same as Off: the reference is silent without input)
+        for (int i = 0; i < 2; ++i)
+            if (hissPills()[(size_t) i].expanded (2).contains (pos)) { MaxUndo::begin (plugin, "Max Tape Hiss"); plugin.hissV = i == 0 ? 1 : 2; repaint(); return; }
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Tape");
+            if (e.mods.isCommandDown()) { MaxType::open (*this, plugin, p, pos, "Max Tape " + p->getParameterName()); return; }
+            MaxUndo::begin (plugin, "Max Tape");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -280,6 +287,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
+        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }   // (no jump when Shift changes)
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
         repaint();
     }
@@ -288,14 +296,14 @@ public:
     {
         if (auto* p = paramAt (e.position))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Tape Default");
+            MaxUndo::begin (plugin, "Max Tape Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
-            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Tape " + p->getParameterName()),
+            MaxWheel::step (plugin, p, "Max Tape " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
@@ -315,7 +323,7 @@ private:
     // the meters (Glow's ballistics) and the reels
     float inDb = -100, outDb = -100, inPk = -100, outPk = -100, satShown = 0, h2 = -90, h3 = -90, spin = 0;
     double lastT = 0;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag; MaxUndo::Watch undoWatch;
     struct K { Point<float> c; float r; te::AutomatableParameter* p; const char* name; String lo, hi; };
 
     bool slotBNow() const { return (int) plugin.state.getProperty ("abSlot", 0) == 1; }
@@ -347,7 +355,7 @@ private:
     std::vector<Rectangle<float>> speedPills() const   { return { { 24, 206, 37, 22 }, { 65, 206, 37, 22 } }; }
     std::vector<Rectangle<float>> machinePills() const { return { { 798, 120, 78, 22 }, { 798, 148, 78, 22 } }; }
     std::vector<Rectangle<float>> biasPills() const    { return { { 34, 390, 56, 26 }, { 96, 390, 70, 26 }, { 172, 390, 56, 26 } }; }
-    std::vector<Rectangle<float>> hissPills() const    { return { { 34, 470, 56, 26 }, { 96, 470, 46, 26 }, { 148, 470, 50, 26 } }; }
+    std::vector<Rectangle<float>> hissPills() const    { return { { 34, 470, 56, 26 }, { 96, 470, 56, 26 } }; }
 
     static float meterPos (float db)
     {
@@ -378,7 +386,7 @@ private:
     void deckPills (Graphics& g, const std::vector<Rectangle<float>>& rs, int on, Colour c) const
     {
         const bool bias = rs.size() == 3 && rs[0].getY() < 430;
-        const char* t[2][3] = { { "LOW", "NORMAL", "HIGH" }, { "AUTO", "ON", "OFF" } };
+        const char* t[2][3] = { { "LOW", "NORMAL", "HIGH" }, { "ON", "OFF", "" } };
         for (int i = 0; i < (int) rs.size(); ++i)
         {
             const auto r = rs[(size_t) i]; const float rad = r.getHeight() * 0.5f; const bool lit = i == on;
@@ -675,7 +683,8 @@ private:
         const float sig = (float) plugin.tapeV.get() * 1000.0f + plugin.speedV.get() * 2000.0f + plugin.machineV.get() * 4000.0f + plugin.biasV.get() * 8000.0f
                         + plugin.hissV.get() * 30000.0f + plugin.input->getCurrentNormalisedValue() + plugin.output->getCurrentNormalisedValue() * 3.0f
                         + plugin.wow->getCurrentNormalisedValue() * 7.0f + plugin.mix->getCurrentNormalisedValue() * 13.0f + (on ? 400.0f : 0.0f);
-        if (sig != lastSig) { lastSig = sig; repaint(); }
+        const float mark = MaxPresets::changed (plugin) ? 0.5f : 0.0f;
+        if (undoWatch.moved (plugin) || sig + mark * 1.0e4f != lastSig) { lastSig = sig + mark * 1.0e4f; repaint(); }
     }
     float lastSig = -1;
 };

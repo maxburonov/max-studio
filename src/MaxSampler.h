@@ -642,8 +642,7 @@ public:
         cardFill (g, playB, 8.0f, playNote >= 0 ? ac.withAlpha (0.35f) : card2);
         g.setColour (text); g.drawText (String (CharPointer_UTF8 ("\xe2\x96\xb6 Play")), playB, Justification::centred);
         g.setFont (caps (14.0f, 0.12f)); g.drawText ("MAX SAMPLER", top, Justification::centred);
-        iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
-        iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
+        MaxUndo::buttons (g, plugin, undoB, redoB, ac);
         iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
 
         static const char* tabs[] = { "Play", "Motion", "Trim" };
@@ -779,10 +778,10 @@ public:
     {
         if (typing != nullptr) { if (typing->onReturnKey) typing->onReturnKey(); return; }       // (a click beside the number: taken)
         auto p = e.position;
-        auto& um = plugin.edit.getUndoManager();
-        if (undoB.contains (p)) { um.undo(); repaint(); return; }
-        if (redoB.contains (p)) { um.redo(); repaint(); return; }
+        if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        MaxUndo::begin (plugin, "Max Sampler");
         if (loadB.contains (p)) { chooseFile(); return; }
         if (playB.contains (p)) { startPlay(); return; }
         for (int i = 0; i < 3; ++i) if (tabR[(size_t) i].contains (p)) { tab = i; repaint(); return; }
@@ -790,17 +789,17 @@ public:
             if (layerR[(size_t) i].contains (p))
             {
                 // (2026-12-26, midi-33: a click on the shown layer switched it off; only a right-click does)
-                if (e.mods.isPopupMenu()) { if (plugin.sound (i) != nullptr) um.beginNewTransaction ("Max Sampler: layer on / off"), plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
+                if (e.mods.isPopupMenu()) { if (plugin.sound (i) != nullptr) MaxUndo::begin (plugin, "Max Sampler: layer on / off"), plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
                 layer = i; repaint(); return;
             }
-        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { um.beginNewTransaction ("Max Sampler: mode"); plugin.modeV = i; repaint(); return; }
+        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { MaxUndo::begin (plugin, "Max Sampler: mode"); plugin.modeV = i; repaint(); return; }
         for (size_t i = 0; i < chips.size(); ++i)
             if (chips[i].contains (p))
             {
                 if (i == 0) { rootMenu(); return; }
                 if (i == 3 && syncNeedsTempo()) return;
                 if (i == 6) { sliceMode(); return; }
-                um.beginNewTransaction ("Max Sampler: option");
+                MaxUndo::begin (plugin, "Max Sampler: option");
                 if (i == 1) plugin.setValue (layer, "loop", ! (bool) plugin.get (layer, "loop", false));
                 if (i == 2) plugin.setValue (layer, "reverse", ! (bool) plugin.get (layer, "reverse", false));
                 if (i == 3) plugin.setValue (layer, "sync", ! (bool) plugin.get (layer, "sync", false));
@@ -815,8 +814,8 @@ public:
             {
                 // (2026-12-26, midi-46) a double-click on the number under a knob (or a right-click): type it; on the knob: its default
                 if (e.mods.isPopupMenu() || (e.getNumberOfClicks() > 1 && p.y > knobR[i].getY() + knobR[i].getWidth())) { typeValue (ks[i], knobR[i]); return; }
-                if (e.getNumberOfClicks() > 1) { um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
-                dragKnob = (int) i; dragStart = valueOf (ks[i]); um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase());
+                if (e.getNumberOfClicks() > 1) { MaxUndo::begin (plugin, "Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
+                dragKnob = (int) i; dragStart = valueOf (ks[i]); MaxUndo::begin (plugin, "Max Sampler: " + ks[i].label.toLowerCase());
                 return;
             }
         // the trim handles on the waveform
@@ -826,7 +825,7 @@ public:
             const float st = (float) plugin.get (layer, "start", 0.0f), en = (float) plugin.get (layer, "end", 1.0f);
             const float xs = inner.getX() + inner.getWidth() * st, xe = inner.getX() + inner.getWidth() * en;
             dragTrim = std::abs (p.x - xs) < std::abs (p.x - xe) ? 1 : 2;
-            um.beginNewTransaction ("Max Sampler: trim");
+            MaxUndo::begin (plugin, "Max Sampler: trim");
             mouseDrag (e);
         }
     }
@@ -874,7 +873,7 @@ private:
         paths.removeEmptyStrings();
         note = {};
         if (paths.isEmpty()) { repaint(); return; }
-        plugin.edit.getUndoManager().beginNewTransaction (paths.size() == 1 ? "Max Sampler: load " + File (paths[0]).getFileName() : String ("Max Sampler: load sounds"));
+        MaxUndo::begin (plugin, paths.size() == 1 ? "Max Sampler: load " + File (paths[0]).getFileName() : String ("Max Sampler: load sounds"));
         StringArray bad; int at = layer, left = 0;
         for (auto& p : paths)
         {
@@ -904,7 +903,7 @@ private:
             {
                 if (bpm > 0)
                 {
-                    sp->plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: sync to tempo");
+                    MaxUndo::begin (sp->plugin, "Max Sampler: sync to tempo");
                     sp->plugin.setValue (l, "bpm", bpm); sp->plugin.setValue (l, "sync", true);
                 }
                 else sp->note = "No tempo found in " + File (path).getFileName();
@@ -932,13 +931,13 @@ private:
             for (int pc = 0; pc < 12; ++pc)
             {
                 const int n = (oct + 2) * 12 + pc - 24 + 24;
-                o.addItem (String (nm[pc]) + String (n / 12 - 5 + Prefs::middleC()), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
+                o.addItem (String (nm[pc]) + String (n / 12 - 5 + Prefs::middleC()), true, n == cur, [this, n] { MaxUndo::begin (plugin, "Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
             }
             m.addSubMenu ("Octave " + String (oct + 2 - 5 + Prefs::middleC()), o);
         }
         if (plugin.lastPlayed.load() >= 0)
             m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 5 + Prefs::middleC()) + ")",
-                       [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
+                       [this] { MaxUndo::begin (plugin, "Max Sampler: root"); plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
     }
     void timerCallback() override
@@ -987,7 +986,7 @@ private:
         auto& um = plugin.edit.getUndoManager();
         if (plugin.get (layer, "cuts", String()).toString().isNotEmpty())
         {
-            um.beginNewTransaction ("Max Sampler: equal slices");
+            MaxUndo::begin (plugin, "Max Sampler: equal slices");
             plugin.state.removeProperty (MaxSamplerPlugin::key (layer, "cuts"), &um);
             repaint(); return;
         }
@@ -1007,7 +1006,7 @@ private:
                 if (c.size() < 2) sp->note = "No hits found in " + File (path).getFileName() + ": sixteen equal slices";
                 else
                 {
-                    sp->plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: slices at the hits");
+                    MaxUndo::begin (sp->plugin, "Max Sampler: slices at the hits");
                     sp->plugin.setValue (l, "cuts", c.joinIntoString (" "));
                     sp->plugin.modeV = (int) MaxSamp::slice;
                 }
@@ -1029,7 +1028,7 @@ private:
             const auto t = typing->getText().trim();
             if (take && t.containsAnyOf ("0123456789"))
             {
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: " + k.label.toLowerCase());
+                MaxUndo::begin (plugin, "Max Sampler: " + k.label.toLowerCase());
                 setKnob (k, fromText (k, t));
             }
             MessageManager::callAsync ([sp = Component::SafePointer<MaxSamplerEditor> (this)] { if (sp != nullptr) { sp->typing.reset(); sp->repaint(); } });

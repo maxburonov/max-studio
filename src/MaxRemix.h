@@ -374,7 +374,7 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Remix FX Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Remix FX Preset: ") + p.name);
         filterModeV = p.filterMode; gateStepsV = p.steps; gateRateV = p.gateRate; syncV = p.sync;
         xP->setParameter (p.x, sendNotification); yP->setParameter (p.y, sendNotification);
         filterP->setParameter (p.filter ? 1.0f : 0.0f, sendNotification);
@@ -477,8 +477,7 @@ public:
         g.drawText (plugin.state.getProperty ("presetName", "Clean").toString(), presetB.reduced (12.0f, 0.0f), Justification::centredLeft, true);
         g.setColour (text); g.setFont (caps (14.0f, 0.12f));
         g.drawText ("MAX REMIX FX", top, Justification::centred);
-        iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
-        iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
+        MaxUndo::buttons (g, plugin, undoB, redoB, ac);
         iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
         const auto s = plugin.settings();
 
@@ -596,10 +595,10 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto p = e.position;
-        auto& um = plugin.edit.getUndoManager();
-        if (undoB.contains (p)) { um.undo(); repaint(); return; }
-        if (redoB.contains (p)) { um.redo(); repaint(); return; }
+        if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        MaxUndo::begin (plugin, "Max Remix FX");        // (2026-12-26, plugins-12: its moves were part of whatever was done before)
         if (prevB.contains (p) || nextB.contains (p))
         {
             const int n = (int) MaxRemixPlugin::presets().size();
@@ -711,6 +710,7 @@ public:
         if (! same) { seen = s; seenName = nm; }
         if (! same || s.pads[RemixFX::tapeStop]) repaint();
     }
+    MaxUndo::Watch undoWatch;
 
 private:
     RemixFX::Settings seen; String seenName;

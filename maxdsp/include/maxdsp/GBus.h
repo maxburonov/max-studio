@@ -59,6 +59,7 @@ namespace maxdsp
         std::atomic<float> grDb { 0.0f };
 
     private:
+        double mkS = 0, mkGlide = 1; bool fresh = true;        // (2026-12-26, plugins-39) the make-up glides (20 ms), it stepped per block
         Knobs knobs;
         Fit fit = fitted();
         double sr = 48000.0;

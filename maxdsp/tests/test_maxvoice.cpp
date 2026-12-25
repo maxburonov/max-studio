@@ -19,7 +19,8 @@ TEST_CASE ("Max Voice: the Intensity macro is the measured table", "[maxvoice]")
 
 TEST_CASE ("Max Voice: tone off is a pure delay of the same latency", "[maxvoice]")
 {
-    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
+    MaxVoice mv; mv.prepare (48000.0, 512); mv.setCardsAlone (false);   // (the sound of projects saved before 2026-12-26)
+    mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
     std::vector<float> L (4096, 0.0f), R (4096, 0.0f); L[10] = R[10] = 1.0f;
     float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
     CHECK (L[(size_t) (10 + mv.latency())] == Catch::Approx (1.0f).margin (1e-4));
@@ -124,6 +125,7 @@ TEST_CASE ("Max Voice stage 3: what a take teaches it, and every voice comes out
 TEST_CASE ("Max Voice stage 3: tone and dynamics off, unlearnt, pass the input unchanged", "[maxvoice]")
 {
     MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
+    mv.setCardsAlone (false);      // (the sound of projects saved before 2026-12-26: COLOR and SPACE rest with TONE and DYNAMICS)
     auto x = shapedNoise (900.0, 4096);
     std::vector<float> L (x), R (x); float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
     for (int i = 0; i < 4096; ++i) REQUIRE (L[(size_t) i] == Catch::Approx (x[(size_t) i]).margin (1e-6));

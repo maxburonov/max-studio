@@ -129,17 +129,19 @@ public:
     {
         sr = info.sampleRate;
         for (auto& v : fast) v = 0; for (auto& v : slow) v = 0; for (auto& v : gainSm) v = 1.0f;
-        lastSpeed = -1;
+        lastSpeed = -1; fresh = true; roundGuard = MaxState::fixed (state);
     }
     void deinitialise() override {}
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
-        auto a = attackParam->getCurrentValue();
-        auto s = sustainParam->getCurrentValue();
-        if (std::abs (a) < 0.01f && std::abs (s) < 0.01f) return;
-        auto mix = jlimit (0.0f, 1.0f, mixParam->getCurrentValue() / 100.0f);
+        const auto aTo = attackParam->getCurrentValue(), sTo = sustainParam->getCurrentValue();
+        const auto mixTo = jlimit (0.0f, 1.0f, mixParam->getCurrentValue() / 100.0f);
+        if (fresh) { aNow = aTo; sNow = sTo; mixNow = mixTo; fresh = false; }
+        if (std::abs (aTo) < 0.01f && std::abs (sTo) < 0.01f && std::abs (aNow) < 0.01f && std::abs (sNow) < 0.01f) return;
+        // (2026-12-26, plugins-39) the three knobs glide (20 ms), they stepped per block
+        const float glide = (float) (1.0 - std::exp (-1.0 / (0.02 * sr))), a0 = aNow, s0 = sNow, m0 = mixNow;
         auto guard = guardValue.get() > 0.5f;
         auto smooth = smoothValue.get() > 0.5f;           // Smooth: gain changes glide (per hit = instant)
 
@@ -157,8 +159,10 @@ public:
         for (int ch = 0; ch < jmin (2, rc.destBuffer->getNumChannels()); ++ch)
         {
             auto* d = rc.destBuffer->getWritePointer (ch, rc.bufferStartSample);
+            aNow = a0; sNow = s0; mixNow = m0;
             for (int i = 0; i < rc.bufferNumSamples; ++i)
             {
+                const float a = (aNow += (aTo - aNow) * glide), s = (sNow += (sTo - sNow) * glide), mix = (mixNow += (mixTo - mixNow) * glide);
                 auto dry = d[i];
                 auto x = std::abs (dry);
                 fast[ch] = x > fast[ch] ? x : fast[ch] * fastCoef + x * (1.0f - fastCoef);
@@ -167,7 +171,10 @@ public:
                 auto g = Decibels::decibelsToGain (a * diff + s * (1.0f - diff));
                 gainSm[ch] = smooth ? gainSm[ch] * smoothCoef + g * (1.0f - smoothCoef) : g;
                 auto wet = dry * gainSm[ch];
-                if (guard && std::abs (wet) > 0.98f) wet = 0.98f * std::tanh (wet / 0.98f);   // never clip the hit
+                // never clip the hit. (2026-12-26, plugins-4) a round knee from 0.8 on; the old one fell from 0.98 to 0.75
+                // at once (it tore the loudest hits) - kept for projects saved before
+                if (const float a2 = std::abs (wet); guard && roundGuard && a2 > 0.8f) wet = std::copysign (0.8f + 0.18f * std::tanh ((a2 - 0.8f) / 0.18f), wet);
+                else if (guard && ! roundGuard && a2 > 0.98f) wet = 0.98f * std::tanh (wet / 0.98f);
                 d[i] = dry + (wet - dry) * mix;
             }
         }
@@ -185,6 +192,7 @@ public:
 private:
     double sr = 44100;
     float fastCoef = 0, slowCoef = 0, lastSpeed = -1;
+    float aNow = 0, sNow = 0, mixNow = 1; bool fresh = true, roundGuard = true;
     float fast[2] {}, slow[2] {}, gainSm[2] { 1.0f, 1.0f };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransientPlugin)
 };

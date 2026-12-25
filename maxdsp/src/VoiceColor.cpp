@@ -1,4 +1,5 @@
 #include "maxdsp/VoiceColor.h"
+#include <utility>
 #include <algorithm>
 #include <vector>
 
@@ -43,6 +44,7 @@ namespace maxdsp
     {
         for (Bq* b : { &preTilt, &postTilt, &preFocus, &postFocus, &dc, &warm, &tapeTop }) b->clear();
         for (auto& a : adaa) a.reset();
+        fresh = true;                  // (2026-12-26, plugins-8) the shaper rests at its bias, not at 0: that jump was a thump at the start
     }
 
     void VoiceColor::design()
@@ -74,6 +76,7 @@ namespace maxdsp
     void VoiceColor::process (float* const* ch, int nc, int n)
     {
         nc = std::min (nc, 2);
+        if (std::exchange (fresh, false)) for (auto& a : adaa) a.prev = gb;
         const double m = std::clamp (mix, 0.0, 100.0) / 100.0 * wet;
         const double go = std::pow (10.0, outDb / 20.0);
         // warmth follows the mix (design() keeps the filter state)
