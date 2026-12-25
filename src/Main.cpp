@@ -12925,8 +12925,10 @@ public:
         {
             if (r == 0) return;
             auto mode = r == 1 ? MaxClipboard::PluginMode::all : r == 2 ? MaxClipboard::PluginMode::builtInOnly : MaxClipboard::PluginMode::none;
-            auto n = MaxClipboard::pasteTracks (project, root, mode);
-            setStatus ("Pasted " + String (n) + " track(s)" + (r == 1 ? String (" with all plugins") : r == 2 ? String (" without VST/AU") : String (" (audio & MIDI only)")));
+            int gone = 0;
+            auto n = MaxClipboard::pasteTracks (project, root, mode, -1, &gone);
+            setStatus ("Pasted " + String (n) + " track(s)" + (r == 1 ? String (" with all plugins") : r == 2 ? String (" without VST/AU") : String (" (audio & MIDI only)"))
+                       + (gone > 0 ? "; " + String (gone) + (gone == 1 ? " send" : " sends") + " left out: the bus is not in this project" : String()));
         }), true);
     }
 
