@@ -3097,3 +3097,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-26 00:43 User: "Dastur kodini yuzaki tekshirish kerak emas. Har bir oynadan tortib, har bir elementgacha tekshirish kerak. Katta tekshiruv bo'lishini xohlayman. DAV haligacha meni talabimga javob beradigan darajaga chiqmadi." -> element by element: every window, every control
 
 - 2026-12-26 01:21 Big test: 9 reports in, fixers per area in own worktrees (/home/claude/wt), commands merged into main. User: fix all of it, LOW and GAP too.
+- 2026-12-26 01:23 Second test round prepared (10 testers who run the app and prove by measuring + 3 idea testers); starts after the fixes are merged and built.

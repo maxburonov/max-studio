@@ -1337,3 +1337,4 @@
 - [ ] (2026-12-25 08:02) A direct link chat -> Max Studio (commands through a folder on T9, a switch "Claude link" in the app) so that songs are put in and changed without the mouse; not built, his OK asked
 - [ ] (2026-12-26 00:42) The whole DAW checked by a team of independent testers (logic, design, every fault), faults fixed
 - [ ] (2026-12-26 01:21) User: ALL found faults are to be fixed completely, not only the heaviest ("Hozir topilgan barcha xatolarni tuzatish kerak, faqat eng og'irlarini emas, butunlay tuzatish kerak"). Rest of commands: 3 (copy the content itself), 11 (undo of a stored mix snapshot), 39 (menu entries)
+- [ ] (2026-12-26 01:23) User: no hurry, but everything must be fixed. AFTER that a second test: ten more independent testers, stronger, everything again from the start; and idea testers who check our own ideas and propose new ones. Brief ready: docs/review/2026-12-26-round2/BRIEF.md. Start only when round one is merged, built and tested
