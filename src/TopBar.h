@@ -453,7 +453,9 @@ public:
                       groove.isEmpty() ? gridTxt : gridTxt + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + groove.fromFirstOccurrenceOf ("MPC ", false, false).upToFirstOccurrenceOf (" ", false, false).substring (0, 8));
         }
         // key
-        keyName = project.getEdit().state.getProperty ("maxKey", keyName).toString();   // follows key detection / clip menus
+        // follows key detection / clip menus (2026-12-26, ui-21: "-" while none is set, it said Cm or the last project's)
+        auto keyName = project.getEdit().state.getProperty ("maxKey").toString();
+        if (keyName.isEmpty()) keyName = "-";
         if (! cells[3].isEmpty() && g.clipRegionIntersects (cells[3])) drawCell (g, cells[3], keyName, "Key");
         // cycle locators (click toggles the cycle)
         if (! cells[4].isEmpty() && g.clipRegionIntersects (cells[4]))
@@ -614,7 +616,6 @@ public:
         repaint();
     }
 
-    String keyName = "Cm";
     std::function<void()> onCustomize, onToggleCycle;
     std::function<double()> getGrid;                 // beats per grid step (4 = bar ... 1/32 = 0.03125)
     std::function<void (double)> setGrid;
@@ -1103,8 +1104,11 @@ public:
         t.play (false);
     }
 
-    void whenNotRendering (std::function<void()> then, int tries = 0)
+    int waitToken = 0;         // (2026-12-26, ui-23) Space or R pressed again during a render: the last press counts, they do not both run
+    void whenNotRendering (std::function<void()> then) { whenNotRendering (std::move (then), 0, ++waitToken); }
+    void whenNotRendering (std::function<void()> then, int tries, int token)
     {
+        if (token != waitToken || project.getEditPtr() == nullptr) return;
         auto& e = project.getEdit();
         if (! e.isRendering() || tries > 100)
         {
@@ -1112,9 +1116,9 @@ public:
             then();
             return;
         }
-        Timer::callAfterDelay (15, [sp = Component::SafePointer<Component> (this), this, then, tries]
+        Timer::callAfterDelay (15, [sp = Component::SafePointer<Component> (this), this, then, tries, token]
         {
-            if (sp != nullptr) whenNotRendering (then, tries + 1);
+            if (sp != nullptr) whenNotRendering (then, tries + 1, token);
         });
     }
 
@@ -1133,13 +1137,24 @@ public:
     double ignoreLocatesUntil = 0;
 
     // rewind / forward: to the previous / next bar line
+    // (2026-12-26, ui-8) while the song plays the playhead is past the line at every press: for 0.4 s (half a bar at most) it still
+    // counts as on it, so a second press or the held button goes on back
+    static bool onBarLine (te::TransportControl& t, te::TempoSequence& ts)
+    {
+        const auto pos = t.getPosition();
+        const auto bb = ts.toBarsAndBeats (pos);
+        if (bb.beats.inBeats() < 1.0e-3) return true;
+        if (! t.isPlaying()) return false;
+        const double a = ts.toTime (te::tempo::BarsAndBeats { bb.bars, {} }).inSeconds(), b = ts.toTime (te::tempo::BarsAndBeats { bb.bars + 1, {} }).inSeconds();
+        return pos.inSeconds() - a < jmin (0.4, (b - a) * 0.5);
+    }
     void stepBars (int dir)
     {
         auto& e = project.getEdit();
         auto& t = e.getTransport();
         auto& ts = e.tempoSequence;
         auto bb = ts.toBarsAndBeats (t.getPosition());
-        bool onBar = bb.beats.inBeats() < 1.0e-3;
+        const bool onBar = onBarLine (t, ts);
         int bar = dir > 0 ? bb.bars + 1 : (onBar ? bb.bars - 1 : bb.bars);
         bar = jmax (0, bar);
         t.setPosition (ts.toTime (ts.toBeats (te::tempo::BarsAndBeats { bar, {} })));

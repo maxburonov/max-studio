@@ -170,7 +170,7 @@ body.focus #exitF{display:block}
 <script>
 const q=new URLSearchParams(location.search);let mode=q.get('m')==='listen'?'listen':'spec';
 const $=id=>document.getElementById(id);
-let info={rate:48000,points:1024,fmin:20,fmax:20000},db=null,hold=null,peaks=[],dash=null,hist=[],frozen=false,showHold=true,smoothIdx=1,rta=false;
+let info={rate:48000,points:1024,fmin:20,fmax:20000},db=null,hold=null,peaks=[],dash=null,hist=[],histN=0,frozen=false,showHold=true,smoothIdx=1,rta=false;
 let target=-14,presetsFilled=false;
 const send=c=>{if(ws&&ws.readyState===1)ws.send(c);};
 $('pre').onchange=e=>send('preset:'+e.target.value);
@@ -197,7 +197,7 @@ function connect(){ if(ws){ws.onclose=null;ws.close();}
  ws=new WebSocket('ws://'+location.host+'/ws?'+(mode==='listen'?'audio=1&spec=0':'audio=0&spec=1'));ws.binaryType='arraybuffer';
  ws.onopen=()=>$('state').textContent='connected';
  ws.onclose=()=>{$('state').textContent='reconnecting…';setTimeout(connect,1500);};
- ws.onmessage=e=>{ if(typeof e.data==='string'){const o=JSON.parse(e.data);if(o.t==='d'){if(!frozen){dash=o;if(o.h)hist=o.h;}}else{const nr=ring&&info.rate!==o.rate;info=o;fillPresets();if(nr)newRing();}return;}
+ ws.onmessage=e=>{ if(typeof e.data==='string'){const o=JSON.parse(e.data);if(o.t==='d'){if(!frozen){dash=o;if(o.h){hist=o.h;histN=o.hn||0;}}}else{const nr=ring&&info.rate!==o.rate;info=o;fillPresets();if(nr)newRing();}return;}
   const t=new Uint16Array(e.data,0,1)[0];
   if(t===2&&!frozen){const n=info.points,a=new Int16Array(e.data,2,n*2);db=new Float32Array(n);hold=new Float32Array(n);
    for(let i=0;i<n;i++){db[i]=a[i]/100;hold[i]=a[n+i]/100;}
@@ -258,9 +258,9 @@ function drawLoud(){ if(!dash)return; const set=(id,v,c)=>{const el=$(id);el.tex
 function drawRadar(){ const [g,W,H]=fit($('cRadar'));g.clearRect(0,0,W,H);const sz=Math.min(W,H),cx=W/2,cy=H/2,R=sz/2-4,inner=R*.18,outer=R*.88,lo=target-24,hi=target+6;
  const rad=v=>inner+(outer-inner)*Math.min(1,Math.max(0,(v-lo)/(hi-lo)));
  for(let d=-24;d<=6;d+=6){g.strokeStyle=d===0?'rgba(255,255,255,.25)':'rgba(255,255,255,.07)';g.beginPath();g.arc(cx,cy,rad(target+d),0,7);g.stroke();}
- const per=2400,n=hist.length,start=Math.max(0,n-per);
- for(let i=start;i<n;i++){const v=hist[i];if(v<-99)continue;const a0=2*Math.PI*(i%per)/per-Math.PI/2,a1=a0+2*Math.PI/per*1.6;g.beginPath();g.arc(cx,cy,rad(v),a0,a1);g.arc(cx,cy,inner,a1,a0,true);g.closePath();g.fillStyle=lcol(v);g.globalAlpha=.85;g.fill();g.globalAlpha=1;}
- const now=2*Math.PI*(n%per)/per-Math.PI/2;g.strokeStyle='rgba(255,255,255,.5)';g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+R*.9*Math.cos(now),cy+R*.9*Math.sin(now));g.stroke();
+ const per=2400,n=hist.length,start=Math.max(0,n-per),gone=Math.max(0,histN-n);
+ for(let i=start;i<n;i++){const v=hist[i];if(v<-99)continue;const a0=2*Math.PI*((gone+i)%per)/per-Math.PI/2,a1=a0+2*Math.PI/per*1.6;g.beginPath();g.arc(cx,cy,rad(v),a0,a1);g.arc(cx,cy,inner,a1,a0,true);g.closePath();g.fillStyle=lcol(v);g.globalAlpha=.85;g.fill();g.globalAlpha=1;}
+ const now=2*Math.PI*((gone+n)%per)/per-Math.PI/2;g.strokeStyle='rgba(255,255,255,.5)';g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+R*.9*Math.cos(now),cy+R*.9*Math.sin(now));g.stroke();
  if(dash&&dash.M>-99){g.strokeStyle=lcol(dash.M);g.lineWidth=4;g.lineCap='round';g.beginPath();g.arc(cx,cy,R-2,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,Math.max(0,(dash.M-lo)/(hi-lo))));g.stroke();g.lineWidth=1;}
  g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.font='700 '+Math.round(sz*.11)+'px -apple-system';g.fillText(dash?fmt(dash.I):'-',cx,cy-sz*.03);
  g.fillStyle='#7d8292';g.font='700 10px -apple-system';g.fillText('I  LUFS',cx,cy+sz*.07);}
@@ -571,7 +571,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                                 j << ",\"h\":[";
                                 auto from = (int) snap.hist.size() - jmin ((int) snap.hist.size(), 2400);
                                 for (int i = from; i < (int) snap.hist.size(); ++i) j << (i > from ? "," : "") << String (snap.hist[(size_t) i], 1);
-                                j << "],\"hn\":" << (int) snap.hist.size();
+                                j << "],\"hn\":" << jmax (snap.histTotal, (int) snap.hist.size());        // (2026-12-26, ui-27: all since the reset)
                             }
                             j << "}";
                             dashMsg = j.toStdString();

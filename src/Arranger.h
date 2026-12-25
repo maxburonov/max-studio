@@ -568,7 +568,18 @@ private:
     void addAtBeat (double startBeat, double lenBeats, const String& name)
     {
         auto& ed = project.getEdit();
+        // (2026-12-26, ui-25) sections do not lie over each other: it ends where the next one begins, and one that is running there ends
+        // where it begins
+        ValueTree running;
+        for (auto s : Arranger::list (ed, false))
+        {
+            const double a = s[Arranger::startID], b = a + (double) s[Arranger::lenID];
+            if (std::abs (a - startBeat) < 0.01) { if (onStatus) onStatus ("A section begins here already: " + s[Arranger::nameID].toString()); return; }
+            if (a > startBeat) lenBeats = jmin (lenBeats, a - startBeat);
+            else if (b > startBeat + 0.01) running = s;
+        }
         ed.getUndoManager().beginNewTransaction ("Add section");
+        if (running.isValid()) running.setProperty (Arranger::lenID, startBeat - (double) running[Arranger::startID], &ed.getUndoManager());
         Arranger::add (ed, startBeat, lenBeats, name);
         repaint();
     }

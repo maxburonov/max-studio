@@ -269,13 +269,16 @@ public:
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (src));
             if (reader == nullptr) return;
             auto rate = reader->sampleRate;
-            auto speed = jmax (0.001, c.getSpeedRatio());
+            // (2026-12-26, ui-2) reversed (counted from the file's end), warped, looped or following the tempo (its beats are the whole
+            // file's): the whole file is copied and the clip's place in it stays
+            const bool whole = c.getIsReversed() || c.getWarpTime() || c.isLooping() || c.getAutoTempo();
+            auto speed = Tools::fileRate (c);
             auto usedStart = c.getPosition().getOffset().inSeconds() * speed;
             auto usedLen = c.getPosition().getLength().inSeconds() * speed;
             auto handle = 1.0;
             auto from = jmax (0.0, usedStart - handle);
             auto to = jmin ((double) reader->lengthInSamples / rate, usedStart + usedLen + handle);
-            auto s0 = (int64) (from * rate), n = (int64) ((to - from) * rate);
+            auto s0 = whole ? (int64) 0 : (int64) (from * rate), n = whole ? reader->lengthInSamples : (int64) ((to - from) * rate);
             {
                 std::unique_ptr<FileOutputStream> os (copy.createOutputStream());
                 if (os == nullptr) return;
@@ -285,9 +288,10 @@ public:
                 (void) os.release();          // (the writer owns the stream now)
                 wr->writeFromAudioReader (*reader, s0, n);
             }
-            auto newOffset = (usedStart - from) / speed;
+            auto newOffset = whole ? c.getPosition().getOffset().inSeconds() : (usedStart - from) / speed;
+            c.edit.getUndoManager().beginNewTransaction ("Open in external editor");
             c.getSourceFileReference().setToFile (copy, te::SourceFileReference::PathStyle::alwaysAbsolute, false); c.sourceMediaChanged();
-            c.setOffset (te::TimeDuration::fromSeconds (newOffset));
+            if (! whole) c.setOffset (te::TimeDuration::fromSeconds (newOffset));
             auto* w = new ExternalEditWatcher (p, c, copy);
             juce::ignoreUnused (w);
            #if JUCE_MAC
@@ -758,121 +762,9 @@ private:
     }
 };
 
-// a page of settings: on / off switches and choices, each stored in the settings file right away
-class OptionsPage : public Component
+// (Settings > Appearance > Theme)
+struct SettingsPanel
 {
-public:
-    struct Opt { String key, label, help; StringArray choices; int defaultValue; };   // no choices = on / off
-
-    OptionsPage (String title, std::vector<Opt> opts) : heading (std::move (title)), options (std::move (opts))
-    {
-        for (auto& o : options)
-        {
-            if (o.choices.isEmpty())
-            {
-                auto* t = toggles.add (new ToggleButton (o.label));
-                t->setToggleState (Settings::get().getBoolValue (o.key, o.defaultValue != 0), dontSendNotification);
-                t->setTooltip (o.help);
-                auto key = o.key;
-                t->onClick = [t, key] { Settings::get().setValue (key, t->getToggleState()); Settings::get().saveIfNeeded(); };
-                addAndMakeVisible (t);
-                boxes.add (nullptr);
-            }
-            else
-            {
-                toggles.add (nullptr);
-                auto* b = boxes.add (new ComboBox());
-                for (int i = 0; i < o.choices.size(); ++i) b->addItem (o.choices[i], i + 1);
-                b->setSelectedId (jlimit (0, o.choices.size() - 1, Settings::get().getIntValue (o.key, o.defaultValue)) + 1, dontSendNotification);
-                b->setTooltip (o.help);
-                auto key = o.key;
-                b->onChange = [b, key] { Settings::get().setValue (key, b->getSelectedId() - 1); Settings::get().saveIfNeeded(); };
-                addAndMakeVisible (b);
-            }
-        }
-    }
-    void paint (Graphics& g) override
-    {
-        g.fillAll (P().bg2);
-        g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
-        g.drawText (heading, 24, 14, getWidth() - 48, 22, Justification::centredLeft);
-        g.setFont (FontOptions (UI::fs (12.5f)));
-        int y = 48;
-        for (size_t i = 0; i < options.size(); ++i, y += rowH)
-        {
-            if (! options[i].choices.isEmpty())
-            {
-                g.setColour (P().text);
-                g.drawText (options[i].label, 24, y, 330, 24, Justification::centredLeft, true);
-            }
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            g.drawText (options[i].help, 48, y + 22, getWidth() - 72, 14, Justification::centredLeft, true);
-            g.setFont (FontOptions (UI::fs (12.5f)));
-        }
-    }
-    void resized() override
-    {
-        int y = 48;
-        for (int i = 0; i < (int) options.size(); ++i, y += rowH)
-        {
-            if (auto* t = toggles[i]) t->setBounds (20, y, getWidth() - 40, 24);
-            if (auto* b = boxes[i]) b->setBounds (360, y, jmin (300, getWidth() - 384), 24);
-        }
-    }
-private:
-    static constexpr int rowH = 44;
-    String heading;
-    std::vector<Opt> options;
-    OwnedArray<ToggleButton> toggles;
-    OwnedArray<ComboBox> boxes;
-};
-
-class SettingsPanel : public Component
-{
-public:
-    SettingsPanel (Project& p) : project (p)
-    {
-        addAndMakeVisible (tabs);
-        tabs.setTabBarDepth (34);
-        tabs.addTab ("General", P().bg2, new OptionsPage ("General", {
-            { "returnOnStop", "Return to Start Position on Stop", "On Stop (Space, the Stop button, FaderPort, a keyboard controller) the playhead goes back to where play started", {}, 1 },
-            { "clickRecordOnly", "Metronome only while recording", "The click stays silent during playback", {}, 0 },
-            { "masterVisible", "Show the master channel (F4)", "Hide it e.g. while its analyser is shown on another device", {}, 1 },
-            { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },
-        }), true);
-        tabs.addTab ("Editing", P().bg2, new OptionsPage ("Editing", {
-            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle", {}, 1 },
-            { "rippleMode", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0 },
-            { "dropMulti", "Several files dropped at once", "The last choice of the Insert Multiple Media Items question", { "Separate tracks", "One after another on a track", "Takes (lanes) on one track" }, 0 },
-            { "defaultEqOnNewTracks", "Channel EQ on every new track", "Flat, so it costs nothing to the sound until you use it", {}, 1 },
-            { "lowLatencyMs", "Low Latency bypasses plug-ins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
-        }), true);
-        tabs.addTab ("Audio files", P().bg2, new OptionsPage ("Audio files & AI", {
-            { "followOnDrop", "Dropped loops follow the project tempo and key", "Loops with a tempo snap to the song; one-shots stay as they are", {}, 1 },
-            { "followChordsOnDrop", "...and the chord track, when there is one", "A loop is cut at the chord changes and follows them", {}, 1 },
-            { "ai.nameOnDrop", "AI names, icons and colours new tracks from their sound", "Kick, Snare, Vocals, Bass... when an audio file is dropped on empty space", {}, 1 },
-        }), true);
-        tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
-            { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "A media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
-            { "perf.dropBypassed", "Bypassed plug-ins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
-            { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 0 },
-        }), true);
-        tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
-        tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);
-        tabs.addTab ("Plug-ins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,
-                                                                   p.engine.getPluginManager().knownPluginList,
-                                                                   p.engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
-                                                                   std::addressof (p.engine.getPropertyStorage().getPropertiesFile())), true);
-        tabs.addTab ("Backups", P().bg2, new Backups (p), true);
-        tabs.addTab ("Controllers", P().bg2, new ControllersPanel (p), true);
-        setSize (760, 560);
-    }
-    void resized() override { tabs.setBounds (getLocalBounds()); }
-
-private:
-    Project& project;
-    TabbedComponent tabs { TabbedButtonBar::TabsAtTop };
-public:
     struct Appearance : public Component
     {
         Appearance (Project&)
@@ -905,35 +797,5 @@ public:
             logic.setBounds (24, 48, 400, 26); sys.setBounds (24, 78, 400, 26); dark.setBounds (24, 108, 400, 26);
         }
         ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 neutral charcoal")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
-    };
-
-    struct Backups : public Component
-    {
-        Backups (Project& p) : project (p)
-        {
-            addAndMakeVisible (minutes);
-            minutes.setRange (1, 60, 1);
-            minutes.setTextValueSuffix (" min");
-            minutes.setSliderStyle (Slider::LinearHorizontal);
-            minutes.setTextBoxStyle (Slider::TextBoxRight, false, 70, 22);
-            minutes.setValue (project.backupMinutes(), dontSendNotification);
-            minutes.onValueChange = [this] { project.setBackupMinutes ((int) minutes.getValue()); };
-            addAndMakeVisible (openFolder);
-            openFolder.onClick = [this] { project.backupDirForProject().revealToUser(); };
-        }
-        void paint (Graphics& g) override
-        {
-            g.fillAll (P().bg2);
-            g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
-            g.drawText ("Automatic backups", 24, 18, 300, 20, Justification::centredLeft);
-            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawMultiLineText ("Saved projects: a Backups folder next to the project file.\n"
-                                 "Unsaved projects: ~/Music/Max Studio/Unsaved Backups, named Title_dd.mm.yyyy_HH-MM-SS.maxs\n"
-                                 "A crash-recovery copy is kept and offered on the next launch.", 24, 120, getWidth() - 48);
-        }
-        void resized() override { minutes.setBounds (24, 50, 400, 28); openFolder.setBounds (24, 200, 220, 28); }
-        Project& project;
-        Slider minutes;
-        UI::FlatButton openFolder { "Open backups folder" };
     };
 };

@@ -99,6 +99,7 @@ public:
         if (m != nullptr)
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Move marker");
+            view.press (e.x); dragFrom = m->getPosition().getStart().inSeconds();
             project.getEdit().getTransport().setPosition (m->getPosition().getStart());
         }
         else project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
@@ -106,7 +107,8 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragging == nullptr || e.getDistanceFromDragStart() < 4) return;
-        const auto t = snap (e.x, e.mods.isCommandDown());
+        // (2026-12-26, ui-24) from where it was, by the distance the mouse went (taken by its name it jumped to the mouse)
+        const auto t = snapSec (jmax (0.0, dragFrom + view.xToSec (e.x) - view.pressSec), e.mods.isCommandDown());
         dragging->setStart (te::TimePosition::fromSeconds (t), false, true);
         repaint();
     }
@@ -142,10 +144,11 @@ private:
         }
         return hit;
     }
-    double snap (int x, bool free) const
+    double dragFrom = 0.0;                     // where the dragged marker was
+    double snap (int x, bool free) const { return snapSec (jmax (0.0, view.xToSec (x)), free); }
+    double snapSec (double sec, bool free) const
     {
         auto& ts = project.getEdit().tempoSequence;
-        const auto sec = jmax (0.0, view.xToSec (x));
         if (free) return sec;
         const auto b = std::round (ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats());
         return ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, b))).inSeconds();

@@ -163,6 +163,14 @@ namespace GlobalDrop
     inline std::function<void (int lane)> hover;
 }
 
+// (2026-12-26, ui-17) a frozen track plays its render: what is put on it would not be heard. True = it is frozen, and that was said
+inline bool frozenSaid (te::Track* t)
+{
+    if (t == nullptr || ! t->isFrozen (te::Track::anyFreeze)) return false;
+    if (TrackHelpers::armStatus) TrackHelpers::armStatus ("The track is frozen: unfreeze it to edit (" + t->getName() + ")");
+    return true;
+}
+
 //==============================================================================
 // Visible track list helper (folders + children, collapsed folders hide children)
 inline Array<te::Track*> visibleTracks (te::Edit& edit, const ArrangeView& view)
@@ -367,6 +375,9 @@ namespace FinderSel
             if (p.selectedTrack != nullptr && ! sel.isSelected (p.selectedTrack.get()) && p.selectedTrack.get() != &t) sel.addToSelection (p.selectedTrack.get());
             if (sel.isSelected (&t)) sel.deselect (&t); else sel.addToSelection (&t);
             setTrackAnchor (p, t, true);
+            // (2026-12-26, ui-5) taken out: one that is still selected leads (Shift+Delete deleted the track just taken out)
+            if (! sel.isSelected (&t))
+                if (auto rest = sel.getItemsOfType<te::Track>(); ! rest.isEmpty()) { p.selectTrack (rest.getLast()); return; }
         }
         // (2026-12-26, arrange-8) a press on one of several selected tracks keeps them, for dragging them together (the release makes it the only one)
         else if (sel.isSelected (&t) && sel.getItemsOfType<te::Track>().size() > 1) setTrackAnchor (p, t, true);
@@ -1963,19 +1974,6 @@ public:
     }
 private:
 
-    void applyColour (Colour col)
-    {
-        track->setColour (col);
-        if (auto ct = dynamic_cast<te::ClipTrack*> (track.get()))
-            for (auto c : ct->getClips())
-                c->setColour (col);
-        if (auto f = dynamic_cast<te::FolderTrack*> (track.get()))
-            for (auto sub : f->getAllSubTracks (true))
-                if (auto ct = dynamic_cast<te::ClipTrack*> (sub))
-                    for (auto c : ct->getClips())
-                        c->setColour (col);
-    }
-
     void update()
     {
         const bool nameChanged = nameLabel.getText() != track->getName();
@@ -2253,36 +2251,6 @@ inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<flo
         }
     }
     g.drawImageAt (mask, x0, y0, true);
-}
-
-// the same with the system's path fill (before 2026-12-22): kept for the timing test only (seltest)
-inline void fillWaveOutlinePath (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom)
-{
-    const int cols = (int) lo.size();
-    if (cols <= 0) return;
-    const float mid = area.getCentreY(), half = area.getHeight() * 0.5f;
-    auto yOf = [&] (float v) { return mid - jlimit (-1.0f, 1.0f, v * zoom) * half; };
-    Path p;
-    p.preallocateSpace (cols * 6 + 8);
-    for (int c = 0; c < cols; ++c)
-    {
-        float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
-        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
-        const float x = (float) (x0 + c) + 0.5f;
-        if (c == 0) p.startNewSubPath ((float) x0, top);
-        p.lineTo (x, top);
-        if (c == cols - 1) p.lineTo ((float) x1, top);
-        hi[(size_t) c] = bot;                                   // (kept for the way back)
-    }
-    for (int c = cols; --c >= 0;)
-    {
-        const float x = (float) (x0 + c) + 0.5f;
-        if (c == cols - 1) p.lineTo ((float) x1, hi[(size_t) c]);
-        p.lineTo (x, hi[(size_t) c]);
-        if (c == 0) p.lineTo ((float) x0, hi[(size_t) c]);
-    }
-    p.closeSubPath();
-    g.fillPath (p);
 }
 
 // gainAt (optional): the level at an x of the caller's coordinates (fades): the waveform shows what is heard
@@ -2597,13 +2565,18 @@ public:
                                 return gn;
                             };
                     }
+                    // (2026-12-26, ui-30) the file is opened only when its samples are drawn (drawWaveSmooth's own limit, with a margin)
+                    const auto* pk = peaksOf (*wac);
+                    const double px = jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+                    const double samplesPerCol = range.getLength().inSeconds() / jmax (1.0, area.getWidth() * px) * (pk != nullptr ? pk->sampleRate : wac->getPlaybackFile().getSampleRate());
+                    auto* samples = samplesPerCol * 0.5 < (pk != nullptr ? (double) Peaks::spp[0] : 512.0) ? peakReader (*wac) : nullptr;
                     if (thumbnail->getNumChannels() > 1 && area.getHeight() > 30)
                     {
                         auto top = area.removeFromTop (area.getHeight() / 2);
-                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), top, range, 0, waveZoom, peaksOf (*wac), fadeGain);
-                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 1, waveZoom, peaksOf (*wac), fadeGain);
+                        drawWaveSmooth (g, *thumbnail, samples, top, range, 0, waveZoom, pk, fadeGain);
+                        drawWaveSmooth (g, *thumbnail, samples, area, range, 1, waveZoom, pk, fadeGain);
                     }
-                    else drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 0, waveZoom, peaksOf (*wac), fadeGain);
+                    else drawWaveSmooth (g, *thumbnail, samples, area, range, 0, waveZoom, pk, fadeGain);
                 };
                 auto& wms = wac->getWarpTimeManager().getMarkers();
                 if (wac->getWarpTime() && wms.size() >= 2 && ! wac->getIsReversed())
@@ -2611,13 +2584,14 @@ public:
                     // stretch markers: each piece of the file is drawn where it plays now (moves live while dragging)
                     for (int i = 0; i + 1 < wms.size(); ++i)
                     {
-                        auto w0 = wms[i]->warpTime.inSeconds(), w1 = wms[i + 1]->warpTime.inSeconds();
+                        // (2026-12-26, ui-11) the markers' times are the file's: / speed = the clip's seconds
+                        auto w0 = wms[i]->warpTime.inSeconds() / speed, w1 = wms[i + 1]->warpTime.inSeconds() / speed;
                         auto s0 = wms[i]->sourceTime.inSeconds(), s1 = wms[i + 1]->sourceTime.inSeconds();
                         if (w1 - w0 <= 1.0e-6) continue;
                         // visible part of this piece, in clip time
                         auto a = jmax (w0, off), b = jmin (w1, off + len);
                         if (b <= a) continue;
-                        auto srcAt = [&] (double w) { return s0 + (s1 - s0) * (w - w0) / (w1 - w0); };
+                        auto srcAt = [&] (double t) { return s0 + (s1 - s0) * (t - w0) / (w1 - w0); };
                         auto x0 = body.getX() + (float) ((a - off) * view.pxPerSec), x1 = body.getX() + (float) ((b - off) * view.pxPerSec);
                         drawRange ({ x0, body.getY(), x1 - x0, body.getHeight() },
                                    te::TimeRange (te::TimePosition::fromSeconds (jmax (0.0, srcAt (a))), te::TimePosition::fromSeconds (jmax (0.0, srcAt (b)))));
@@ -3651,10 +3625,7 @@ private:
         if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Remove warp marker");
-            if (isPositiveAndBelow (idx, w->getWarpTimeManager().getMarkers().size()))
-                StretchMarkers::unpin (*w, w->getWarpTimeManager().getMarkers()[idx]->sourceTime.inSeconds());
-            w->getWarpTimeManager().removeMarker (idx);
-            StretchMarkers::removeUnneeded (*w);        // its helper anchors go too
+            StretchMarkers::remove (*w, idx);        // its helper anchors go too
             repaint();
         }
     }
@@ -4191,11 +4162,13 @@ public:
         auto clickSec = wac->getPosition().getStart().inSeconds() + px / view.pxPerSec;
         auto b = ts.toBeats (te::TimePosition::fromSeconds (clickSec)).inBeats();
         auto gridSec = ts.toTime (te::BeatPosition::fromBeats (std::round (b / 0.25) * 0.25)).inSeconds();
-        wac->setWarpTime (true);
-        auto& wtm = wac->getWarpTimeManager();
-        // ⌥⌘-click on a marker removes it
-        for (int i = 1; i < wtm.getMarkers().size() - 1; ++i)
-            if (std::abs (warpMarkerX (*wac, *wtm.getMarkers()[i]) - px) < 5.0f) { wtm.removeMarker (i); repaint(); return; }
+        // ⌥⌘-click on a marker removes it (2026-12-26, ui-16: one whole undo step; warp goes on inside the step below)
+        if (wac->getWarpTime())
+        {
+            auto& ms = wac->getWarpTimeManager().getMarkers();
+            for (int i = 1; i < ms.size() - 1; ++i)
+                if (std::abs (warpMarkerX (*wac, *ms[i]) - px) < 5.0f) { removeWarpMarker (i); return; }
+        }
         // stick to a transient within 40 ms of the click
         {
             auto rel = clickSec - wac->getPosition().getStart().inSeconds();
@@ -4436,7 +4409,9 @@ private:
                 });
                 wm.addItem ("Set Project Key from This Clip", info.root >= 0, false, [this, info]
                 {
-                    project.getEdit().state.setProperty ("maxKey", Warp::keyName (info.root, info.minor), nullptr);
+                    auto& um = project.getEdit().getUndoManager();       // (2026-12-26, ui-31: a step, as in the Signature lane)
+                    um.beginNewTransaction ("Project key from clip");
+                    project.getEdit().state.setProperty ("maxKey", Warp::keyName (info.root, info.minor), &um);
                 });
                 PopupMenu sm;
                 auto mode = wac->getTimeStretchMode();
@@ -4798,7 +4773,7 @@ public:
         drawA = drawB = -1;
         repaint();
         auto at = dynamic_cast<te::AudioTrack*> (track.get());
-        if (at == nullptr || b - a < 0.01) return;
+        if (at == nullptr || b - a < 0.01 || frozenSaid (at)) return;
         project.getEdit().getUndoManager().beginNewTransaction ("New MIDI region");
         if (auto mc = at->insertMIDIClip ({ te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, nullptr))
         {
@@ -4873,6 +4848,7 @@ public:
             const bool inst = TrackHelpers::findInstrument (at) != nullptr;
             m.addItem ("New MIDI Clip Here (1 bar)", inst, false, [this, at, bar = bar, barEnd = barEnd]
             {
+                if (frozenSaid (at)) return;
                 auto& ts2 = project.getEdit().tempoSequence;
                 project.getEdit().getUndoManager().beginNewTransaction ("New MIDI clip");
                 if (auto mc = at->insertMIDIClip ({ ts2.toTime (te::BeatPosition::fromBeats (bar)), ts2.toTime (te::BeatPosition::fromBeats (barEnd)) }, nullptr))
@@ -4946,7 +4922,9 @@ public:
         auto at = dynamic_cast<te::AudioTrack*> (track.get());
         if (at == nullptr) return;
         if (TrackHelpers::findInstrument (at) == nullptr) return;       // (an audio track got an empty MIDI clip)
+        if (frozenSaid (at)) return;
         auto& ts = project.getEdit().tempoSequence;
+        project.getEdit().getUndoManager().beginNewTransaction ("New MIDI clip");
         const auto [barNo, b, bEnd] = Tools::barAt (ts, te::TimePosition::fromSeconds (view.xToSec (e.x)));
         ignoreUnused (barNo);
         auto start = ts.toTime (te::BeatPosition::fromBeats (b));
@@ -6072,6 +6050,7 @@ public:
     {
         if (midiDropMode < 0 && forcedDropMode < 0 && askMidiParts (midi, x, y)) return;
         auto& edit = project.getEdit();
+        if (auto* on = dynamic_cast<te::AudioTrack*> (trackAtY (y)); midiDropMode != 1 && on != nullptr && TrackHelpers::findInstrument (on) != nullptr && frozenSaid (on)) return;
         edit.getUndoManager().beginNewTransaction ("Insert MIDI");
         const double beat = edit.tempoSequence.toBeats (dropTime (x)).inBeats();
         Array<te::Clip::Ptr> made;
@@ -6159,6 +6138,7 @@ public:
     void placeFiles (const StringArray& audio, te::Track::Ptr targetPtr, te::TimePosition t, MultiDrop mode)
     {
         auto& edit = project.getEdit();
+        if (frozenSaid (targetPtr.get())) return;
         edit.getUndoManager().beginNewTransaction ("Insert media");
         auto* target = dynamic_cast<te::AudioTrack*> (targetPtr.get());
         if (mode == MultiDrop::drumKit || mode == MultiDrop::sampler)
@@ -6353,6 +6333,7 @@ public:
         {
             auto* t = clips.size() > 1 ? audio[audioIndex (c->getTrack()) + step] : landingTrack (c->getTrack(), delta);
             if (t == nullptr) return {};
+            if (t != c->getTrack() && t->isFrozen (te::Track::anyFreeze)) return {};       // (2026-12-26, ui-17: it would not be heard there)
             plan.push_back ({ c, t });
         }
         return plan;
@@ -6424,7 +6405,12 @@ public:
         const int delta = groupDelta (clips, deltaAsked);
         if (delta == 0) return;
         const auto plan = planTracks (clips, delta);
-        if (plan.empty()) return;
+        if (plan.empty())
+        {
+            if (clips.size() == 1) frozenSaid (landingTrack (clips[0]->getTrack(), delta));
+            else if (onStatus) onStatus ("The clips stay on their tracks: there is no free row of tracks there (a frozen track takes none)");
+            return;
+        }
         // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
         // one restores them (a reused reader drops the archive as stale)
         for (auto& [c, t] : plan)
@@ -6645,9 +6631,12 @@ public:
         edit.getUndoManager().beginNewTransaction ("Move tracks");
         te::Track::Ptr anchor (dest);
         bool first = true;
+        // (2026-12-26, ui-22) under an open folder's own row (the line is between it and its first track): inside, as the first one
+        const int row = headers.indexOf (target);
+        const bool inside = ! before && dest->isFolderTrack() && row + 1 < headers.size() && headers[row + 1]->getTrack()->getParentFolderTrack() == dest;
         for (auto& m : moving)
         {
-            edit.moveTrack (m, first ? te::TrackInsertPoint (*anchor, before) : te::TrackInsertPoint (*anchor, false));
+            edit.moveTrack (m, first && inside ? te::TrackInsertPoint (dest, nullptr) : te::TrackInsertPoint (*anchor, first && before));
             anchor = m; first = false;
         }
         if (onStatus) onStatus ("Moved " + String (moving.size()) + (moving.size() == 1 ? " track" : " tracks"));

@@ -854,24 +854,6 @@ public:
                             t0 = ms(); ((Timer&) smartInspector).timerCallback(); tInsp += ms() - t0;
                             t0 = ms(); if (auto* p = getPeer()) p->performAnyPendingRepaintsNow(); tPaint += ms() - t0;
                         }
-                        {
-                            // the waveform fill, the old way and the new one: 3400 x 110 real pixels, music-like peaks
-                            const int W = 3400, H = 110; std::vector<float> lo0 ((size_t) W), hi0 ((size_t) W); Random rnd (5);
-                            for (int i = 0; i < W; ++i) { const float env = 0.25f + 0.7f * std::abs (std::sin ((float) i * 0.011f)); hi0[(size_t) i] = env * (0.5f + 0.5f * rnd.nextFloat()); lo0[(size_t) i] = -env * (0.5f + 0.5f * rnd.nextFloat()); }
-                            double ms2[2] = { 0, 0 }; Image im[2];
-                            for (int way = 0; way < 2; ++way)
-                                for (int rep = 0; rep < 20; ++rep)
-                                {
-                                    im[way] = Image (Image::ARGB, W, H, true); Graphics g (im[way]); g.fillAll (Colour (0xff1f6b99)); g.setColour (Colour (0xffc5d8fb));
-                                    auto lo = lo0, hi = hi0; const double t0 = ms();
-                                    Rectangle<float> ar (0.0f, 4.0f, (float) W, (float) H - 8.0f);
-                                    if (way == 0) fillWaveOutlinePath (g, ar, lo, hi, 0, W, 1.0f); else fillWaveOutline (g, ar, lo, hi, 0, W, 1.0f);
-                                    ms2[way] += (ms() - t0) / 20.0;
-                                }
-                            double worst = 0, mean = 0; for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) { const double d = std::abs (im[0].getPixelAt (x, y).getRed() - im[1].getPixelAt (x, y).getRed()); worst = jmax (worst, d); mean += d / (W * H); }
-                            for (int way = 0; way < 2; ++way) { File png (way == 0 ? "/tmp/wave_old.png" : "/tmp/wave_new.png"); png.deleteFile(); FileOutputStream os (png); PNGImageFormat().writeImageToStream (im[way].getClippedImage ({ 0, 0, 700, H }), os); }
-                            std::cout << "SELTEST waveform 3400 x 110: path " << ms2[0] << " ms, mask " << ms2[1] << " ms; difference mean " << mean << ", worst " << worst << " of 255" << std::endl;
-                        }
                         std::cout << "SELTEST ms per selection (240 clips, 40 tracks): select " << tSel / n << ", selectTrack " << tTrack / n << ", main window " << tMain / n
                                   << ", arrange " << tArr / n << ", mixer " << tMix / n << ", smart controls " << tSmart / n << ", inspectors " << tInsp / n
                                   << ", repaint " << tPaint / n << std::endl;
@@ -4461,7 +4443,7 @@ public:
                     std::cout << d;
                     // 1. an audio clip: its own controls (the old inspector's), analysis, source, actions; no chain
                     check (d.contains ("Gain") && d.contains ("Transpose") && d.contains ("Fade in curve") && d.contains ("Follow") && d.contains ("Loudness")
-                           && d.contains ("Auto FX") && d.contains ("File = smart sine.wav") && d.contains ("Max Breath"), "audio clip: controls, analysis, source, actions, and its track's chain under them (19:38)");
+                           && d.contains ("Auto FX") && d.contains ("File = smart sine.wav"), "audio clip: controls, analysis, source, actions");
                     check (smartInspector.setControl ("Gain", 3.0) && std::abs (c->getGainDB() - 3.0f) < 0.01f, "Gain in the inspector -> the clip +3 dB");
                     check (smartInspector.setControl ("Transpose", 2.0) && std::abs (c->getPitchChange() - 2.0f) < 0.01f, "Transpose +2");
                     const bool m0 = c->isMuted();
@@ -4486,24 +4468,12 @@ public:
                     project.selectTrack (t.get());
                     d = smartInspector.describe();
                     std::cout << d;
-                    check (d.contains ("Max Breath") && d.contains ("Max Verb") && d.contains ("[M") && d.contains ("Volume") && d.contains ("Group") && ! d.contains ("Fade in curve"), "track: chips, chain, volume, group (no clip controls)");
+                    check (d.contains ("[M") && d.contains ("Volume") && d.contains ("Group") && ! d.contains ("Fade in curve"), "track: chips, volume, group (no clip controls)");
                     check (smartInspector.setControl ("Volume", -6.0) && std::abs (t->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.05f, "Volume in the inspector -> -6 dB");
                     check (smartInspector.clickChip ("S") && t->isSolo (false), "S chip solos the track");
                     t->setSolo (false);
                     pic ("track");
-                    // the chain: drag the first plug-in below the second (design/inspector_chain_A.png)
                     {
-                        Array<te::Plugin*> fx;
-                        for (auto p : t->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr && ! p->isSynth()) fx.add (p);
-                        if (fx.size() >= 2)
-                        {
-                            auto* first = fx[0]; auto* second = fx[1];
-                            smartInspector.movePluginTo (*first, smartInspector.chainRowY (1) + 8);
-                            check (t->pluginList.indexOf (first) > t->pluginList.indexOf (second), "chain: dragging the first plug-in below the second reorders the track (" + first->getName() + " after " + second->getName() + ")");
-                            smartInspector.movePluginTo (*first, smartInspector.chainRowY (0) - 8);
-                            check (t->pluginList.indexOf (first) < t->pluginList.indexOf (second), "chain: and back to the top");
-                        }
-                        else check (false, "the test track has two plug-ins");
                         auto col = getLocalArea (&smartInspector, smartInspector.getLocalBounds()).getUnion (getLocalArea (&sideStrip, sideStrip.getLocalBounds()));
                         auto img = createComponentSnapshot (col, true, 2.0f);
                         File png ("/tmp/smart_column.png"); png.deleteFile();
@@ -5691,7 +5661,7 @@ public:
                         for (auto t : te::getAudioTracks (project.getEdit()))
                             for (auto c : t->getClips())
                                 if (pick == nullptr || (dynamic_cast<te::WaveAudioClip*> (c) != nullptr && dynamic_cast<te::WaveAudioClip*> (pick) == nullptr)) pick = c;
-                        if (pick) { project.getSelection().selectOnly (pick); Settings::get().setValue ("regionInspectorMore", true); }
+                        if (pick) project.getSelection().selectOnly (pick);
                     });
                 if (shot.contains ("chords"))
                 {
@@ -7469,7 +7439,6 @@ public:
         applyTips();
         for (auto k : { "tooltips.show", "tooltips.delay" }) st.listen (k, applyTips);
         st.listen ("masterVisible", [this] { masterVisible = Prefs::flag ("masterVisible"); resized(); commands.commandStatusChanged(); });
-        st.listen ("tempoAtBottom", [this] { arrange.resized(); });
         st.listen ("clips.layer", [this] { arrange.resized(); arrange.repaintClips(); commands.commandStatusChanged(); });
         st.listen ("flexView", [this] { arrange.syncFlexButton(); arrange.repaintClips(); });
         st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
@@ -12815,7 +12784,7 @@ public:
         m.addSectionHeader ("Project key");
         const char* keys[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         // (2026-12-26, commands-28) one undo step, and the present key is ticked
-        const auto now = project.getEdit().state.getProperty ("maxKey", top.lcd.keyName).toString();
+        const auto now = GlobalLanes::keyOf (project.getEdit());         // (2026-12-26, ui-21: nothing ticked when none was set)
         auto item = [this, &m, now] (const String& k)
         {
             m.addItem (k, true, k == now, [this, k]
@@ -13227,6 +13196,7 @@ public:
         if (root[MaxClipboard::kindID].toString() == "clips")
         {
             auto n = MaxClipboard::pasteClips (project, root);
+            if (n < 0) return;             // (a frozen track: said there)
             Array<te::Clip::Ptr> pasted; double end = 0.0;
             for (auto c : project.getSelection().getItemsOfType<te::Clip>()) { pasted.add (te::Clip::Ptr (c)); end = jmax (end, c->getPosition().getEnd().inSeconds()); }
             arrange.cutUnder (pasted, {});                                     // (2026-12-26, arrange-19)
@@ -13332,7 +13302,7 @@ public:
                 if (n == 0) { self.setStatus ("No chords found there - the chord track is as it was"); return; }
                 auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
                 auto k = self.project.getEdit().state.getProperty ("maxKey").toString();
-                self.top.lcd.keyName = k; self.top.lcd.repaint();
+                self.top.lcd.repaint();
                 if (! (self.arrange.showChords && GlobalLanes::isOpen())) self.arrange.setShowChords (true);
                 self.arrange.chordLane.repaint();
                 self.setStatus (String (n) + " chords found, key " + k + (heardKey.isNotEmpty() && heardKey != k ? " (the audio sounds like " + heardKey + ")" : String()) + (std::abs (result->tuningCents) >= 10
@@ -15530,7 +15500,7 @@ public:
         // (2026-11-14, review Q2) by the bars the tempo map really has (6/8, 7/8 and time signature changes): it counted
         // a bar as numerator x 4 / denominator quarter notes while the engine's beat is the denominator's note
         auto bb = ts.toBarsAndBeats (pos);
-        const bool onBar = bb.beats.inBeats() < 1.0e-6;
+        const bool onBar = TopBar::onBarLine (tr, ts);          // (2026-12-26, ui-8)
         int target = dir > 0 ? bb.bars + 1 : (onBar ? bb.bars - 1 : bb.bars);
         tracktion::tempo::BarsAndBeats to; to.bars = jmax (0, target);
         tr.setPosition (ts.toTime (to));
@@ -15772,9 +15742,22 @@ public:
         add ("Warp to 6/8 Feel (by the beat)", "Item", audio ("Warp to 6/8 feel", [] (te::WaveAudioClip& c) { Warp::toSixEightFeel (c); }));
         add ("Warp Transients to 1/8 Triplets", "Item", audio ("Warp to triplets", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5 * Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); q.triplet = true; Warp::warpToGrid (c, q); }));
         add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5 * Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); q.triplet = true; Tools::quantizeAudio (c, q); }));
-        add ("Follow Project Tempo", "Item", audio ("Follow tempo", [] (te::WaveAudioClip& c) { Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
-        add ("Follow Project Key", "Item", audio ("Follow key", [] (te::WaveAudioClip& c) { Warp::followKey (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
-        add ("Follow Chord Track", "Item", audio ("Follow chords", [] (te::WaveAudioClip& c) { Warp::followChords (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
+        // (2026-12-26, ui-10) files not known yet are read in the background; all the clips are one undo step
+        auto follow = [this] (const String& what, std::function<void (te::WaveAudioClip&, const Warp::Info&)> fn)
+        {
+            return [this, what, fn]
+            {
+                Array<te::WaveAudioClip*> clips;
+                for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) clips.add (c);
+                if (clips.isEmpty()) { setStatus ("Select one or more audio clips first"); return; }
+                project.getEdit().getUndoManager().beginNewTransaction (what);
+                setStatus (what + ": " + String (clips.size()) + " clip(s)");
+                Warp::withInfo (project.getEdit(), clips, what, [this, fn] (te::WaveAudioClip& c, const Warp::Info& info) { fn (c, info); arrange.repaintClips(); });
+            };
+        };
+        add ("Follow Project Tempo", "Item", follow ("Follow tempo", [] (te::WaveAudioClip& c, const Warp::Info& info) { Warp::followTempo (c, info); }));
+        add ("Follow Project Key", "Item", follow ("Follow key", [] (te::WaveAudioClip& c, const Warp::Info& info) { Warp::followKey (c, info); }));
+        add ("Follow Chord Track", "Item", follow ("Follow chords", [] (te::WaveAudioClip& c, const Warp::Info& info) { Warp::followChords (c, info); }));
         add ("Reverse Clip", "Item", audio ("Reverse", [] (te::WaveAudioClip& c) { c.setIsReversed (! c.getIsReversed()); }));
         add ("Save FX Chain...", "Track", [this] { saveChainDialog(); });
         add ("Freeze / Unfreeze Track", "Track", [this] { toggleFreeze(); });
@@ -17697,48 +17680,11 @@ private:
     // the Smart Inspector's buttons: the clip it shows is selected first (the commands work on the selection)
     void smartAction (const String& a, te::Clip* c, Component* origin)
     {
-        if (c != nullptr && a != "addfx" && a != "addsend" && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
-        if (a == "addfx")       { if (auto* t = project.masterSelected ? nullptr : project.selectedTrack.get(); t != nullptr || project.masterSelected) showSlotSearch (t, TrackHelpers::nextSlot (project.getEdit(), t), origin); return; }
+        if (c != nullptr && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
         if (a == "readkey")     { smartInspector.readTempoKey (c); return; }
-        if (a == "addsend")     { sideStrip.openAddSendMenu(); return; }
-        if (a.startsWith ("sendmenu:"))
-        {
-            const auto id = te::EditItemID::fromVar (a.fromFirstOccurrenceOf (":", false, false));
-            if (auto* t = project.selectedTrack.get())
-                for (auto p : t->pluginList) if (p->itemID == id) sideStrip.openSendOptions (dynamic_cast<te::AuxSendPlugin*> (p));
-            return;
-        }
         if (a == "autofx" || a == "openautofx") { autoFx(); return; }
         if (a == "stems")       { stemSplit(); return; }
         if (a == "matchref")    { matchToReference(); return; }
-        if (a.startsWith ("replacefx:"))
-        {
-            // the inspector chain's Replace...: the plug-in search, the pick goes where the old one was
-            const auto id = te::EditItemID::fromVar (a.fromFirstOccurrenceOf (":", false, false));
-            te::Plugin::Ptr old;
-            for (auto p : te::getAllPlugins (project.getEdit(), false)) if (p->itemID == id) old = p;
-            if (old == nullptr || old->getOwnerList() == nullptr) return;
-            auto pal = std::make_unique<QuickFXPalette> (project, QuickFXPalette::Mode::slot, old->getOwnerTrack(), 1);
-            pal->onChoose = [this, old] (const PluginChoice& choice)
-            {
-                auto* list = old->getOwnerList();
-                if (list == nullptr) return;
-                auto& edit = project.getEdit();
-                edit.getUndoManager().beginNewTransaction ("Replace " + old->getName());
-                if (auto p = choice.create (edit))
-                {
-                    const int index = list->indexOf (old.get());
-                    old->deleteFromParent();
-                    list->insertPlugin (p, index, nullptr);
-                    p->showWindowExplicitly();
-                    setStatus ("Replaced with " + p->getName());
-                }
-            };
-            auto* raw = pal.get();
-            auto& box = CallOutBox::launchAsynchronously (std::move (pal), Rectangle<int> (getMouseXYRelative().x + getScreenX() - 20, getMouseXYRelative().y + getScreenY() - 10, 40, 20), nullptr);
-            raw->onClose = [&box] { box.dismiss(); };
-            return;
-        }
         if (a == "chords")      { detectChords(); return; }
         if (a == "tempo")       { smartTempo (false); return; }
         if (a == "bounce")      { bounceInPlace(); return; }
@@ -17831,8 +17777,7 @@ private:
             resized();
         }
         masterStrip.setTrack (nullptr, true);
-        auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
-        top.lcd.keyName = key;
+        top.lcd.repaint();             // (it reads the project's key itself)
     }
 
     void changeListenerCallback (ChangeBroadcaster* src) override
