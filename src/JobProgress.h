@@ -72,8 +72,21 @@ namespace Jobs
         ++r.version;
     }
 
+    // (2026-12-26, code-18) quitting: every job counts as cancelled, and the threads at work are waited for (true: none is left)
+    inline std::atomic<bool> quitting { false };
+    inline std::atomic<int> threadsAtWork { 0 };
+    struct Running { Running() { ++threadsAtWork; } ~Running() { --threadsAtWork; } JUCE_DECLARE_NON_COPYABLE (Running) };
+    inline bool stopAll (int timeoutMs)
+    {
+        quitting = true;
+        { auto& r = Registry::get(); std::lock_guard<std::mutex> g (r.lock); for (auto& j : r.jobs) j.cancelled->store (true); }
+        for (const auto until = Time::getMillisecondCounter() + (uint32) timeoutMs; threadsAtWork.load() > 0 && Time::getMillisecondCounter() < until;) Thread::sleep (5);
+        return threadsAtWork.load() == 0;
+    }
+
     inline bool isCancelled (int id)
     {
+        if (quitting.load()) return true;
         auto& r = Registry::get();
         std::lock_guard<std::mutex> g (r.lock);
         for (auto& j : r.jobs) if (j.id == id) return j.cancelled->load();

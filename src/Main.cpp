@@ -345,8 +345,7 @@ public:
         addAndMakeVisible (top);
         sideStrip.inspectorStrip = true;
         addAndMakeVisible (sideStrip);
-        addAndMakeVisible (regionInspector);
-        regionInspector.onLayoutChanged = [this] { resized(); };
+
         addChildComponent (smartInspector);
         smartInspector.onAction = [this] (const String& a, te::Clip* c, Component* origin) { smartAction (a, c, origin); };
         smartInspector.onHeightChanged = [this] { resized(); };
@@ -528,7 +527,7 @@ public:
         project.onEditAboutToChange = [this]
         {
             lastTouched.detach();
-            regionInspector.releaseEdit();
+
             arrange.detach();
             arrange.shownEdit = nullptr;
             mixer.releaseEdit();
@@ -834,7 +833,7 @@ public:
                             t0 = ms(); ((ChangeListener&) arrange).changeListenerCallback (&project.selectionChanged); tArr += ms() - t0;
                             t0 = ms(); ((ChangeListener&) mixer).changeListenerCallback (&project.selectionChanged); tMix += ms() - t0;
                             t0 = ms(); ((ChangeListener&) smart).changeListenerCallback (&project.selectionChanged); tSmart += ms() - t0;
-                            t0 = ms(); ((Timer&) regionInspector).timerCallback(); ((Timer&) smartInspector).timerCallback(); tInsp += ms() - t0;
+                            t0 = ms(); ((Timer&) smartInspector).timerCallback(); tInsp += ms() - t0;
                             t0 = ms(); if (auto* p = getPeer()) p->performAnyPendingRepaintsNow(); tPaint += ms() - t0;
                         }
                         {
@@ -1346,7 +1345,7 @@ public:
                             auto env = 0.35f + 0.45f * (float) std::abs (std::sin (i * 0.013 + ch)) * (i > 300 ? 1.0f : 0.6f);
                             auto pk = jmin (0.98f, env * (0.75f + 0.25f * rnd.nextFloat()));
                             w.hi[ch][i] = pk; w.lo[ch][i] = -pk * (0.9f + 0.1f * rnd.nextFloat());
-                            w.rmsSq[ch][i] = (pk * 0.42f) * (pk * 0.42f);
+
                         }
                     w.written = (int64) (44100.0 * 180 * 2 / 3);
                     w.peak = 0.94f; w.sumSq = 0.06; w.counted = 1000; w.now[0] = 0.6f; w.now[1] = 0.5f; w.mono = false;
@@ -1367,8 +1366,8 @@ public:
                     p.time = { te::TimePosition(), te::TimePosition::fromSeconds (14.0) };
                     p.tracksToDo = te::toBitSet (te::getAllTracks (e));
                     String err;
-                    auto out = RenderView::render (p, err, shot.contains ("keep"));
-                    std::cout << "RENDERSHOT " << out.getFullPathName() << " kept " << (RenderView::Window::kept() != nullptr ? 1 : 0) << " " << err << std::endl;
+                    auto out = RenderView::render (p, err);
+                    std::cout << "RENDERSHOT " << out.getFullPathName() << " " << err << std::endl;
                 });
                 if (shot.contains ("prefswin")) Timer::callAfterDelay (900, [this, shot]
                 {
@@ -7435,7 +7434,7 @@ public:
         TrackHeader::trackAction = nullptr;
         TrackHeader::shortcutOf = nullptr;
         BrowserIndex::Index::get().onChanged = nullptr;
-        RenderView::Window::kept().reset();               // (a finished render window still open)
+
        #if MAXSTUDIO_GPU
         if (gpu != nullptr) gpu->detach();
        #endif
@@ -7521,15 +7520,12 @@ public:
         arrange.setVisible (! rackVisible && ! covered);
         rack.setVisible (rackVisible && ! covered);
         const bool showInspector = inspectorVisible && shownInspectorHasTracks && ! covered;   // no tracks: nothing to inspect, no "Master" strip
-        // the Smart Inspector (SmartInspector.h, 2026-11-08) has the column; "inspector.smart" off: the old region
-        // inspector over the channel strip
-        const bool smartInsp = true;           // (2026-11-09: the old region inspector is not shown any more)
-        smartInspector.setVisible (showInspector && smartInsp);
+        // the Smart Inspector (SmartInspector.h, 2026-11-08) has the column
+        smartInspector.setVisible (showInspector);
         sideStrip.setVisible (showInspector);
         if (sideFolder != nullptr) sideFolder->setVisible (false);     // (shown below when the column is there)
         sideSplit.setVisible (showInspector);
-        regionInspector.setVisible (showInspector && ! smartInsp);
-        if (showInspector && smartInsp)
+        if (showInspector)
         {
             // (user, 21:58: "the mixer panel underneath") the Smart Inspector on top, as tall as what it shows (at most
             // 60 % of the column), the selected track's channel strip under it
@@ -7541,16 +7537,7 @@ public:
             if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));
         }
-        else if (showInspector)
-        {
-            // the region inspector widens the column while it is open (closed = narrow strip)
-            auto colW = regionInspector.isOpen() ? jmax (sideW, (int) RegionInspector::minWidth) : sideW;
-            auto col = r.removeFromLeft (colW);
-            regionInspector.setBounds (col.removeFromTop (jmin (regionInspector.idealHeight(), col.getHeight() / 2)));
-            sideStrip.setBounds (col);
-            if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
-            sideSplit.setBounds (r.removeFromLeft (5));
-        }
+
         masterStrip.setVisible (masterVisible);
         masterSplit.setVisible (masterVisible);
         if (masterVisible)
@@ -8460,12 +8447,13 @@ public:
         Component::SafePointer<MainComponent> safe (this);
         const int job = Jobs::start (what, firstStep.isNotEmpty() ? firstStep : String ("Working") + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), cancellable);
         Jobs::inBackground (job, ownWindow);
-        std::thread ([work, done, always, safe, editAtStart, job]
+        std::thread ([work, done, always, safe, editAtStart, job, running = std::make_unique<Jobs::Running>()]() mutable
         {
             Jobs::currentJob = job;
             work();
             Jobs::currentJob = 0;
             Jobs::finish (job);
+            running.reset();
             MessageManager::callAsync ([done, always, safe, editAtStart]
             {
                 if (safe == nullptr) return;
@@ -8500,6 +8488,7 @@ public:
                          {
                              for (int i = 0; i < files.size(); ++i)
                              {
+                                 if (Jobs::currentCancelled()) return;               // (the program quits)
                                  Jobs::updateCurrent ((float) i / (float) jmax (1, files.size()), "Listening to " + files[i].getFileName());
                                  AI::classify (engine, files[i]);
                              }
@@ -13175,10 +13164,11 @@ public:
         const bool stems = NeuralModels::available() && NeuralModels::haveVocalSplit();
         const int pj = Jobs::start ("Reading chords", stems ? "Splitting off the vocals, then listening to the harmony" : String ("Listening to the harmony, beat by beat"));
         Jobs::inBackground (pj);
-        std::thread ([job, safe, editAtStart, pj]
+        std::thread ([job, safe, editAtStart, pj, running = std::make_unique<Jobs::Running>()]() mutable
         {
             auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));
             Jobs::finish (pj);
+            running.reset();
             MessageManager::callAsync ([safe, result, editAtStart]
             {
                 if (safe == nullptr) return;
@@ -17481,7 +17471,7 @@ private:
     MediaBrowser browser;
     PianoRoll piano;
     GroupLinker groupLinker { project };
-    RegionInspector regionInspector { project };
+
     SmartInspector smartInspector { project };
 
     // the Smart Inspector's buttons: the clip it shows is selected first (the commands work on the selection)
@@ -18198,6 +18188,7 @@ public:
         if (benchThread != nullptr && benchThread->joinable()) benchThread->join();
         if (isScanner) return;
         FreezeTrail::stop();
+        const bool jobsStopped = Jobs::stopAll (8000);      // (2026-12-26, code-18) they read through the engine: told to stop and waited for
         ReferencePlayer::get().detach();     // must leave the audio device before the engine goes
         StreamNet::Server::get().stop();       // the network stream threads
         StreamWindow::instance().reset();
@@ -18213,6 +18204,13 @@ public:
         splash = nullptr;
         startupWin = nullptr;
         window = nullptr;
+        // (code-18) one that goes on (a model at work) keeps the engine it uses: the process ends below
+        if (project != nullptr && ! jobsStopped)
+        {
+            PerfLog::write ("QUIT with a background job still at work");
+            project->leave();
+            [[maybe_unused]] auto* left = project.release();
+        }
         project = nullptr;
         LookAndFeel::setDefaultLookAndFeel (nullptr);
         laf = nullptr;

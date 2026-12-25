@@ -59,6 +59,17 @@ public:
         addChangeListener (&UiPulse::get());
     }
 
+    // (2026-12-26, code-18) quitting while a background job still uses the engine: what a clean quit writes and clears, nothing is taken down
+    void leave()
+    {
+        stopTimer();
+        if (edit != nullptr) edit->getTransport().stop (false, true);
+        engine.getDeviceManager().closeDevices();
+        waitForWrites();
+        releaseProjectLock();
+        if (! lastSaveFailed.load()) { lockFile.deleteFile(); recoveryFile().deleteFile(); }
+    }
+
     ~Project() override
     {
         releaseProjectLock();
