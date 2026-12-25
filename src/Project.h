@@ -7,6 +7,8 @@
 #include "PeakFiles.h"
 #include "PerfLog.h"
 
+inline StringArray missingAudioFiles (te::Edit&);      // (MissingAudio.h)
+
 //==============================================================================
 // Owns the engine and the current Edit (project). Handles new/open/save,
 // templates, backups and crash recovery.
@@ -458,17 +460,9 @@ public:
     // said once when it opens, with the first few names - the clips stay (silent) and play again once the files are back
     StringArray missingMedia() const
     {
-        StringArray out;
-        if (edit == nullptr) return out;
-        for (auto t : te::getAudioTracks (*edit))
-            for (auto c : t->getClips())
-                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
-                {
-                    auto f = w->getOriginalFile();
-                    if (! f.existsAsFile()) out.addIfNotAlreadyThere (f == File() ? w->getName() : f.getFullPathName());
-                }
-        return out;
+        return edit != nullptr ? missingAudioFiles (*edit) : StringArray();       // (2026-12-26, session-32: takes, sampler and Step Rack sounds too)
     }
+    std::function<void()> onFindMissing;
     void warnMissingMedia()
     {
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty()) return;     // (test runs)
@@ -477,9 +471,12 @@ public:
         String list;
         for (int i = 0; i < jmin (8, miss.size()); ++i) list << "\n" << miss[i];
         if (miss.size() > 8) list << "\n... and " << (miss.size() - 8) << " more";
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Missing audio files",
+        AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, "Missing audio files",
             String (miss.size()) + (miss.size() == 1 ? " audio file this project uses was" : " audio files this project uses were")
-            + " not found:" + list + "\n\nTheir clips stay in place, silent. Put the files back (or plug in the drive) and open the project again.");
+            + " not found:" + list + "\n\nTheir clips stay in place, silent. Plug in their drive and open the project again, or look for them now"
+              " (also later: File > Find Missing Audio).",
+            "Find them", "Later", nullptr,
+            ModalCallbackFunction::create ([this, serial = editSerial, alive = aliveFlag] (int r) { if (r == 1 && *alive && serial == editSerial && onFindMissing) onFindMissing(); }));
     }
 
     //==============================================================================

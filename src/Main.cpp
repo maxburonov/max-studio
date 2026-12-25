@@ -51,6 +51,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "TrackManager.h"
 #include "BigClock.h"
 #include "UnusedAudio.h"
+#include "MissingAudio.h"
 #include "AudioDevicePanel.h"
 #include "BatchFades.h"
 #include "AudioQuantize.h"
@@ -495,7 +496,8 @@ public:
             if (faderPort != nullptr && ! faderPort->isConnected() && FaderPortDriver::enabledSetting()) faderPort->reconnect();   // plugged in later
             if (kk != nullptr && ! kk->hasPort() && KompleteKontrolDriver::enabledSetting()) kk->reconnect();
         };
-        project.onBackupFailed = [this] (const File& dir) { setStatus ("The backup could not be written to " + dir.getFullPathName()); };
+        project.onFindMissing = [this] { showMissingAudio(); };
+        project.onBackupFailed =[this] (const File& dir) { setStatus ("The backup could not be written to " + dir.getFullPathName()); };
         project.onProjectInUse = [this] (const String& who)
         {
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "This project is open somewhere else",
@@ -5991,6 +5993,41 @@ public:
             }), true);
         });
         (void) safe;
+    }
+
+    // (2026-12-26, session-32) File > Find Missing Audio...
+    void showMissingAudio()
+    {
+        auto* panel = new MissingAudio::Panel (project);
+        panel->onSearch = [this] (const File& folder) { findMissingIn (folder, {}); };
+        panel->onLocate = [this] (const File& missing, const File& is) { findMissingIn (is.getParentDirectory(), { { missing.getFullPathName(), is } }); };
+        showToolWindow ("Find Missing Audio", panel, this, true, commands.getKeyMappings());
+    }
+    // `known`: a file pointed at by hand; the others are looked for in the folder
+    void findMissingIn (const File& folder, std::map<String, File> known)
+    {
+        std::vector<MissingAudio::Item> wanted;
+        for (auto& i : MissingAudio::list (project.getEdit())) if (known.count (i.file.getFullPathName()) == 0) wanted.push_back (i);
+        auto found = std::make_shared<MissingAudio::Found>();
+        auto stopped = std::make_shared<bool> (false);
+        runInBackground ("Looking for the missing audio in " + folder.getFileName(),
+                         [folder, wanted, found, stopped]
+                         {
+                             const int job = Jobs::currentJob;
+                             *found = MissingAudio::search (folder, wanted, [job] { return Jobs::isCancelled (job); });
+                             *stopped = Jobs::isCancelled (job);
+                         },
+                         [this, known, found, stopped]
+        {
+            if (*stopped && known.empty()) { setStatus ("Looking for the missing audio was stopped"); return; }
+            if (stopRecordingFirst()) return;
+            auto to = found->to;
+            for (auto& [path, f] : known) to[path] = f;
+            if (! to.empty()) { MissingAudio::apply (project.getEdit(), to); project.getEdit().restartPlayback(); arrange.repaintClips(); }
+            const int left = (int) MissingAudio::list (project.getEdit()).size();
+            setStatus (String ((int) to.size()) + (to.size() == 1 ? " file" : " files") + " found again" + (left > 0 ? ", " + String (left) + " still missing" : String())
+                       + (found->several > 0 ? " (" + String (found->several) + " had copies: the closest folder was taken)" : String()));
+        }, {}, true);
     }
 
     // (2026-11-14, review D11) after a crash: takes recorded after the last saved / recovery copy are on disk but not in
@@ -16231,6 +16268,7 @@ public:
                 m.addSeparator();
                 add (Cmd::save); add (Cmd::saveAs); add (Cmd::saveNewVersion); add (Cmd::saveTemplate); add (Cmd::exportMidi); add (Cmd::collectMedia);
                 m.addItem (String (juce::CharPointer_UTF8 ("Clean Unused Audio\xe2\x80\xa6")), project.hasFile(), false, [this] { cleanUnusedAudio(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Find Missing Audio\xe2\x80\xa6")), [this] { showMissingAudio(); });
                 {
                     // the versions saved with Save New Version (name-v02, -v03...), newest first
                     PopupMenu vers;
