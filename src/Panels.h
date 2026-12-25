@@ -273,4 +273,5 @@ private:
 };
 
 #include "BrowserIndex.h"
+#include "BrowserPreview.h"
 #include "MediaBrowser.h"

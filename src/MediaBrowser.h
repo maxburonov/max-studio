@@ -68,6 +68,11 @@ public:
         autoB.setClickingTogglesState (true);
         autoB.setToggleState (Settings::get().getBoolValue ("browserAuto", true), dontSendNotification);
         autoB.onClick = [this] { Prefs::S().set ("browserAuto", autoB.getToggleState()); };
+        addAndMakeVisible (songB);
+        songB.setClickingTogglesState (true);
+        songB.setToggleState (Settings::get().getBoolValue ("browserInSong", true), dontSendNotification);
+        songB.setTooltip ("Loops and MIDI files play at the project's tempo (loops in its key too), in time with the song when it runs");
+        songB.onClick = [this] { Settings::get().setValue ("browserInSong", songB.getToggleState()); if (current.existsAsFile()) { const bool was = transport.isPlaying(); select (File (current), was); } };
         backB.setTooltip ("Back"); upB.setTooltip ("Enclosing folder");
 
         addAndMakeVisible (volume);
@@ -200,7 +205,7 @@ public:
         if (current.existsAsFile())
         {
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-            g.drawText (current.getFileName(), previewArea.reduced (8, 4).removeFromTop (16), Justification::centredLeft, true);
+            g.drawText (current.getFileName(), previewArea.reduced (8, 4).removeFromTop (16).withTrimmedRight (66), Justification::centredLeft, true);
             if (thumb.getTotalLength() > 0)
             {
                 g.setColour (c.accent.withAlpha (0.85f));
@@ -326,12 +331,16 @@ private:
     AudioThumbnail thumb { 512, formatManager, thumbCache };
     AudioSourcePlayer player;
     AudioTransportSource transport;
-    std::unique_ptr<AudioFormatReaderSource> readerSource;
+    BrowserPreview::Result made; double madeQuarter = 0;           // (tools-64) the sound made for the song (tempo, key) or from a MIDI file; empty: the file itself plays
+    std::shared_ptr<std::atomic<int>> previewNo = std::make_shared<std::atomic<int>> (0);
+    bool playMade = false;                                          // it starts when it is made
+    bool withSong = false; int songFixes = 0; std::vector<double> songOff;      // it plays along with the running song
+    std::unique_ptr<PositionableAudioSource> readerSource;
 
     UI::FlatButton dockB { CharPointer_UTF8 ("\xe2\x87\x84") }, closeB { CharPointer_UTF8 ("\xc3\x97") },
                    backB { CharPointer_UTF8 ("\xe2\x97\x80") }, upB { CharPointer_UTF8 ("\xe2\x96\xb2") },
                    addPlaceB { CharPointer_UTF8 ("+ Add shortcut") },
-                   playB { CharPointer_UTF8 ("\xe2\x96\xb6  Play") }, loopB { CharPointer_UTF8 ("\xe2\x9f\xb2 Loop") }, autoB { "Auto-play" };
+                   playB { CharPointer_UTF8 ("\xe2\x96\xb6  Play") }, loopB { CharPointer_UTF8 ("\xe2\x9f\xb2 Loop") }, autoB { "Auto-play" }, songB { "In song" };
     Slider volume;
     TextEditor search;
     OwnedArray<UI::FlatButton> filters;
@@ -408,6 +417,7 @@ private:
     void layoutPreview (Rectangle<int> r)
     {
         previewArea = r;
+        songB.setBounds (r.reduced (6, 3).removeFromTop (18).removeFromRight (62));
         auto row = r.reduced (8, 0).removeFromBottom (22 + 18).removeFromTop (22);
         playB.setBounds (row.removeFromLeft (70)); row.removeFromLeft (4);
         loopB.setBounds (row.removeFromLeft (60)); row.removeFromLeft (4);
@@ -1236,18 +1246,80 @@ private:
 
     //==============================================================================
     // Preview
-    void select (const File& f)
+    // (tools-64) the sound as it is in the song, made in the background; the file itself plays when there is nothing to change
+    void makePreview (const File& f, bool play)
     {
+        const int mine = ++*previewNo;
+        playMade = play;
+        const auto song = BrowserPreview::songNow (project.getEdit(), songB.getToggleState());
+        std::array<File, 5> kit;
+        if (isMidi (f)) kit = { Factory::writeSample ("Kick_wav", "Kick.wav"), Factory::writeSample ("Snare_wav", "Snare.wav"), Factory::writeSample ("Clap_wav", "Clap.wav"), Factory::writeSample ("HatClosed_wav", "HatClosed.wav"), Factory::writeSample ("HatOpen_wav", "HatOpen.wav") };
+        Thread::launch ([no = previewNo, mine, f, song, kit, engine = &project.engine, sp = Component::SafePointer<MediaBrowser> (this)]
+        {
+            auto r = isMidi (f) ? BrowserPreview::midi (f, song, kit, *no, mine) : BrowserPreview::loop (f, Warp::analyse (*engine, f), song, *no, mine);
+            MessageManager::callAsync ([no, mine, f, song, r, sp]
+            {
+                if (sp == nullptr || *no != mine || sp->current != f) return;
+                const bool play = std::exchange (sp->playMade, false) || (r.audio != nullptr && sp->transport.isPlaying());       // (Stop pressed meanwhile: it stays silent)
+                if (r.audio != nullptr)
+                {
+                    sp->transport.setSource (nullptr); sp->readerSource = nullptr;
+                    sp->made = r; sp->madeQuarter = song.quarterSec;
+                    sp->readerSource = std::make_unique<MemoryAudioSource> (*sp->made.audio, false, sp->loopB.getToggleState());
+                    sp->transport.setSource (sp->readerSource.get(), 0, nullptr, r.rate);
+                    if (! sp->info.contains (r.note)) sp->info << String (CharPointer_UTF8 (" \xc2\xb7 ")) << r.note;
+                }
+                if (play) sp->startPlaying();
+                sp->repaint();
+            });
+        });
+    }
+    void startPlaying()
+    {
+        if (readerSource == nullptr) return;
+        withSong = false; songFixes = 0; songOff.clear();
+        const double q = made.audio != nullptr && made.beats > 0 && songB.getToggleState() ? BrowserPreview::songQuarter (project.getEdit()) : -1.0;
+        if (q >= 0) { withSong = true; readerSource->setLooping (true); transport.setPosition (std::fmod (q, made.beats) * madeQuarter); }
+        else
+        {
+            readerSource->setLooping (loopB.getToggleState());
+            if (transport.getCurrentPosition() >= transport.getLengthInSeconds() - 0.01) transport.setPosition (0);
+        }
+        transport.start();
+        playB.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xa0  Stop")));
+        anim.startTimerHz (30);
+        animating = true;
+    }
+    // it started with the song: put right when it is more than 4 ms off (the middle of 5 looks, a few times at the most)
+    void keepWithSong()
+    {
+        const double q = BrowserPreview::songQuarter (project.getEdit());
+        if (q < 0 || songFixes >= 4) { withSong = q >= 0 && withSong; return; }
+        const double len = made.beats * madeQuarter;
+        songOff.push_back (std::remainder (std::fmod (q, made.beats) * madeQuarter - transport.getCurrentPosition(), len));
+        if (songOff.size() < 5) return;
+        std::sort (songOff.begin(), songOff.end());
+        const double off = songOff[2]; songOff.clear(); ++songFixes;
+        if (std::abs (off) > 0.004) transport.setPosition (std::fmod (transport.getCurrentPosition() + off + len, len));
+    }
+
+    // play: 1 / 0: at once or not; -1: as Auto-play says
+    void select (const File& f, int play = -1)
+    {
+        const bool playNow = play < 0 ? autoB.getToggleState() : play > 0;
+        ++*previewNo; withSong = false;
         current = f;
         stopPreview();
         transport.setSource (nullptr);
         readerSource = nullptr;
+        made = {};                          // (after the source that plays it)
         info = {};
         if (isMidi (f))
         {
             thumb.clear();
             auto ch = BrowserIndex::midiChords (f, 8);
             info = ch.isNotEmpty() ? "Chords: " + ch : String ("MIDI file - drag it onto the arrangement: a MIDI clip on an instrument track");
+            makePreview (f, playNow);
             repaint(); return;
         }
         thumb.setSource (new FileInputSource (f));
@@ -1285,23 +1357,22 @@ private:
                 MessageManager::callAsync ([sp, f, more] { if (sp != nullptr && sp->current == f) { sp->info << more; sp->repaint(); } });
                 });
             }
-            if (autoB.getToggleState()) playPreview();
+            if (songB.getToggleState() && len > 1.2 && len <= 60.0) makePreview (f, playNow);          // (it starts when it is made, or the file itself when it is no loop)
+            else if (playNow) startPlaying();
         }
         repaint();
     }
 
     void playPreview()
     {
-        if (readerSource == nullptr) return;
-        if (transport.getCurrentPosition() >= transport.getLengthInSeconds() - 0.01) transport.setPosition (0);
-        transport.start();
-        playB.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xa0  Stop")));
-        anim.startTimerHz (30);
-        animating = true;
+        // the project's tempo was changed since: made again
+        if (made.audio != nullptr && songB.getToggleState() && std::abs (BrowserPreview::songNow (project.getEdit(), true).quarterSec - madeQuarter) > 1.0e-4) { makePreview (current, true); return; }
+        startPlaying();
     }
 
     void stopPreview()
     {
+        playMade = withSong = false;
         transport.stop();
         transport.setPosition (0);
         playB.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xb6  Play")));
@@ -1319,6 +1390,7 @@ private:
         if (wave.contains (e.getPosition()) && readerSource != nullptr)
         {
             auto pos = (e.x - wave.getX()) / (double) jmax (1, wave.getWidth()) * transport.getLengthInSeconds();
+            withSong = false;                 // (he chose the place himself)
             transport.setPosition (pos);
             if (! transport.isPlaying()) playPreview();
             repaint (previewArea);
@@ -1390,5 +1462,5 @@ public:
     void debugSearch (const String& q) { setCategory ("All"); search.setText (q, true); refresh(); list.selectRow (0); }
 
     // the preview playhead moves while playing
-    void tick() { if (animating) { if (! transport.isPlaying() && ! loopB.getToggleState()) stopPreview(); repaint (previewArea); } }
+    void tick() { if (animating) { if (withSong && transport.isPlaying()) keepWithSong(); if (! transport.isPlaying() && ! loopB.getToggleState()) stopPreview(); repaint (previewArea); } }
 };
