@@ -52,7 +52,9 @@ setting that differs from its default, a Global / Project badge on project setti
 | Audio files | Loops follow tempo and key | followOnDrop | Global | on | | drop handling |
 | Audio files | ...and the chord track | followChordsOnDrop | Global | on | | drop handling |
 | Audio files | AI names, icons, colours | ai.nameOnDrop | Global | on | | drop handling |
-| Audio files | Render folder | render.folder | Global | next to project | folder | Render dialog |
+| Audio files | Render into the project's folder | render.intoProject | Global | off | | Render dialog |
+| Audio files | Render folder | render.folder | Global | Music / Max Studio / Renders | folder | Render dialog |
+| Files & Render | Keep the sends (bounce) | bounce.sends | Global | on | | Bounce in Place |
 | Audio files | Render file name | render.pattern | Global | $project $region | text | Render dialog |
 | Audio files | Stretch algorithm | stretch.default | Global | Polyphonic HQ | HQ / light / Beats | StretchModes::preferredFor |
 | Audio files | Voices use Soloist | stretch.voiceSoloist | Global | on | | StretchModes::preferredFor |
