@@ -106,6 +106,7 @@ namespace BrowserIndex
         std::vector<Entry> snapshot() { const ScopedLock sl (lock); return entries; }
         bool ready() const { return built; }
         std::atomic<int> generation { 0 };
+        std::atomic<uint32> builtAt { 0 };    // Time::getMillisecondCounter() when it was last finished
         std::function<void()> onChanged;      // (message thread)
 
         static Entry makeEntry (const File& f, const File& root)
@@ -162,7 +163,7 @@ namespace BrowserIndex
                     const ScopedLock sl (lock);
                     entries = std::move (found);
                 }
-                built = true;
+                built = true; builtAt = Time::getMillisecondCounter();
                 ++generation;
                 MessageManager::callAsync ([] { if (auto& f = Index::get().onChanged) f(); });
             }

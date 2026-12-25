@@ -551,7 +551,7 @@ private:
                 auto& ch = owner->shown.getReference (i);
                 auto r = rects[i].toFloat();
                 bool hi = rects[i].contains (getMouseXYRelative()) && isMouseOver();
-                bool sel = i == highlight && owner->navActive;
+                bool sel = i == highlight && (owner->navActive || owner->searching());
                 auto base = colourFor (ch.category);
                 g.setColour (hi ? c.bg3.brighter (0.1f) : c.bg3);
                 g.fillRoundedRectangle (r, 8.0f);
@@ -652,6 +652,8 @@ public:
     // a floating Quick FX window: stays open, inserts on whatever track is selected now
     bool stayOpen = false;
     std::function<te::Track*()> targetProvider;
+    // (2026-12-26, tools-27) the window is kept: a plug-in scanned since is in it when it opens again (the list itself is kept elsewhere)
+    void reload() { all = PluginChoice::all (project.engine, true); filter(); }
     void refreshTarget()
     {
         if (! targetProvider) return;
@@ -815,6 +817,7 @@ private:
     {
         if (mode == Mode::palette)
         {
+            if (! searching() && ! navActive) return;             // (2026-12-26, tools-50) nothing is marked: Return inserts nothing
             if (isPositiveAndBelow (grid.highlight, shown.size())) insertChoice (shown[grid.highlight], mods);
         }
         else
@@ -840,8 +843,18 @@ private:
     void showButtonMenu (const PluginChoice& ch)
     {
         PopupMenu m;
-        m.addItem ("Insert on selected track", [this, ch] { insertChoice (ch, {}); });
-        m.addItem ("Insert on all selected tracks", [this, ch] { insertChoice (ch, ModifierKeys::altModifier); });
+        if (instruments && ! onChoose)          // (2026-12-26, tools-28) what the click and the Option click do on this tab
+        {
+            m.addItem ("New track with it", [this, ch] { insertChoice (ch, {}); });
+            auto* t = dynamic_cast<te::AudioTrack*> (targetProvider ? targetProvider() : targetTrack);
+            m.addItem (t != nullptr && TrackHelpers::findInstrument (t) != nullptr ? "On the selected track (replaces its instrument)" : "On the selected track", t != nullptr, false,
+                       [this, ch] { insertChoice (ch, ModifierKeys::altModifier); });
+        }
+        else
+        {
+            m.addItem ("Insert on selected track", [this, ch] { insertChoice (ch, {}); });
+            m.addItem ("Insert on all selected tracks", [this, ch] { insertChoice (ch, ModifierKeys::altModifier); });
+        }
         m.addSeparator();
         const String where = instruments ? "Quick Instrument" : "Quick FX";
         m.addItem (favourites().contains (ch.id) ? "Unpin from " + where : "Pin to " + where, [this, ch] { togglePinned (ch); });
@@ -883,7 +896,7 @@ private:
             // Quick Instrument: a new instrument track (named after it) with the instrument; Option = on the selected track
             if (targetProvider) targetTrack = targetProvider();
             te::Track* t = nullptr;
-            if (mods.isAltDown() && targetTrack != nullptr) t = targetTrack;
+            if (mods.isAltDown() && dynamic_cast<te::AudioTrack*> (targetTrack) != nullptr) t = targetTrack;
             else if (newInstrumentTrack) t = newInstrumentTrack (choice.name);
             if (t != nullptr) TrackHelpers::addPluginToTrack (edit, t, choice, 0);
             if (stayOpen) { search.setText ({}, true); search.grabKeyboardFocus(); return; }
@@ -899,6 +912,12 @@ private:
         else
         {
             if (targetProvider) targetTrack = targetProvider();
+            // (2026-12-26, tools-29) an instrument with the Master (or a folder) selected: a new track, not the master's inserts, where it is not shown
+            if (choice.isInstrument && dynamic_cast<te::AudioTrack*> (targetTrack) == nullptr)
+            {
+                targetTrack = newInstrumentTrack ? newInstrumentTrack (choice.name) : nullptr;
+                if (targetTrack == nullptr) { close(); return; }
+            }
             TrackHelpers::addPluginToTrack (edit, targetTrack, choice, mode == Mode::slot ? targetSlot : -1);
         }
         if (stayOpen) { search.setText ({}, true); search.grabKeyboardFocus(); return; }
@@ -910,11 +929,41 @@ private:
         PopupMenu m;
         auto& pm = project.engine.getPluginManager();
         m.addItem ("Scan for new or changed plugins", [this] { showPluginScanner(); });
-        m.addItem ("Clear list and rescan everything", [&pm, this] { pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); showPluginScanner(); });
+        m.addItem ("Clear list and rescan everything", [&pm, this]
+        {
+            // (2026-12-26, tools-30) it emptied the list at once and scanned nothing
+            auto opts = MessageBoxOptions::makeOptionsOkCancel (MessageBoxIconType::QuestionIcon, "Rescan everything",
+                                                               String (pm.knownPluginList.getNumTypes()) + " plug-ins will be scanned again. This takes minutes, and the list is empty until it is done.", "Rescan", "Cancel", this);
+            AlertWindow::showAsync (opts, [sp = Component::SafePointer<QuickFXPalette> (this), &pm] (int r)
+            {
+                if (r != 1 || sp == nullptr) return;
+                pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); sp->showPluginScanner();
+            });
+        });
         m.addSeparator();
         m.addItem ("Find missing VST3 plugins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&manage));
     }
+
+    // the list, scanning every format one after the other from the moment it opens (known plug-ins that did not change are quick)
+    struct ScanningList : public PluginListComponent, private Timer
+    {
+        ScanningList (AudioPluginFormatManager& fm, KnownPluginList& l, const File& pedal, PropertiesFile* props) : PluginListComponent (fm, l, pedal, props), formats (fm) { startTimer (400); }
+        void timerCallback() override
+        {
+            if (isScanning()) return;
+            while (next < formats.getNumFormats())
+            {
+                auto* f = formats.getFormat (next++);
+                if (! f->canScanForPlugins()) continue;
+                const auto files = f->searchPathsForPlugins (f->getDefaultLocationsToSearch(), true, false);
+                if (files.isEmpty()) continue;
+                scanFor (*f, files); return;
+            }
+            stopTimer();
+        }
+        AudioPluginFormatManager& formats; int next = 0;
+    };
 
     void showPluginScanner()
     {
@@ -925,7 +974,7 @@ private:
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;
         o.resizable = true;
-        auto v = new PluginListComponent (engine.getPluginManager().pluginFormatManager,
+        auto v = new ScanningList (engine.getPluginManager().pluginFormatManager,
                                           engine.getPluginManager().knownPluginList,
                                           engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
                                           std::addressof (engine.getPropertyStorage().getPropertiesFile()));
@@ -966,6 +1015,7 @@ public:
 
     void showAndFocus()
     {
+        palette->reload();
         palette->refreshTarget();
         setVisible (true);
         toFront (true);

@@ -51,7 +51,14 @@ public:
         dockB.setTooltip ("Dock on the right / at the bottom");
         dockB.onClick = [this] { Settings::get().setValue ("browserDock", isBottom() ? "right" : "bottom"); if (onDockChanged) onDockChanged(); };
         closeB.onClick = [this] { stopPreview(); if (onClose) onClose(); };
-        backB.onClick = [this] { if (history.size() > 1) { history.removeLast(); open (history.getLast(), false); } };
+        backB.onClick = [this]
+        {
+            // (2026-12-26, tools-47) from the Library, Recent or Similar the last folder is the one to go back to
+            const bool inFolder = category.isEmpty() && ! showingRecent && similarTo == File();
+            if (inFolder && history.size() > 1) history.removeLast();
+            else if (inFolder) return;
+            if (! history.isEmpty()) open (history.getLast(), false);
+        };
         upB.onClick = [this] { if (! searching() && folder.getParentDirectory() != folder) open (folder.getParentDirectory()); };
         addPlaceB.onClick = [this] { addShortcutDialog(); };
         playB.onClick = [this] { if (transport.isPlaying()) stopPreview(); else playPreview(); };
@@ -101,6 +108,8 @@ public:
         infoThread.owner = this;
         anim.owner = this;
         infoThread.startThread (Thread::Priority::low);
+        readAhead.startThread();
+        watch.owner = this;
         buildPlaces();
         auto last = File (Settings::get().getValue ("browserFolder"));
         open (last.isDirectory() ? last : (placeList.isEmpty() ? File::getSpecialLocation (File::userMusicDirectory) : placeList[0].dir));
@@ -111,8 +120,10 @@ public:
         ++similarGeneration();          // a Find similar still running stops
         infoThread.stopThread (2000);
         stopTimer();
+        watch.stopTimer();
         anim.stopTimer();
         transport.setSource (nullptr);
+        readAhead.stopThread (2000);
         player.setSource (nullptr);
         project.engine.getDeviceManager().deviceManager.removeAudioCallback (&player);
         thumb.removeChangeListener (this);
@@ -122,7 +133,44 @@ public:
 
     bool isBottom() const { return Settings::get().getValue ("browserDock", "right") == "bottom"; }
 
-    void visibilityChanged() override { if (! isVisible()) stopPreview(); }
+    void visibilityChanged() override
+    {
+        if (! isVisible()) { stopPreview(); watch.stopTimer(); return; }
+        // (2026-12-26, tools-22) new sounds are found without a restart: an index older than 2 minutes is made again when the browser opens
+        auto& ix = BrowserIndex::Index::get();
+        if (ix.ready() && Time::getMillisecondCounter() - ix.builtAt.load() > 120000) ix.rebuild();
+        watch.look(); watch.startTimer (5000);
+    }
+    // while the browser is open: the drives there are, and whether a render or a bounce has put a file into its folder (looked at off the
+    // window's thread, every 5 s)
+    struct Watch : public Timer
+    {
+        MediaBrowser* owner = nullptr;
+        std::shared_ptr<std::atomic<bool>> busy = std::make_shared<std::atomic<bool>> (false);
+        String drives, folders;
+        void timerCallback() override { look(); }
+        void look()
+        {
+            if (busy->exchange (true)) return;
+            Array<File> dirs { Settings::userDir().getChildFile ("Renders") };
+            if (owner->project.hasFile()) for (auto* n : { "Bounced", "Audio", "Audio Files" }) dirs.add (owner->project.getFile().getParentDirectory().getChildFile (n));
+            Thread::launch ([dirs, b = busy, sp = Component::SafePointer<MediaBrowser> (owner)]
+            {
+                String d, f;
+                for (auto& v : File ("/Volumes").findChildFiles (File::findDirectories, false)) d << v.getFileName() << "\n";
+                for (auto& x : dirs) f << x.getFullPathName() << (x.isDirectory() ? x.getLastModificationTime().toMilliseconds() : (int64) 0) << "\n";
+                MessageManager::callAsync ([d, f, b, sp]
+                {
+                    *b = false;
+                    if (sp == nullptr) return;
+                    auto& w = sp->watch;
+                    const bool newDrive = w.drives.isNotEmpty() && w.drives != d, newFile = w.folders.isNotEmpty() && w.folders != f;
+                    w.drives = d; w.folders = f;
+                    if (newDrive) sp->buildPlaces(); else if (newFile) BrowserIndex::Index::get().rebuild();
+                });
+            });
+        }
+    } watch;
 
     //==============================================================================
     void paint (Graphics& g) override
@@ -139,7 +187,7 @@ public:
         // breadcrumb
         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         auto crumb = similarTo != File() ? String (CharPointer_UTF8 ("Similar to \xe2\x80\x9c")) + similarTo.getFileNameWithoutExtension() + String (CharPointer_UTF8 ("\xe2\x80\x9d")) + (similarBusy ? String (CharPointer_UTF8 ("  \xc2\xb7 listening\xe2\x80\xa6")) : String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (items.size()))
-                   : category.isNotEmpty() ? category + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (items.size()) + (searching() ? String (CharPointer_UTF8 (" \xc2\xb7 by relevance")) : String())
+                   : category.isNotEmpty() ? category + String (CharPointer_UTF8 (" \xc2\xb7 ")) + (found > items.size() ? String (items.size()) + " of " + String (found) + " - type to narrow" : String (items.size())) + (searching() ? String (CharPointer_UTF8 (" \xc2\xb7 by relevance")) : String())
                                                  + (BrowserIndex::Index::get().ready() ? String() : String (CharPointer_UTF8 (" \xc2\xb7 indexing\xe2\x80\xa6")))
                    : searching() ? String (CharPointer_UTF8 ("Results in \xe2\x80\x9c")) + folder.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\x9d \xc2\xb7 ")) + String (items.size())
                                  : (showingRecent ? String ("Recent") : folder.getFileName().isEmpty() ? folder.getFullPathName() : folder.getFileName());
@@ -246,7 +294,8 @@ private:
     File similarTo;                                                             // Find similar: the sound
     bool similarBusy = false;
     Array<Item> similarItems;
-    std::vector<PluginChoice> pluginCache;
+    int found = 0;                                                              // Library: how many there are in all (the list shows 20 000 at most)
+    TimeSliceThread readAhead { "Browser preview read-ahead" };                 // (tools-49) a sleeping drive must not hold up the audio
     StringArray favourites() const { return StringArray::fromLines (Settings::get().getValue ("browserFavs")); }
     static String idOf (const Item& it)
     {
@@ -410,7 +459,7 @@ private:
             for (auto v : File ("/Volumes").findChildFiles (File::findDirectories, false))
                 if (v.getFileName() != "Macintosh HD") for (auto d : v.findChildFiles (File::findDirectories, false, "*sample*")) roots.addIfNotAlreadyThere (d);
             if (project.hasFile()) roots.add (project.getFile().getParentDirectory());
-            BrowserIndex::Index::get().onChanged = [sp = Component::SafePointer<MediaBrowser> (this)] { if (sp != nullptr && sp->category.isNotEmpty()) sp->refresh(); };
+            BrowserIndex::Index::get().onChanged = [sp = Component::SafePointer<MediaBrowser> (this)] { if (sp != nullptr && sp->category.isNotEmpty()) sp->refreshKeeping(); };
             BrowserIndex::Index::get().setRoots (roots);
         }
         resized();
@@ -486,10 +535,10 @@ private:
             if (rowIn < nc) { owner->setCategory (categories()[rowIn]); return; }
             const int row = rowIn - nc - 1;
             if (! isPositiveAndBelow (row, owner->placeList.size())) return;
+            if (e.mods.isPopupMenu()) { owner->placeMenu (row); return; }          // (tools-46: the page stays as it is)
             owner->category = {}; owner->similarTo = File();
             Settings::get().setValue ("browserCategory", String());
             auto pl = owner->placeList[row];
-            if (e.mods.isPopupMenu()) { owner->placeMenu (row); return; }
             if (pl.recent) owner->openRecent(); else owner->open (pl.dir);
         }
     } placesModel;
@@ -516,6 +565,7 @@ private:
         }
         else if (! pl.recent) m.addItem ("Add to shortcuts", [this, pl] { addShortcut (pl.dir); });
         if (pl.dir.isDirectory()) m.addItem ("Reveal in Finder", [pl] { pl.dir.revealToUser(); });
+        m.addItem ("Refresh (look for new sounds)", [this] { buildPlaces(); BrowserIndex::Index::get().rebuild(); refresh(); });
         if (pl.recent) m.addItem ("Clear recent", [this] { Settings::get().removeValue ("browserRecent"); if (showingRecent) openRecent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&places).withMousePosition());
     }
@@ -579,9 +629,12 @@ private:
         ++*searchNo;                      // (a search still running is not wanted any more)
         items.clear();
         resized();
+        // (2026-12-26, tools-23) the search works in Find similar and in Recent too
+        auto typed = StringArray::fromTokens (search.getText().toLowerCase(), " ", {}); typed.removeEmptyStrings();
+        auto matches = [&typed] (const File& f) { const auto n = f.getFullPathName().toLowerCase(); for (auto& w : typed) if (! n.contains (w)) return false; return true; };
         if (similarTo != File())
         {
-            items = similarItems;
+            for (auto& it : similarItems) if (matches (it.file)) items.add (it);
             list.updateContent(); list.deselectAllRows(); list.repaint(); places.repaint(); repaint();
             return;
         }
@@ -594,7 +647,7 @@ private:
         if (showingRecent)
         {
             for (auto s : StringArray::fromLines (Settings::get().getValue ("browserRecent")))
-                if (File (s).existsAsFile() && passesFilter (File (s))) items.add ({ File (s), false });
+                if (File (s).existsAsFile() && matches (File (s)) && passesFilter (File (s))) items.add ({ File (s), false });
         }
         else if (searching())
         {
@@ -646,7 +699,25 @@ private:
         repaint();
     }
 
-    void timerCallback() override { stopTimer(); refresh(); }
+    void timerCallback() override
+    {
+        stopTimer();
+        if (std::exchange (keepRow, false)) refreshKeeping(); else refresh();
+    }
+    // the list made again without the user asking: the same sound stays chosen (and is not played again)
+    void refreshKeeping()
+    {
+        const int r = list.getSelectedRow();
+        const File keep = isPositiveAndBelow (r, items.size()) ? items.getReference (r).file : File();
+        refresh();
+        if (keep != File()) chooseQuietly (keep, true);
+    }
+    void chooseQuietly (const File& f, bool stay = false)
+    {
+        for (int i = 0; i < items.size(); ++i)
+            if (items.getReference (i).file == f) { const ScopedValueSetter<bool> q (quiet, true); list.selectRow (i, stay); break; }
+    }
+    bool keepRow = false, quiet = false;
 
     // Library: everything that matches, by relevance
     void libraryRefresh()
@@ -672,8 +743,8 @@ private:
         // instruments and effects
         if (category == "All" || category == "Instruments" || category == "Effects" || category == "Plug-in presets" || fav)
         {
-            if (pluginCache.empty()) for (auto& c : PluginChoice::all (project.engine, true)) pluginCache.push_back (c);
-            for (auto& c : pluginCache)
+            const auto all = PluginChoice::all (project.engine, true);          // (tools-27: that list is kept there, and made again when a plug-in is scanned)
+            for (auto& c : all)
             {
                 BrowserIndex::Entry e; e.name = c.name.toLowerCase();
                 StringArray nw; for (auto& w : BrowserIndex::wordsOf (c.name)) nw.add (BrowserIndex::canonical (w));
@@ -716,7 +787,8 @@ private:
             if (words.isEmpty() && rank (a.kind) != rank (b.kind)) return rank (a.kind) < rank (b.kind);
             return a.title.compareNatural (b.title) < 0;
         });
-        if (items.size() > 800) items.removeRange (800, items.size() - 800);
+        found = items.size();                  // (2026-12-26, tools-25: it was cut at 800 and that was called the number there are)
+        if (items.size() > 20000) items.removeRange (20000, items.size() - 20000);
     }
 
     // Find similar: the nearest sounds of the same kind (loop / one-shot), worked out in the background
@@ -820,7 +892,15 @@ private:
         }
     } infoThread;
 
-    void handleAsyncUpdate() override { list.repaint(); }
+    void handleAsyncUpdate() override
+    {
+        list.repaint();
+        // (2026-12-26, tools-24) Loops / One-shots in a folder go by the length, which is read meanwhile: the list is made again when all are read
+        if (category.isNotEmpty() || similarTo != File() || (filterMode != "Loops" && filterMode != "One-shots") || isTimerRunning()) return;
+        { const ScopedLock sl (infoLock); if (! infoQueue.isEmpty()) return; }
+        keepRow = true;
+        startTimer (300);
+    }
 
     int getNumRows() override { return items.size(); }
 
@@ -911,7 +991,7 @@ private:
 
     void selectedRowsChanged (int row) override
     {
-        if (! isPositiveAndBelow (row, items.size())) return;
+        if (quiet || ! isPositiveAndBelow (row, items.size())) return;
         auto& it = items.getReference (row);
         const auto k = kindOf (it);
         if (k == Kind::dir) return;
@@ -936,6 +1016,7 @@ private:
 
     void returnKeyPressed (int row) override
     {
+        if (isPositiveAndBelow (row, items.size()) && items[row].isDir) { open (File (items[row].file)); return; }          // (tools-20)
         if (isPositiveAndBelow (row, items.size()) && ! items[row].isDir && ! isFileItem (items[row])) { usePlugin (items[row], false); return; }
         insertSelected();
     }
@@ -943,13 +1024,22 @@ private:
     // an instrument, an effect or a preset onto a track
     void usePlugin (const Item& it, bool onSelected)
     {
+        const bool inst = it.plugin.isInstrument;
+        if (inst) { putPlugin (it, onSelected ? project.selectedAudioTrack() : nullptr, -1, false); return; }
+        // (2026-12-26, tools-26) a selected folder (bus) is a target too: its effect went onto the Master without a word
+        if (! project.masterSelected && project.selectedTrack == nullptr) { info = "Select a track (or the Master) first: the effect goes on it"; repaint(); return; }
+        putPlugin (it, project.masterSelected ? nullptr : project.selectedTrack.get(), -1, project.masterSelected);
+    }
+    // t: the track (nullptr: a new one for an instrument, the master for an effect when onMaster)
+    void putPlugin (const Item& it, te::Track* t, int slot, bool onMaster)
+    {
         auto& edit = project.getEdit();
         const bool inst = it.plugin.isInstrument;
-        te::Track* t = nullptr;
-        if (inst && ! onSelected && makeInstrumentTrack) t = makeInstrumentTrack (it.kind == Kind::preset ? it.title : it.plugin.name);
-        else t = project.selectedAudioTrack();
-        if (inst && t == nullptr) return;
-        auto p = TrackHelpers::addPluginToTrack (edit, t, it.plugin, inst ? 0 : -1, it.kind != Kind::preset);
+        if (t != nullptr && dynamic_cast<te::AudioTrack*> (t) == nullptr && (inst || ! t->isFolderTrack())) { if (! inst) return; t = nullptr; }
+        edit.getUndoManager().beginNewTransaction ("Add " + it.plugin.name);
+        if (inst && t == nullptr && makeInstrumentTrack) t = makeInstrumentTrack (it.kind == Kind::preset ? it.title : it.plugin.name);
+        if (t == nullptr && (inst || ! onMaster)) return;
+        auto p = TrackHelpers::addPluginToTrack (edit, t, it.plugin, inst ? 0 : slot, it.kind != Kind::preset);
         if (p == nullptr || it.kind != Kind::preset) return;
         if (it.builtinPreset >= 0)
         {
@@ -978,10 +1068,20 @@ private:
         (*step)();
     }
 
+    // (2026-12-26, tools-48) "3 clips of this project play it", empty when none does
+    String usedHere (const File& f) const
+    {
+        int n = 0;
+        if (project.getEditPtr() != nullptr)
+            for (auto* t : te::getClipTracks (*project.getEditPtr()))
+                for (auto* c : t->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) n += w->getOriginalFile() == f || w->getCurrentSourceFile() == f;
+        return n == 0 ? String() : String (n) + (n == 1 ? " clip of this project plays this file" : " clips of this project play this file");
+    }
     void moveToTrash (const File& f)
     {
+        const auto used = usedHere (f);
         auto opts = MessageBoxOptions::makeOptionsOkCancel (MessageBoxIconType::WarningIcon, "Move to Trash",
-                                                           "Move \"" + f.getFileName() + "\" to the Trash?", "Move to Trash", "Cancel", this);
+                                                           "Move \"" + f.getFileName() + "\" to the Trash?" + (used.isNotEmpty() ? "\n\n" + used + " and would lose it." : String()), "Move to Trash", "Cancel", this);
         AlertWindow::showAsync (opts, [sp = Component::SafePointer<MediaBrowser> (this), f] (int r)
         {
             if (r != 1 || sp == nullptr) return;
@@ -992,7 +1092,8 @@ private:
 
     void renameFile (const File& f)
     {
-        auto* aw = new AlertWindow ("Rename", {}, MessageBoxIconType::NoIcon, this);
+        const auto used = usedHere (f);
+        auto* aw = new AlertWindow ("Rename", used.isNotEmpty() ? used + " and would lose it." : String(), MessageBoxIconType::NoIcon, this);
         aw->addTextEditor ("name", f.getFileNameWithoutExtension());
         aw->addButton ("Rename", 1, KeyPress (KeyPress::returnKey));
         aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
@@ -1001,9 +1102,26 @@ private:
             auto name = File::createLegalFileName (aw->getTextEditorContents ("name").trim());
             if (r != 1 || sp == nullptr || name.isEmpty()) return;
             auto to = f.getSiblingFile (name + f.getFileExtension());
-            if (to.exists()) return;
+            if (to.getFullPathName() == f.getFullPathName()) return;
+            // (tools-48) only capitals differ: on the Mac's disk that is the same file, renamed in two steps
+            const bool capitals = to.getFullPathName().equalsIgnoreCase (f.getFullPathName());
+            if (to.exists() && ! capitals) { sp->info = "\"" + to.getFileName() + "\" is there already - nothing was renamed"; sp->current = File(); sp->repaint(); return; }
             if (sp->current == f) { sp->stopPreview(); sp->transport.setSource (nullptr); sp->readerSource = nullptr; }
-            if (f.moveFileTo (to)) { BrowserIndex::Index::get().rebuild(); sp->refresh(); sp->select (to); }
+            bool ok = false;
+            if (capitals)
+            {
+                const auto step = f.getNonexistentSibling();
+                ok = f.moveFileTo (step) && step.moveFileTo (to);
+                if (! ok && step.existsAsFile()) step.moveFileTo (f);
+            }
+            else ok = f.moveFileTo (to);
+            if (! ok) { sp->info = "The file could not be renamed"; sp->current = File(); sp->repaint(); return; }
+            for (auto* key : { "browserFavs", "browserRecent" })
+            {
+                auto l = StringArray::fromLines (Settings::get().getValue (key));
+                if (const int at = l.indexOf (f.getFullPathName()); at >= 0) { l.set (at, to.getFullPathName()); Settings::get().setValue (key, l.joinIntoString ("\n")); }
+            }
+            BrowserIndex::Index::get().rebuild(); sp->refresh(); sp->select (to);
         }), true);
     }
 
@@ -1045,7 +1163,10 @@ private:
                 m.addItem ("Put on the selected track", project.selectedAudioTrack() != nullptr, false, [this, it] { usePlugin (it, true); });
             }
             else
-                m.addItem (project.selectedAudioTrack() != nullptr ? "Add to the selected track" : "Add to Master", [this, it] { usePlugin (it, true); });
+            {
+                if (project.selectedTrack != nullptr && ! project.masterSelected) m.addItem ("Add to the selected track", [this, it] { usePlugin (it, true); });
+                m.addItem ("Add to Master", [this, it] { putPlugin (it, nullptr, -1, true); });
+            }
             m.addSeparator();
             m.addItem (fav ? "Remove from Favorites" : "Add to Favorites", [this, it] { toggleFavourite (it); });
             if (it.presetFile.existsAsFile()) m.addItem ("Show in Finder", [it] { it.presetFile.revealToUser(); });
@@ -1080,7 +1201,7 @@ private:
             m.addItem (fav ? "Remove from Favorites" : "Add to Favorites", [this, it] { toggleFavourite (it); });
             m.addItem ("Rename...", [this, it] { renameFile (it.file); });
             m.addItem ("Show in Finder", [it] { it.file.revealToUser(); });
-            m.addItem ("Show in its folder", [this, it] { open (it.file.getParentDirectory()); });
+            m.addItem ("Show in its folder", [this, it] { open (it.file.getParentDirectory()); chooseQuietly (it.file); });
             m.addItem ("Info", [this, it] { showFileInfo (it.file); });
             m.addItem ("Add enclosing folder to shortcuts", [this, it] { addShortcut (it.file.getParentDirectory()); });
             m.addSeparator();
@@ -1091,6 +1212,18 @@ private:
 
     var getDragSourceDescription (const SparseSet<int>& rows) override
     {
+        // (2026-12-26, tools-65) an instrument, an effect or a preset: onto a track, a strip or one of its slots
+        if (rows.size() > 0 && isPositiveAndBelow (rows[0], items.size()) && ! items[rows[0]].isDir && ! isFileItem (items[rows[0]]))
+        {
+            TrackHelpers::browserDrop() = [sp = Component::SafePointer<MediaBrowser> (this), it = items[rows[0]]] (te::Track* t, int slot, bool onMaster)
+            {
+                if (sp == nullptr) return;
+                // an instrument let go on a track that plays audio gets a track of its own
+                if (it.plugin.isInstrument && (t == nullptr || ! TrackHelpers::isInstrumentTrack (*t))) t = nullptr;
+                sp->putPlugin (it, t, slot, onMaster);
+            };
+            return "maxchoice:" + items[rows[0]].plugin.id;
+        }
         StringArray paths;
         for (int i = 0; i < rows.size(); ++i)
             if (isPositiveAndBelow (rows[i], items.size()) && isFileItem (items[rows[i]]))
@@ -1127,7 +1260,7 @@ private:
             auto len = reader->lengthInSamples / sr;
             readerSource = std::make_unique<AudioFormatReaderSource> (reader, true);
             readerSource->setLooping (loopB.getToggleState());
-            transport.setSource (readerSource.get(), 0, nullptr, sr);
+            transport.setSource (readerSource.get(), 32768, &readAhead, sr);
             if (len <= 45.0)
             {
                 // (2026-12-24) on its own thread: the preview starts at once, the line is filled in when it is known
@@ -1200,7 +1333,8 @@ private:
         Array<File> files;
         for (int i = 0; i < list.getNumSelectedRows(); ++i)
             if (auto r = list.getSelectedRow (i); isPositiveAndBelow (r, items.size()) && isFileItem (items[r])) files.add (items[r].file);
-        if (files.isEmpty() && current.existsAsFile()) files.add (current);
+        if (files.isEmpty() && list.getNumSelectedRows() == 0 && current.existsAsFile()) files.add (current);
+        if (files.isEmpty()) return;
         insertFiles (files, project.selectedAudioTrack() == nullptr);
     }
 
@@ -1209,8 +1343,23 @@ private:
         auto& edit = project.getEdit();
         auto pos = edit.getTransport().getPosition();
         te::AudioTrack* t = newTrack ? nullptr : project.selectedAudioTrack();
+        edit.getUndoManager().beginNewTransaction ("Insert media");
+        // (2026-12-26, tools-21) MIDI files: on the selected instrument track, else on a new one - as when they are dropped
+        auto* sel = project.selectedAudioTrack();
+        te::AudioTrack* mt = sel != nullptr && TrackHelpers::isInstrumentTrack (*sel) && TrackHelpers::roleOf (*sel) != "rackChannel" ? sel : nullptr;
         for (auto& f : files)
         {
+            if (isMidi (f))
+            {
+                if (mt == nullptr && makeInstrumentTrack) mt = dynamic_cast<te::AudioTrack*> (makeInstrumentTrack (f.getFileNameWithoutExtension()));
+                if (mt == nullptr) continue;
+                const auto r = MidiImport::intoTrack (*mt, f, edit.tempoSequence.toBeats (pos).inBeats());
+                if (r.clip == nullptr) { info = r.error; repaint(); continue; }
+                r.clip->setColour (TrackHelpers::colourOf (*mt));
+                pos = r.clip->getPosition().getEnd();
+                pushRecent (f);
+                continue;
+            }
             if (! isAudio (f)) continue;
             te::AudioFile af (edit.engine, f);
             if (! af.isValid()) continue;
