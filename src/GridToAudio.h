@@ -355,7 +355,7 @@ namespace GridToAudio
     };
 
     //==========================================================================
-    // the picture: the clip's waveform, the hits (red ticks), the lines (bars brighter, moved by hand violet)
+    // the picture: the clip's waveform, the hits (red ticks), the lines (bars brighter, moved by hand orange)
     class Preview : public Component, private ScrollBar::Listener
     {
     public:
@@ -419,7 +419,7 @@ namespace GridToAudio
                 const float x = xAt (L->t[i]);
                 if (x < wave.getX() - 1 || x > wave.getRight() + 1) continue;
                 const bool moved = L->t[i] != L->found[i], isBar = L->bar[i] != 0, hot = (int) i == hover || (int) i == dragging;
-                const Colour c = moved ? Colour (0xffa855f7) : (isBar ? Colour (0xff3d9bff) : Colour (0xff3d9bff).withAlpha (0.55f));
+                const Colour c = moved ? Colour (0xffff7a45) : (isBar ? Colour (0xff3d9bff) : Colour (0xff3d9bff).withAlpha (0.55f));
                 g.setColour (hot ? c.withAlpha (1.0f).brighter (0.4f) : c);
                 g.fillRect (x - (moved || hot ? 1.2f : (isBar ? 0.9f : 0.5f)), 22.0f, moved || hot ? 2.4f : (isBar ? 1.8f : 1.0f), wave.getBottom() - 22.0f);
                 if (isBar && barNumber)
@@ -429,7 +429,7 @@ namespace GridToAudio
                 }
                 if (moved)
                 {
-                    Path p; p.addTriangle (x - 6, 28, x + 6, 28, x, 35); g.setColour (Colour (0xffa855f7)); g.fillPath (p);
+                    Path p; p.addTriangle (x - 6, 28, x + 6, 28, x, 35); g.setColour (Colour (0xffff7a45)); g.fillPath (p);
                 }
             }
             // the playhead
@@ -450,7 +450,7 @@ namespace GridToAudio
                 auto box = Rectangle<float> (x + 8, 40, 160, 40);
                 if (box.getRight() > wave.getRight()) box.setX (x - 168);
                 g.setColour (Colour (0xff2a1840)); g.fillRoundedRectangle (box, 6.0f);
-                g.setColour (Colour (0xffa855f7)); g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
+                g.setColour (Colour (0xffff7a45)); g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
                 const double ms = (L->t[(size_t) n] - L->found[(size_t) n]) * 1000.0;
                 g.setColour (Colour (0xffe9d5ff)); g.setFont (FontOptions (11.0f));
                 g.drawText ("moved by hand " + String (ms >= 0 ? "+" : "") + String (roundToInt (ms)) + " ms", box.reduced (8, 4).removeFromTop (16).toNearestInt(), Justification::centredLeft);
@@ -711,12 +711,12 @@ namespace GridToAudio
             g.setColour (P().text2); g.setFont (FontOptions (13.0f));
             g.drawText ("Found", 24, y + 42, 100, 20, Justification::centredLeft);
             g.drawText ("Fix by hand", 24, y + 92, 100, 20, Justification::centredLeft);
-            g.setColour (a->error.isNotEmpty() ? P().red : P().text);
+            g.setColour (a->error.isNotEmpty() ? P().redText : P().text);
             g.drawText (foundText(), 130, y + 42, 940, 20, Justification::centredLeft, true);
             const int moved = hand.count (layout);
             if (moved > 0)
             {
-                g.setColour (Colour (0xffc084fc)); g.setFont (FontOptions (12.0f));
+                g.setColour (Colour (0xffff7a45)); g.setFont (FontOptions (12.0f));      // (design-20: not violet; as the lines themselves)
                 const String m = String (moved) + (moved == 1 ? " line" : " lines") + " moved by hand";
                 g.drawText (m, 130, y + 62, 140, 18, Justification::centredLeft);
                 g.setColour (P().accent2);

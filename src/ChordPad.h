@@ -183,8 +183,8 @@ namespace ChordPad
             g.fillAll (c.bg1);
             auto pill = [&] (Rectangle<float> b, const String& s, bool on)
             {
-                g.setColour (on ? c.accent : c.bg3); g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-                g.setColour (on ? Colours::white : c.text2); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+                g.setColour (on ? c.neutralOn : c.bg3); g.fillRoundedRectangle (b, b.getHeight() * 0.5f);      // (2026-12-26, design-16: no blue in this window)
+                g.setColour (on ? c.onNeutral() : c.text2); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
                 g.drawText (s, b, Justification::centred);
             };
             for (size_t i = 0; i < setBs.size(); ++i) pill (setBs[i], setNames()[(int) i], (int) i == set);
@@ -199,7 +199,7 @@ namespace ChordPad
                 g.drawText ("VELOCITY", v.removeFromLeft (64.0f), Justification::centredLeft);
                 auto bar = v.withSizeKeepingCentre (v.getWidth(), 8.0f);
                 g.setColour (c.bg3); g.fillRoundedRectangle (bar, 4.0f);
-                g.setColour (c.accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * velocity), 4.0f);
+                g.setColour (c.neutralFill); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * velocity), 4.0f);
                 g.setColour (Colours::white); g.fillEllipse (bar.getX() + bar.getWidth() * velocity - 7.0f, bar.getCentreY() - 7.0f, 14.0f, 14.0f);
             }
             // key / target
@@ -222,10 +222,10 @@ namespace ChordPad
                     auto b = Rectangle<float> (padArea.getX() + col * pw, padArea.getY() + row * ph, pw, ph).reduced (3.0f);
                     const bool lit = kr >= 0 && inKey (col, types[(size_t) row], kr, km);
                     const bool on = col == padCol && row == padRow;
-                    auto base = lit ? Colour (0xff2b3550) : c.bg2;
-                    g.setColour (on ? c.accent : base); g.fillRoundedRectangle (b, 8.0f);
-                    g.setColour (on ? c.accent.brighter (0.3f) : (lit ? c.accent.withAlpha (0.5f) : c.line)); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
-                    g.setColour (on ? Colours::white : (lit ? c.text : c.text3));
+                    auto base = lit ? c.bg4 : c.bg2;
+                    g.setColour (on ? c.neutralFill : base); g.fillRoundedRectangle (b, 8.0f);
+                    g.setColour (on || lit ? c.neutralFill : c.line); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
+                    g.setColour (on ? Colour (0xff141414) : (lit ? c.text : c.text3));
                     g.setFont (FontOptions (UI::fs (jlimit (11.0f, 17.0f, ph * 0.26f)), Font::bold));
                     g.drawText (String (ChordAI::pcNames[col]) + types[(size_t) row].suffix, b, Justification::centred);
                 }
@@ -236,7 +236,7 @@ namespace ChordPad
                 g.setColour (c.bg2); g.fillRoundedRectangle (s, 8.0f);
                 auto inner = s.reduced (4.0f).withTrimmedBottom (16.0f);
                 const float y = inner.getBottom() - inner.getHeight() * v;
-                g.setColour (c.accent.withAlpha (0.6f));
+                g.setColour (c.neutralFill.withAlpha (0.6f));
                 if (centred) g.fillRect (inner.getX(), jmin (y, inner.getCentreY()), inner.getWidth(), std::abs (y - inner.getCentreY()));
                 else g.fillRoundedRectangle (inner.withTop (y), 5.0f);
                 g.setColour (Colours::white); g.fillRoundedRectangle (inner.getX(), y - 2.0f, inner.getWidth(), 4.0f, 2.0f);
@@ -252,7 +252,7 @@ namespace ChordPad
                 if (! isBlack (n))
                 {
                     auto b = whiteRect (n, ww).reduced (1.0f, 0.0f);
-                    g.setColour (down[(size_t) n] > 0 ? c.accent : Colour (0xffebebeb)); g.fillRoundedRectangle (b, 4.0f);
+                    g.setColour (down[(size_t) n] > 0 ? Colour (0xff8e8e8e) : Colour (0xffebebeb)); g.fillRoundedRectangle (b, 4.0f);
                     if (n % 12 == 0)
                     {
                         g.setColour (down[(size_t) n] > 0 ? Colours::white : Colour (0xff757575)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
@@ -263,7 +263,7 @@ namespace ChordPad
                 if (isBlack (n))
                 {
                     auto b = blackRect (n, ww);
-                    g.setColour (down[(size_t) n] > 0 ? c.accent.darker (0.2f) : Colour (0xff191919)); g.fillRoundedRectangle (b, 3.0f);
+                    g.setColour (down[(size_t) n] > 0 ? Colour (0xff6e6e6e) : Colour (0xff191919)); g.fillRoundedRectangle (b, 3.0f);
                 }
         }
 

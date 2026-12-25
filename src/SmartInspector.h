@@ -946,8 +946,8 @@ private:
                     g.setColour (c.bg3); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
                     for (size_t k = 0; k < it.segR.size(); ++k)
                     {
-                        if ((int) k == cur) { g.setColour (c.accent); g.fillRoundedRectangle (it.segR[k].toFloat().reduced (1.0f), 4.0f); }
-                        g.setColour ((int) k == cur ? Colours::white : c.text2); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+                        if ((int) k == cur) { g.setColour (c.neutralOn); g.fillRoundedRectangle (it.segR[k].toFloat().reduced (1.0f), 4.0f); }      // (2026-12-26, design-16)
+                        g.setColour ((int) k == cur ? c.onNeutral() : c.text2); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                         g.drawText (it.choices[(int) k], it.segR[k], Justification::centred, true);
                     }
                 }
@@ -1049,7 +1049,7 @@ private:
                 {
                     auto pr = inner.removeFromRight (30).withSizeKeepingCentre (28, 14).toFloat();
                     g.setColour (c.accent.withAlpha (0.22f)); g.fillRoundedRectangle (pr, 3.0f);
-                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                     g.drawText (it.value, pr, Justification::centred, false);
                     inner.removeFromRight (4);
                 }

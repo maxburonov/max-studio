@@ -20,11 +20,11 @@ namespace Arranger
     inline Colour colourFor (const String& name)
     {
         auto n = name.toLowerCase();
-        if (n.contains ("intro"))  return Colour (0xff7c5cff);
+        if (n.contains ("intro"))  return Colour (0xff00a5a0);      // (2026-12-26, design-20: violet belongs to the transport)
         if (n.contains ("verse") || n.contains ("kuplet")) return Colour (0xff4f8dff);
         if (n.contains ("pre"))    return Colour (0xff2db7cc);
         if (n.contains ("chorus") || n.contains ("naqarot") || n.contains ("hook") || n.contains ("drop")) return Colour (0xffff4d8d);
-        if (n.contains ("bridge")) return Colour (0xff9d6be8);
+        if (n.contains ("bridge")) return Colour (0xffde00ac);
         if (n.contains ("break"))  return Colour (0xff22d3ee);
         if (n.contains ("outro"))  return Colour (0xffff7a45);
         return P().text3;

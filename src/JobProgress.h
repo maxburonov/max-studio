@@ -67,6 +67,13 @@ namespace Jobs
         for (auto& j : r.jobs) if (j.id == id) return j.cancelled->load();
         return false;
     }
+    inline void setCancellable (int id, bool c)
+    {
+        auto& r = Registry::get();
+        std::lock_guard<std::mutex> g (r.lock);
+        for (auto& j : r.jobs) if (j.id == id) j.cancellable = c;
+        ++r.version;
+    }
     inline bool currentCancelled() { return currentJob != 0 && isCancelled (currentJob); }
 
     inline std::vector<Job> snapshot()
@@ -80,8 +87,10 @@ namespace Jobs
     struct Scoped
     {
         int id;
-        Scoped (const String& title, const String& detail = {}, bool cancellable = false) : id (start (title, detail, cancellable)) {}
-        ~Scoped() { finish (id); }
+        int before = 0;                          // (2026-12-26, design-11) deep code (a render) finds the panel that is open already
+        Scoped (const String& title, const String& detail = {}, bool cancellable = false) : id (start (title, detail, cancellable)), before (currentJob) { currentJob = id; }
+        ~Scoped() { currentJob = before; finish (id); }
+        JUCE_DECLARE_NON_COPYABLE (Scoped)
         void set (float p, const String& d = {}) const { update (id, p, d); }
         bool cancelled() const { return isCancelled (id); }
     };
@@ -91,7 +100,10 @@ namespace Jobs
     class Overlay : public Component, private Timer
     {
     public:
-        Overlay() { setInterceptsMouseClicks (true, false); startTimerHz (30); }
+        Overlay() { setInterceptsMouseClicks (true, false); startTimerHz (30); shown() = this; }
+        ~Overlay() override { if (shown() == this) shown() = nullptr; }
+        static Overlay*& shown() { static Overlay* o = nullptr; return o; }        // (the one of the main window)
+        void inputAttemptWhenModal() override {}                                   // (a render holds the screen: clicks beside the panel do nothing)
 
         bool hitTest (int x, int y) override
         {

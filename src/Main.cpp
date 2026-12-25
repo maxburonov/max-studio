@@ -7107,10 +7107,11 @@ public:
                  << String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) << String (1000.0 * d->getCurrentBufferSizeSamples() / jmax (1.0, d->getCurrentSampleRate()), 1) << " ms";
         else left << "No audio device";
         // (review DS1) no output device: said in red, it is not a detail (only those words)
-        if (dm.getCurrentAudioDevice() == nullptr) g.setColour (UI::vivid (P().red));
+        if (dm.getCurrentAudioDevice() == nullptr) g.setColour (P().redText);
         g.drawText (left, sb.reduced (14, 0), Justification::centredLeft);
         g.setColour (P().text3);
-        g.drawText (String (project.engine.getPluginManager().knownPluginList.getNumTypes()) + " plug-ins",
+        const int known = project.engine.getPluginManager().knownPluginList.getNumTypes();
+        g.drawText (String (known) + (known == 1 ? " plug-in installed" : " plug-ins installed"),        // (2026-12-26, design-30: not the number in the song)
                     sb.reduced (14, 0).withTrimmedLeft (GlyphArrangement::getStringWidthInt (g.getCurrentFont(), left) + 18), Justification::centredLeft);
         g.setColour (P().text3);
         const String device = dm.getCurrentAudioDevice() ? String (juce::CharPointer_UTF8 ("CoreAudio \xc2\xb7 ")) + dm.getCurrentAudioDevice()->getName() : String();
@@ -7119,7 +7120,7 @@ public:
         rr.removeFromRight (GlyphArrangement::getStringWidthInt (g.getCurrentFont(), device) + 24);
         if (statusMessage.isNotEmpty())
         {
-            g.setColour (statusIsError ? UI::vivid (P().red) : P().text3);
+            g.setColour (statusIsError ? P().redText : P().text3);
             if (statusIsError) g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText (statusMessage, rr, Justification::centredRight, true);
         }

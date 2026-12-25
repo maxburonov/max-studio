@@ -18,7 +18,11 @@ namespace PrefsUI
             const bool on = getToggleState();
             g.setColour ((on ? P().accent : P().headerSel).brighter (over && isEnabled() ? 0.10f : 0.0f).withMultipliedAlpha (isEnabled() ? 1.0f : 0.45f));
             g.fillRoundedRectangle (r, 4.0f);
-            if (! on) return;
+            if (! on)       // (2026-12-26, design-27: an empty box could hardly be seen) the thin frame it has in the other windows
+            {
+                g.setColour (Colour (0xff707070).withMultipliedAlpha (isEnabled() ? 1.0f : 0.45f)); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
+                return;
+            }
             Path t; t.startNewSubPath (r.getX() + 3.6f, r.getY() + 7.8f); t.lineTo (r.getX() + 6.3f, r.getY() + 10.5f); t.lineTo (r.getX() + 11.4f, r.getY() + 4.6f);
             g.setColour (Colours::white.withAlpha (isEnabled() ? 1.0f : 0.5f)); g.strokePath (t, PathStrokeType (1.9f, PathStrokeType::curved, PathStrokeType::rounded));
         }
@@ -39,8 +43,8 @@ namespace PrefsUI
             for (int i = 0; i < choices.size(); ++i)
             {
                 auto cell = Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight()).reduced (2.0f);
-                if (i == index) { g.setColour (P().accent); g.fillRoundedRectangle (cell, 5.5f); }
-                g.setColour (i == index ? Colours::white : P().text.withAlpha (isEnabled() ? 0.9f : 0.4f));
+                if (i == index) { g.setColour (P().neutralOn); g.fillRoundedRectangle (cell, 5.5f); }       // (2026-12-26, design-16)
+                g.setColour (i == index ? P().onNeutral() : P().text.withAlpha (isEnabled() ? 0.9f : 0.4f));
                 g.setFont (font (12.0f, i == index));
                 g.drawFittedText (choices[i], cell.toNearestInt().reduced (4, 0), Justification::centred, 1, 0.8f);
             }
@@ -63,7 +67,7 @@ namespace PrefsUI
         void paintButton (Graphics& g, bool over, bool) override
         {
             const float cy = (float) getHeight() * 0.5f;
-            g.setColour (P().accent); g.fillEllipse (4.0f, cy - 3.0f, 6.0f, 6.0f);
+            g.setColour (P().text); g.fillEllipse (4.0f, cy - 3.0f, 6.0f, 6.0f);
             Path p = Drawable::parseSVGPath ("M3 5.5h5.5a3 3 0 0 1 0 6H5M5.5 3L3 5.5 5.5 8");
             g.setColour (over ? P().text : P().text2);
             g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (15.0f, cy - 7.5f));
@@ -157,7 +161,7 @@ namespace PrefsUI
             p.startNewSubPath (cx - 3, cy + 2.5f); p.lineTo (cx, cy + 5.5f); p.lineTo (cx + 3, cy + 2.5f);
             g.setColour (P().text2.withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f)); g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
         }
-        void resized() override { label.setBounds (getLocalBounds().withTrimmedRight (22).withTrimmedLeft (4)); }
+        void resized() override { label.setBorderSize ({ 0, 8, 0, 0 }); label.setBounds (getLocalBounds().withTrimmedRight (22)); }      // (2026-12-26, design-27: every field's text 8 px inside)
         void enablementChanged() override { label.setAlpha (isEnabled() ? 1.0f : 0.4f); }
         void mouseEnter (const MouseEvent&) override { repaint(); }
         void mouseExit (const MouseEvent&) override { repaint(); }
@@ -197,6 +201,7 @@ namespace PrefsUI
                 case Prefs::Type::choice:
                 {
                     auto* b = new ComboBox();
+                    b->getProperties().set ("field", true);          // (design-27: the look and feel gives it the same text place and size)
                     b->addItemList (def.choices, 1);
                     b->onChange = [this, b] { setValue (b->getSelectedId() - 1); };
                     control.reset (b);
@@ -212,7 +217,7 @@ namespace PrefsUI
                 case Prefs::Type::text:
                 {
                     auto* t = new TextEditor();
-                    t->setFont (font (12.5f));
+                    t->setFont (font (12.5f)); UI::styleField (*t);
                     t->onReturnKey = [this, t] { setValue (t->getText()); };
                     t->onFocusLost = [this, t] { if (t->getText() != Prefs::S().getString (def.key)) setValue (t->getText()); };
                     control.reset (t);
@@ -487,7 +492,7 @@ namespace PrefsUI
             Prefs::S().addChangeListener (this);
             setWantsKeyboardFocus (true);
             lastHidden = Prefs::S().getBool ("prefs.showHidden");
-            setSize (jlimit (820, 1400, Settings::get().getIntValue ("prefsWin.w4", 880)), 560);
+            setSize (jlimit (900, 1400, Settings::get().getIntValue ("prefsWin.w4", 900)), 560);
             build();
         }
         ~SettingsWindow() override { Prefs::S().removeChangeListener (this); }
@@ -509,7 +514,7 @@ namespace PrefsUI
                 auto r = catRect (i);
                 const bool sel = sections[i] == current && search.isEmpty();
                 if (sel || i == hover) { g.setColour (sel ? Colour (0xff3c3c3c) : c.bg3); g.fillRoundedRectangle (r.toFloat(), 7.0f); }
-                const auto ink = sel ? c.accent2 : i == hover ? c.text : c.text2;
+                const auto ink = sel ? Colours::white : i == hover ? c.text : c.text2;
                 drawPageIcon (g, Rectangle<float> (22.0f, 22.0f).withCentre ({ (float) r.getCentreX(), (float) r.getY() + 20.0f }), sections[i], ink);
                 g.setColour (ink); g.setFont (font (11.0f));
                 g.drawFittedText (shortName (sections[i]), r.withTrimmedTop (36).withHeight (16), Justification::centred, 1, 0.8f);
@@ -540,7 +545,7 @@ namespace PrefsUI
             // the bottom line: what the setting under the mouse does
             auto foot = getLocalBounds().removeFromBottom (footH);
             g.setColour (c.text2); g.setFont (font (12.0f));
-            g.drawFittedText (help.isNotEmpty() ? help : String ("Changes apply at once. A blue dot marks what differs from the default; the arrow puts it back."),
+            g.drawFittedText (help.isNotEmpty() ? help : String ("Changes apply at once. A dot marks what differs from the default; the arrow puts it back."),
                               foot.withTrimmedLeft (20).withTrimmedRight (376), Justification::centredLeft, 2, 0.85f);
             // a lens in the search field
             { const auto sr = search.getBounds().toFloat(); const float lx = sr.getX() + 12.0f, ly = sr.getCentreY() - 1.0f;

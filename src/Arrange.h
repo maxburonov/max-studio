@@ -371,7 +371,7 @@ public:
         g.setColour (c.bg0.withAlpha (0.55f)); g.fillRect (strip);
         if (hoverStrip && ! hasLoop())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText ("drag here to draw a cycle", strip.reduced (8, 0), Justification::centredLeft);
         }
         if (hasLoop())
@@ -437,7 +437,7 @@ public:
                 // the real time of this bar (tempo changes included): m:ss.mmm, or h:mm:ss.mmm after an hour
                 const auto ms = (juce::int64) std::llround (jmax (0.0, t) * 1000.0);
                 const auto h = ms / 3600000, mi = (ms / 60000) % 60, sc = (ms / 1000) % 60, mm = ms % 1000;
-                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
                 g.drawText (h > 0 ? String::formatted ("%d:%02d:%02d.%03d", (int) h, (int) mi, (int) sc, (int) mm) : String::formatted ("%d:%02d.%03d", (int) mi, (int) sc, (int) mm),
                             tx, stripH + 12, 72, 11, Justification::centredLeft);
                 g.setFont (FontOptions (UI::fs (10.0f)));
@@ -789,7 +789,7 @@ namespace HeaderConfig
                 g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (letter, b, Justification::centred);
             };
             const auto grey = Colour (0xff3a3a3a);
-            if (key == "th.onoff")      { g.setColour (P().accent); g.fillRoundedRectangle (b, 5.0f);
+            if (key == "th.onoff")      { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
                                           Path p; p.addCentredArc (b.getCentreX(), b.getCentreY() + 0.8f, 5.2f, 5.2f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
                                           p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
                                           g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
@@ -802,7 +802,7 @@ namespace HeaderConfig
                                                g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded)); }
             else if (key == "th.record")     chip (Colour (0xffd9473f), "R");
             else if (key == "th.input")      chip (Colour (0xffe8782a), "I");
-            else if (key == "th.automation") chip (UI::vivid (Colour (0xff8f5bff)), "A");   // (review DS3: violet, no amber)
+            else if (key == "th.automation") chip (P().neutralOn, "A");   // (2026-12-26, design-16 / 20: as the button now is)
             else if (key == "th.volume")     { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
                                                g.setColour (Colours::white.withAlpha (0.5f)); g.fillRoundedRectangle (b.getX() + 4, b.getCentreY() - 1, b.getWidth() - 8, 2, 1);
                                                g.setColour (Colours::white); g.fillEllipse (b.getX() + 13, b.getCentreY() - 3.5f, 7, 7); }
@@ -2481,7 +2481,7 @@ public:
             {
                 auto m = Rectangle<float> (b.getRight() - 21, b.getY() + 2, 17, jmin (12.0f, b.getHeight() - 4));
                 g.setColour (P().red); g.fillRoundedRectangle (m, 3.0f);
-                g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.0f), Font::bold)); g.drawText ("M", m, Justification::centred);
+                g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.5f), Font::bold)); g.drawText ("M", m, Justification::centred);
             }
         }
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
@@ -3442,7 +3442,7 @@ private:
             g.fillRect (xl - 2.5f, grip.getCentreY() - 4.0f, 1.0f, 8.0f); g.fillRect (xl + 1.5f, grip.getCentreY() - 4.0f, 1.0f, 8.0f);
         }
         // stretch amount of every segment, e.g. 1.06x (shown when it isn't 1.00x)
-        g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
+        g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         for (int i = 0; i + 1 < ms.size(); ++i)
         {
             auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();

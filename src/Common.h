@@ -170,6 +170,7 @@ namespace Themes
         p.bg3 = Colour (0xff5e5e5e); p.bg4 = Colour (0xff707070);
         p.line = Colour (0xff343434); p.line2 = Colour (0xff5a5a5a);
         p.text = Colour (0xfff2f2f2); p.text2 = Colour (0xffcfcfcf); p.text3 = Colour (0xffbdbdbd);
+        p.redText = Colour (0xffff7a70);
         p.neutralOn = Colour (0xffd0d0d0); p.neutralFill = Colour (0xffdadada);      // (2026-12-26, design-4: "on" was the same grey as "off" here)
         p.accent = Colour (0xff2c6fb9); p.accent2 = Colour (0xff6fa8ff);
         p.topBar = Colour (0xff9b9b9b); p.topText = Colour (0xff1e1e1e);
@@ -642,9 +643,19 @@ public:
 
     // right-click and menu-bar menus: the same font as the rest of the app, a calm size
     Font getPopupMenuFont() override { return Font (FontOptions (UI::fs (14.0f))); }
-    Font getComboBoxFont (ComboBox& b) override { return Font (FontOptions (jmin (14.0f, (float) b.getHeight() * 0.6f))); }
+    Font getComboBoxFont (ComboBox& b) override
+    {
+        if (b.getProperties().contains ("field")) return Font (FontOptions (UI::fs (12.5f)));        // (2026-12-26, design-27: as the other fields of Settings)
+        return Font (FontOptions (jmin (14.0f, (float) b.getHeight() * 0.6f)));
+    }
+    void positionComboBoxText (ComboBox& box, Label& l) override
+    {
+        LookAndFeel_V4::positionComboBoxText (box, l);
+        if (box.getProperties().contains ("field")) { l.setBounds (0, 1, box.getWidth() - 22, box.getHeight() - 2); l.setBorderSize ({ 0, 8, 0, 0 }); }
+    }
 
-    Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f)); }
+    // (2026-12-26, design-26) semibold, as the buttons of the main windows
+    Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f), Font::bold); }
 
     void drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
                            float startA, float endA, Slider& s) override
@@ -1438,9 +1449,9 @@ namespace UI
                 bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
                 if (down) bg = bg.brighter (0.15f);
                 g.setColour (bg);
-                g.fillRoundedRectangle (r, 4.0f);
+                g.fillRoundedRectangle (r, 5.0f);        // (design-26: the corners of TextButton)
             }
-            if (TabFocus::has (*this)) { g.setColour (P().accent2); g.drawRoundedRectangle (r.reduced (0.75f), 4.0f, 1.5f); }      // (design-42)
+            if (TabFocus::has (*this)) { g.setColour (P().accent2); g.drawRoundedRectangle (r.reduced (0.75f), 5.0f, 1.5f); }      // (design-42)
             g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : dim ? P().text3.withAlpha (0.6f) : (quiet ? P().text.withAlpha (0.85f) : P().text));
             auto size = jmin (13.0f, (float) getHeight() * 0.62f);
             auto avail = (float) getWidth() - 2.0f;

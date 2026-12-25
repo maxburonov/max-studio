@@ -155,10 +155,9 @@ public:
         {
             auto pat = pm().getPatternById (chip.id);
             bool sel = pm().getSelected() == pat;
-            g.setColour (sel ? c.accent.withAlpha (0.18f) : c.bg3);
+            g.setColour (sel ? c.neutralOn : c.bg3);          // (2026-12-26, design-16)
             g.fillRoundedRectangle (chip.area.toFloat(), 6.0f);
-            if (sel) { g.setColour (c.accent); g.drawRoundedRectangle (chip.area.toFloat().reduced (0.5f), 6.0f, 1.0f); }
-            g.setColour (sel ? c.accent2 : c.text2);
+            g.setColour (sel ? c.onNeutral() : c.text2);
             g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (pat[IDs::name].toString(), chip.area.reduced (10, 0), Justification::centredLeft);
         }
@@ -174,7 +173,7 @@ public:
         g.drawText ("Step Rack", head.reduced (14, 0), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Swing", head.withTrimmedLeft (140).withWidth (40), Justification::centredLeft);
-        g.setColour (c.accent2);
+        g.setColour (c.text);
         g.drawText (String (roundToInt (swing.getValue() * 100)) + "%", head.withTrimmedLeft (214).withWidth (40), Justification::centredLeft);
 
         auto pat = pm().getSelected();
@@ -292,7 +291,7 @@ public:
         auto row = d.removeFromLeft (360);
         prevSample.setBounds (row.removeFromLeft (34).withHeight (26)); row.removeFromLeft (4);
         nextSample.setBounds (row.removeFromLeft (34).withHeight (26)); row.removeFromLeft (8);
-        loadSample.setBounds (row.removeFromLeft (110).withHeight (26));
+        loadSample.setBounds (row.removeFromLeft (128).withHeight (26));
         d.removeFromLeft (20);
         attackK.setBounds (d.removeFromLeft (52).withHeight (44).translated (0, 4)); d.removeFromLeft (10);
         sustainK.setBounds (d.removeFromLeft (52).withHeight (44).translated (0, 4)); d.removeFromLeft (10);

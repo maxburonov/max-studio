@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "PerfLog.h"
 #include "PluginThumbs.h"
+#include "JobProgress.h"
 
 //==============================================================================
 // Generic editor for Tracktion built-in plugins (they have no GUI of their own)
@@ -1325,8 +1326,43 @@ public:
             }
             te::ThreadPoolJobWithProgress& task;
         };
-        Runner r (job);
        #if JUCE_MODAL_LOOPS_PERMITTED
+        // (2026-12-26, design-11) our own panel is open for this work already (Freeze): the bar and Cancel go there, no second window
+        Component::SafePointer<Jobs::Overlay> panel (Jobs::Overlay::shown());
+        if (const int card = Jobs::currentJob; card != 0 && MessageManager::existsAndIsCurrentThread() && panel != nullptr && panel->isShowing())
+        {
+            struct Worker : public Thread
+            {
+                Worker (te::ThreadPoolJobWithProgress& j, int c) : Thread ("render"), task (j), card (c) {}
+                void run() override
+                {
+                    while (! threadShouldExit())
+                    {
+                        if (task.runJob() != ThreadPoolJob::jobNeedsRunningAgain) break;
+                        Jobs::update (card, jlimit (0.0f, 1.0f, task.getCurrentTaskProgress()));
+                    }
+                    if (threadShouldExit()) task.signalJobShouldExit();
+                }
+                te::ThreadPoolJobWithProgress& task;
+                const int card;
+            };
+            Jobs::setCancellable (card, true);
+            panel->enterModalState (false);                 // (as the progress window did: nothing else can be clicked meanwhile)
+            {
+                Worker w (job, card);
+                w.startThread();
+                while (w.isThreadRunning())
+                {
+                    if (Jobs::isCancelled (card)) w.signalThreadShouldExit();
+                    if (! MessageManager::getInstance()->runDispatchLoopUntil (20)) break;       // (the app quits)
+                }
+                w.stopThread (-1);
+            }
+            if (panel != nullptr) panel->exitModalState (0);
+            Jobs::setCancellable (card, false);
+            return;
+        }
+        Runner r (job);
         r.runThread();
        #else
         while (job.runJob() == ThreadPoolJob::jobNeedsRunningAgain) {}

@@ -480,9 +480,9 @@ public:
         {
             auto cr = cells[5].reduced (6, 6);
             struct Light { const char* t; bool on; Colour col; };
-            Light lights[] = { { "Rec", tr.isRecording(), c.red }, { "Cycle", tr.looping.get(), c.mode2 },
+            Light lights[] = { { "Rec", tr.isRecording(), c.redText }, { "Cycle", tr.looping.get(), c.mode2 },
                                { "Click", e.clickTrackEnabled.get(), c.mode2 }, { "Count", e.getCountInMode() != te::Edit::CountIn::none, c.mode2 },
-                               { "Punch", e.recordingPunchInOut.get(), c.red }, { "Swing", Groove::current (e).isNotEmpty(), c.mode2 } };
+                               { "Punch", e.recordingPunchInOut.get(), c.redText }, { "Swing", Groove::current (e).isNotEmpty(), c.mode2 } };
             auto h = cr.getHeight() / 3, w = cr.getWidth() / 2;
             for (int i = 0; i < 6; ++i)
             {

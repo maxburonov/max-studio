@@ -106,7 +106,7 @@ public:
             g.fillRoundedRectangle (filled, 2.0f);
             if (ch == 1 && tag.isNotEmpty())
             {
-                g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+                g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 g.drawText (tag, Rectangle<float> (r.getX(), r.getBottom() - 11, r.getWidth(), 10), Justification::centred);
             }
 
@@ -213,7 +213,7 @@ private:
 
 //==============================================================================
 // Console fader: thin dark slot, grey cap with a centre line (mixer window)
-struct ConsoleFaderLook : public LookAndFeel_V4
+struct ConsoleFaderLook : public MaxLookAndFeel      // (2026-12-26, design-10: the boxes' lists open in the look of every other menu)
 {
     // small flat selectors for I/O, automation and group
     Font getComboBoxFont (ComboBox&) override { return Font (FontOptions (UI::fs (9.5f))); }
@@ -406,7 +406,6 @@ public:
             {
                 if (sp != nullptr) { targetBox.setSelectedId (Prefs::choice ("loud.target") + 1, dontSendNotification); repaint(); }
             });
-            for (auto* b : { &abA, &abB, &matchB, &refB, &abCol }) b->onColour = P().neutralOn;
             abA.onClick = [] { ReferencePlayer::get().setB (false); };
             abB.onClick = [this] { if (! ReferencePlayer::get().hasFile()) chooseReference(); else ReferencePlayer::get().setB (true); };
             abCol.onClick = [this] { auto& rp = ReferencePlayer::get(); if (! rp.hasFile()) chooseReference(); else rp.setB (! rp.isB()); };
@@ -608,8 +607,8 @@ public:
 
         // section labels
         g.setColour (c.text3);
-        g.setFont (FontOptions (UI::fs (9.0f)));
-        g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
+        g.setFont (FontOptions (UI::fs (9.5f)));
+        g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         if (! labelInst.isEmpty()) g.drawText ("INSTRUMENT", labelInst, Justification::centredLeft);
         g.drawText (isMaster ? "MASTER FX" : "AUDIO FX", labelFx, Justification::centredLeft);
         if (! labelSends.isEmpty()) g.drawText ("SENDS", labelSends, Justification::centredLeft);
@@ -622,11 +621,11 @@ public:
             g.setColour (c.bg0); g.fillRoundedRectangle (lr, 4.0f);
             auto pk = meter.getPeakDb();
             auto rr = lr.reduced (6, 0);
-            g.setFont (FontOptions (UI::fs (9.0f))); g.setColour (c.text3);
+            g.setFont (FontOptions (UI::fs (9.5f))); g.setColour (c.text3);
             g.drawText ("Peak", rr, Justification::centredLeft);
             g.setFont (FontOptions (UI::fs (11.0f), Font::bold)); g.setColour (pk > -1.0f ? c.yellow : c.text);
             g.drawText (pk > -99 ? String (pk, 1) : "-inf", rr.withTrimmedLeft (28).withTrimmedRight (22), Justification::centredLeft);
-            g.setFont (FontOptions (UI::fs (9.0f))); g.setColour (c.text2);
+            g.setFont (FontOptions (UI::fs (9.5f))); g.setColour (c.text2);
             g.drawText ("1-2", rr, Justification::centredRight);
         }
     }
@@ -707,7 +706,7 @@ public:
                     g.setColour (c.accent);
                     g.fillRoundedRectangle (tr.removeFromRight (18).reduced (1, 3), 3.0f);
                     g.setColour (Colours::black);
-                    g.setFont (FontOptions (UI::fs (8.0f), Font::bold));
+                    g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                     g.drawText ("SC", tr.withX (tr.getRight()).withWidth (18), Justification::centred);
                     g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f)));
                 }
@@ -971,7 +970,7 @@ public:
             g.setGradientFill (ColourGradient (tc.withAlpha (0.16f), 0.0f, (float) topSpace.getY(), tc.withAlpha (0.0f), 0.0f, (float) topSpace.getBottom(), false));
             g.fillRoundedRectangle (topSpace.toFloat().reduced (1.0f), 5.0f);
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), topSpace.toFloat().withSizeKeepingCentre (28.0f, 28.0f).withY ((float) topSpace.getY() + 8.0f), tc);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f)));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawFittedText ("double-click\nto add a plugin", topSpace.withTrimmedTop (40).withHeight (26), Justification::centred, 2);
         }
 
@@ -981,7 +980,7 @@ public:
         paintSlotsAndSends (g);
         if (! labelSends.isEmpty())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.0f), Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("SENDS", labelSends, Justification::centredLeft);
         }
         if (! outputRow.isEmpty())
@@ -989,26 +988,26 @@ public:
             g.setColour (c.bg3); g.fillRoundedRectangle (outputRow.toFloat(), 4.0f);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("1 / 2", outputRow.reduced (5, 0), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f)));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText ("Out", outputRow.reduced (5, 0), Justification::centredRight);
         }
 
         // pan box
         g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
         g.fillRoundedRectangle (greyBox.toFloat(), 4.0f);
-        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText (panText(), panLabelArea, Justification::centred);
 
         // db readout(s)
         if (isMaster)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             auto pr = peakArea;
             g.drawText (peakText (0), pr.removeFromLeft (pr.getWidth() / 2), Justification::centred);
             g.drawText (peakText (1), pr, Justification::centred);
 
             auto lr = lufsArea;
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("PEAK", lr.removeFromLeft (30), Justification::centredLeft);
             auto pk = meter.getPeakDb();
             g.setColour (pk > -1.0f ? c.yellow : c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
@@ -1766,7 +1765,7 @@ private:
         num ("Balance", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? UI::vivid (c.yellow) : c.text);
         if (ps.correlation < -0.05f && ! ps.isIdle())
         {
-            g.setColour (UI::vivid (c.red)); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.setColour (c.redText); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText ("Out of phase", in.removeFromTop (12), Justification::centredLeft);
         }
     }
@@ -1791,12 +1790,12 @@ private:
         g.setColour (c.bg3); g.fillRoundedRectangle (outputRow.toFloat(), 4.0f);
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("1 / 2", outputRow.reduced (6, 0), Justification::centredLeft);
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText ("Out", outputRow.reduced (6, 0), Justification::centredRight);
 
         g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
         g.fillRoundedRectangle (greyBox.toFloat(), 4.0f);
-        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText (panText(), panLabelArea, Justification::centred);
 
         // ---- LUFS
@@ -1805,7 +1804,7 @@ private:
         auto colourFor = [&] (float v)
         {
             if (v <= -70.0f) return c.text3;
-            if (v > target + 1.0f) return v > target + 3.0f ? UI::vivid (c.red) : UI::vivid (c.yellow);
+            if (v > target + 1.0f) return v > target + 3.0f ? c.redText : UI::vivid (c.yellow);
             return UI::vivid (c.green);
         };
         auto lb = lufsBox.toFloat();
@@ -1830,8 +1829,8 @@ private:
         cell (0, "Momentary", lufsText (lm.momentary), c.text);
         cell (1, "Integrated", lufsText (lm.integrated), colourFor (lm.integrated));
         cell (2, "Range, LU", lm.lra <= -70.0f ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : String (lm.lra, 1), c.text);
-        cell (3, "True peak", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? UI::vivid (c.red) : (lm.truePeakDb > -2.0f ? UI::vivid (c.yellow) : c.text));
-        cell (4, "Correlation", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? UI::vivid (c.red) : c.text);
+        cell (3, "True peak", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? c.redText : (lm.truePeakDb > -2.0f ? UI::vivid (c.yellow) : c.text));
+        cell (4, "Correlation", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? c.redText : c.text);
         auto secs = (int) lm.seconds;
         cell (5, "Time", String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), c.text);
         } else in.removeFromTop (16 + 32 + 60);
@@ -1852,7 +1851,7 @@ private:
         }
 
         // ---- dB + peaks
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
         g.drawText ("L " + peakText (0) + "   R " + peakText (1), peakArea, Justification::centred);
 
         // measurements beside the fader (the column under M / AB): each a small card, label over value
@@ -1863,8 +1862,8 @@ private:
             const float pk = meter.getPeakDb(), tp = lm.truePeakDb, st = lm.shortTerm, in = lm.integrated;
             struct Cell { const char* label; String value; Colour col; };
             const Cell cells[] = {
-                { "Peak", pk > -99.0f ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), pk > -0.1f ? UI::vivid (c.red) : (pk > -1.0f ? UI::vivid (c.yellow) : c.text) },
-                { "True pk", txt (tp), tp > -1.0f ? UI::vivid (c.red) : c.text },
+                { "Peak", pk > -99.0f ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), pk > -0.1f ? c.redText : (pk > -1.0f ? UI::vivid (c.yellow) : c.text) },
+                { "True pk", txt (tp), tp > -1.0f ? c.redText : c.text },
                 { "Short", txt (st), c.text },
                 { "Integr.", txt (in), UI::vivid (Colour (0xff5aa0ff)) },
                 { "Max M", txt (lm.maxMomentary), c.text },
@@ -1908,13 +1907,13 @@ private:
             fillBar (sBar, lm.shortTerm,  UI::vivid (Colour (0xff5aa0ff)), UI::vivid (Colour (0xff2c6fd6)));
             if (lm.maxMomentary > lo) { g.setColour (c.text.withAlpha (0.8f)); g.fillRect (mBar.getX(), toY (lm.maxMomentary) - 0.5f, mBar.getWidth(), 1.0f); }
             g.setColour (UI::vivid (c.yellow)); g.fillRect (mBar.getX() - 2.0f, toY (target) - 1.0f, sBar.getRight() - mBar.getX() + 4.0f, 2.0f);
-            g.setFont (FontOptions (UI::fs (8.0f)));
+            g.setFont (FontOptions (UI::fs (9.5f)));
             for (float v : { -6.0f, -9.0f, -14.0f, -18.0f, -23.0f, -30.0f, -40.0f, -54.0f })
             {
                 g.setColour (c.text3); g.drawText (String ((int) v), scale.withY (toY (v) - 5.0f).withHeight (10.0f), Justification::centredRight, false);
                 g.setColour (c.line2.withAlpha (0.5f)); g.fillRect (sBar.getRight() + 1.0f, toY (v), 2.0f, 1.0f);
             }
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("M", mBar.withY (head.getY()).withHeight (head.getHeight()), Justification::centred, false);
             g.drawText ("S", sBar.withY (head.getY()).withHeight (head.getHeight()), Justification::centred, false);
             g.drawText ("LUFS", head, Justification::centredRight, false);
@@ -1944,7 +1943,7 @@ private:
         auto light = ThemeManager::get().isLogicTheme();
         g.setColour (hover ? c.accent.withAlpha (0.18f) : (light ? c.bg0.withAlpha (0.55f) : c.bg0.darker (0.25f)));
         g.fillRoundedRectangle (sr, 4.0f);
-        g.setFont (FontOptions (UI::fs (8.5f)));
+        g.setFont (FontOptions (UI::fs (9.5f)));
         g.setColour (c.text3.withAlpha (0.8f));
         if (label.isNotEmpty()) g.drawText (label, area.withTrimmedLeft (5), Justification::centredLeft);
         if (hover) { g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold)); g.drawText ("+", area, Justification::centred); }
@@ -2231,7 +2230,7 @@ private:
         if (! cIconRow.isEmpty() && currentTrack != nullptr && inClip (cIconRow))
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         {
-            g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (8.5f)));
+            g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (9.5f)));
             // (in the mixer the names stand once, in the column on the left: MixerView)
             if (style == Style::mixer && ! inspectorStrip) {}
             else if (! cLblIns.isEmpty())   g.drawText (cLblInsText, cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
@@ -2268,7 +2267,7 @@ private:
                 g.fillRect ((float) cFaderScale.getRight() + 2.0f - w, y - 0.5f, w, 1.0f);
             }
         // the meter's numbers, between the fader and the meter
-        g.setFont (FontOptions (UI::fs (8.5f)));
+        g.setFont (FontOptions (UI::fs (9.5f)));
         const int mticks[] = { 0, 3, 6, 9, 12, 15, 18, 24, 30, 36, 42, 48, 60 };
         auto mb = cMeterBox.toFloat();
         float lastM = -100.0f;

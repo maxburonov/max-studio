@@ -452,6 +452,11 @@ public:
             GlobalLook::hint (g, *this, String (CharPointer_UTF8 ("Right-click to detect chords \xc2\xb7 double-click to type one")));
             return;
         }
+        int keyRoot = -1;
+        {
+            int kq = 0, kb = -1, kr = -1;
+            if (ChordAI::parseChord (edit.state.getProperty ("maxKey").toString().toStdString(), kr, kq, kb)) keyRoot = kr;
+        }
         int i = 0;
         for (auto ch : l)
         {
@@ -463,8 +468,8 @@ public:
             auto name = ch[Chords::nameID].toString();
             int root = -1, q = 0, bass = -1;
             ChordAI::parseChord (name.toStdString(), root, q, bass);
-            // the chord lane's blue, a shade per sound: major blue, minor indigo, 7ths sky, dim / sus violet
-            auto col = q == 1 || q == 4 ? Colour (0xff6f6bff) : q == 2 || q == 3 ? Colour (0xff22b8ff) : q >= 5 ? Colour (0xffb06bff) : Colour (0xff4f8dff);
+            // (2026-12-26, design-20) one blue-grey, the key's own chord brighter: violet belongs to the transport
+            const auto col = root >= 0 && root == keyRoot ? Colour (0xffa9c0dc) : Colour (0xff6d86a6);
             const float conf = ch.hasProperty (Chords::confID) ? (float) (double) ch[Chords::confID] : 1.0f;
             const bool unsure = conf < 0.55f;
             g.setColour (col.withAlpha ((i == selected ? 0.55f : 0.32f) * (unsure ? 0.55f : 1.0f)));

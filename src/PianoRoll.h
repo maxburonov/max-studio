@@ -75,8 +75,7 @@ public:
         gridBox.setSelectedId (3, dontSendNotification);
         gridBox.onChange = [this] { repaint(); };
 
-        // several of these are on nearly always: lit in light grey, not four blue boxes in a row
-        for (auto* b : { &snapBtn, &scaleBtn, &ghostBtn, &arpBtn, &velBtn }) b->onColour = Colour (0xff5a5a5a);
+        // (2026-12-26, design-4) lit in the theme's grey for "on" (FlatButton's own), which follows a theme change
         snapBtn.setClickingTogglesState (true); snapBtn.setToggleState (true, dontSendNotification);
         scaleBtn.setClickingTogglesState (true); scaleBtn.setToggleState (true, dontSendNotification);
         scaleBtn.onClick = [this] { repaint(); };
