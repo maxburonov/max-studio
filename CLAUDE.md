@@ -11,7 +11,7 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   shadows, dim and worn parts) - the house design rules (accents, colours) do not apply to them (user, 2026-11-09 22:35-22:50).
   Not taken: other makers' names, logos, badges, and their artwork (no screenshots or traced copies of their plug-in panels).
   Colour roles (user, 2026-12-22 22:11): violet = a transport mode that is on (cycle, count-in, click), blue = a chosen switch of the
-  arrange bar / snap only, everything else neutral grey; tracks: instruments green, audio blue. Do not spread violet or blue further.
+  arrange bar / snap only, everything else neutral grey (user, 2026-12-26 03:52: the one main button of a dialog and the tick boxes are blue); tracks: instruments green, audio blue. Do not spread violet or blue further.
   Exception (user, 2026-11-11 18:12): the rack plug-in is named "Max Virtual Mix Rack" (the user's choice); its modules keep our own looks.
   Exception (user, 2026-11-12 07:25 / 07:27): for now the rack's modules carry the reference modules' own names (FG-116, CS-EQ,
   Hollywood ...; our own names to be found later) - names only, no logos / artwork; review (trademark risk) before Max Studio

@@ -98,6 +98,7 @@ public:
         removeB.onClick = [this] { auto r = steps.getSelectedRow(); if (isPositiveAndBelow (r, macro.steps.size())) { macro.steps.remove (r); steps.updateContent(); } };
         upB.onClick = [this] { auto r = steps.getSelectedRow(); if (r > 0) { macro.steps.move (r, r - 1); steps.updateContent(); steps.selectRow (r - 1); } };
         downB.onClick = [this] { auto r = steps.getSelectedRow(); if (r >= 0 && r + 1 < macro.steps.size()) { macro.steps.move (r, r + 1); steps.updateContent(); steps.selectRow (r + 1); } };
+        saveB.main = true;
         saveB.onClick = [this]
         {
             macro.name = nameEd.getText().trim().isEmpty() ? String ("Macro") : nameEd.getText().trim();

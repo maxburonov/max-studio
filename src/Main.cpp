@@ -12605,6 +12605,7 @@ public:
             for (auto* t : { &armT, &searchT }) { addAndMakeVisible (t); }
             armT.setButtonText ("Record-enable"); searchT.setButtonText ("Open the instrument search"); searchT.setToggleState (true, dontSendNotification);
             addAndMakeVisible (createB); addAndMakeVisible (cancelB);
+            createB.main = true;
             createB.onClick = [this]
             {
                 if (onCreate) onCreate (type, (int) count.getValue(), nameEd.getText().trim(), inputBox.getSelectedId() - 2, armT.getToggleState(), searchT.getToggleState());
