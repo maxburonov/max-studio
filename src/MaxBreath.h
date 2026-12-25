@@ -16,12 +16,13 @@ public:
     MaxBreathPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, NormalisableRange<float> r, float def,
                         std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, r, toS, num);
+            // (2026-12-26, plugins-14) "50 %" is 0.5, "-12.0 dB" of Reduce is 12
+            p = addParam (id, name, r, toS, r.end <= 1.0f ? std::function<float (const String&)> (MaxType::percent) : [] (const String& s) { return std::abs (MaxType::number (s)); });
             p->attachToCurrentValue (v);
         };
         add (under, underV, "under", "Under the voice", { 15.0f, 50.0f, 0.5f }, 30.0f, [] (float v) { return String (v, 1) + " dB"; });
@@ -31,6 +32,7 @@ public:
         add (sensitivity, sensitivityV, "sensitivity", "Sensitivity", { 0.0f, 1.0f }, 0.5f, [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; });
         listenV.referTo (state, "listen", um, false);
         learnV.referTo (state, "learn", um, true);
+        keepLearnt = keepAtStart();
     }
     ~MaxBreathPlugin() override
     {
@@ -53,11 +55,25 @@ public:
     {
         core.set (settings());
         core.prepare (info.sampleRate, info.blockSizeSamples);
+        if (! learnV.get() && state.hasProperty ("learnedVoice")) core.recall ((double) state["learnedVoice"], (double) state["learnedFloor"]);
         for (auto& d : bypassLine) d.assign ((size_t) jmax (1, core.latencySamples()), 0.0f);
         bypassPos = 0;
     }
     void deinitialise() override {}
     void reset() override { core.reset(); }
+    // (2026-12-26, plugins-23) Auto-learn off holds the learnt levels: they are saved with the project
+    void storeLearnt()
+    {
+        if (learnV.get() || ! core.learned.load() || ! (MaxState::fixed (state) || state.hasProperty ("learnedVoice"))) return;
+        state.setProperty ("learnedVoice", core.voiceDb.load(), nullptr); state.setProperty ("learnedFloor", core.floorDb.load(), nullptr);
+    }
+    void setLearn (bool on)
+    {
+        learnV = on; keepLearnt = true;
+        if (on) { state.removeProperty ("learnedVoice", nullptr); state.removeProperty ("learnedFloor", nullptr); }
+        else if (core.learned.load()) { state.setProperty ("learnedVoice", core.voiceDb.load(), nullptr); state.setProperty ("learnedFloor", core.floorDb.load(), nullptr); }
+    }
+    void flushPluginStateToValueTree() override { storeLearnt(); te::Plugin::flushPluginStateToValueTree(); }
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
@@ -89,7 +105,7 @@ public:
                 for (int c = 0; c < nch; ++c) bypassLine[(size_t) c][(size_t) p] = buf.getSample (c, rc.bufferStartSample + i);
             bypassPos = p;
         }
-        core.set (settings());
+        { auto s = settings(); s.listen = s.listen && ! rc.isRendering; core.set (s); }       // (2026-12-26, plugins-9: LISTEN is for the ear, never in a render)
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
         core.process (ch, nch, rc.bufferNumSamples);
     }
@@ -97,6 +113,7 @@ public:
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
         te::copyPropertiesToCachedValues (v, underV, maxCutV, sensitivityV, listenV, learnV);
+        for (auto* n : { "learnedVoice", "learnedFloor" }) if (v.hasProperty (n)) state.setProperty (n, v[n], nullptr);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
     }
 
@@ -107,7 +124,7 @@ public:
         s.reduceDb = maxCut->getCurrentValue();
         s.sensitivity = sensitivity->getCurrentValue();
         s.listen = listenV.get();
-        s.learn = learnV.get();
+        s.learn = learnV.get(); s.keep = keepLearnt.load();
         return s;
     }
 
@@ -135,6 +152,7 @@ public:
         sensitivity->setParameter (p.sensitivity, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
         state.setProperty ("presetIndex", i, nullptr);
+        MaxPresets::mark (*this);
     }
     maxdsp::BreathControl& getCore() { return core; }
 
@@ -145,6 +163,8 @@ public:
     CachedValue<bool> listenV, learnV;
 
 private:
+    std::atomic<bool> keepLearnt { false };
+    bool keepAtStart() const { return MaxState::fixed (state) || state.hasProperty ("learnedVoice"); }
     maxdsp::BreathControl core;
     std::array<std::vector<float>, 2> bypassLine;
     int bypassPos = 0;
@@ -176,8 +196,8 @@ public:
         using namespace MaxHW;
         if (back.isNull()) back = buildBack();
         g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
-        bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Natural Vocal").toString(),
-                   (int) plugin.state.getProperty ("abSlot", 0) == 1);
+        bar.paint (g, mousePos, plugin.isEnabled(), MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Natural Vocal").toString()),
+                   (int) plugin.state.getProperty ("abSlot", 0) == 1, &plugin);
 
         auto& core = plugin.getCore();
         // left: Auto-learn and what it learnt
@@ -216,9 +236,10 @@ public:
         if (bar.click (*this, plugin, pos)) { repaint(); return; }
         if (pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (pos.getDistanceFrom (listenKey) < keyR + 4) { MaxUndo::begin (plugin, "Max Breath Listen"); plugin.listenV = ! plugin.listenV.get(); repaint(); return; }
-        if (learnR.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Breath Auto-learn"); plugin.learnV = ! plugin.learnV.get(); repaint(); return; }
+        if (learnR.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Breath Auto-learn"); plugin.setLearn (! plugin.learnV.get()); repaint(); return; }
         if (auto* p = paramAt (pos))
         {
+            if (e.mods.isCommandDown()) { MaxType::open (*this, plugin, p, pos, "Max Breath " + p->getParameterName()); return; }
             MaxUndo::begin (plugin, "Max Breath");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
@@ -228,6 +249,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
+        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }   // (no jump when Shift changes)
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
         repaint();
     }
@@ -259,7 +281,7 @@ private:
     static constexpr float px0 = 150, px1 = 612, pyTop = 96, pyBot = 206, dbRange = 66;
     const Point<float> powerKey { 54, 404 }, listenKey { 666, 404 };
     static constexpr float keyR = 19.0f;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag; MaxUndo::Watch undoWatch;
     struct K { Point<float> c; float r; te::AutomatableParameter* p; String name, unit; std::function<String()> value; String lo, hi; };
 
     static String dbText (float v, int dec)
@@ -409,7 +431,7 @@ private:
         if (p != lastPos) { lastPos = p; repaint (display.toNearestInt()); }
         const float sig = plugin.under->getCurrentNormalisedValue() + plugin.maxCut->getCurrentNormalisedValue() * 3.0f + plugin.sensitivity->getCurrentNormalisedValue() * 7.0f
                         + (plugin.listenV.get() ? 100.0f : 0.0f) + (plugin.learnV.get() ? 200.0f : 0.0f) + (plugin.isEnabled() ? 400.0f : 0.0f)
-                        + (core.learned.load() ? 800.0f : 0.0f) + std::round (core.voiceDb.load() * 10.0f) * 1000.0f + std::round (core.floorDb.load()) * 1.0e6f;
+                        + (core.learned.load() ? 800.0f : 0.0f) + (MaxPresets::changed (plugin) ? 50.0f : 0.0f) + (undoWatch.moved (plugin) ? 25.0f : 0.0f) + std::round (core.voiceDb.load() * 10.0f) * 1000.0f + std::round (core.floorDb.load()) * 1.0e6f;
         if (sig != lastSig) { lastSig = sig; repaint(); }
     }
 };

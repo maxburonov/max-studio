@@ -28,10 +28,13 @@ namespace maxdsp
             double sensitivity = 0.5;       // 0..1: how unvoiced a frame must be (more = more frames count as breath)
             bool listen = false;            // only the breaths are heard (to check what it finds)
             bool learn = true;              // keep learning the voice and room levels (off = hold what was learnt)
+            bool keep = true;               // (2026-12-26, plugins-23) with learn off a reset keeps what was learnt (false: projects saved before)
         };
 
         void prepare (double sampleRate, int maxBlock);
         void set (const Settings& s) { settings = s; }
+        // the levels learnt before (saved with the project), given back while learn is off; not while process() runs
+        void recall (double savedVoiceDb, double savedFloorDb);
         void reset();
         // in place, 1 or 2 channels
         void process (float* const* ch, int numChannels, int numSamples);

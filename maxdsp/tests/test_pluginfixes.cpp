@@ -56,3 +56,27 @@ TEST_CASE ("Max A-Type: a mode change ends at the new mode's sound", "[atype][pl
     for (int i = 0; i < 96000; i += 480) { if (i == 4800) a.setKnobs (k); float* p[2] = { L.data() + i, R.data() + i }; a.process (p, 2, 480); float* q[2] = { L2.data() + i, R2.data() + i }; b.process (q, 2, 480); }
     double d = 0; for (size_t i = 72000; i < 96000; ++i) d = std::max (d, (double) std::abs (L[i] - L2[i])); CHECK (d < 1e-4);
 }
+
+#include "maxdsp/BreathControl.h"
+#include "maxdsp/Tape.h"
+TEST_CASE ("Max Breath: Auto-learn off keeps the learnt levels over a reset and gets saved ones back", "[breath][pluginfix]")
+{
+    BreathControl b; BreathControl::Settings s; b.set (s); b.prepare (48000, 512);
+    std::vector<float> v (48000 * 4); for (size_t i = 0; i < v.size(); ++i) { double x = 0; for (int h = 1; h < 6; ++h) x += std::sin (2 * pi * 180 * h * (double) i / 48000) / h; v[i] = (float) (0.15 * x); }
+    float* p[1] = { v.data() }; b.process (p, 1, (int) v.size()); REQUIRE (b.learned.load());
+    const float voice = b.voiceDb.load(), room = b.floorDb.load();
+    s.learn = false; b.set (s); b.reset(); CHECK (b.learned.load()); CHECK (b.voiceDb.load() == voice); CHECK (b.floorDb.load() == room);
+    std::vector<float> quiet (48000, 0.0f); float* q[1] = { quiet.data() }; b.process (q, 1, 48000); CHECK (std::abs (b.voiceDb.load() - voice) < 0.51f);
+    BreathControl c; c.set (s); c.prepare (48000, 512); CHECK (! c.learned.load()); c.recall (voice, room); CHECK (c.learned.load()); CHECK (c.voiceDb.load() == voice);
+    s.keep = false; b.set (s); b.reset(); CHECK (! b.learned.load());                 // (a project saved before)
+}
+TEST_CASE ("Max Tape: Input makes no steps", "[tape][pluginfix]")
+{
+    auto run = [] (bool move)
+    {
+        Tape t; Tape::Knobs k; k.wow = 0; t.prepare (48000, 512); t.setKnobs (k); t.reset(); auto L = sine (48000, 200, 0.05), R = L;
+        for (int i = 0; i < 48000; i += 480) { if (move && i >= 24000) { k.inputDb = i / 480 % 2 ? 0 : 3; t.setKnobs (k); } float* p[2] = { L.data() + i, R.data() + i }; t.process (p, 2, 480); }
+        return roughness (L, 20000);
+    };
+    CHECK (run (true) < run (false) * 1.8);
+}

@@ -150,7 +150,7 @@ namespace MaxFresh
         const Rectangle<float> prevR { 40, 5, 16, 20 }, nextR { 56, 5, 16, 20 }, presetR { 74, 5, 210, 20 }, aR { 294, 5, 22, 20 }, bR { 320, 5, 22, 20 },
                                undoR { 354, 5, 20, 20 }, redoR { 376, 5, 20, 20 };
 
-        void paint (Graphics& g, Point<float> mouse, bool enabled, const String& preset, bool slotB) const
+        void paint (Graphics& g, Point<float> mouse, bool enabled, const String& preset, bool slotB, te::Plugin* undoOf = nullptr) const
         {
             const Colour barText (0xffe8e8ec), barDim (0xff8a8b93);
             lamp (g, powerC, Colour (0xffff1a2e), enabled, 3.6f);
@@ -168,9 +168,10 @@ namespace MaxFresh
                 g.setFont (FontOptions (11.0f, Font::bold)); g.setColour (on ? Colours::white : barDim);
                 g.drawText (t, r, Justification::centred, false);
             }
-            g.setFont (FontOptions (12.0f)); g.setColour (undoR.contains (mouse) ? barText : barDim);
+            auto ink = [&] (bool redo, Rectangle<float> r) { return undoOf != nullptr ? MaxUndo::ink (*undoOf, redo, r.contains (mouse)) : r.contains (mouse) ? barText : barDim; };
+            g.setFont (FontOptions (12.0f)); g.setColour (ink (false, undoR));
             g.drawText (u8 ("\xe2\x86\xb6"), undoR, Justification::centred, false);
-            g.setColour (redoR.contains (mouse) ? barText : barDim);
+            g.setColour (ink (true, redoR));
             g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
         }
 
@@ -188,6 +189,7 @@ namespace MaxFresh
                 PopupMenu m;
                 Component::SafePointer<Component> sp (&owner);
                 for (int i = 0; i < n; ++i) m.addItem (PluginT::presets()[(size_t) i].name, true, i == cur, [&plugin, i, sp] { plugin.loadPreset (i); if (sp != nullptr) sp->repaint(); });
+                MaxPresets::addTo (m, plugin, owner);
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (&owner).withMousePosition());
                 return true;
             }
