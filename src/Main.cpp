@@ -12549,7 +12549,7 @@ public:
     // ⌘C / ⌘V between projects
     void copySelection()
     {
-        if (arrange.view.hasMarquee())
+        if (arrange.view.hasMarquee() && ! mixerCovers())        // (a marquee behind the mixer: the strip is meant, commands-2)
         {
             auto n = MaxClipboard::copyRange (project.getEdit(), arrange.view.marqueeTracks, arrange.view.marqueeStart, arrange.view.marqueeEnd);
             setStatus ("Copied the marquee range (" + String (n) + " clip part(s)) - Cmd+V pastes at the playhead");
@@ -16088,7 +16088,7 @@ public:
                 m.addSeparator(); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::addMarker);
                 m.addSeparator(); add (Cmd::toggleLoop); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection);
                 m.addSeparator(); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::prevClip); add (Cmd::nextClip); add (Cmd::extendLeft); add (Cmd::extendRight); add (Cmd::extendUp); add (Cmd::extendDown);
-                add (Cmd::prevTransient); add (Cmd::nextTransient);
+                add (Cmd::prevTransient); add (Cmd::nextTransient); add (Cmd::prevGridLine); add (Cmd::nextGridLine);
                 return m;
             case 4:                                                          // Record
             {
@@ -16406,6 +16406,9 @@ public:
                         snaps.addItem ("Store current mix as snapshot " + String (i), [this, i] { Tools::storeSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " stored"); });
                     m.addSubMenu ("Mix snapshots", snaps);
                     addExtra (m, "Reload Plug-ins That Did Not Load");
+                    PopupMenu guide;
+                    for (auto* n : { "Max Guide: Analyse the Selected Track (Key and Tempo)", "Max Guide: Set the Project's Key to the Found One", "Max Guide: Set the Project's Tempo to the Found One" }) addExtra (guide, n);
+                    m.addSubMenu ("Max Guide", guide);
                     {
                         auto n = project.countSafeModePlugins();
                         m.addItem ("Restore plugins taken out in safe mode" + (n > 0 ? " (" + String (n) + ")" : String()), n > 0, false, [this]
