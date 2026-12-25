@@ -259,7 +259,7 @@ public:
 
         // the top bar (the same keys as on our other plug-ins)
         const Colour barText (0xffe8e8ec), barDim (0xff8a8b93);
-        lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 3.6f);
+        lamp (g, powerC, col, plugin.isEnabled(), 3.6f);           // (2026-12-26, design-37: top right, not red)
         g.setFont (FontOptions (12.0f)); g.setColour (prevR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x80\xb9"), prevR, Justification::centred, false);
         g.setColour (nextR.contains (mousePos) ? barText : barDim);
@@ -398,7 +398,7 @@ private:
     Point<float> mousePos { -100, -100 };
     MaxLook::Smooth liftS, autoS;
     float rmsDb = -120.0f, peakDb = -120.0f; double peakAt = 0;
-    const Point<float> powerC { 20, 15 };
+    const Point<float> powerC { 700, 15 };
     const Rectangle<float> prevR { 40, 5, 16, 20 }, nextR { 56, 5, 16, 20 }, presetR { 74, 5, 210, 20 }, aR { 294, 5, 22, 20 }, bR { 320, 5, 22, 20 },
                            undoR { 354, 5, 20, 20 }, redoR { 376, 5, 20, 20 };
     const Rectangle<float> display { 0, 30, 720, 196 }, deck { 0, 226, 720, 230 };

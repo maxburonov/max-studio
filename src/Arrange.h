@@ -523,7 +523,7 @@ public:
         g.setColour (c.bg0.withAlpha (0.55f)); g.fillRect (strip);
         if (hoverStrip && ! hasLoop())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText ("drag here to draw a cycle", strip.reduced (8, 0), Justification::centredLeft);
         }
         if (hasLoop())
@@ -548,10 +548,10 @@ public:
                 if (band.getWidth() > 18.0f) { g.fillRect (x, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); g.fillRect (x + 2.0f, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); }
             if (band.getWidth() > 70.0f)
             {
-                g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 auto& ts2 = edit.tempoSequence;
                 auto bars = std::round ((ts2.toBeats (loop.getEnd()).inBeats() - ts2.toBeats (loop.getStart()).inBeats()) / jmax (1, ts2.getTimeSigAt (loop.getStart()).numerator.get()) * 1000.0) / 1000.0;
-                g.drawText (on ? "Cycle, " + String (bars, bars == std::floor (bars) ? 0 : 2) + " bars" : String ("Cycle off"), band.reduced (10, 0), Justification::centred);
+                g.drawText (on ? "Cycle, " + (bars == std::floor (bars) ? UI::whole (bars) : String (bars, 2)) + (bars == 1.0 ? " bar" : " bars") : String ("Cycle off"), band.reduced (10, 0), Justification::centred);
             }
         }
 
@@ -589,7 +589,7 @@ public:
                 // the real time of this bar (tempo changes included): m:ss.mmm, or h:mm:ss.mmm after an hour
                 const auto ms = (juce::int64) std::llround (jmax (0.0, t) * 1000.0);
                 const auto h = ms / 3600000, mi = (ms / 60000) % 60, sc = (ms / 1000) % 60, mm = ms % 1000;
-                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
                 g.drawText (h > 0 ? String::formatted ("%d:%02d:%02d.%03d", (int) h, (int) mi, (int) sc, (int) mm) : String::formatted ("%d:%02d.%03d", (int) mi, (int) sc, (int) mm),
                             tx, stripH + 12, 72, 11, Justification::centredLeft);
                 g.setFont (FontOptions (UI::fs (10.0f)));
@@ -680,8 +680,8 @@ public:
             // right-click: what can be done at this point of the song
             const double sec = downSec;
             PopupMenu m;
-            m.addItem ("Move the playhead here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
-            m.addItem ("Play from here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
+            m.addItem ("Move the Playhead Here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
+            m.addItem ("Play from Here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
             m.addSeparator();
             const bool rec = tr.isRecording();      // (2026-12-26, session-3: the cycle stays as it is during a recording)
             m.addItem ("Cycle starts here", ! rec, false, [this, &tr, sec]
@@ -695,7 +695,7 @@ public:
             });
             m.addItem ("Cycle on / off", ! rec && hasLoop(), tr.looping.get(), [this, &tr] { tr.looping = ! tr.looping.get(); repaint(); });
             m.addSeparator();
-            m.addItem ("Add a marker here", [this, sec]
+            m.addItem ("Add a Marker Here", [this, sec]
             {
                 auto& e2 = project.getEdit();
                 e2.getUndoManager().beginNewTransaction ("Add marker");
@@ -952,7 +952,7 @@ namespace HeaderConfig
                 g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (letter, b, Justification::centred);
             };
             const auto grey = Colour (0xff3a3a3a);
-            if (key == "th.onoff")      { g.setColour (P().accent); g.fillRoundedRectangle (b, 5.0f);
+            if (key == "th.onoff")      { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
                                           Path p; p.addCentredArc (b.getCentreX(), b.getCentreY() + 0.8f, 5.2f, 5.2f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
                                           p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
                                           g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
@@ -965,7 +965,7 @@ namespace HeaderConfig
                                                g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded)); }
             else if (key == "th.record")     chip (Colour (0xffd9473f), "R");
             else if (key == "th.input")      chip (Colour (0xffe8782a), "I");
-            else if (key == "th.automation") chip (UI::vivid (Colour (0xff8f5bff)), "A");   // (review DS3: violet, no amber)
+            else if (key == "th.automation") chip (P().neutralOn, "A");   // (2026-12-26, design-16 / 20: as the button now is)
             else if (key == "th.volume")     { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
                                                g.setColour (Colours::white.withAlpha (0.5f)); g.fillRoundedRectangle (b.getX() + 4, b.getCentreY() - 1, b.getWidth() - 8, 2, 1);
                                                g.setColour (Colours::white); g.fillEllipse (b.getX() + 13, b.getCentreY() - 3.5f, 7, 7); }
@@ -1240,7 +1240,7 @@ public:
         {
             g.setColour (! colourBar ? (sel ? c.text : c.text2) : col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
             g.setFont (FontOptions (UI::fs (numberW >= 20 ? 11.5f : 10.0f)));
-            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 6), 0, numberW - (colourBar ? 0 : 6), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1), Justification::centred);
+            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 6), 0, numberW - (colourBar ? 0 : 6), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1 - ArrangeView::automationHeight (*track)), Justification::centred);      // (design-12: not under the automation row)
         }
         // M S and R A sit in two pill groups (Logic Pro 13: #404040 capsules on the #262626 header)
         auto pill = [&] (Component& a, Component& b)
@@ -1289,13 +1289,13 @@ public:
             if (open) tri.addTriangle (tx, ty - 2.5f, tx + 8.0f, ty - 2.5f, tx + 4.0f, ty + 2.5f);
             else      tri.addTriangle (tx + 1.5f, ty - 4.0f, tx + 1.5f, ty + 4.0f, tx + 6.5f, ty);
             g.setColour (c.text2); g.fillPath (tri);
-            g.setColour (c.text3);
+            g.setColour (sel ? c.text2 : c.text3);
             g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (juce::CharPointer_UTF8 ("Folder \xc2\xb7 bus")), getLocalBounds().withTrimmedRight (8).withHeight (28), Justification::centredRight);
         }
         else if (TrackHelpers::roleOf (*track) == "rackChannel")
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.setColour (sel ? c.text2 : c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText ("Rack", getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight);
         }
         else if (auto inst = HeaderConfig::on ("th.instrument") ? TrackHelpers::findInstrument (track.get()) : nullptr)
@@ -1312,7 +1312,7 @@ public:
             g.setColour (Colour (0xff7fc8ff).withAlpha (0.12f)); g.fillRect (tagArea);
             auto tag = tagArea.removeFromRight (56).withSizeKeepingCentre (54, 14).toFloat();
             g.setColour (Colour (0xff7fc8ff)); g.fillRoundedRectangle (tag, 3.0f);
-            g.setColour (Colour (0xff10202c)); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+            g.setColour (Colour (0xff10202c)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("FROZEN", tag, Justification::centred);
         }
     }
@@ -1353,7 +1353,7 @@ public:
         if (autoH > 0)
         {
             refreshParamBox();
-            auto row = autoArea.withTrimmedLeft (indent + 12).reduced (0, 8).withTrimmedRight (10).withHeight (24);
+            auto row = autoArea.withTrimmedLeft (indent + numberW + 10).reduced (0, 8).withTrimmedRight (10).withHeight (24);
             modeB.setVisible (dynamic_cast<te::AudioTrack*> (track.get()) != nullptr);
             if (modeB.isVisible()) { modeB.setBounds (row.removeFromLeft (52).reduced (0, 2)); row.removeFromLeft (6); updateModeButton(); }
             paramBox.setBounds (row);
@@ -1606,7 +1606,7 @@ public:
             }
         if (auto f = dynamic_cast<te::FolderTrack*> (track.get())) return kind + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (f->getAllSubTracks (false).size()) + " tracks";
         const String dot (CharPointer_UTF8 (" \xc2\xb7 "));
-        return kind + dot + String (clips) + (clips == 1 ? " clip" : " clips") + dot + String (plugins) + (plugins == 1 ? " plugin" : " plugins");
+        return kind + dot + String (clips) + (clips == 1 ? " clip" : " clips") + dot + String (plugins) + (plugins == 1 ? " plug-in" : " plug-ins");
     }
 
     // the card at the top: the icon on a tile of the track's colour, the name, what it holds
@@ -1787,12 +1787,12 @@ public:
         {
             // (user 2026-11-13) the whole plug-in chain and the routing, copied onto other tracks (the selection)
             PopupMenu c;
-            c.addItem ("Copy plug-ins", act ("copyFx"));
-            c.addItem ("Paste plug-ins (replace)", ChainClipboard::hasPlugins(), false, act ("pasteFxReplace"));
-            c.addItem ("Paste plug-ins (add after)", ChainClipboard::hasPlugins(), false, act ("pasteFxAdd"));
+            c.addItem ("Copy Plug-ins", act ("copyFx"));
+            c.addItem ("Paste Plug-ins (replace)", ChainClipboard::hasPlugins(), false, act ("pasteFxReplace"));
+            c.addItem ("Paste Plug-ins (add after)", ChainClipboard::hasPlugins(), false, act ("pasteFxAdd"));
             c.addSeparator();
-            c.addItem ("Copy routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
-            c.addItem ("Paste routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
+            c.addItem ("Copy Routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
+            c.addItem ("Paste Routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
             sub ("Plug-ins and routing", "dup", c);
         }
         {
@@ -1848,7 +1848,7 @@ public:
                 if (auto* p = getParentComponent()) p->repaint();
                 repaint();
             };
-            groups.addItem ("No group", true, curGroup == 0, [setG] { setG (0); });
+            groups.addItem ("No Group", true, curGroup == 0, [setG] { setG (0); });
             for (int gi = 1; gi <= 8; ++gi)
             {
                 PopupMenu::Item it ("Group " + Groups::letter (gi) + "  (volume, mute, solo linked)");
@@ -1881,7 +1881,7 @@ public:
                 custom.addItem (files[i].getFileNameWithoutExtension(), true, curIcon == key, [this, key] { setIcon (key); });
             }
             if (files.size() > 0) custom.addSeparator();
-            custom.addItem (String (juce::CharPointer_UTF8 ("Add a picture\xe2\x80\xa6")), [this]
+            custom.addItem (String (juce::CharPointer_UTF8 ("Add a Picture\xe2\x80\xa6")), [this]
             {
                 auto fc = std::make_shared<FileChooser> ("Icon picture", File::getSpecialLocation (File::userPicturesDirectory), "*.png;*.jpg;*.jpeg");
                 te::Track::Ptr t = track;
@@ -2005,14 +2005,14 @@ private:
     struct ParamBox : public ComboBox { std::function<void()> before; void showPopup() override { if (before) before(); ComboBox::showPopup(); } };
     ParamBox paramBox;       // (2026-12-24) its list is made when it opens: a removed plug-in's parameter stayed in it as a dead pointer
     UI::FlatButton modeB { "Read" };
-    // Logic's automation mode button: Read green, Touch / Latch amber, Write red
+    // the automation mode button: Read green, Touch / Latch orange, Write red (2026-12-26, design-20: violet belongs to the transport)
     void updateModeButton()
     {
         auto at = dynamic_cast<te::AudioTrack*> (track.get());
         if (at == nullptr) return;
         auto m = at->automationMode.get();
         modeB.setButtonText (m == te::AutomationMode::read ? "Read" : m == te::AutomationMode::touch ? "Touch" : m == te::AutomationMode::latch ? "Latch" : "Write");
-        modeB.onColour = m == te::AutomationMode::read ? UI::vivid (Colour (0xff00c853)) : m == te::AutomationMode::write ? UI::vivid (Colour (0xffff3d2e)) : UI::vivid (Colour (0xff8f5bff));   // (review DS3)
+        modeB.onColour = m == te::AutomationMode::read ? UI::vivid (Colour (0xff00c853)) : m == te::AutomationMode::write ? UI::vivid (Colour (0xffff3d2e)) : P().solo;   // (review DS3)
         modeB.setToggleState (true, dontSendNotification);
     }
     StringArray boxKeys;
@@ -2720,7 +2720,7 @@ public:
             {
                 auto m = Rectangle<float> (b.getRight() - 21, b.getY() + 2, 17, jmin (12.0f, b.getHeight() - 4));
                 g.setColour (P().red); g.fillRoundedRectangle (m, 3.0f);
-                g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.0f), Font::bold)); g.drawText ("M", m, Justification::centred);
+                g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.5f), Font::bold)); g.drawText ("M", m, Justification::centred);
             }
         }
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
@@ -3615,7 +3615,7 @@ private:
             fx.addSubMenu (p->getName() + (p->isEnabled() ? String() : String ("  (bypassed)")), one);
         }
         fx.addSeparator();
-        fx.addItem (String (juce::CharPointer_UTF8 ("Add plugin to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+        fx.addItem (String (juce::CharPointer_UTF8 ("Add Plug-in to This Clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
         fx.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (fxChip.toNearestInt())));
     }
 
@@ -3750,7 +3750,7 @@ private:
             g.fillRect (xl - 2.5f, grip.getCentreY() - 4.0f, 1.0f, 8.0f); g.fillRect (xl + 1.5f, grip.getCentreY() - 4.0f, 1.0f, 8.0f);
         }
         // stretch amount of every segment, e.g. 1.06x (shown when it isn't 1.00x)
-        g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
+        g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         for (int i = 0; i + 1 < ms.size(); ++i)
         {
             auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();
@@ -3862,8 +3862,8 @@ private:
         m.addSectionHeader (isX ? "CROSSFADE" : (isIn ? "FADE IN" : "FADE OUT"));
         if (isX)
         {
-            m.addItem ("Equal power (smooth, for music)", true, curType == te::AudioFadeCurve::convex, [setType] { setType (te::AudioFadeCurve::convex, te::AudioFadeCurve::convex); });
-            m.addItem ("Equal gain (linear, for the same sound)", true, curType == te::AudioFadeCurve::linear, [setType] { setType (te::AudioFadeCurve::linear, te::AudioFadeCurve::linear); });
+            m.addItem ("Equal Power (smooth, for music)", true, curType == te::AudioFadeCurve::convex, [setType] { setType (te::AudioFadeCurve::convex, te::AudioFadeCurve::convex); });
+            m.addItem ("Equal Gain (linear, for the same sound)", true, curType == te::AudioFadeCurve::linear, [setType] { setType (te::AudioFadeCurve::linear, te::AudioFadeCurve::linear); });
             m.addItem ("S-curve", true, curType == te::AudioFadeCurve::sCurve, [setType] { setType (te::AudioFadeCurve::sCurve, te::AudioFadeCurve::sCurve); });
             m.addItem ("Slow start (concave: a dip in the middle)", true, curType == te::AudioFadeCurve::concave, [setType] { setType (te::AudioFadeCurve::concave, te::AudioFadeCurve::concave); });
         }
@@ -4293,7 +4293,7 @@ private:
             m.addItem ("Split at playhead", under && splitSelected != nullptr, false, [] { if (splitSelected) splitSelected(); });
         }
         if (clip->state.hasProperty (IDs::patternId))
-            m.addItem ("Make unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
+            m.addItem ("Make Unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
         if (ClipMenuExtras::add) ClipMenuExtras::add (m, *clip);       // the app's own entries (Auto FX: another FX here)
         {
             PopupMenu env;
@@ -4301,13 +4301,13 @@ private:
             for (auto k : { Take::Kind::vol, Take::Kind::pan, Take::Kind::pitch })
                 env.addItem (Take::nameOf (k), true, cur == k, [this, k, cur] { Take::show (*clip, cur == k ? Take::Kind::none : k); repaint(); });
             env.addSeparator();
-            env.addItem ("Reset all take envelopes", [this]
+            env.addItem ("Reset All Take Envelopes", [this]
             {
                 if (auto* l = clip->getAutomationCurveList (false))
                     for (int i = (int) l->getItems().size(); --i >= 0;) l->removeCurve (i);
                 repaint();
             });
-            m.addSubMenu ("Take envelopes", env);
+            m.addSubMenu ("Take Envelopes", env);
         }
         // Clip FX: plugins on this clip only (before the track's chain)
         if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()); ac != nullptr && ac->getPluginList() != nullptr)
@@ -4324,7 +4324,7 @@ private:
                 fx.addSubMenu (p->getName(), one);
             }
             if (ac->getPluginList()->size() > 0) fx.addSeparator();
-            fx.addItem (String (juce::CharPointer_UTF8 ("Add plugin to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+            fx.addItem (String (juce::CharPointer_UTF8 ("Add Plug-in to This Clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
             m.addSubMenu ("Clip FX" + (ac->getPluginList()->size() > 0 ? "  (" + String (ac->getPluginList()->size()) + ")" : String()), fx);
         }
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
@@ -4342,7 +4342,7 @@ private:
             // the untouched recording back (the render file stays where it is)
             if (const auto orig = wac->state.getProperty ("mspitchOriginal").toString(); orig.isNotEmpty() && File (orig).existsAsFile()
                                                                                          && wac->getOriginalFile() != File (orig))
-                m.addItem ("Back to the original recording (before the pitch edit)", [wac, orig]
+                m.addItem ("Back to the Original Recording (before the pitch edit)", [wac, orig]
                 {
                     wac->edit.getUndoManager().beginNewTransaction ("Original recording");
                     wac->state.setProperty (te::IDs::source, orig, &wac->edit.getUndoManager());
@@ -4357,9 +4357,9 @@ private:
                     takes.addItem (names[i], true, TrackHelpers::currentTake (*wac) == i, [wac, i] { TrackHelpers::selectTake (*wac, i); });
                 takes.addSeparator();
                 te::Clip::Ptr keepC (wac);
-                takes.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6  (pick the best parts)")), [this, keepC] { if (onCompTakes) onCompTakes (*keepC); });
-                takes.addItem ("Explode takes to new tracks", [wac] { wac->unpackTakes (true); });
-                takes.addItem ("Delete unused takes", [wac] { wac->deleteAllUnusedTakes (false); });
+                takes.addItem (String (juce::CharPointer_UTF8 ("Comp Takes\xe2\x80\xa6  (pick the best parts)")), [this, keepC] { if (onCompTakes) onCompTakes (*keepC); });
+                takes.addItem ("Explode Takes to New Tracks", [wac] { wac->unpackTakes (true); });
+                takes.addItem ("Delete Unused Takes", [wac] { wac->deleteAllUnusedTakes (false); });
                 m.addSubMenu ("Takes", takes);
             }
             PopupMenu ch;
@@ -4382,12 +4382,12 @@ private:
                 if (analysed) info = Warp::analyse (project.engine, wac->getOriginalFile());
                 PopupMenu wm;
                 if (! analysed)
-                    wm.addItem ("Analyse tempo and key" + String (CharPointer_UTF8 ("\xe2\x80\xa6")), [safe = Component::SafePointer<ClipView> (this), f = wac->getOriginalFile(), &engine = project.engine]
+                    wm.addItem ("Analyse Tempo and Key" + String (CharPointer_UTF8 ("\xe2\x80\xa6")), [safe = Component::SafePointer<ClipView> (this), f = wac->getOriginalFile(), &engine = project.engine]
                     {
                         Tools::background() ("Listening to " + f.getFileName(), [f, &engine] { Warp::analyse (engine, f); }, [safe] { if (safe != nullptr) safe->showMenu(); });
                     });
                 else wm.addSectionHeader ("Detected: " + (Warp::describe (info).isNotEmpty() ? Warp::describe (info) : String ("nothing")));
-                wm.addItem ("Follow project tempo", info.bpm > 0 && ! info.oneShot, wac->getAutoTempo(), [this, w, info]
+                wm.addItem ("Follow Project Tempo", info.bpm > 0 && ! info.oneShot, wac->getAutoTempo(), [this, w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow tempo");
                     if (w->getAutoTempo()) { w->setAutoTempo (false); w->state.removeProperty ("maxSampleBpm", &w->edit.getUndoManager()); }
@@ -4395,36 +4395,36 @@ private:
                     repaint();
                 });
                 auto keySet = project.getEdit().state.hasProperty ("maxKey");
-                wm.addItem ("Follow project key" + (keySet ? String() : String (" (set the project key first)")), info.root >= 0 && keySet,
+                wm.addItem ("Follow Project Key" + (keySet ? String() : String (" (set the project key first)")), info.root >= 0 && keySet,
                             wac->state.hasProperty ("maxSampleKey") && ! wac->state.hasProperty ("maxFollowChords"), [this, w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow key");
                     Warp::followKey (*w, info); repaint();
                 });
                 auto hasChords = Chords::list (project.getEdit(), false).getNumChildren() > 0;
-                wm.addItem ("Follow chord track (cut at chord changes)", info.root >= 0 && hasChords, false, [w, info]
+                wm.addItem ("Follow Chord Track (cut at chord changes)", info.root >= 0 && hasChords, false, [w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow chords");
                     Warp::followChords (*w, info);
                 });
                 wm.addSeparator();
                 for (auto pct : { 100, 50 })
-                    wm.addItem ("Warp transients to grid " + String (pct) + "% (no cuts)", [this, w, pct]
+                    wm.addItem ("Warp Transients to Grid " + String (pct) + "% (no cuts)", [this, w, pct]
                     {
                         w->edit.getUndoManager().beginNewTransaction ("Warp to grid");
                         Warp::warpToGrid (*w, view.gridBeats, pct / 100.0f); repaint();
                     });
-                wm.addItem ("Clear warp markers", wac->getWarpTime(), false, [this, w]
+                wm.addItem ("Clear Warp Markers", wac->getWarpTime(), false, [this, w]
                 {
                     w->getWarpTimeManager().removeAllMarkers(); w->setWarpTime (false); StretchMarkers::setPins (*w, {}); repaint();
                 });
                 wm.addSeparator();
-                wm.addItem ("Set project tempo from this clip", info.bpm > 0, false, [this, info]
+                wm.addItem ("Set Project Tempo from This Clip", info.bpm > 0, false, [this, info]
                 {
                     project.getEdit().getUndoManager().beginNewTransaction ("Project tempo from clip");
                     TempoEdit::setBpm (project.getEdit(), *project.getEdit().tempoSequence.getTempo (0), info.bpm);   // (review Q1)
                 });
-                wm.addItem ("Set project key from this clip", info.root >= 0, false, [this, info]
+                wm.addItem ("Set Project Key from This Clip", info.root >= 0, false, [this, info]
                 {
                     project.getEdit().state.setProperty ("maxKey", Warp::keyName (info.root, info.minor), nullptr);
                 });
@@ -4435,15 +4435,15 @@ private:
                     auto md = ch.mode;
                     sm.addItem (ch.name, true, mode == md, [w, md] { w->edit.getUndoManager().beginNewTransaction ("Stretch mode"); w->setTimeStretchMode (md); });
                 }
-                wm.addSubMenu ("Pitch shift / time stretch mode", sm);
-                m.addSubMenu ("Warp & follow", wm);
+                wm.addSubMenu ("Pitch Shift / Time Stretch Mode", sm);
+                m.addSubMenu ("Warp & Follow", wm);
             }
             m.addItem ((ExternalEditors::name (0).isEmpty() ? String ("Open in external editor") : "Open in " + ExternalEditors::name (0)) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), [this] { if (onExternalEdit) onExternalEdit (*clip); });       // (2026-12-26, arrange-45: it opened the double-click's editor)
         }
         if (itemMenu)
         {
             m.addSeparator();
-            m.addSectionHeader ("ITEM");
+            m.addSectionHeader ("CLIP");
             auto im = itemMenu();
             for (PopupMenu::MenuItemIterator it (im); it.next();)
             {
@@ -4861,7 +4861,7 @@ public:
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
         {
             const bool inst = TrackHelpers::findInstrument (at) != nullptr;
-            m.addItem ("New MIDI clip here (1 bar)", inst, false, [this, at, bar = bar, barEnd = barEnd]
+            m.addItem ("New MIDI Clip Here (1 bar)", inst, false, [this, at, bar = bar, barEnd = barEnd]
             {
                 auto& ts2 = project.getEdit().tempoSequence;
                 project.getEdit().getUndoManager().beginNewTransaction ("New MIDI clip");
@@ -4874,7 +4874,7 @@ public:
             project.getEdit().getTransport().setPosition (barT);
             if (onPaste) onPaste();
         });
-        m.addItem ("Select all clips on this track", [this]
+        m.addItem ("Select All Clips on This Track", [this]
         {
             if (auto ct = dynamic_cast<te::ClipTrack*> (track.get()))
             {
@@ -4884,8 +4884,8 @@ public:
             }
         });
         m.addSeparator();
-        m.addItem ("Move the playhead here", [this, sec] { project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (sec)); });
-        m.addItem ("Add a marker here", [this, barT]
+        m.addItem ("Move the Playhead Here", [this, sec] { project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (sec)); });
+        m.addItem ("Add a Marker Here", [this, barT]
         {
             auto& e2 = project.getEdit();
             e2.getUndoManager().beginNewTransaction ("Add marker");
@@ -5176,8 +5176,8 @@ public:
             {
                 // right-click under the tracks: a new track, or paste
                 PopupMenu m;
-                m.addItem (String (CharPointer_UTF8 ("Add a track\xe2\x80\xa6")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
-                m.addItem ("Paste at the playhead", TrackLane::onPaste != nullptr, false, [] { if (TrackLane::onPaste) TrackLane::onPaste(); });
+                m.addItem (String (CharPointer_UTF8 ("Add a Track\xe2\x80\xa6")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
+                m.addItem ("Paste at the Playhead", TrackLane::onPaste != nullptr, false, [] { if (TrackLane::onPaste) TrackLane::onPaste(); });
                 m.showMenuAsync (PopupMenu::Options().withMousePosition());
                 return;
             }
@@ -5204,6 +5204,11 @@ public:
             g.setColour (Colours::white.withAlpha (0.06f));
             for (int y = totalHeight - view.scrollY + jmax (28, view.defaultTrackH); y < laneArea.getHeight(); y += jmax (28, view.defaultTrackH))
                 if (y > 0) g.fillRect (0, y - 1, laneArea.getWidth(), 1);
+            if (lanes.isEmpty())        // (2026-12-26, design-39)
+            {
+                g.setColour (P().text2); g.setFont (FontOptions (UI::fs (13.0f)));
+                g.drawText ("Drop audio or stems here, or press + for a track", laneArea.getLocalBounds(), Justification::centred);
+            }
         };
         addAndMakeVisible (playhead);
         addAndMakeVisible (hScroll);
@@ -5290,7 +5295,10 @@ public:
     {
         auto r = getLocalBounds();
         auto barR = r.removeFromTop (Bar::H);
-        bar.right = barR.getWidth() - 184;
+        // (2026-12-26, design-2) a narrow bar has no room for the zoom sliders: they lay on its buttons
+        const bool sliders = barR.getWidth() >= 620;
+        zoomSliders.setVisible (sliders);
+        bar.right = sliders ? barR.getWidth() - 184 : barR.getWidth();
         bar.setBounds (barR);
         zoomSliders.setBounds (barR.removeFromRight (184).withTrimmedRight (10).reduced (0, 5));
         auto top = r.removeFromTop (rulerH);
@@ -5649,14 +5657,24 @@ private:
             x = group (x, { { "globals", "", "Global tracks: tempo, chords, markers... on / off (Shift+G)", false, false, {} }, { "tall", "", "Tall tracks / normal tracks", false, false, {} } });
             x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
             x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it", false, false, {} } });
-            const int end = right > 0 ? right : getWidth();
-            if (end - x > 96) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } });
-            if (end - x > 460) x = group (x, { { "cmdtool", String (CharPointer_UTF8 ("\xe2\x8c\x98 tool")), "What a drag on a clip does while Cmd is held", true, false, {} } });
-            if (end - x > 420) x = group (x, { { "more", String (CharPointer_UTF8 ("\xe2\x8b\xaf")), "How clips and tracks behave", true, false, {} } });
-            // from the right: the zoom sliders' place, the two fits, snap with the grid
-            if (end - x > 80) { const int w = 64; const int gx = end - w - 8; group (gx, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
-                if (gx - x > 200) { const int gw = 32 + GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), "1/16 bars") + 34; snapLabel = gx - gw - 8 - 46;
-                                    group (gx - gw - 8, { { "snap", "", "Snap to the grid on / off", false, false, {} }, { "grid", "1/16 bars", "The grid", true, false, {} } }); } }
+            // (2026-12-26, design-3) snap with the grid first: he needs it more often than the tools. What finds no place goes in this
+            // order: more, the Cmd tool, the tool, the two fits, snap
+            int end = right > 0 ? right : getWidth();
+            auto textW = [] (const String& t) { return GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), t) + 34; };
+            if (const int gw = 32 + textW ("1/16 bars"); end - x >= gw + 4)
+            {
+                if (end - x > gw + 46 + 72 + 100) { snapLabel = x; x += 46; }          // ("Snap:" only where there is room)
+                x = group (x, { { "snap", "", "Snap to the grid on / off", false, false, {} }, { "grid", "1/16 bars", "The grid", true, false, {} } });
+            }
+            if (end - x >= 72)      // from the right: the zoom sliders' place, the two fits
+            {
+                end -= 72;
+                group (end, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
+            }
+            const String cmdTool (CharPointer_UTF8 ("\xe2\x8c\x98 tool")), more (CharPointer_UTF8 ("\xe2\x8b\xaf"));
+            if (end - x >= textW ("Pointer") + 8) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } }); else return;
+            if (end - x >= textW (cmdTool) + 8) x = group (x, { { "cmdtool", cmdTool, "What a drag on a clip does while Cmd is held", true, false, {} } }); else return;
+            if (end - x >= textW (more) + 8) group (x, { { "more", more, "How clips and tracks behave", true, false, {} } });
         }
         static Path icon (const String& id)
         {

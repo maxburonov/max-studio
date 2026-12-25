@@ -352,7 +352,7 @@ namespace MouseActions
                 auto* b = boxes[c];
                 b->clear (dontSendNotification);
                 auto* st = standardFor (p, c);
-                if (st == nullptr) b->addItem ("As standard", 1);
+                if (st == nullptr) b->addItem ("As Standard", 1);
                 int id = 2;
                 for (auto& a : p.actions) b->addItem (a.name, id++);
                 auto* a = actionFor (p, c);

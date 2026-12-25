@@ -14,6 +14,7 @@ public:
     explicit TrackManager (Project& p) : project (p)
     {
         filter.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Filter by name\xe2\x80\xa6")), P().text3);
+        UI::styleField (filter);
         filter.onTextChange = [this] { refresh(); };
         addAndMakeVisible (filter);
         for (int i = 0; i < 4; ++i)
@@ -75,7 +76,10 @@ public:
             it = still ? std::next (it) : selected.erase (it);
         }
         for (int i = 0; i < tabs.size(); ++i)
-            tabs[i]->setColour (TextButton::buttonColourId, i == kind ? UI::vivid (Colour (0xff1f6bff)) : P().bg2);
+        {
+            tabs[i]->setColour (TextButton::buttonColourId, i == kind ? P().neutralOn : P().bg2);      // (2026-12-26, design-16 / 17)
+            tabs[i]->setColour (TextButton::textColourOffId, i == kind ? P().onNeutral() : P().text);
+        }
         rows.setSize (jmax (100, vp.getWidth() - (vp.isVerticalScrollBarShown() ? vp.getScrollBarThickness() : 0)), jmax (10, listed.size() * rowH + 8));
         rows.repaint();
         repaint();
@@ -214,7 +218,8 @@ public:
         auto& c = P();
         g.fillAll (c.bg1.darker (0.15f));
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-        g.drawText (String (te::getAllTracks (project.getEdit()).size() - 0) + " tracks  ·  " + String ((int) selected.size()) + " selected",
+        g.drawText (String (listed.size()) + (listed.size() == 1 ? " track  ·  " : " tracks  ·  ")      // (2026-12-26, design-31: the rows in the list)
+                    + String ((int) selected.size()) + " selected",
                     getWidth() - 316, 18, 300, 16, Justification::centredRight);
         auto head = headArea();
         g.setColour (c.bg2); g.fillRoundedRectangle (head.toFloat(), 6.0f);
@@ -364,8 +369,8 @@ private:
             auto& o = *owner;
             auto& c = P();
             const auto txt = Colour (0xffe4e4e4), dim = c.text3;
-            const auto green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e)), cyan = UI::vivid (Colour (0xff1fc8f0));
-            const auto mute = UI::vivid (Colour (0xff508cff)), solo = UI::vivid (Colour (0xff00c878));
+            const auto green = UI::vivid (Colour (0xff00c853)), red = P().rec, cyan = UI::vivid (Colour (0xff1fc8f0));
+            const auto mute = P().mute, solo = P().solo;           // (2026-12-26, design-18: the colours of every other M S R)
             for (int i = 0; i < o.listed.size(); ++i)
             {
                 auto* t = o.listed[i].get();

@@ -295,7 +295,7 @@ public:
         [this]
         {
             crashed = true;
-            BridgeSupport::log ("CRASH " + desc.name + " (" + MaxBridge::formatName (kind) + ") - the bridge process stopped; the plugin is bypassed");
+            BridgeSupport::log ("CRASH " + desc.name + " (" + MaxBridge::formatName (kind) + ") - the bridge process stopped; the plug-in is bypassed");
         });
     }
 
@@ -332,7 +332,7 @@ public:
         auto ok = in.readBool();
         error = in.readString();
         auto version = in.readInt();
-        if (! ok) return step ("load", error.isNotEmpty() ? error : String ("the plugin could not be loaded in Max Bridge"));
+        if (! ok) return step ("load", error.isNotEmpty() ? error : String ("the plug-in could not be loaded in Max Bridge"));
         if (version != MaxBridge::protocolVersion) return step ("version", "Max Bridge version mismatch");
         name = in.readString();
         auto ins = in.readInt(), outs = in.readInt();
@@ -531,7 +531,7 @@ public:
     void markHung (const char* where)
     {
         if (crashed.exchange (true)) return;
-        BridgeSupport::log ("HUNG " + desc.name + " (" + MaxBridge::formatName (kind) + ") at " + where + " - the bridge stopped answering; the plugin is bypassed");
+        BridgeSupport::log ("HUNG " + desc.name + " (" + MaxBridge::formatName (kind) + ") at " + where + " - the bridge stopped answering; the plug-in is bypassed");
         if (connection.slavePid > 0) ::kill (connection.slavePid, SIGKILL);
     }
     int getDropouts() const { return dropouts.load(); }
@@ -620,7 +620,7 @@ private:
             else
             {
                 g.setColour (Colours::white.withAlpha (0.5f));
-                g.drawText (String (juce::CharPointer_UTF8 ("Opening the plugin window\xe2\x80\xa6")), getLocalBounds(), Justification::centred);
+                g.drawText (String (juce::CharPointer_UTF8 ("Opening the plug-in window\xe2\x80\xa6")), getLocalBounds(), Justification::centred);
             }
         }
         void componentMovedOrResized (bool, bool) override { sendPlace (true); }
@@ -815,7 +815,7 @@ public:
         }, 60000);
         if (! r)
         {
-            BridgeSupport::addToBlacklist (path, c.isAlive() ? "the scan took longer than 60 s" : "the plugin crashed while being scanned");
+            BridgeSupport::addToBlacklist (path, c.isAlive() ? "the scan took longer than 60 s" : "the plug-in crashed while being scanned");
             return;
         }
         MemoryInputStream in (*r, false);
@@ -835,7 +835,7 @@ public:
                     ++count;
                 }
             }
-            BridgeSupport::log ("SCANNED " + path + " (" + getName() + "): " + String (count) + " plugin(s)");
+            BridgeSupport::log ("SCANNED " + path + " (" + getName() + "): " + String (count) + " plug-in(s)");
         }
     }
 
@@ -937,7 +937,7 @@ namespace BridgeSupport
                     out << d.fmt << "  " << path << "\n"
                         << "    arch: " << MaxBridge::archText (f) << "   signature: " << sig
                         << "   route: " << (bridged ? "Max Bridge (x86-64)" : "native") << "\n"
-                        << "    in the plugin list: " << (entries.isEmpty() ? String ("no") : entries.joinIntoString (", "))
+                        << "    in the plug-in list: " << (entries.isEmpty() ? String ("no") : entries.joinIntoString (", "))
                         << (blacklistNow.contains (path) ? "   BLACKLISTED (crashed or hung while scanning)" : "") << "\n";
                 }
         auto tail = logFile().loadFileAsString();

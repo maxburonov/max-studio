@@ -130,7 +130,7 @@ public:
         auto& dm = project.engine.getDeviceManager();
         auto* dev = dm.deviceManager.getCurrentAudioDevice();
         const auto txt = Colour (0xffe4e4e4), dim = c.text3;
-        const auto acc = UI::vivid (Colour (0xff1f6bff)), green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e));
+        const auto acc = P().accent2, green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e));
         const auto cyan = UI::vivid (Colour (0xff1fc8f0));
 
         // tiles
@@ -141,7 +141,7 @@ public:
         auto ms = [&] (int samples) { return sr > 0 ? String (1000.0 * samples / sr, 1) + " ms" : String ("-"); };
         std::vector<Tile> tiles {
             { "AUDIO LOAD", String (load * 100.0, 1) + " %", "peak " + String (loadPeak * 100.0, 1) + " %", load, txt },
-            { "MAX STUDIO CPU", String (procPct / cores, 1) + " %", "of " + String (cores) + " cores  ·  " + String (procPct, 0) + " % of one", procPct / 100.0 / cores, txt },
+            { "MAX STUDIO CPU", String (procPct / cores, 1) + " %", "of " + String (cores) + " cores  ·  " + UI::whole (procPct) + " % of one", procPct / 100.0 / cores, txt },
             { "BUFFER", dev != nullptr ? String (buf) + " @ " + String (sr / 1000.0, sr == std::floor (sr / 1000.0) * 1000.0 ? 0 : 1) + " kHz" : String ("no device"),
               dev != nullptr ? ms (dev->getInputLatencyInSamples() + buf) + " in  ·  " + ms (dev->getOutputLatencyInSamples() + buf) + " out" : String(), -1.0, txt },
             { "DROPOUTS", String (dropouts), "since this window opened", -1.0, dropouts > 0 ? red : green },

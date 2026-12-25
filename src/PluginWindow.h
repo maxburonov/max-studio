@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "PerfLog.h"
 #include "PluginThumbs.h"
+#include "JobProgress.h"
 
 //==============================================================================
 // Generic editor for Tracktion built-in plugins (they have no GUI of their own)
@@ -185,9 +186,9 @@ public:
         moreB.onClick = [this] { showMoreMenu(); };
         moreB.setTooltip ("More: generic controls, copy / paste settings, randomize, rename, reload");
         power.onClick = [this] { plugin.setEnabled (! plugin.isEnabled()); repaint(); };
-        power.setTooltip ("Bypass: the plugin is skipped while off");
+        power.setTooltip ("Bypass: the plug-in is skipped while off");
         trackB.onClick = [this] { showTrackMenu(); };
-        trackB.setTooltip ("The track and slot of this plugin: click to open another plugin of the track");
+        trackB.setTooltip ("The track and slot of this plug-in: click to open another plug-in of the track");
         presetB.onClick = [this] { showPresetMenu(); };
         presetB.setTooltip ("Presets: your own and factory ones, Save, Set as default (a dot: changed since it was loaded)");
         prevB.onClick = [this] { stepPreset (-1); };
@@ -231,7 +232,7 @@ public:
     }
     ~PluginFrame() override
     {
-        // (after "Reload plugin" the old instance is gone: only the one we listen to is told)
+        // (after "Reload plug-in" the old instance is gone: only the one we listen to is told)
         if (instance != nullptr && ext != nullptr && ext->getAudioPluginInstance() == instance) instance->removeListener (this);
     }
 
@@ -273,9 +274,9 @@ public:
     static bool editorDrawsOwn (te::Plugin& p, bool power)
     {
         static const StringArray withPower { "MaxChannelEQ", "MaxAType", "MaxBreath", "MaxCompressor", "MaxGBus", "MaxGlow", "MaxVirtualMixRack",
-                                             "MaxRemixFX", "MaxSampler", "MaxTape", "MaxVoice" };
+                                             "MaxRemixFX", "MaxSampler", "MaxTape", "MaxVoice", "MaxVerb" };      // (2026-12-26, design-37: Max Verb had two of each)
         static const StringArray withUndo  { "MaxChannelEQ", "MaxAType", "MaxBreath", "MaxCompressor", "MaxGBus", "MaxGlow", "MaxVirtualMixRack",
-                                             "MaxRemixFX", "MaxSampler", "MaxTape" };
+                                             "MaxRemixFX", "MaxSampler", "MaxTape", "MaxVerb" };
         return (power ? withPower : withUndo).contains (p.getPluginType());
     }
     struct Fit { bool track = true, lat = true, undo = true, autoPin = true, star = true, copy = true, scFull = true, mixFull = true, arrows = true; int level = 0; };
@@ -648,8 +649,8 @@ private:
         starB.lit = [this] { return isFavourite (presetName); };
         undoB.enabledFn = [this] { return undoIsOurs (false); };
         redoB.enabledFn = [this] { return undoIsOurs (true); };
-        undoB.setTooltip (undoIsOurs (false) ? "Undo " + plugin.edit.getUndoManager().getUndoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Undo (this plugin's changes only)"));
-        redoB.setTooltip (undoIsOurs (true) ? "Redo " + plugin.edit.getUndoManager().getRedoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Redo (this plugin's changes only)"));
+        undoB.setTooltip (undoIsOurs (false) ? "Undo " + plugin.edit.getUndoManager().getUndoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Undo (this plug-in's changes only)"));
+        redoB.setTooltip (undoIsOurs (true) ? "Redo " + plugin.edit.getUndoManager().getRedoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Redo (this plug-in's changes only)"));
         copyB.label = String (abSlot == 0 ? "A" : "B") + String (CharPointer_UTF8 ("\xe2\x86\x92")) + String (abSlot == 0 ? "B" : "A");
         presetB.label = presetName;
         presetB.modified = changedSinceLoad.load();
@@ -677,7 +678,7 @@ private:
             for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == id) src = t;
             scB.label = src != nullptr ? src->getName() : String ("off");
             scB.lit = [this] { return plugin.getSidechainSourceID().isValid(); };
-            scB.setTooltip ("Side chain: " + (src != nullptr ? src->getName() : String ("off")) + " (click: which track feeds the plugin's side-chain input)");
+            scB.setTooltip ("Side chain: " + (src != nullptr ? src->getName() : String ("off")) + " (click: which track feeds the plug-in's side-chain input)");
             scB.repaint();
         }
         presetB.repaint(); copyB.repaint();
@@ -731,7 +732,7 @@ private:
         auto last = lastTouchedParam ? lastTouchedParam() : nullptr;
         if (last != nullptr && last->getPlugin() == &plugin)
         {
-            m.addItem ("Last moved: " + last->getParameterName(), [last] { automateParam (last); });
+            m.addItem ("Last Moved: " + last->getParameterName(), [last] { automateParam (last); });
             m.addSeparator();
         }
         int n = 0;
@@ -742,9 +743,9 @@ private:
             te::AutomatableParameter::Ptr pp (prm);
             all.addItem (prm->getParameterName(), [pp] { automateParam (pp); });
         }
-        if (n == 0) m.addItem ("This plugin has no parameters to automate", false, false, [] {});
-        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plugin, or pick one:"); m.addSubMenu ("All parameters", all); }
-        else m.addSubMenu ("All parameters", all);
+        if (n == 0) m.addItem ("This plug-in has no parameters to automate", false, false, [] {});
+        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plug-in, or pick one:"); m.addSubMenu ("All Parameters", all); }
+        else m.addSubMenu ("All Parameters", all);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (autoB.isVisible() ? (Component*) &autoB : (Component*) &moreB));
     }
 
@@ -787,17 +788,17 @@ private:
                 factory.addItem (ext->getProgramName (i).isNotEmpty() ? ext->getProgramName (i) : "Program " + String (i + 1),
                                  [this, i] { plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
                                              loaded(); ext->setCurrentProgram (i, true); presetName = ext->getProgramName (i); loaded(); updateLabels(); });
-            m.addSubMenu ("Factory presets", factory);
+            m.addSubMenu ("Factory Presets", factory);
         }
         m.addSeparator();
-        m.addItem (String (CharPointer_UTF8 ("Save preset\xe2\x80\xa6")), [this] { savePresetAs(); });
+        m.addItem (String (CharPointer_UTF8 ("Save Preset\xe2\x80\xa6")), [this] { savePresetAs(); });
         auto def = PluginPresets::defaultFile (d);
-        m.addItem ("Set as default (new instances open like this)", [this, def] { PluginPresets::save (*ext, def); flash ("Default saved"); });
-        m.addItem ("Clear the default", def.existsAsFile(), false, [def] { def.deleteFile(); });
-        m.addItem ("Reset to factory settings", [this] { resetToFactory(); });
+        m.addItem ("Set as Default (new instances open like this)", [this, def] { PluginPresets::save (*ext, def); flash ("Default saved"); });
+        m.addItem ("Clear the Default", def.existsAsFile(), false, [def] { def.deleteFile(); });
+        m.addItem ("Reset to Factory Settings", [this] { resetToFactory(); });
         m.addSeparator();
-        m.addItem ("Copy settings", [this] { SystemClipboard::copyTextToClipboard ("MAXPLUGINSTATE:" + PluginPresets::stateOf (*ext)); });
-        m.addItem ("Paste settings", [this]
+        m.addItem ("Copy Settings", [this] { SystemClipboard::copyTextToClipboard ("MAXPLUGINSTATE:" + PluginPresets::stateOf (*ext)); });
+        m.addItem ("Paste Settings", [this]
         {
             auto t = SystemClipboard::getTextFromClipboard();
             if (! t.startsWith ("MAXPLUGINSTATE:")) return;
@@ -806,7 +807,7 @@ private:
                 if (auto* pi = ext->getAudioPluginInstance())
                     PluginStateUndo::run (*ext, "paste settings", [&] { pi->setStateInformation (mb.getData(), (int) mb.getSize()); });
         });
-        m.addItem ("Show presets folder", [d] { PluginPresets::dirFor (d).revealToUser(); });
+        m.addItem ("Show Presets Folder", [d] { PluginPresets::dirFor (d).revealToUser(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetB));
     }
 
@@ -917,16 +918,16 @@ private:
         }
         if (ext != nullptr && ! copyB.isVisible())
         {
-            m.addItem ("Copy settings " + copyB.label, [this] { copyAB(); }); any = true;
+            m.addItem ("Copy Settings " + copyB.label, [this] { copyAB(); }); any = true;
         }
         if (ext != nullptr && ! starB.isVisible())
         {
-            m.addItem ("Favourite preset", true, isFavourite (presetName), [this] { toggleFavourite(); }); any = true;
+            m.addItem ("Favourite Preset", true, isFavourite (presetName), [this] { toggleFavourite(); }); any = true;
         }
         if (! autoB.isVisible())
         {
-            m.addItem (String (CharPointer_UTF8 ("Automate a parameter\xe2\x80\xa6")), [this] { showAutomateMenu(); });
-            m.addItem ("Keep on top", true, isPinned(), [this] { setPinned (! isPinned()); });
+            m.addItem (String (CharPointer_UTF8 ("Automate a Parameter\xe2\x80\xa6")), [this] { showAutomateMenu(); });
+            m.addItem ("Keep on Top", true, isPinned(), [this] { setPinned (! isPinned()); });
             any = true;
         }
         if (ext != nullptr && ! latB.isVisible())
@@ -934,9 +935,9 @@ private:
             m.addItem ("Latency: " + latB.label + " (" + String (jmax (0, latencySamples)) + " samples)", false, false, [] {}); any = true;
         }
         if (any) m.addSeparator();
-        m.addItem ("Generic controls (every parameter as a slider)", [this] { showGenericControls (&plugin); });
+        m.addItem ("Generic Controls (every parameter as a slider)", [this] { showGenericControls (&plugin); });
         if (ext != nullptr)
-            m.addItem ("Randomize settings", [this]
+            m.addItem ("Randomize Settings", [this]
             {
                 if (auto* pi = ext->getAudioPluginInstance())
                 {
@@ -952,7 +953,7 @@ private:
             });
         m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this]
         {
-            auto* aw = new AlertWindow ("Rename plugin", "A name for this plugin (empty = its own name):", MessageBoxIconType::NoIcon);
+            auto* aw = new AlertWindow ("Rename plug-in", "A name for this plug-in (empty = its own name):", MessageBoxIconType::NoIcon);
             aw->addTextEditor ("name", plugin.getCustomName());
             aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
@@ -966,7 +967,7 @@ private:
             }), true);
         });
         if (ext != nullptr)
-            m.addItem ("Reload plugin", [this] { ext->forceFullReinitialise(); });
+            m.addItem ("Reload Plug-in", [this] { ext->forceFullReinitialise(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreB));
     }
 
@@ -1328,8 +1329,43 @@ public:
             }
             te::ThreadPoolJobWithProgress& task;
         };
-        Runner r (job);
        #if JUCE_MODAL_LOOPS_PERMITTED
+        // (2026-12-26, design-11) our own panel is open for this work already (Freeze): the bar and Cancel go there, no second window
+        Component::SafePointer<Jobs::Overlay> panel (Jobs::Overlay::shown());
+        if (const int card = Jobs::currentJob; card != 0 && MessageManager::existsAndIsCurrentThread() && panel != nullptr && panel->isShowing())
+        {
+            struct Worker : public Thread
+            {
+                Worker (te::ThreadPoolJobWithProgress& j, int c) : Thread ("render"), task (j), card (c) {}
+                void run() override
+                {
+                    while (! threadShouldExit())
+                    {
+                        if (task.runJob() != ThreadPoolJob::jobNeedsRunningAgain) break;
+                        Jobs::update (card, jlimit (0.0f, 1.0f, task.getCurrentTaskProgress()));
+                    }
+                    if (threadShouldExit()) task.signalJobShouldExit();
+                }
+                te::ThreadPoolJobWithProgress& task;
+                const int card;
+            };
+            Jobs::setCancellable (card, true);
+            panel->enterModalState (false);                 // (as the progress window did: nothing else can be clicked meanwhile)
+            {
+                Worker w (job, card);
+                w.startThread();
+                while (w.isThreadRunning())
+                {
+                    if (Jobs::isCancelled (card)) w.signalThreadShouldExit();
+                    if (! MessageManager::getInstance()->runDispatchLoopUntil (20)) break;       // (the app quits)
+                }
+                w.stopThread (-1);
+            }
+            if (panel != nullptr) panel->exitModalState (0);
+            Jobs::setCancellable (card, false);
+            return;
+        }
+        Runner r (job);
         r.runThread();
        #else
         while (job.runJob() == ThreadPoolJob::jobNeedsRunningAgain) {}

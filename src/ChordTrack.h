@@ -517,6 +517,11 @@ public:
             GlobalLook::hint (g, *this, String (CharPointer_UTF8 ("Right-click to detect chords \xc2\xb7 double-click to type one")));
             return;
         }
+        int keyRoot = -1;
+        {
+            int kq = 0, kb = -1, kr = -1;
+            if (ChordAI::parseChord (edit.state.getProperty ("maxKey").toString().toStdString(), kr, kq, kb)) keyRoot = kr;
+        }
         int i = 0;
         for (auto ch : l)
         {
@@ -528,9 +533,8 @@ public:
             auto name = ch[Chords::nameID].toString();
             int root = -1, q = 0, bass = -1;
             ChordAI::parseChord (name.toStdString(), root, q, bass);
-            // the chord lane's blue, a shade per sound: major blue, minor indigo, 7ths sky, dim / sus violet
-            const auto suffix = String (ChordAI::allQualities()[(size_t) jmax (0, q)].suffix);
-            auto col = q == 1 || q == 4 || suffix == "m6" || suffix == "m9" ? Colour (0xff6f6bff) : q == 2 || q == 3 || suffix == "9" || suffix == "6" || suffix == "add9" ?Colour (0xff22b8ff) : q >= 5 ? Colour (0xffb06bff) : Colour (0xff4f8dff);
+            // (2026-12-26, design-20) one blue-grey, the key's own chord brighter: violet belongs to the transport
+            const auto col = root >= 0 && root == keyRoot ? Colour (0xffa9c0dc) : Colour (0xff6d86a6);
             const float conf = ch.hasProperty (Chords::confID) ? (float) (double) ch[Chords::confID] : 1.0f;
             const bool unsure = conf < 0.55f;
             g.setColour (col.withAlpha ((i == selected ? 0.55f : 0.32f) * (unsure ? 0.55f : 1.0f)));
@@ -707,7 +711,7 @@ private:
     void showMenu (int idx)
     {
         PopupMenu m;
-        m.addItem ("Detect chords from the selected audio clips (or the selected track)", [this] { if (onDetect) onDetect(); });
+        m.addItem ("Detect Chords from the Selected Audio Clips (or the selected track)", [this] { if (onDetect) onDetect(); });
         auto hasChords = Chords::list (project.getEdit(), false).getNumChildren() > 0;
         auto target = project.selectedAudioTrack();
         // players: a new track (4OSC sound) playing the chords in a style; rewritten whenever the chords change
@@ -720,7 +724,7 @@ private:
                 sub.addItem (list[(size_t) k].name, hasChords, false, [this, role, k] { status (Players::create (project.getEdit(), role, k)); });
             players.addSubMenu (ChordPlay::roleName (role), sub, hasChords);
         }
-        m.addSubMenu ("Add a player (follows the chords)", players, hasChords);
+        m.addSubMenu ("Add a Player (follows the chords)", players, hasChords);
         // the selected MIDI clip as the pattern: its rhythm and shape, played over every chord
         te::MidiClip* patClip = nullptr;
         for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { patClip = c; break; }
@@ -730,8 +734,8 @@ private:
             {
                 for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { status (Players::createFromClip (*c, role)); break; }
             });
-        m.addSubMenu ("Selected MIDI clip as a pattern for", pat, hasChords && patClip != nullptr);
-        m.addItem ("Update players to the chords", hasChords, false, [this]
+        m.addSubMenu ("Selected MIDI Clip as a Pattern for", pat, hasChords && patClip != nullptr);
+        m.addItem ("Update Players to the Chords", hasChords, false, [this]
         {
             auto& ed = project.getEdit();
             ed.getUndoManager().beginNewTransaction ("Update players");
@@ -744,7 +748,7 @@ private:
         m.addSeparator();
         if (idx >= 0)
         {
-            m.addItem ("Delete this chord", [this, idx]
+            m.addItem ("Delete This Chord", [this, idx]
             {
                 auto& ed = project.getEdit();
                 ed.getUndoManager().beginNewTransaction ("Delete chord");
@@ -755,9 +759,9 @@ private:
             PopupMenu tr;
             for (int st : { -2, -1, 1, 2 })
                 tr.addItem ((st > 0 ? "+" : "") + String (st) + " semitone" + (std::abs (st) > 1 ? "s" : ""), [this, st] { transposeAll (st); });
-            m.addSubMenu ("Transpose all chords", tr);
+            m.addSubMenu ("Transpose All Chords", tr);
         }
-        m.addItem ("Clear chord track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
+        m.addItem ("Clear Chord Track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

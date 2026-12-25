@@ -23,7 +23,7 @@ struct MissingVst3Scan : public Component, private Timer
         if (s->files.isEmpty())
         {
             delete s;
-            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plugins", "Every VST3 bundle is already in the list.");
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plug-ins", "Every VST3 bundle is already in the list.");
             return;
         }
         DialogWindow::LaunchOptions o;
@@ -68,7 +68,7 @@ struct MissingVst3Scan : public Component, private Timer
         auto bar = r.removeFromTop (6).toFloat();
         g.setColour (P().bg0); g.fillRoundedRectangle (bar, 3.0f);
         g.setColour (P().accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) index / (float) jmax (1, files.size())), 3.0f);
-        g.setColour (P().text3); g.drawText ("Found " + String (added) + " plugin(s) so far", r.removeFromTop (22), Justification::centredLeft);
+        g.setColour (P().text3); g.drawText ("Found " + String (added) + " plug-in(s) so far", r.removeFromTop (22), Justification::centredLeft);
     }
 
     void timerCallback() override
@@ -91,7 +91,7 @@ struct MissingVst3Scan : public Component, private Timer
 
     void finish()
     {
-        String msg = "Added " + String (added) + " plugin(s).";
+        String msg = "Added " + String (added) + " plug-in(s).";
         if (! failed.isEmpty())
             msg << "\n\nNothing found in:\n" << failed.joinIntoString ("\n").substring (0, 1500)
                 << "\n\nIf these are shell plug-ins (one file that holds many, as some makers ship them), open that maker's licence manager, make sure the licences are activated, then try again.";
@@ -129,8 +129,8 @@ public:
         search.addKeyListener (&navKeys);     // arrows from the search box walk the results
 
         addAndMakeVisible (hint);
-        String what = mode == Mode::slot ? (slot == 0 ? String ("Search instruments") : "Search plugins for slot " + String (slot))
-                                         : "Search plugins for " + (target == nullptr ? String ("Master") : target->getName());
+        String what = mode == Mode::slot ? (slot == 0 ? String ("Search instruments") : "Search plug-ins for slot " + String (slot))
+                                         : "Search plug-ins for " + (target == nullptr ? String ("Master") : target->getName());
         hint.setText (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (name, maker or type)")), dontSendNotification);
         if (mode == Mode::palette && instruments) updateHint();
         hint.setColour (Label::textColourId, P().text3);
@@ -237,13 +237,13 @@ public:
             if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX" && ! instruments)
             {
                 g.setFont (FontOptions (UI::fs (11.0f)));
-                g.drawFittedText (String (juce::CharPointer_UTF8 ("Type to find a plugin; \xe2\x8c\x98-click one to pin it here")),
+                g.drawFittedText (String (juce::CharPointer_UTF8 ("Type to find a plug-in; \xe2\x8c\x98-click one to pin it here")),
                                   sectionLabel.withTrimmedLeft (70), Justification::centredLeft, 1, 0.85f);
             }
         }
         else
         {
-            g.drawText (targetSlot == 0 ? "Instruments" : "Plugins  " + String (shown.size()), sectionLabel, Justification::centredLeft);
+            g.drawText (targetSlot == 0 ? "Instruments" : "Plug-ins  " + String (shown.size()), sectionLabel, Justification::centredLeft);
             // sortable column header
             g.setColour (c.bg1); g.fillRoundedRectangle (header.toFloat(), 4.0f);
             for (int i = 0; i < 4; ++i)
@@ -570,8 +570,10 @@ private:
                     else
                     {
                         g.setColour (c.bg3); g.fillRect (tr);
-                        g.setColour (base.interpolatedWith (Colours::white, 0.35f)); g.setFont (FontOptions (UI::fs (24.0f), Font::bold));
-                        g.drawText (ch.name.substring (0, 1), tr, Justification::centred);
+                        // (2026-12-26, design-19) ten tiles said "M": the two letters after "Max" / "MS"
+                        auto word = ch.name.startsWith ("Max ") ? ch.name.substring (4) : ch.name.startsWith ("MS ") ? ch.name.substring (3) : ch.name;
+                        g.setColour (base); g.setFont (FontOptions (UI::fs (24.0f), Font::bold));
+                        g.drawText (word.trimStart().substring (0, 2), tr, Justification::centred);
                     }
                 }
                 if (sel || hi) { g.setColour (c.accent); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, sel ? 1.8f : 1.0f); }
@@ -587,14 +589,19 @@ private:
             if (owner->shown.isEmpty())
             {
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-                g.drawText (owner->search.getText().isEmpty() ? String ("No plug-ins yet - Plugin manager... scans for them") : String ("No plugins found"), getLocalBounds(), Justification::centred);
+                g.drawText (owner->search.getText().isEmpty() ? String (CharPointer_UTF8 ("No plug-ins yet: Plug-in manager\xe2\x80\xa6 scans for them")) : String ("No plug-ins found"), getLocalBounds(), Justification::centred);
             }
         }
 
         static Colour colourFor (const String& cat)
         {
-            auto t = trackColours();
-            return t[(int) (cat.hashCode() & 0x7fffffff) % t.size()];
+            // (2026-12-26, design-19) one colour per type, none twice among the usual ones, no amber (it was chance)
+            struct K { const char* name; int hue, row; };
+            static const K table[] = { { "EQ", 15, 0 }, { "Compressor", 11, 0 }, { "Dynamics", 11, 1 }, { "Limiter", 12, 1 }, { "De-esser", 10, 1 },
+                                       { "Saturation", 1, 0 }, { "Distortion", 1, 1 }, { "Reverb", 17, 0 }, { "Delay", 13, 0 }, { "Modulation", 22, 0 },
+                                       { "Pitch", 0, 0 }, { "Vocal", 23, 0 }, { "Stereo", 14, 1 }, { "Mastering", 6, 1 }, { "Metering", 16, 1 }, { "Instrument", 8, 0 } };
+            for (auto& k : table) if (cat == k.name) return TrackPalette::wide (k.hue, k.row);
+            return Colour (0xff7b8796);
         }
 
         // the tile nearest in a direction (arrows): up / down to the nearest row, left / right along the order
@@ -641,7 +648,7 @@ private:
     struct VP : public Viewport { std::function<void()> onMove; void visibleAreaChanged (const Rectangle<int>&) override { if (onMove) onMove(); } };
     VP viewport;
     ButtonGrid grid;
-    UI::FlatButton manage { String (juce::CharPointer_UTF8 ("Plugin manager\xe2\x80\xa6")) };
+    UI::FlatButton manage { String (juce::CharPointer_UTF8 ("Plug-in manager\xe2\x80\xa6")) };
     UI::FlatButton sortB { "Sort" };
     void updateSortButton()
     {
@@ -697,7 +704,7 @@ private:
     {
         if (mode != Mode::palette) return;
         hint.setText (instruments ? String (juce::CharPointer_UTF8 ("Search instruments\xe2\x80\xa6  (click: a new track, \xe2\x8c\xa5 click: the selected track, \xe2\x8c\x98 click: pin)"))
-                                  : "Search plugins for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (\xe2\x8c\x98 click: pin to Quick FX)")),
+                                  : "Search plug-ins for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (\xe2\x8c\x98 click: pin to Quick FX)")),
                       dontSendNotification);
     }
 
@@ -879,7 +886,7 @@ private:
                 for (auto& c : all) if (c.id == ch.id) c.category = PluginChoice::categoryFor (c.desc);
                 filter();
             });
-            m.addSubMenu ("Move to group", gm);
+            m.addSubMenu ("Move to Group", gm);
         }
         m.showMenuAsync (PopupMenu::Options());
     }
@@ -942,7 +949,7 @@ private:
             });
         });
         m.addSeparator();
-        m.addItem ("Find missing VST3 plugins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
+        m.addItem ("Find Missing VST3 Plug-ins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&manage));
     }
 
@@ -970,7 +977,7 @@ private:
     {
         auto& engine = project.engine;
         DialogWindow::LaunchOptions o;
-        o.dialogTitle = "Plugins";
+        o.dialogTitle = "Plug-ins";
         o.dialogBackgroundColour = P().bg1;
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;

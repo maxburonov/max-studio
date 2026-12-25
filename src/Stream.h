@@ -832,9 +832,9 @@ private:
             auto bottom = r.removeFromBottom (32);
             stopB.setBounds (bottom.removeFromRight (130));
             bottom.removeFromRight (8);
-            copyS.setBounds (bottom.removeFromRight (120));
+            copyS.setBounds (bottom.removeFromRight (138));       // (2026-12-26, design-26: the words were cut)
             bottom.removeFromRight (8);
-            copyL.setBounds (bottom.removeFromRight (110));
+            copyL.setBounds (bottom.removeFromRight (120));
         }
         Image qrL, qrS;
         UI::FlatButton stopB { "Stop sharing" }, copyL { "Copy Listen link" }, copyS { "Copy Analyzer link" };

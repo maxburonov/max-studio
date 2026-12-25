@@ -284,7 +284,7 @@ namespace Prefs
                      "Play", [] { if (ctx().testTone) ctx().testTone(); }));
         add (number ("mix.dimDb", "Audio", "Device", "DIM lowers the master by", "The master panel's DIM button", 20, 6, 40, 1, "dB"));
         {
-            auto d = choice ("lowLatencyMs", "Audio", "Low Latency", "Low Latency bypasses plugins that delay more than",
+            auto d = choice ("lowLatencyMs", "Audio", "Low Latency", "Low Latency bypasses plug-ins that delay more than",
                              "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1);
             add (d);
         }
@@ -320,15 +320,15 @@ namespace Prefs
                      "Clear", [] { if (ctx().clearCache) ctx().clearCache(); }));
 
         //============================================================================== Plugins
-        add (toggle ("bridge.enabled", "Plugins", "Intel plugins", "Run Intel-only plugins (Max Bridge)", "In their own Rosetta process, so they load on Apple Silicon", true));
-        add (action ("bridge.unblock", "Plugins", "Intel plugins", "Blocked plugins", "Plugins that crashed while being scanned are skipped",
-                     "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plugins will be scanned again"); }));
-        add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plugins", { "By type", "A-Z", "My order" }, 0));
-        add (toggle ("plugins.onTop", "Plugins", "Plugin windows", "Plugin windows stay on top", "While Max Studio is in front; off: they can go behind the main window", true));
-        add (toggle ("plugins.openOnAdd", "Plugins", "Plugin windows", "Open a plugin's window when it is added", "Off: it goes into the slot quietly (double-click the slot to open it)", true));
-        add (choice ("plugins.prefer", "Plugins", "Plugin list", "A plugin installed as both AU and VST3", "Which one the plugin lists show",
+        add (toggle ("bridge.enabled", "Plugins", "Intel plugins", "Run Intel-only plug-ins (Max Bridge)", "In their own Rosetta process, so they load on Apple Silicon", true));
+        add (action ("bridge.unblock", "Plugins", "Intel plugins", "Blocked plug-ins", "Plug-ins that crashed while being scanned are skipped",
+                     "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plug-ins will be scanned again"); }));
+        add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plug-ins", { "By type", "A-Z", "My order" }, 0));
+        add (toggle ("plugins.onTop", "Plugins", "Plugin windows", "Plug-in windows stay on top", "While Max Studio is in front; off: they can go behind the main window", true));
+        add (toggle ("plugins.openOnAdd", "Plugins", "Plugin windows", "Open a plug-in's window when it is added", "Off: it goes into the slot quietly (double-click the slot to open it)", true));
+        add (choice ("plugins.prefer", "Plugins", "Plugin list", "A plug-in installed as both AU and VST3", "Which one the plug-in lists show",
                      { "Show both", "Only VST3", "Only AU" }, 0));
-        add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plugins (scan, remove, sort)", "plugins", 380));
+        add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plug-ins (scan, remove, sort)", "plugins", 380));
 
         //============================================================================== Appearance
         {
@@ -413,7 +413,7 @@ namespace Prefs
             add (d);
         }
         {
-            auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plugins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
+            auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plug-ins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
             d.restart = true;
             add (d);
         }
@@ -431,7 +431,7 @@ namespace Prefs
         //============================================================================== Advanced
         add (action ("adv.log", "Advanced", "Diagnostics", "Logs and crash reports", "bridge.log, render.log, crash-*.txt",
                      String (juce::CharPointer_UTF8 ("Show in Finder")), [] { Settings::appDataDir().revealToUser(); }));
-        add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plugin count and settings (no personal paths), for a bug report",
+        add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plug-in count and settings (no personal paths), for a bug report",
                      "Copy", [] { if (ctx().diagnostics) { SystemClipboard::copyTextToClipboard (ctx().diagnostics()); if (ctx().status) ctx().status ("Diagnostics copied"); } }));
         add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Every setting, the keyboard shortcuts and your own track colours in a file (to move to another Mac). Not in it: the Claude API key",
                      String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")), []
@@ -491,7 +491,7 @@ namespace Prefs
         add (toggle ("stems.instrumental", "Audio & Performance", "Stem Splitter", "Also make an instrumental", "Everything but the vocal, as one more stem", false));
         add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
         add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",
-                     "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));
+                     "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plug-in. Needs NI's Komplete Kontrol software installed", true));
         //============================================================================== small things done by hand before (user 2026-12-22 19:25)
         add (toggle ("plugins.autoScan", "Plugins", "New plug-ins", "Find new plug-ins by themselves", "At the start and while Max Studio is open: a plug-in you install (or update) is added to the lists, no Scan needed. Not while playing or recording", true));
         add (toggle ("plugins.forget", "Plugins", "New plug-ins", "Take uninstalled plug-ins out of the lists", "Only when their folder is there: a drive that is not plugged in changes nothing", true));

@@ -37,7 +37,7 @@ public:
         {
             g.setColour (UI::vivid (c.red).withAlpha (0.13f)); g.fillRoundedRectangle (b, 8.0f);
             g.setColour (UI::vivid (c.red).withAlpha (0.55f)); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
-            g.setColour (UI::vivid (c.red)); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+            g.setColour (c.redText); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));          // (2026-12-26, design-28)
             g.drawText (String (CharPointer_UTF8 ("\xe2\x9a\xa0  No output device: nothing will be heard. Choose one below.")),
                         b.reduced (12, 0), Justification::centredLeft);
         }
@@ -53,11 +53,12 @@ public:
             if (! rowShown (i)) continue;
             auto r = rowR (i);
             if (i != firstShownRow()) { g.setColour (c.bg0.withAlpha (0.6f)); g.fillRect (r.withHeight (1.0f).reduced (1, 0)); }
-            auto l = r.reduced (14, 0).withWidth (360.0f);
+            auto l = r.reduced (14, 0).withRight (controlArea (i).getX() - 10.0f);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
             g.drawText (labels[i], l.withTrimmedBottom (r.getHeight() * 0.45f), Justification::bottomLeft);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (helps[i], l.withTrimmedTop (r.getHeight() * 0.55f), Justification::topLeft, true);
+            g.drawFittedText (helps[i], l.withTrimmedTop (r.getHeight() * 0.55f).toNearestInt(), Justification::topLeft, 2, 0.9f);      // (2026-12-26, design-27: a long one breaks into two lines)
+            if (d == nullptr && (i == rowRate || i == rowBuf)) g.drawText ("-", controlArea (i), Justification::centredLeft);
         }
         // Output: running state
         {
@@ -77,8 +78,8 @@ public:
         g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         for (auto& ch : chips)
         {
-            g.setColour (ch.on ? UI::vivid (c.accent) : c.bg3); g.fillRoundedRectangle (ch.r, ch.r.getHeight() * 0.5f);
-            g.setColour (ch.on ? Colours::white : c.text2); g.drawText (ch.label, ch.r, Justification::centred);
+            g.setColour (ch.on ? c.neutralOn : c.bg3); g.fillRoundedRectangle (ch.r, ch.r.getHeight() * 0.5f);      // (design-16)
+            g.setColour (ch.on ? c.onNeutral() : c.text2); g.drawText (ch.label, ch.r, Justification::centred);
         }
         if (d != nullptr)
         {
@@ -203,6 +204,7 @@ private:
         const auto setup = dm.getAudioDeviceSetup();
         outBox.setText (setup.outputDeviceName.isNotEmpty() ? setup.outputDeviceName : String(), dontSendNotification);
         if (setup.outputDeviceName.isEmpty()) outBox.setTextWhenNothingSelected ("Choose an output");
+        inBox.setTextWhenNothingSelected ("Choose an input");
         if (setup.inputDeviceName.isEmpty()) inBox.setSelectedId (1000, dontSendNotification);
         else inBox.setText (setup.inputDeviceName, dontSendNotification);
         auto* d = dm.getCurrentAudioDevice();

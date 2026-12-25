@@ -91,8 +91,7 @@ public:
         realBtn.setTooltip ("Writes the places you hear into the notes and sets the clip's Quantize to off");
         realBtn.onClick = [this] { makeQuantizeReal(); };
 
-        // several of these are on nearly always: lit in light grey, not four blue boxes in a row
-        for (auto* b : { &snapBtn, &scaleBtn, &ghostBtn, &arpBtn, &velBtn }) b->onColour = Colour (0xff5a5a5a);
+        // (2026-12-26, design-4) lit in the theme's grey for "on" (FlatButton's own), which follows a theme change
         snapBtn.setClickingTogglesState (true); snapBtn.setToggleState (Settings::get().getBoolValue ("pr.snap", true), dontSendNotification);
         snapBtn.onClick = [this] { Settings::get().setValue ("pr.snap", snapBtn.getToggleState()); };
         scaleBtn.setClickingTogglesState (true); scaleBtn.setToggleState (true, dontSendNotification);

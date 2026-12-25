@@ -30,7 +30,7 @@ public:
         // (AUDIOPERF_WORKGROUP=0 in the audioperf test: off, to measure what it costs or saves)
         te::EditPlaybackContext::enableAudioWorkgroup (SystemStats::getEnvironmentVariable ("AUDIOPERF_WORKGROUP", "1") != "0");
         selectionForward.to = &selectionChanged;
-        StartupLog::stage ("  engine made (audio device, plugin list, controllers)");
+        StartupLog::stage ("  engine made (audio device, plug-in list, controllers)");
         engine.getPluginManager().createBuiltInType<MonitorPlugin>();
         engine.getPluginManager().createBuiltInType<TransientPlugin>();
         engine.getPluginManager().createBuiltInType<ChannelEQPlugin>();
@@ -49,7 +49,7 @@ public:
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))
-                           + ", " + String (engine.getPluginManager().knownPluginList.getNumTypes()) + " plugins known");
+                           + ", " + String (engine.getPluginManager().knownPluginList.getNumTypes()) + " plug-ins known");
         enableAllMidiInputs();
         StartupLog::stage ("  MIDI inputs on");
 
@@ -429,7 +429,7 @@ public:
                                       if (auto pl = PerfLog::PluginLoads::get().end(); pl.isNotEmpty()) PerfLog::write ("OPEN " + pl);
                                       PerfLog::write ("OPEN " + f.getFileName() + ": " + String (roundToInt (now - t0)) + " ms"
                                                       + (loaded > 0 ? " (reading + plug-ins " + String (roundToInt (loaded - t0)) + " ms, views " + String (roundToInt (now - loaded)) + " ms" + (split.isNotEmpty() ? ": " + split : String()) + ")" : String())); } } openLog { f, setEditSplit, openT0 };
-        if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");
+        if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plug-ins and audio");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
         if (! f.existsAsFile() || f.getSize() == 0) return false;     // (2026-12-26, session-28: 0 bytes opened as an empty song)
         // (2026-11-14, review D12) a copy from a Backups folder (File > Open, Finder): opened against the project it was
@@ -457,7 +457,7 @@ public:
             return true;
         }
 
-        StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
+        StartupLog::stage ("open " + f.getFileName() + ": reading + plug-ins");
         const bool hadProject = edit != nullptr;
         // (2026-11-14, review W11) the project being left goes first when it hosts third-party plug-ins: both projects'
         // plug-ins were loaded at once for a moment (memory and CPU peak, the open waited for both). The caller has
@@ -658,7 +658,7 @@ public:
         };
         walk (edit->state);
         auto& um = edit->getUndoManager();
-        um.beginNewTransaction ("Restore plugins");
+        um.beginNewTransaction ("Restore plug-ins");
         for (auto store : stores)
         {
             auto parent = store.getParent();
@@ -983,7 +983,7 @@ public:
         PerfLog::PluginLoads::get().begin();
         struct Loads { const File& f; double t0; ~Loads() { if (auto pl = PerfLog::PluginLoads::get().end(); pl.isNotEmpty()) PerfLog::write ("OPEN " + pl);
                                                             PerfLog::write ("OPEN template " + f.getFileName() + ": " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms"); } } loads { tmpl, t0 };
-        if (beginWait) beginWait ("New from " + tmpl.getFileNameWithoutExtension(), "Reading the template, loading its plugins");
+        if (beginWait) beginWait ("New from " + tmpl.getFileNameWithoutExtension(), "Reading the template, loading its plug-ins");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
         if (tmpl.getSize() == 0) return false;
         leaveHeavyProject();

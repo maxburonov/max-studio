@@ -230,11 +230,11 @@ namespace DashDraw
         return Colour (0xffff5a5f);
     }
 
-    inline String num (float v, int dec = 1) { return v > -99.0f ? String (v, dec) : String ("-inf"); }
+    inline String num (float v, int dec = 1) { return v > -99.0f ? String (v, dec) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")); }      // (2026-12-26, design-25: as the master panel)
 
     inline void loudness (Graphics& g, Rectangle<float> r, const MasterDash::Snap& s, float target)
     {
-        auto in = card (g, r, "Loudness  (target " + String (target, 0) + " LUFS)");
+        auto in = card (g, r, "Loudness  (target " + UI::whole (target) + " LUFS)");
         auto big = in.removeFromTop (in.getHeight() * 0.42f);
         auto cell = [&] (Rectangle<float> a, const String& name, const String& value, const String& unit, Colour c, float size)
         {

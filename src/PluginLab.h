@@ -646,7 +646,7 @@ namespace PluginLab
             child = std::make_unique<ChildProcess>();
             const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
             if (! child->start (StringArray { exe, "--plugin-lab" }, 0)) { child.reset(); return; }
-            if (status) status ("Plugin Lab: measuring in the background...");
+            if (status) status (String (CharPointer_UTF8 ("Plugin Lab: measuring in the background\xe2\x80\xa6")));
         }
     };
 }

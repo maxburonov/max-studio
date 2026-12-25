@@ -752,7 +752,7 @@ public:
         using namespace MaxHW;
         const int ch = plugin.characterV.get();
         const auto L = lookOf (ch);
-        if (back.isNull() || backChar != ch) { back = buildBack (ch); backChar = ch; }
+        if (back.isNull() || backChar != ch) { back = buildBack (ch); backChar = ch; bar.lampCol = L.acc; }
         g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
         bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Vocal Magic").toString(), (int) plugin.state.getProperty ("abSlot", 0) == 1);
         g.setFont (font (7.5f, true, 0.3f)); g.setColour (classicR.contains (mousePos) ? Colour (0xffe8e8ec) : Colour (0xff8a8b93));
@@ -847,7 +847,7 @@ private:
     Image back; int backChar = -1;
     Point<float> mousePos { -100, -100 };
     MaxFresh::TopBar bar;
-    const Rectangle<float> display { 0, 30, 720, 196 }, deck { 0, 226, 720, 230 }, classicR { 600, 8, 110, 14 };
+    const Rectangle<float> display { 0, 30, 720, 196 }, deck { 0, 226, 720, 230 }, classicR { 570, 8, 110, 14 };
     static constexpr float px0 = 150, px1 = 540, pyTop = 92, pyBot = 210, dbRange = 60;
     const Point<float> powerKey { 54, 386 }, autoKey { 666, 386 };
     static constexpr float keyR = 19.0f;
@@ -959,7 +959,7 @@ private:
         MaxFresh::paintBar (g, W);
         MaxFresh::paintDisplay (g, display, L.deep, L.mid);
         MaxFresh::title (g, display, "M A X   C O M P", u8 (L.hint), L.acc.interpolatedWith (Colours::white, 0.35f).withAlpha (0.85f));
-        g.setFont (FontOptions (8.0f));
+        g.setFont (FontOptions (9.5f));
         for (float db : { 0.0f, -20.0f, -40.0f })
         {
             g.setColour (Colour (0xff96b4ff).withAlpha (0.08f)); g.fillRect (px0, dbY (db), px1 - px0, 1.0f);

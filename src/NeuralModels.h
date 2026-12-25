@@ -172,7 +172,7 @@ namespace NeuralModels
         if (best != nullptr)
         {
             Settings::get().setValue ("neural.demucsDevice", tA <= tC ? "ane" : "cpu");
-            Settings::get().setValue ("neural.demucsTimes", String (tA, 0) + " ms Neural Engine / " + String (tC, 0) + " ms CPU per 7.8 s");
+            Settings::get().setValue ("neural.demucsTimes", UI::whole (tA) + " ms Neural Engine / " + UI::whole (tC) + " ms CPU per 7.8 s");
             Settings::get().saveIfNeeded();
         }
         return best;

@@ -245,8 +245,8 @@ private:
             if (auto* x = ed.tempoSequence.getTempo (index)) TempoEdit::change (ed, [&] { x->set (x->getStartBeat(), x->getBpm(), c, false); });
             repaint();
         };
-        m.addItem ("Jump to next tempo", true, ! ramp, [curveTo] { curveTo (1.0f); });
-        m.addItem ("Ramp to next tempo", true, ramp, [curveTo] { curveTo (0.0f); });
+        m.addItem ("Jump to Next Tempo", true, ! ramp, [curveTo] { curveTo (1.0f); });
+        m.addItem ("Ramp to Next Tempo", true, ramp, [curveTo] { curveTo (0.0f); });
         if (index > 0)
         {
             m.addSeparator();
@@ -296,7 +296,7 @@ private:
         if (sigIndex > 0)
         {
             m.addSeparator();
-            m.addItem ("Remove this time signature", [this, sigIndex]
+            m.addItem ("Remove This Time Signature", [this, sigIndex]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Remove time signature");
                 TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); });

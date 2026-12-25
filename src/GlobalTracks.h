@@ -190,7 +190,7 @@ private:
     {
         PopupMenu menu;
         const auto at = snap (x, false);
-        menu.addItem ("Add marker here", [this, at] { add (at); });
+        menu.addItem ("Add Marker Here", [this, at] { add (at); });
         if (m != nullptr)
         {
             te::Clip::Ptr keep (m);
@@ -298,7 +298,7 @@ private:
         if (sigIndex > 0)
         {
             m.addSeparator();
-            m.addItem ("Remove this time signature", [this, sigIndex]
+            m.addItem ("Remove This Time Signature", [this, sigIndex]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Remove time signature");
                 TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); }); repaint();

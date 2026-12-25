@@ -85,7 +85,8 @@ public:
         transport.setGain ((float) volume.getValue());
 
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search sounds, plugins, presets\xe2\x80\xa6")), P().text3);
+        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search sounds, plug-ins, presets\xe2\x80\xa6")), P().text3);
+        UI::styleField (search);
         search.onTextChange = [this] { startTimer (250); };   // search after typing pauses
         search.onEscapeKey = [this] { search.clear(); refresh(); };
         search.onReturnKey = [this] { refresh(); };
@@ -291,7 +292,7 @@ private:
             case Kind::instrument: case Kind::midi: return Colour (0xff3fbf6a);
             case Kind::effect: return Colour (0xffff4fa0);
             case Kind::preset: return Colour (0xff9b7bff);
-            case Kind::dir: return P().yellow;
+            case Kind::dir: return P().text2;          // (2026-12-26, design-38: orange is Solo and warnings)
             default: return Colour (0xff3b8eea);
         }
     }
@@ -508,6 +509,11 @@ private:
     struct PlacesModel : public ListBoxModel
     {
         MediaBrowser* owner = nullptr;
+        static void sign (Graphics& g, const String& name, Rectangle<float> r, Colour ink)
+        {
+            g.setColour (ink);
+            g.strokePath (UI::menuGlyph (name), PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::scale (r.getWidth() / 16.0f).translated (r.getX(), r.getY()));
+        }
         int getNumRows() override { return categories().size() + 1 + owner->placeList.size(); }
         void paintListBoxItem (int rowIn, Graphics& g, int w, int h, bool) override
         {
@@ -517,8 +523,11 @@ private:
             {
                 const bool on = owner->category == categories()[rowIn] && owner->similarTo == File();
                 if (on) { g.setColour (c.headerSel); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
-                const Colour dots[] = { c.text3, Colour (0xff3b8eea), Colour (0xff3b8eea), Colour (0xff3fbf6a), Colour (0xffff4fa0), Colour (0xff9b7bff), Colour (0xff3fbf6a), Colour (0xffff375f) };
-                ignoreUnused (dots); g.setColour (on ? c.text : c.text3); g.fillEllipse (10.0f, h * 0.5f - 3.5f, 7.0f, 7.0f);
+                // (2026-12-26, design-38: eight equal dots said nothing) a sign per kind, one ink
+                const auto ink = on ? c.text : c.text2;
+                const auto box = Rectangle<float> (6.0f, h * 0.5f - 7.0f, 14.0f, 14.0f);
+                if (rowIn == 0 || rowIn == 1 || rowIn == 7) sign (g, rowIn == 0 ? "icons" : rowIn == 1 ? "refresh" : "star", box, ink);
+                else drawKindIcon (g, rowIn == 2 ? Kind::audio : rowIn == 3 ? Kind::instrument : rowIn == 4 ? Kind::effect : rowIn == 5 ? Kind::preset : Kind::midi, box, ink);
                 g.setColour (on ? c.text : c.text.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (12.0f), on ? Font::bold : Font::plain));
                 g.drawText (categories()[rowIn], 26, 0, w - 30, h, Justification::centredLeft, true);
                 return;
@@ -534,8 +543,7 @@ private:
             auto& pl = owner->placeList.getReference (row);
             bool active = owner->category.isEmpty() && (pl.recent ? owner->showingRecent : (! owner->showingRecent && row == owner->activePlace()));
             if (active) { g.setColour (c.headerSel); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
-            g.setColour (pl.user ? c.yellow : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (String (CharPointer_UTF8 (pl.recent ? "\xe2\x8f\xb1" : pl.user ? "\xe2\x98\x85" : "\xe2\x96\xa2")), 6, 0, 16, h, Justification::centred);
+            sign (g, pl.recent ? "clock" : pl.user ? "star" : "folder", { 6.0f, h * 0.5f - 7.0f, 14.0f, 14.0f }, active ? c.text : c.text2);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), pl.user ? Font::bold : Font::plain));
             g.drawText (pl.name, 26, 0, w - 30, h, Justification::centredLeft, true);
         }
@@ -570,10 +578,10 @@ private:
                     { placeList.getReference (row).name = w->getTextEditorContents ("name"); saveShortcuts(); places.repaint(); }
                 }), true);
             });
-            m.addItem ("Move up", row > 0, false, [this, row] { placeList.swap (row, row - 1); saveShortcuts(); places.repaint(); });
-            m.addItem ("Remove shortcut", [this, row] { placeList.remove (row); saveShortcuts(); buildPlaces(); });
+            m.addItem ("Move Up", row > 0, false, [this, row] { placeList.swap (row, row - 1); saveShortcuts(); places.repaint(); });
+            m.addItem ("Remove Shortcut", [this, row] { placeList.remove (row); saveShortcuts(); buildPlaces(); });
         }
-        else if (! pl.recent) m.addItem ("Add to shortcuts", [this, pl] { addShortcut (pl.dir); });
+        else if (! pl.recent) m.addItem ("Add to Shortcuts", [this, pl] { addShortcut (pl.dir); });
         if (pl.dir.isDirectory()) m.addItem ("Reveal in Finder", [pl] { pl.dir.revealToUser(); });
         m.addItem ("Refresh (look for new sounds)", [this] { buildPlaces(); BrowserIndex::Index::get().rebuild(); refresh(); });
         if (pl.recent) m.addItem ("Clear recent", [this] { Settings::get().removeValue ("browserRecent"); if (showingRecent) openRecent(); });
@@ -923,10 +931,10 @@ private:
     static bool isFileItem (const Item& it) { auto k = kindOf (it); return k == Kind::audio || k == Kind::midi; }
 
     // a small glyph per kind on a tinted tile
-    static void drawKindIcon (Graphics& g, Kind k, Rectangle<float> r)
+    static void drawKindIcon (Graphics& g, Kind k, Rectangle<float> r, Colour single = {})      // (single: one plain ink, no tile)
     {
-        auto col = kindColour (k);
-        g.setColour (col.withAlpha (k == Kind::dir ? 0.0f : 0.18f)); g.fillRoundedRectangle (r, 3.5f);
+        auto col = single.isTransparent() ? kindColour (k) : single;
+        if (single.isTransparent()) { g.setColour (col.withAlpha (k == Kind::dir ? 0.0f : 0.18f)); g.fillRoundedRectangle (r, 3.5f); }
         g.setColour (col);
         auto c = r.getCentre();
         const float u = r.getWidth() / 14.0f;
@@ -978,7 +986,7 @@ private:
             auto inf = infoFor (it.file);
             if (inf.done && inf.seconds >= 0)
             {
-                if (inf.bpm > 0) right << String (inf.bpm, 0) << " bpm  ";
+                if (inf.bpm > 0) right << UI::whole (inf.bpm) << " bpm  ";
                 right << (inf.seconds < 60 ? String (inf.seconds, inf.seconds < 10 ? 2 : 1) + " s"
                                            : String::formatted ("%d:%02d", (int) inf.seconds / 60, (int) inf.seconds % 60));
             }
@@ -1162,15 +1170,15 @@ private:
         if (k == Kind::dir)
         {
             m.addItem ("Open", [this, it] { open (it.file); });
-            m.addItem ("Add to shortcuts", [this, it] { addShortcut (it.file); });
+            m.addItem ("Add to Shortcuts", [this, it] { addShortcut (it.file); });
             m.addItem ("Reveal in Finder", [it] { it.file.revealToUser(); });
         }
         else if (! isFileItem (it))
         {
             if (it.plugin.isInstrument)
             {
-                m.addItem ("New track with it", [this, it] { usePlugin (it, false); });
-                m.addItem ("Put on the selected track", project.selectedAudioTrack() != nullptr, false, [this, it] { usePlugin (it, true); });
+                m.addItem ("New Track with It", [this, it] { usePlugin (it, false); });
+                m.addItem ("Put on the Selected Track", project.selectedAudioTrack() != nullptr, false, [this, it] { usePlugin (it, true); });
             }
             else
             {
@@ -1188,34 +1196,34 @@ private:
                 if (auto r = list.getSelectedRow (i); isPositiveAndBelow (r, items.size()) && kindOf (items[r]) == Kind::audio) sel.add (items[r].file);
             if (k == Kind::audio)
             {
-                m.addItem ("New track with this sound", [this, it] { insertFiles ({ it.file }, true); });
-                m.addItem ("Place at the playhead (selected track)", [this] { insertSelected(); });
+                m.addItem ("New Track with This Sound", [this, it] { insertFiles ({ it.file }, true); });
+                m.addItem ("Place at the Playhead (selected track)", [this] { insertSelected(); });
                 m.addSeparator();
-                m.addItem ("New Sampler track (played across the keys)", [this, it]
+                m.addItem ("New Sampler Track (played across the keys)", [this, it]
                 {
                     auto& edit = project.getEdit();
                     if (auto t = SamplerTracks::makeChromatic (edit, it.file, project.selectedAudioTrack())) project.selectTrack (t);
                     pushRecent (it.file);
                 });
-                m.addItem ("New Drum Kit track" + (sel.size() > 1 ? " (" + String (sel.size()) + " sounds)" : String()), [this, sel, it]
+                m.addItem ("New Drum Kit Track" + (sel.size() > 1 ? " (" + String (sel.size()) + " sounds)" : String()), [this, sel, it]
                 {
                     auto files = sel.isEmpty() ? Array<File> { it.file } : sel;
                     if (auto t = SamplerTracks::makeKit (project.getEdit(), files, project.selectedAudioTrack())) project.selectTrack (t);
                     for (auto& f : files) pushRecent (f);
                 });
-                m.addItem (String (CharPointer_UTF8 ("Find similar sounds")), [this, it] { findSimilar (it.file); });
+                m.addItem (String (CharPointer_UTF8 ("Find Similar Sounds")), [this, it] { findSimilar (it.file); });
             }
             else
-                m.addItem ("Show the chords", [this, it] { showFileInfo (it.file); });
+                m.addItem ("Show the Chords", [this, it] { showFileInfo (it.file); });
             m.addSeparator();
             m.addItem (fav ? "Remove from Favorites" : "Add to Favorites", [this, it] { toggleFavourite (it); });
-            m.addItem ("Rename...", [this, it] { renameFile (it.file); });
+            m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, it] { renameFile (it.file); });
             m.addItem ("Show in Finder", [it] { it.file.revealToUser(); });
             m.addItem ("Show in its folder", [this, it] { open (it.file.getParentDirectory()); chooseQuietly (it.file); });
             m.addItem ("Info", [this, it] { showFileInfo (it.file); });
-            m.addItem ("Add enclosing folder to shortcuts", [this, it] { addShortcut (it.file.getParentDirectory()); });
+            m.addItem ("Add Enclosing Folder to Shortcuts", [this, it] { addShortcut (it.file.getParentDirectory()); });
             m.addSeparator();
-            m.addItem ("Move to Trash...", [this, it] { moveToTrash (it.file); });
+            m.addItem (String (CharPointer_UTF8 ("Move to Trash\xe2\x80\xa6")), [this, it] { moveToTrash (it.file); });
         }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&list).withMousePosition());
     }

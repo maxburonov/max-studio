@@ -194,7 +194,8 @@ public:
         externalB2.setEnabled (externalB.isEnabled());
         okB.onClick = [this] { if (auto* dw = findParentComponentOfClass<DialogWindow>()) dw->exitModalState (0); };
 
-        setSize (640, 420);
+        UI::styleField (name);
+        setSize (640, 306);
     }
 
     void paint (Graphics& g) override
@@ -202,9 +203,10 @@ public:
         Glass::fillBackground (g, *this, P().bg2);
         g.setColour (P().text3);
         g.setFont (FontOptions (UI::fs (10.0f)));
-        g.drawText ("TIME STRETCH / PITCH SHIFT", 20, 196, 300, 14, Justification::centredLeft);
-        g.drawText ("EXTERNAL EDITOR", 20, 318, 300, 14, Justification::centredLeft);
+        g.drawText ("TIME STRETCH / PITCH SHIFT", stretchTitle, Justification::centredLeft);      // (2026-12-26, design-1: resized() gives the places)
+        g.drawText ("EXTERNAL EDITOR", editorTitle, Justification::centredLeft);
     }
+    Rectangle<int> stretchTitle, editorTitle;
 
     void resized() override
     {
@@ -213,11 +215,11 @@ public:
         row (nameL, name);
         row (gainL, gain);
         { auto rr = r.removeFromTop (28); fadeInL.setBounds (rr.removeFromLeft (110)); fadeIn.setBounds (rr.removeFromLeft (rr.getWidth() / 2 - 8)); rr.removeFromLeft (16); fadeOutL.setBounds (rr.removeFromLeft (70)); fadeOut.setBounds (rr); r.removeFromTop (6); }
-        r.removeFromTop (22);
+        stretchTitle = r.removeFromTop (22).withTrimmedTop (4).withHeight (14);
         row (modeL, mode);
         { auto rr = r.removeFromTop (28); pitchL.setBounds (rr.removeFromLeft (110)); pitch.setBounds (rr.removeFromLeft (rr.getWidth() / 2 - 8)); rr.removeFromLeft (16); rateL.setBounds (rr.removeFromLeft (50)); rate.setBounds (rr); r.removeFromTop (6); }
         { auto rr = r.removeFromTop (24); rr.removeFromLeft (110); keepPitch.setBounds (rr.removeFromLeft (260)); reverse.setBounds (rr); }
-        r.removeFromTop (26);
+        editorTitle = r.removeFromTop (26).withTrimmedTop (7).withHeight (14);
         { auto rr = r.removeFromTop (28); externalB.setBounds (rr.removeFromLeft (220)); rr.removeFromLeft (8); externalB2.setBounds (rr.removeFromLeft (220)); okB.setBounds (rr.removeFromRight (80)); }
     }
 
@@ -424,8 +426,8 @@ public:
         setProject.setBounds (r.removeFromTop (24));
         trimBars.setBounds (r.removeFromTop (24));
         auto bottom = r.removeFromBottom (30);
-        apply.setBounds (bottom.removeFromRight (110)); bottom.removeFromRight (8);
-        cancel.setBounds (bottom.removeFromRight (90));
+        apply.setBounds (bottom.removeFromRight (96)); bottom.removeFromRight (8);       // (2026-12-26, design-26)
+        cancel.setBounds (bottom.removeFromRight (96));
     }
 
     int getNumRows() override { return rows.size(); }
@@ -457,7 +459,8 @@ public:
         g.setColour (r.sure ? P().green : P().yellow);
         g.fillEllipse (360.0f, h * 0.5f - 4, 8, 8);
         g.setColour (P().text2);
-        g.drawText ((r.sure ? "" : juce::CharPointer_UTF8 ("\xe2\x9a\xa0 ")) + r.from, 374, 0, 120, h, Justification::centredLeft);
+        g.drawText ((r.sure ? String() : String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 "))) + r.from,      // (2026-12-26, design-7: one ?: made plain bytes of the sign)
+ 374, 0, 120, h, Justification::centredLeft);
         g.drawText (r.bars > 0 ? String (r.bars, r.bars == std::floor (r.bars) ? 0 : 1) + " bars" : "-", 500, 0, 80, h, Justification::centredLeft);
         auto target = project.getEdit().tempoSequence.getTempoAt (r.clip->getPosition().getStart()).getBpm();
         g.setColour (P().accent2); g.drawText (String (target, 1), 590, 0, 70, h, Justification::centredLeft);
@@ -656,7 +659,7 @@ public:
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText ("Last from the keyboard: " + (msgs.isEmpty() ? String ("nothing yet") : msgs.joinIntoString ("   ")), 16, 78, getWidth() - 32, 16, Justification::centredLeft, true);
             g.drawFittedText ("Transport, Loop, Metro, Undo / Redo, Quantize, Auto; 4D encoder = tracks / markers / bank; Mixer view = volume and pan of 8 tracks with names and meters; "
-                              "on a track with the Komplete Kontrol plugin the knobs, Light Guide and browser go to that plugin.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
+                              "on a track with the Komplete Kontrol plug-in the knobs, Light Guide and browser go to that plug-in.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
         }
         g.addTransform (AffineTransform::translation (0.0f, (float) kkH));
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
@@ -838,11 +841,11 @@ public:
             { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },
         }), true);
         tabs.addTab ("Editing", P().bg2, new OptionsPage ("Editing", {
-            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle...", {}, 1 },
+            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle", {}, 1 },
             { "rippleMode", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0 },
             { "dropMulti", "Several files dropped at once", "The last choice of the Insert Multiple Media Items question", { "Separate tracks", "One after another on a track", "Takes (lanes) on one track" }, 0 },
             { "defaultEqOnNewTracks", "Channel EQ on every new track", "Flat, so it costs nothing to the sound until you use it", {}, 1 },
-            { "lowLatencyMs", "Low Latency bypasses plugins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
+            { "lowLatencyMs", "Low Latency bypasses plug-ins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
         }), true);
         tabs.addTab ("Audio files", P().bg2, new OptionsPage ("Audio files & AI", {
             { "followOnDrop", "Dropped loops follow the project tempo and key", "Loops with a tempo snap to the song; one-shots stay as they are", {}, 1 },
@@ -851,12 +854,12 @@ public:
         }), true);
         tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
             { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "A media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
-            { "perf.dropBypassed", "Bypassed plugins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
+            { "perf.dropBypassed", "Bypassed plug-ins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
             { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 0 },
         }), true);
         tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
         tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);
-        tabs.addTab ("Plugins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,
+        tabs.addTab ("Plug-ins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,
                                                                    p.engine.getPluginManager().knownPluginList,
                                                                    p.engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
                                                                    std::addressof (p.engine.getPropertyStorage().getPropertiesFile())), true);

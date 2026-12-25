@@ -634,7 +634,7 @@ private:
                 rows.push_back (r);
             };
             info ("Instrument", inst);
-            info ("Plugins", String (fx));
+            info ("Plug-ins", String (fx));
             info ("Sends", String (sends));
             info ("Clips", String (t->getClips().size()));
             auto out = t->getOutput().getOutputName();

@@ -20,11 +20,11 @@ namespace Arranger
     inline Colour colourFor (const String& name)
     {
         auto n = name.toLowerCase();
-        if (n.contains ("intro"))  return Colour (0xff7c5cff);
+        if (n.contains ("intro"))  return Colour (0xff00a5a0);      // (2026-12-26, design-20: violet belongs to the transport)
         if (n.contains ("verse") || n.contains ("kuplet")) return Colour (0xff4f8dff);
         if (n.contains ("pre"))    return Colour (0xff2db7cc);
         if (n.contains ("chorus") || n.contains ("naqarot") || n.contains ("hook") || n.contains ("drop")) return Colour (0xffff4d8d);
-        if (n.contains ("bridge")) return Colour (0xff9d6be8);
+        if (n.contains ("bridge")) return Colour (0xffde00ac);
         if (n.contains ("break"))  return Colour (0xff22d3ee);
         if (n.contains ("outro"))  return Colour (0xffff7a45);
         return P().text3;
@@ -606,14 +606,14 @@ private:
                 len.addItem (String (bars) + " bars", [this, play, bars, n] { addAtBeat (play, barsLong (play, bars), n); });
             atPlay.addSubMenu (n, len);
         }
-        m.addSubMenu ("Add section from the cycle", fromCycle, ce > cs);
-        m.addSubMenu ("Add section at the playhead", atPlay);
+        m.addSubMenu ("Add Section from the Cycle", fromCycle, ce > cs);
+        m.addSubMenu ("Add Section at the Playhead", atPlay);
         if (s.isValid())
         {
             m.addSeparator();
-            m.addItem ("Rename...", [this, s] { rename (s); });
-            m.addItem ("Select everything in it", [this, s] { Arranger::selectMaterial (project, s); });
-            m.addItem ("Set the cycle to it", [this, s]
+            m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, s] { rename (s); });
+            m.addItem ("Select Everything in It", [this, s] { Arranger::selectMaterial (project, s); });
+            m.addItem ("Set the Cycle to It", [this, s]
             {
                 auto& e2 = project.getEdit();
                 auto a = Arranger::toSec (e2, (double) s[Arranger::startID]), b = Arranger::toSec (e2, (double) s[Arranger::startID] + (double) s[Arranger::lenID]);
@@ -621,8 +621,8 @@ private:
                 e2.getTransport().looping = true;
             });
             m.addItem ("Duplicate (the song gets longer)", [this, s] { Arranger::duplicateSection (project.getEdit(), s); if (onStatus) onStatus ("Section duplicated"); repaint(); });
-            m.addItem ("Delete with its music (the song closes up)", [this, s] { Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
-            m.addItem ("Remove the marker only", [this, s] { auto& e2 = project.getEdit(); Arranger::list (e2, false).removeChild (s, &e2.getUndoManager()); repaint(); });
+            m.addItem ("Delete with Its Music (the song closes up)", [this, s] { Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
+            m.addItem ("Remove the Marker Only", [this, s] { auto& e2 = project.getEdit(); Arranger::list (e2, false).removeChild (s, &e2.getUndoManager()); repaint(); });
         }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }

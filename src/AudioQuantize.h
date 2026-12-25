@@ -78,8 +78,8 @@ namespace AudioQuantize
         {
             for (auto* x : c) clips.add (x);
             auto st = Settings::fromString (::Settings::get().getValue ("audioQuantize.last"));
-            const auto acc = UI::vivid (Colour (0xff1f6bff));
-            auto toggleLook = [acc] (TextButton& b) { b.setClickingTogglesState (true); b.setColour (TextButton::buttonOnColourId, acc); };
+            const auto acc = P().accent;                          // (2026-12-26, design-16 / 17: blue only for Apply, the one blue of the app)
+            auto toggleLook = [] (TextButton& b) { b.setClickingTogglesState (true); };
             for (auto* t : { "Stretch (markers)", "Cut (slices)" })
             {
                 auto* b = methodB.add (new TextButton (t)); toggleLook (*b); b->setRadioGroupId (3081);
@@ -137,7 +137,7 @@ namespace AudioQuantize
             undoL.setText ("Undo takes the whole quantize back in one step", dontSendNotification);
             undoL.setColour (Label::textColourId, P().text3); addAndMakeVisible (undoL);
             cancelB.onClick = [this] { close(); };
-            applyB.setColour (TextButton::buttonColourId, acc);
+            applyB.setColour (TextButton::buttonColourId, acc); applyB.setColour (TextButton::textColourOffId, Colours::white);
             applyB.onClick = [this]
             {
                 auto s = current();
@@ -210,8 +210,8 @@ namespace AudioQuantize
             for (int i = 0; i < presetB.size(); ++i) presetB[i]->setBounds (cx + i * 44, y, 38, 26);
             hintL.setBounds (cx + 140, y, 300, 26);
             undoL.setBounds (lx, getHeight() - 44, 330, 26);
-            cancelB.setBounds (getWidth() - 220, getHeight() - 48, 94, 32);
-            applyB.setBounds (getWidth() - 116, getHeight() - 48, 96, 32);
+            cancelB.setBounds (getWidth() - 220, getHeight() - 46, 96, 30);
+            applyB.setBounds (getWidth() - 116, getHeight() - 46, 96, 30);
         }
 
         // (for the self-test) the hits the preview shows for the first clip, and where they go (seconds, edit time)
@@ -258,7 +258,6 @@ namespace AudioQuantize
         {
             s.setSliderStyle (Slider::LinearHorizontal); s.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
             s.setRange (lo, hi, step);
-            s.setColour (Slider::trackColourId, UI::vivid (Colour (0xff1f6bff)));
             s.onValueChange = [this] { refresh(); };
             addAndMakeVisible (s);
             v.setJustificationType (Justification::centred);

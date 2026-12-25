@@ -65,14 +65,14 @@ namespace Rebuild
             addAndMakeVisible (styleBox); styleBox.addItemList ({ "any style", "Deep House", "House", "Techno", "Trap", "Hip-Hop", "Pop", "Pop 90s", "R&B", "Rock", "Reggaeton", "Afro" }, 1);
             styleBox.setSelectedItemIndex (0, dontSendNotification);
             styleBox.onChange = [this] { styleEdit.setText (styleBox.getSelectedItemIndex() > 0 ? styleBox.getText() : String(), dontSendNotification); };
-            addAndMakeVisible (styleEdit); styleEdit.setTextToShowWhenEmpty ("or your own words: 90s, lo-fi, latin ...", P().text3);
+            addAndMakeVisible (styleEdit); styleEdit.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("or your own words: 90s, lo-fi, latin\xe2\x80\xa6")), P().text3);
             addAndMakeVisible (instrumentalT); instrumentalT.setButtonText ("Instrumental version too: the vocal line is played by");
             addAndMakeVisible (leadBox); for (int i = 0; i < instruments.size(); ++i) leadBox.addItem (instruments[i], i + 1);
             { int sax = -1; for (int i = 0; i < instruments.size(); ++i) if (sax < 0 && (instruments[i].containsIgnoreCase ("sax") || instruments[i].containsIgnoreCase ("nexus") || instruments[i].containsIgnoreCase ("kontakt"))) sax = i;
               leadBox.setSelectedItemIndex (jmax (0, sax), dontSendNotification); }
             addAndMakeVisible (leadPreset); leadPreset.setTextToShowWhenEmpty ("preset words (sax, violin, pluck ...)", P().text3);
             addAndMakeVisible (listenT); listenT.setButtonText ("Then: Listen + Balance (first mix levels), say the LUFS"); listenT.setToggleState (true, dontSendNotification);
-            addAndMakeVisible (cancelB); cancelB.onClick = [this] { if (running) { stopAsked = true; return; } if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed(); };
+            goB.onColour = P().accent; addAndMakeVisible (cancelB); cancelB.onClick = [this] { if (running) { stopAsked = true; return; } if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed(); };
             addAndMakeVisible (goB); goB.setToggleState (true, dontSendNotification); goB.onClick = [this] { start(); };
             addAndMakeVisible (view); view.setViewedComponent (&table, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (8);
             scan();

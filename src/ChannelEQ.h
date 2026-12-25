@@ -1399,7 +1399,7 @@ public:
                 }
                 // the readout
                 const double f = xToFreq (hoverPos.x), dB = yToDb (hoverPos.y);
-                const String txt = (f < 1000.0 ? String (f, 0) + " Hz" : String (f / 1000.0, f < 10000.0 ? 2 : 1) + " kHz")
+                const String txt = (f < 1000.0 ? UI::whole (f) + " Hz" : String (f / 1000.0, f < 10000.0 ? 2 : 1) + " kHz")
                                  + "   " + noteName (f) + "   " + (dB > 0 ? "+" : "") + String (dB, 1) + " dB"
                                  + (plugin.bandsInUse() < ChannelEQ::numBands ? "   " + String (ChannelEQ::shapeName (gb.shape)) : String());
                 g.setFont (FontOptions (UI::fs (11.0f)));

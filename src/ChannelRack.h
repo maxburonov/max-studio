@@ -204,10 +204,9 @@ public:
             if (! g.reduceClipRegion (chipArea)) break;
             auto pat = pm().getPatternById (chip.id);
             bool sel = pm().getSelected() == pat;
-            g.setColour (sel ? c.accent.withAlpha (0.18f) : c.bg3);
+            g.setColour (sel ? c.neutralOn : c.bg3);          // (2026-12-26, design-16)
             g.fillRoundedRectangle (chip.area.toFloat(), 6.0f);
-            if (sel) { g.setColour (c.accent); g.drawRoundedRectangle (chip.area.toFloat().reduced (0.5f), 6.0f, 1.0f); }
-            g.setColour (sel ? c.accent2 : c.text2);
+            g.setColour (sel ? c.onNeutral() : c.text2);
             g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (pat[IDs::name].toString(), chip.area.reduced (10, 0), Justification::centredLeft);
         }
@@ -223,7 +222,7 @@ public:
         g.drawText ("Step Rack", head.reduced (14, 0), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Swing", head.withTrimmedLeft (140).withWidth (40), Justification::centredLeft);
-        g.setColour (c.accent2);
+        g.setColour (c.text);
         g.drawText (String (roundToInt (swing.getValue() * 100)) + "%", head.withTrimmedLeft (214).withWidth (40), Justification::centredLeft);
 
         auto pat = pm().getSelected();
@@ -361,7 +360,7 @@ public:
         auto row = d.removeFromLeft (360);
         prevSample.setBounds (row.removeFromLeft (34).withHeight (26)); row.removeFromLeft (4);
         nextSample.setBounds (row.removeFromLeft (34).withHeight (26)); row.removeFromLeft (8);
-        loadSample.setBounds (row.removeFromLeft (110).withHeight (26));
+        loadSample.setBounds (row.removeFromLeft (128).withHeight (26));
         d.removeFromLeft (20);
         attackK.setBounds (d.removeFromLeft (52).withHeight (44).translated (0, 4)); d.removeFromLeft (10);
         sustainK.setBounds (d.removeFromLeft (52).withHeight (44).translated (0, 4)); d.removeFromLeft (10);
@@ -548,7 +547,7 @@ private:
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
             aw->enterModalState (true, ModalCallbackFunction::create ([aw, live] (int r) { if (r == 1) if (auto* t2 = live()) { t2->edit.getUndoManager().beginNewTransaction ("Rename Track"); t2->setName (aw->getTextEditorContents ("n")); } }), true);
         });
-        m.addItem ("Clear steps", [this, live]
+        m.addItem ("Clear Steps", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;
@@ -557,7 +556,7 @@ private:
             for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, 0, um);
             pm().regenerate (pat); repaint();
         });
-        m.addItem ("Fill every 4 steps", [this, live]
+        m.addItem ("Fill Every 4 Steps", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;
@@ -581,7 +580,7 @@ private:
             pm().regenerate (pat); repaint();
         });
         m.addSeparator();
-        m.addItem ("Delete channel", [this, live]
+        m.addItem ("Delete Channel", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;

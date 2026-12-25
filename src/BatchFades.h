@@ -131,7 +131,6 @@ namespace BatchFades
             {
                 auto* b = placeB.add (new TextButton (names[i]));
                 b->setRadioGroupId (303); b->setClickingTogglesState (true);
-                b->setColour (TextButton::buttonOnColourId, UI::vivid (Colour (0xff1f6bff)));
                 b->setToggleState (i == st.place, dontSendNotification);
                 addAndMakeVisible (b);
             }
@@ -154,7 +153,7 @@ namespace BatchFades
                 addAndMakeVisible (b);
             }
             cancelB.onClick = [this] { close(); };
-            applyB.setColour (TextButton::buttonColourId, UI::vivid (Colour (0xff1f6bff)));
+            applyB.setColour (TextButton::buttonColourId, P().accent); applyB.setColour (TextButton::textColourOffId, Colours::white);      // (2026-12-26, design-17: one blue)
             applyB.onClick = [this]
             {
                 auto s = current();
@@ -203,7 +202,7 @@ namespace BatchFades
                 }
                 g.setColour (col); g.strokePath (p, PathStrokeType (2.0f));
             };
-            const auto acc = UI::vivid (Colour (0xff1f6bff)), grn = UI::vivid (Colour (0xff00c878));
+            const auto acc = P().accent2, grn = UI::vivid (Colour (0xff00c878));
             for (int row = 0; row < 3; ++row)
             {
                 auto r = Rectangle<float> (404.0f, 60.0f + row * 40.0f, 96.0f, 28.0f);
@@ -235,8 +234,8 @@ namespace BatchFades
             presetL.setBounds (20, 284, 60, 26);
             for (int i = 0; i < presetB.size(); ++i) presetB[i]->setBounds (80 + i * 40, 284, 34, 26);
             hintL.setBounds (205, 284, getWidth() - 215, 26);
-            cancelB.setBounds (getWidth() - 200, getHeight() - 46, 84, 30);
-            applyB.setBounds (getWidth() - 106, getHeight() - 46, 86, 30);
+            cancelB.setBounds (getWidth() - 220, getHeight() - 46, 96, 30);
+            applyB.setBounds (getWidth() - 116, getHeight() - 46, 96, 30);
         }
 
     private:
@@ -252,16 +251,18 @@ namespace BatchFades
         void setupRow (Label& l, TextEditor& e, ComboBox& c, const String& name, double ms, const StringArray& items, int sel)
         {
             l.setText (name, dontSendNotification); addAndMakeVisible (l);
-            e.setText (String (ms, 0) + " ms", false); e.setInputRestrictions (8, "0123456789. ms");
+            UI::styleField (e);
+            e.setText (msText (ms), false); e.setInputRestrictions (8, "0123456789. ms");
             e.onTextChange = [this] { repaint(); };
             addAndMakeVisible (e);
             c.addItemList (items, 1); c.setSelectedItemIndex (sel, dontSendNotification);
             c.onChange = [this] { repaint(); };
             addAndMakeVisible (c);
         }
+        static String msText (double ms) { return UI::tempoText (ms) + " ms"; }      // (design-9: "10 ms", a typed 2.5 stays 2.5)
         void show (const Settings& s)
         {
-            inMs.setText (String (s.inMs, 0) + " ms", false); xMs.setText (String (s.crossMs, 0) + " ms", false); outMs.setText (String (s.outMs, 0) + " ms", false);
+            inMs.setText (msText (s.inMs), false); xMs.setText (msText (s.crossMs), false); outMs.setText (msText (s.outMs), false);
             inShape.setSelectedItemIndex (s.inShape, dontSendNotification); outShape.setSelectedItemIndex (s.outShape, dontSendNotification);
             xSlope.setSelectedItemIndex (s.equalPower ? 0 : 1, dontSendNotification);
             for (int i = 0; i < placeB.size(); ++i) placeB[i]->setToggleState (i == s.place, dontSendNotification);

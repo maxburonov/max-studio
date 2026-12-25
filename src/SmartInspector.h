@@ -45,7 +45,20 @@ public:
             const float top = (float) items[i + 1].r.getY() - 2.0f, bottom = (float) items[k - 1].r.getBottom() + 3.0f;
             g.setColour (Colours::black.withAlpha (0.22f)); g.fillRoundedRectangle (4.0f, top, (float) getWidth() - 8.0f, bottom - top, 8.0f);
         }
-        for (auto& it : items) paintItem (g, it);
+        // (2026-12-26, design-38) a control that does not fit whole at the lower edge is not drawn: a small arrow says that there is more
+        const int visibleTo = scroll + getHeight();
+        bool cut = false;
+        for (auto& it : items)
+        {
+            if (it.type == Item::ctl && it.r.getY() < visibleTo && it.r.getBottom() > visibleTo) { cut = true; continue; }
+            paintItem (g, it);
+        }
+        if (cut)
+        {
+            Path ch; const float ax = (float) getWidth() * 0.5f, ay = (float) visibleTo - 6.0f;
+            ch.startNewSubPath (ax - 4.0f, ay - 2.0f); ch.lineTo (ax, ay + 2.0f); ch.lineTo (ax + 4.0f, ay - 2.0f);
+            g.setColour (c.text2); g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
         if (dragPlugin != nullptr && dragMoved)
         {
             // where it lands: a line between the rows
@@ -877,7 +890,7 @@ private:
                 }
             }
             for (auto& k : rowOrder)
-                if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plugins" && k != "Clips")
+                if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plug-ins" && k != "Clips")
                     row (k, rowsByLabel[k].text ? rowsByLabel[k].text() : String());
         }
 
@@ -1002,8 +1015,8 @@ private:
                     g.setColour (c.bg3); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
                     for (size_t k = 0; k < it.segR.size(); ++k)
                     {
-                        if ((int) k == cur) { g.setColour (c.accent); g.fillRoundedRectangle (it.segR[k].toFloat().reduced (1.0f), 4.0f); }
-                        g.setColour ((int) k == cur ? Colours::white : c.text2); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+                        if ((int) k == cur) { g.setColour (c.neutralOn); g.fillRoundedRectangle (it.segR[k].toFloat().reduced (1.0f), 4.0f); }      // (2026-12-26, design-16)
+                        g.setColour ((int) k == cur ? c.onNeutral() : c.text2); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                         g.drawText (it.choices[(int) k], it.segR[k], Justification::centred, true);
                     }
                 }
@@ -1105,7 +1118,7 @@ private:
                 {
                     auto pr = inner.removeFromRight (30).withSizeKeepingCentre (28, 14).toFloat();
                     g.setColour (c.accent.withAlpha (0.22f)); g.fillRoundedRectangle (pr, 3.0f);
-                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                     g.drawText (it.value, pr, Justification::centred, false);
                     inner.removeFromRight (4);
                 }

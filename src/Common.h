@@ -86,6 +86,46 @@ namespace UI
         // small texts stood at 8 - 10 pt, thin and widely spaced; the smallest ones come up to about 10 pt, the big ones stay
         return lowDensity && size < 12.6f ? 12.6f - (12.6f - size) * 0.45f : size;
     }
+
+    // (2026-12-26, design-32) a shortcut as the menus write it
+    inline String keyText (const KeyPress& k)
+    {
+       #if JUCE_MAC
+        return k.getTextDescriptionWithIcons();
+       #else
+        // (independent UI test 2026-11-12) written as in the menus: "Ctrl+Alt+B", not "ctrl + alt + b"
+        StringArray bits; bits.addTokens (k.getTextDescription(), "+", {});
+        for (auto& b : bits) { b = b.trim(); b = b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase(); }
+        bits.removeEmptyStrings();
+        return bits.joinIntoString ("+");
+       #endif
+    }
+
+    // (2026-12-26, design-32) a command's category as it is shown: "Item" is the name inside, everywhere else it is a clip
+    inline String categoryText (const String& c) { return c == "Item" ? String ("Clip") : c; }
+
+    // (2026-12-26, design-9) a number without decimals: String (x, 0) does not round, it writes every decimal there is
+    inline String whole (double v)      { return std::isfinite (v) ? String ((juce::int64) std::llround (v)) : String ("-"); }
+    // a tempo: "120", but "127.5" stays readable
+    inline String tempoText (double b)  { return std::abs (b - std::round (b)) < 0.005 ? whole (b) : String (b, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."); }
+
+    // (2026-12-26, design-21) a one-line field: the text in the middle of its height
+    inline void styleField (TextEditor& e) { e.setJustification (Justification::centredLeft); e.setIndents (8, 0); }
+
+    // (2026-12-26, design-42) the control that got the keyboard focus by the Tab key (a mouse click shows no frame)
+    struct TabFocus : private FocusChangeListener
+    {
+        static bool has (const Component& c) { static TabFocus t; return t.by == &c && c.hasKeyboardFocus (false); }
+    private:
+        TabFocus() { Desktop::getInstance().addFocusChangeListener (this); }
+        void globalFocusChanged (Component* c) override
+        {
+            if (auto* old = by.getComponent()) old->repaint();
+            by = KeyPress::isKeyCurrentlyDown (KeyPress::tabKey) ? c : nullptr;
+            if (c != nullptr) c->repaint();
+        }
+        Component::SafePointer<Component> by;
+    };
 }
 
 //==============================================================================
@@ -103,8 +143,10 @@ struct Palette
     // (user 2026-12-22 22:11, measured beside the reference: blue was 3.6 % of our top against 0.3 % there) violet = a mode of the
     // transport is on (cycle, count-in, click ...), and nothing else; blue = a chosen switch of the arrange bar; the rest is grey
     Colour mode { 0xff6a24b8 }, mode2 { 0xffa873f2 };
-    Colour neutralOn { 0xff5c5c5c }, neutralFill { 0xff8e8e8e };      // a chosen button / the filled part of a slider that is not a mode
+    Colour neutralOn { 0xff6e6e6e }, neutralFill { 0xff8e8e8e };      // a chosen button / the filled part of a slider that is not a mode
     Colour mute, solo, rec;
+    Colour redText { 0xffff5a4f };       // (2026-12-26, design-28) red as words; `red` / `rec` are for lights and fills
+    Colour onNeutral() const { return neutralOn.getPerceivedBrightness() > 0.6f ? Colour (0xff141414) : Colours::white; }      // the ink on neutralOn
     bool clipsFullColour = false;
     bool animate = true;                 // live lights, pulses, smooth hover (every theme)
 };
@@ -122,7 +164,7 @@ namespace Themes
         p.bg3 = Colour (0xff303030); p.bg4 = Colour (0xff474747);
         p.line = Colour (0xff2a2a2a); p.line2 = Colour (0xff3a3a3a);
         // (user 2026-12-22 13:22) three text greys and no others: values and names, labels, hints / off
-        p.text = Colour (0xffe6e6e6); p.text2 = Colour (0xffa4a4a4); p.text3 = Colour (0xff7a7a7a);
+        p.text = Colour (0xffe6e6e6); p.text2 = Colour (0xffa4a4a4); p.text3 = Colour (0xff8f8f8f);      // (2026-12-26, design-28: 7a7a7a was 3.8 : 1)
         // (user 2026-12-22 14:19: "the blue places glow") a deep, matt blue: lit, not shining
         p.accent = Colour (0xff0b63b5); p.accent2 = Colour (0xff3d93e6);
         p.topBar = Colour (0xff282828); p.topText = p.text;
@@ -144,7 +186,9 @@ namespace Themes
         p.bg0 = Colour (0xff2c2c2c); p.bg1 = Colour (0xff484848); p.bg2 = Colour (0xff3f3f3f);
         p.bg3 = Colour (0xff5e5e5e); p.bg4 = Colour (0xff707070);
         p.line = Colour (0xff343434); p.line2 = Colour (0xff5a5a5a);
-        p.text = Colour (0xfff2f2f2); p.text2 = Colour (0xffcfcfcf); p.text3 = Colour (0xff9a9a9a);
+        p.text = Colour (0xfff2f2f2); p.text2 = Colour (0xffcfcfcf); p.text3 = Colour (0xffbdbdbd);
+        p.redText = Colour (0xffff7a70);
+        p.neutralOn = Colour (0xffd0d0d0); p.neutralFill = Colour (0xffdadada);      // (2026-12-26, design-4: "on" was the same grey as "off" here)
         p.accent = Colour (0xff2c6fb9); p.accent2 = Colour (0xff6fa8ff);
         p.topBar = Colour (0xff9b9b9b); p.topText = Colour (0xff1e1e1e);
         p.lcd = Colour (0xff21242b); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
@@ -294,7 +338,7 @@ namespace StartupLog
         static int lines = 0;
         if (++lines > 60) return;            // only the start of the session
         auto now = Time::getMillisecondCounterHiRes();
-        auto line = String (now - t0, 0).paddedLeft (' ', 6) + " ms  (+" + String (now - last, 0) + ")  " + what;
+        auto line = UI::whole (now - t0).paddedLeft (' ', 6) + " ms  (+" + UI::whole (now - last) + ")  " + what;
         last = now;
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_STARTUP", {}).isNotEmpty()) std::cerr << "STARTUP " << line << std::endl;
         File drive ("/Volumes/T9/Max Studio/Logs");
@@ -349,6 +393,8 @@ namespace UI
         if (name == "bounce") { p.startNewSubPath (2, 12); p.lineTo (6, 4); p.lineTo (10, 10); p.lineTo (14, 4); }
         if (name == "auto")   { p.startNewSubPath (2, 12); p.lineTo (6, 8); p.lineTo (10, 10); p.lineTo (14, 3); p.addEllipse (4.6f, 6.6f, 2.8f, 2.8f); p.addEllipse (8.6f, 8.6f, 2.8f, 2.8f); }
         if (name == "tmpl")   { p.addRectangle (2, 3, 12, 10); line (2, 7, 14, 7); }
+        if (name == "clock")  { p.addEllipse (2, 2, 12, 12); p.startNewSubPath (8, 4.5f); p.lineTo (8, 8); p.lineTo (10.8f, 9.6f); }
+        if (name == "page")   { p.startNewSubPath (3.5f, 2); p.lineTo (9.5f, 2); p.lineTo (12.5f, 5); p.lineTo (12.5f, 14); p.lineTo (3.5f, 14); p.closeSubPath(); line (6, 7.5f, 10, 7.5f); line (6, 10.5f, 10, 10.5f); }
         if (name == "head")   { for (int i = 0; i < 3; ++i) line (2, 4 + i * 4.0f, 14, 4 + i * 4.0f); p.addEllipse (5, 2.5f, 3, 3); p.addEllipse (9, 6.5f, 3, 3); }
         if (name == "icons")  { p.addRoundedRectangle (2, 2, 5, 5, 1); p.addRoundedRectangle (9, 2, 5, 5, 1); p.addRoundedRectangle (2, 9, 5, 5, 1); p.addRoundedRectangle (9, 9, 5, 5, 1); }
         if (name == "trash")  { line (3, 5, 13, 5); p.startNewSubPath (4, 5); p.lineTo (5, 14); p.lineTo (11, 14); p.lineTo (12, 5); p.startNewSubPath (6, 5); p.lineTo (7, 2.5f); p.lineTo (9, 2.5f); p.lineTo (10, 5); }
@@ -527,9 +573,9 @@ public:
         setColour (ResizableWindow::backgroundColourId, c.bg0);
         setColour (DocumentWindow::backgroundColourId, c.bg0);
         setColour (TextButton::buttonColourId, c.bg3);
-        setColour (TextButton::buttonOnColourId, c.accent);
+        setColour (TextButton::buttonOnColourId, c.neutralOn);         // (2026-12-26, design-16: blue only on the arrange bar and snap)
         setColour (TextButton::textColourOffId, c.text);
-        setColour (TextButton::textColourOnId, ThemeManager::get().isLogicTheme() ? Colours::white : Colour (0xff111111));
+        setColour (TextButton::textColourOnId, c.onNeutral());         // (design-6)
         setColour (ComboBox::backgroundColourId, c.bg3);
         setColour (ComboBox::textColourId, c.text);
         setColour (ComboBox::outlineColourId, c.line2);
@@ -548,7 +594,7 @@ public:
         setColour (CaretComponent::caretColourId, c.accent);
         setColour (Slider::thumbColourId, Colour (0xffd9dae0));
         setColour (Slider::trackColourId, c.bg4);
-        setColour (Slider::rotarySliderFillColourId, c.accent);
+        setColour (Slider::rotarySliderFillColourId, c.neutralFill);
         setColour (Slider::rotarySliderOutlineColourId, c.bg4);
         setColour (Slider::textBoxTextColourId, c.text2);
         setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
@@ -599,17 +645,34 @@ public:
         if (ThemeManager::get().isLogicTheme() && r.getHeight() >= 16.0f)
         {
             UI::glass (g, r, jmin (8.0f, r.getHeight() * 0.32f), c, 0.9f, down);       // Liquid Glass (Studio Grey)
+            focusFrame (g, b, r, jmin (8.0f, r.getHeight() * 0.32f));
             return;
         }
         g.setColour (c);
         g.fillRoundedRectangle (r, 5.0f);
+        focusFrame (g, b, r, 5.0f);
+    }
+    static void focusFrame (Graphics& g, const Component& c, Rectangle<float> r, float radius)      // (design-42)
+    {
+        if (! UI::TabFocus::has (c)) return;
+        g.setColour (P().accent2); g.drawRoundedRectangle (r.reduced (0.75f), radius, 1.5f);
     }
 
     // right-click and menu-bar menus: the same font as the rest of the app, a calm size
     Font getPopupMenuFont() override { return Font (FontOptions (UI::fs (14.0f))); }
-    Font getComboBoxFont (ComboBox& b) override { return Font (FontOptions (jmin (14.0f, (float) b.getHeight() * 0.6f))); }
+    Font getComboBoxFont (ComboBox& b) override
+    {
+        if (b.getProperties().contains ("field")) return Font (FontOptions (UI::fs (12.5f)));        // (2026-12-26, design-27: as the other fields of Settings)
+        return Font (FontOptions (jmin (14.0f, (float) b.getHeight() * 0.6f)));
+    }
+    void positionComboBoxText (ComboBox& box, Label& l) override
+    {
+        LookAndFeel_V4::positionComboBoxText (box, l);
+        if (box.getProperties().contains ("field")) { l.setBounds (0, 1, box.getWidth() - 22, box.getHeight() - 2); l.setBorderSize ({ 0, 8, 0, 0 }); }
+    }
 
-    Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f)); }
+    // (2026-12-26, design-26) semibold, as the buttons of the main windows
+    Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f), Font::bold); }
 
     void drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
                            float startA, float endA, Slider& s) override
@@ -663,8 +726,8 @@ public:
             {
                 g.setColour (P().bg0.darker (0.2f));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
-                // the value in the accent; a slider may ask for its own ("trackColour")
-                g.setColour (UI::trackColourOf (s, P().accent));
+                // the value in grey (2026-12-26, design-16); a slider may ask for its own ("trackColour")
+                g.setColour (UI::trackColourOf (s, P().neutralFill));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
             }
             auto d = s.getProperties().contains ("level") ? jlimit (12.0f, 19.0f, (float) h) : jlimit (10.0f, 16.0f, (float) h - 2.0f);
@@ -710,7 +773,7 @@ public:
             if (auto* b = dynamic_cast<TextButton*> (c))
             {
                 const bool primary = isAlertPrimary (*b);
-                b->setColour (TextButton::buttonColourId, primary ? P().accent : (ThemeManager::get().isLogicTheme() ? Colour (0xff4a4b50) : Colour (0xff2c2e35)));
+                b->setColour (TextButton::buttonColourId, primary ? P().accent : (ThemeManager::get().isLogicTheme() ? Colour (0xff4a4b50) : Colour (0xff303030)));
                 b->setColour (TextButton::textColourOffId, primary ? Colours::white : P().text);
             }
     }
@@ -721,8 +784,8 @@ public:
         const bool round = ! alert.isOpaque();
         const bool glass = round && Glass::enabled();                         // (TODO 370) the system's blur under the card
         if (glass) Glass::attachPane (alert, 0.0f, 12.0f);
-        const auto card = (grey ? Colour (0xff3a3b3f) : Colour (0xff1e1f24)).withAlpha (glass ? 0.42f : 1.0f),
-                   foot = (grey ? Colour (0xff323336) : Colour (0xff17181c)).withAlpha (glass ? 0.40f : 1.0f);
+        const auto card = (grey ? Colour (0xff3a3b3f) : Colour (0xff1f1f1f)).withAlpha (glass ? 0.42f : 1.0f),      // (2026-12-26, design-38: neutral, as the panels)
+                   foot = (grey ? Colour (0xff323336) : Colour (0xff181818)).withAlpha (glass ? 0.40f : 1.0f);
         // the footer band: from a little above the buttons to the bottom
         float footTop = b.getBottom();
         for (auto* c : alert.getChildren())
@@ -745,7 +808,7 @@ public:
         if (type != MessageBoxIconType::NoIcon)
         {
             // a round badge: ! warning (vivid orange), ? question (accent), i info (accent)
-            const Colour col = type == MessageBoxIconType::WarningIcon ? Colour (0xffff7329) : P().accent;
+            const Colour col = type == MessageBoxIconType::WarningIcon ? Colour (0xffff7329) : P().accent2;      // (design-15)
             auto badge = Rectangle<float> (24.0f, 22.0f, 40.0f, 40.0f);
             g.setColour (col.withAlpha (0.16f)); g.fillEllipse (badge);
             g.setColour (col.withAlpha (0.45f)); g.drawEllipse (badge.reduced (0.5f), 1.0f);
@@ -786,7 +849,7 @@ public:
         if (! Desktop::canUseSemiTransparentWindows())
         {
             // (no see-through windows: an opaque pane to the edges, square corners)
-            g.setColour (Colour (0xff1c1d22)); g.fillRect (full);
+            g.setColour (Colour (0xff1f1f1f)); g.fillRect (full);
             g.setColour (Colours::white.withAlpha (0.10f)); g.drawRect (full, 1.0f);
             return;
         }
@@ -807,7 +870,7 @@ public:
             }
         }
         const bool grey = ThemeManager::get().isLogicTheme();
-        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1c1d22)).withAlpha (glass ? 0.42f : 0.98f));
+        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1f1f1f)).withAlpha (glass ? 0.42f : 0.98f));
         g.fillRoundedRectangle (r, 12.0f);
         g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), 0, r.getY(), Colours::white.withAlpha (0.0f), 0, r.getY() + (float) jmin (h, 120), false));
         g.fillRoundedRectangle (r, 12.0f);
@@ -861,7 +924,7 @@ public:
         const Colour red (0xffff6b70);
         if (isHighlighted && isActive)
         {
-            g.setColour (danger ? red.withAlpha (0.20f) : Colour (0xff2f6fd8).withAlpha (0.85f));
+            g.setColour (danger ? red.withAlpha (0.20f) : P().accent);
             g.fillRoundedRectangle (r.reduced (5.0f, 1.0f), 7.0f);
         }
         Colour ink = textColour != nullptr ? *textColour : (danger ? red : P().text);
@@ -891,7 +954,7 @@ public:
         {
             auto c = Point<float> (r.getRight() - (hasSubMenu ? 36.0f : 20.0f), r.getCentreY());
             Path tk; tk.startNewSubPath (c.x - 4.5f, c.y); tk.lineTo (c.x - 1.5f, c.y + 3.0f); tk.lineTo (c.x + 4.5f, c.y - 3.5f);
-            g.setColour (isHighlighted ? Colours::white : P().accent);
+            g.setColour (isHighlighted ? Colours::white : P().accent2);      // (design-15)
             g.strokePath (tk, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
             textR.removeFromRight (18.0f);
         }
@@ -903,9 +966,10 @@ public:
             if (keyText.startsWithIgnoreCase ("shortcut:")) keyText = keyText.fromFirstOccurrenceOf (":", false, false).trim();
             {
                 StringArray parts, tidy;
-                parts.addTokens (keyText, ",", {});
+                parts.addTokens (keyText.replace (", ", "\n"), "\n", {});      // (2026-12-26, design-22: the key itself can be a comma)
                 for (auto part : parts)
                 {
+                    if (part.trim().startsWithIgnoreCase ("shortcut:")) part = part.fromFirstOccurrenceOf (":", false, false);
                     part = part.trim().removeCharacters ("'");
                     if (part.isEmpty()) continue;
                     if (part == "+" || part.endsWith ("+ +") || part.endsWith ("++")) part = part.dropLastCharacters (1).trimEnd() + "PLUSKEY";
@@ -967,7 +1031,7 @@ public:
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (m);
         const bool dark = P().bg0.getPerceivedBrightness() < 0.5f;
         const bool glass = see && Glass::enabled();                         // blurred backdrop: a dark tint, light text
-        const auto card = glass ? Colour (0xff24262c).withAlpha (0.45f) : dark ? Colour (0xff24262c) : Colour (0xfffbfbfc);
+        const auto card = glass ? Colour (0xff242424).withAlpha (0.45f) : dark ? Colour (0xff242424) : Colour (0xfffbfbfc);
         const auto ink = (dark || glass) ? Colour (0xfff2f3f5) : Colour (0xff1d1e22);
         const auto quiet = ink.withAlpha (0.62f);
         if (see)
@@ -1056,6 +1120,7 @@ public:
             }
         }
         if (! isEnabled) { g.setColour (P().bg1.withAlpha (0.5f)); g.fillRoundedRectangle (r, 4.0f); }
+        focusFrame (g, c, r.expanded (1.5f), 5.0f);
     }
     void drawToggleButton (Graphics& g, ToggleButton& b, bool over, bool down) override
     {
@@ -1117,9 +1182,9 @@ public:
     {
         auto r = b.getActiveArea().toFloat().reduced (2.0f, 5.0f);
         auto front = b.isFrontTab();
-        if (front)       { g.setColour (P().accent); g.fillRoundedRectangle (r, 6.0f); }
+        if (front)       { g.setColour (P().neutralOn); g.fillRoundedRectangle (r, 6.0f); }      // (design-16)
         else if (over)   { g.setColour (P().bg3);    g.fillRoundedRectangle (r, 6.0f); }
-        g.setColour (front ? Colours::white : P().text2);
+        g.setColour (front ? P().onNeutral() : P().text2);
         g.setFont (FontOptions (UI::fs (13.0f), front ? Font::bold : Font::plain));
         g.drawText (b.getButtonText(), r, Justification::centred);
     }
@@ -1373,7 +1438,7 @@ namespace UI
     {
     public:
         using TextButton::TextButton;
-        Colour onColour;
+        Colour onColour;         // (2026-12-26, design-16) not set: the neutral grey of a chosen button, in the theme's own tone
         bool useAccentWhenOn = true;
         bool dimWhenOff = false; // Power: no lit box when on (that is the normal state), a faint sign when off
         bool quiet = false;      // off: no box of its own (it sits in a group the parent paints)
@@ -1390,7 +1455,7 @@ namespace UI
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             const bool dim = dimWhenOff && ! getToggleState();
             auto on = getToggleState() && ! dimWhenOff;
-            Colour bg = on ? (onColour.isTransparent() ? P().accent : onColour) : P().bg3;
+            Colour bg = on ? (onColour.isTransparent() ? P().neutralOn : onColour) : P().bg3;
             if (on && blinkWhenOn && ! blinkBright()) bg = bg.interpolatedWith (P().bg3, 0.6f);
             if (quiet && ! on)
             {
@@ -1401,8 +1466,9 @@ namespace UI
                 bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
                 if (down) bg = bg.brighter (0.15f);
                 g.setColour (bg);
-                g.fillRoundedRectangle (r, 4.0f);
+                g.fillRoundedRectangle (r, 5.0f);        // (design-26: the corners of TextButton)
             }
+            if (TabFocus::has (*this)) { g.setColour (P().accent2); g.drawRoundedRectangle (r.reduced (0.75f), 5.0f, 1.5f); }      // (design-42)
             g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : dim ? P().text3.withAlpha (0.6f) : (quiet ? P().text.withAlpha (0.85f) : P().text));
             auto size = jmin (13.0f, (float) getHeight() * 0.62f);
             auto avail = (float) getWidth() - 2.0f;
