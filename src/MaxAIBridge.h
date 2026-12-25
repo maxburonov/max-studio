@@ -55,6 +55,18 @@ namespace Bridge
               obj ({ { "track", str ("an instrument track, or \"new\"") },
                      { "notes", list (list (obj ({ { "type", "number" } }), "[pitch, start beat, length in beats, velocity]"), "the notes") },
                      { "replace", boo ("true: the track's MIDI clips are taken off first") } }), { "track", "notes" }, false);
+        tool ("read_song", "Read all the stems on the arrangement as a song: grid, key, chords bar by bar, sections, every part's notes with how far to trust them. Changes nothing. "
+                           "The first step of every rebuild.", obj ({ { "tracks", list (name, "only these stems; none = all") } }), {}, true);
+        tool ("align_stems", "Move all the audio clips together so that the stems' bar lines fall on the project's.", obj ({}), {}, false);
+        tool ("read_part", "The notes of a part that read_song found, bar by bar.", obj ({ { "part", str ("its name from read_song") }, { "fromBar", num ("first bar") }, { "toBar", num ("last bar") } }), { "part" }, true);
+        tool ("write_part", "Write a part that read_song found as MIDI on a track (no bars = the whole song). Much safer than typing its notes.",
+              obj ({ { "part", str ("its name from read_song") }, { "track", str ("an instrument track, or \"new\"") }, { "name", str ("the new track's name") }, { "fromBar", num ("first bar") }, { "toBar", num ("last bar") },
+                     { "transpose", num ("semitones") }, { "replace", boo ("false: added to what is on the track; default true") } }), { "part", "track" }, false);
+        tool ("check_part", "Compare the notes on a track with a stem, bar by bar: 0-100 and the weak bars.", obj ({ { "track", name }, { "against", list (name, "the stem or stems it plays") } }), { "track", "against" }, true);
+        tool ("pick_sound", "Choose a track's sound by ear: the part is played with the user's library sounds and the nearest to the stem goes on the track, level matched. \"choice\" takes another one of the last list.",
+              obj ({ { "track", name }, { "part", str ("the part's name from read_song") }, { "query", str ("style words, e.g. analog synth bass") }, { "choice", num ("2 .. 6: another one of the last list") } }), { "track" }, false);
+        tool ("drum_kit", "Put a drum kit on a track, chosen by ear from the drum stem, with a layered kick tuned to the key.",
+              obj ({ { "track", str ("the drum part's track, or \"new\"") }, { "stem", str ("the drum stem's track") }, { "style", str ("the song's style") } }), { "track", "stem" }, false);
         tool ("groove", "The hits of a drum stem as numbers: counts, positions in the bar, timing against the grid, strength.",
               obj ({ { "track", name }, { "fromBar", num ("first bar") }, { "toBar", num ("last bar") } }), { "track" }, true);
         tool ("inspect", "A plug-in's parameters (name, value, range) and presets.", obj ({ { "track", name }, { "plugin", str ("a plug-in on that track") } }), { "track", "plugin" }, true);
@@ -69,7 +81,8 @@ namespace Bridge
     // a tool call as steps of the action list; an empty array: "project"; not an array: unknown tool / wrong arguments
     inline var stepsOf (const String& tool, const var& args)
     {
-        static const std::map<String, const char*> one { { "listen", "listen" }, { "compare", "compare" }, { "read_notes", "notes" }, { "write_notes", "notes" }, { "groove", "groove" },
+        static const std::map<String, const char*> one { { "listen", "listen" }, { "compare", "compare" }, { "read_notes", "notes" }, { "write_notes", "notes" }, { "groove", "groove" }, { "read_song", "readSong" }, { "align_stems", "alignStems" }, { "read_part", "readPart" }, { "write_part", "writePart" },
+                                                          { "check_part", "checkPart" }, { "pick_sound", "pickSound" }, { "drum_kit", "drumKit" },
                                                           { "inspect", "inspect" }, { "find_preset", "findPreset" }, { "find_samples", "findSamples" }, { "measure", "measure" } };
         if (tool == "project") return Array<var>();
         if (tool == "run")
@@ -333,7 +346,8 @@ namespace Bridge
             take();
             if (! ended && error.isEmpty()) error = other.isNotEmpty() ? "Claude Code: " + other.trim().substring (0, 300) : String ("Claude Code ended without an answer.");
             if (error.containsIgnoreCase ("/login") || error.containsIgnoreCase ("not logged in") || error.containsIgnoreCase ("authenticat"))
-                error = "Claude is not signed in: Settings > Max AI > \"Sign in with Claude\" (the browser opens), then ask again. Or type an API key there.";
+                error = "Claude is not signed in: Settings > Max AI > \"Sign in with Claude\" (the browser opens), then ask again. Or type an API key there. (Claude Code said: "
+                      + error.replace ("Claude Code: ", "").substring (0, 160) + ")";
             if (! s->stopped) post (s, [error, sid, result] (Session& o) { if (o.onEnd) o.onEnd (error, sid, result); });
         }
     };

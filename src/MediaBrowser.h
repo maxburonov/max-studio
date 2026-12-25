@@ -406,6 +406,9 @@ private:
             for (auto& pl : placeList) if (pl.user && pl.dir.isDirectory()) roots.add (pl.dir);
             roots.add (Settings::samplesDir());
             roots.add (renders);
+            // (2026-12-25) the user's sample folders on other drives ("/Volumes/T9/MAX SAMPLES") are searched too, without a shortcut to them
+            for (auto v : File ("/Volumes").findChildFiles (File::findDirectories, false))
+                if (v.getFileName() != "Macintosh HD") for (auto d : v.findChildFiles (File::findDirectories, false, "*sample*")) roots.addIfNotAlreadyThere (d);
             if (project.hasFile()) roots.add (project.getFile().getParentDirectory());
             BrowserIndex::Index::get().onChanged = [sp = Component::SafePointer<MediaBrowser> (this)] { if (sp != nullptr && sp->category.isNotEmpty()) sp->refresh(); };
             BrowserIndex::Index::get().setRoots (roots);

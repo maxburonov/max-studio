@@ -82,7 +82,7 @@ namespace MaxAI::Rebuild
     }
 
     //==========================================================================
-    inline String notesOf (te::Edit& e, te::Track& t, int maxNotes = 400)
+    inline String notesOf (te::Edit& e, te::Track& t, int maxNotes = 1200, int fromBar = 0, int toBar = 0)
     {
         auto* ct = dynamic_cast<te::ClipTrack*> (&t);
         if (ct == nullptr) return "not a clip track";
@@ -97,7 +97,12 @@ namespace MaxAI::Rebuild
                     if (TrackHelpers::noteHeard (*mc, *n))
                     all.push_back ({ clipBeat + n->getStartBeat().inBeats() - mc->getContentBeatAtTime (mc->getPosition().getStart()).inBeats(), n->getLengthBeats().inBeats(), n->getNoteNumber(), n->getVelocity() });
             }
-        if (all.empty()) return "no notes on " + t.getName();
+        if (fromBar > 0)
+        {
+            const int bpb = ts.getTimeSigAt (te::TimePosition()).numerator.get(); if (toBar < fromBar) toBar = fromBar + 7;
+            std::erase_if (all, [&] (const N& n) { const int b = (int) std::floor (n.b / bpb) + 1; return b < fromBar || b > toBar; });
+        }
+        if (all.empty()) return "no notes on " + t.getName() + (fromBar > 0 ? " in those bars" : "");
         std::sort (all.begin(), all.end(), [] (auto& x, auto& y) { return x.b < y.b; });
         int lo = 127, hi = 0; for (auto& n : all) { lo = jmin (lo, n.p); hi = jmax (hi, n.p); }
         String o;

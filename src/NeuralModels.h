@@ -366,6 +366,7 @@ namespace NeuralModels
        #endif
     }
 
+    struct RawNotes { std::vector<double> t; std::vector<float> frames, onsets; };
     struct NoteOut { double start, len; int pitch, vel; };
 
     // mono audio at any rate -> notes (seconds from the start of the audio). monophonic: one note at a time
@@ -374,7 +375,7 @@ namespace NeuralModels
     inline String& notesError() { static String e; return e; }
 
     inline bool notes (const std::vector<float>& a, double rate, bool monophonic, std::vector<NoteOut>& out,
-                       std::function<bool (float)> progress = {})
+                       std::function<bool (float)> progress = {}, RawNotes* raw = nullptr)
     {
        #if MAXSTUDIO_NEURAL
         static std::mutex lock;
@@ -414,18 +415,20 @@ namespace NeuralModels
             x[i] = a[k] + fr * (a[std::min (k + 1, a.size() - 1)] - a[k]);
         }
         std::vector<Neural::BasicPitch::Note> got;
-        if (! bp->notes (x, got, progress))
+        Neural::BasicPitch::Raw r; auto* rp = raw != nullptr ? &r : nullptr;
+        if (! bp->notes (x, got, progress, 0.5f, 0.3f, 11, true, rp))
         {
             if (bp->model.error.empty()) return false;                     // stopped by the user (progress said no)
             String why = "run: " + String (bp->model.error);
             if (! onCpu && useNeuralEngine())                              // once more on the CPU
             {
                 onCpu = true; bp = nullptr;
-                if (open (false) && bp->notes (x, got, progress)) why = {};
+                if (open (false) && bp->notes (x, got, progress, 0.5f, 0.3f, 11, true, rp)) why = {};
                 else why << "; on the CPU: " << (bp != nullptr ? String (bp->model.error) : notesError());
             }
             if (why.isNotEmpty()) { notesError() = why; return false; }
         }
+        if (raw != nullptr) { raw->t = std::move (r.t); raw->frames = std::move (r.frames); raw->onsets = std::move (r.onsets); return true; }
         out.clear();
         for (auto& n : got) out.push_back ({ n.start, n.len, n.pitch, jlimit (1, 127, (int) std::round (n.amp * 127.0f)) });
         if (monophonic && ! out.empty())
@@ -445,7 +448,7 @@ namespace NeuralModels
         }
         return true;
        #else
-        (void) a; (void) rate; (void) monophonic; (void) out; (void) progress;
+        (void) a; (void) rate; (void) monophonic; (void) out; (void) raw; (void) progress;
         return false;
        #endif
     }

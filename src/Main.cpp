@@ -63,6 +63,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "SoundCatalogue.h"
 #include "DrumKit.h"
 #include "RebuildSong.h"
+#include "MaxAISong.h"
 #include "GridToAudio.h"
 #include "TestDevice.h"
 #include "Everyday.h"
@@ -797,7 +798,26 @@ public:
                     });
                 }
                 if (shot.contains ("newtemplate")) newFromTemplateMenu();            // (test) the New from Template window
-                if (shot.contains ("mcpask"))          // the live bridge: a request, a second one in the same chat; "mcpstop": stopped in the middle
+                if (shot.contains ("mcprebuild"))      // the stems of MAXSTUDIO_DROP on an empty project, one request to Max AI, then the mix in /tmp/rebuild_out.wav
+                {
+                    project.newProject (false);
+                    Timer::callAfterDelay (3000, [this]
+                    {
+                        auto& e = project.getEdit(); for (auto* t : te::getAudioTracks (e)) if (te::getAudioTracks (e).size() > 1) e.deleteTrack (t);
+                        te::Track* last = nullptr;
+                        for (auto& path : StringArray::fromTokens (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DROP", {}), "|", ""))
+                        {
+                            File f (path); auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, last), nullptr); if (t == nullptr) continue; t->setName (f.getFileNameWithoutExtension()); last = t.get();
+                            te::AudioFile af (e.engine, f); t->insertWaveClip (t->getName(), f, { { te::TimePosition(), te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
+                        }
+                        toggleMaxAI(); Prefs::S().set ("ai.brain", 0); aiPanel->ask ("Rebuild");
+                        auto poll = std::make_shared<std::function<void()>>();
+                        *poll = [this, poll] { if (aiPanel->isWorking()) { Timer::callAfterDelay (1000, *poll); return; }
+                            const double end = project.getEdit().getLength().inSeconds(); aiListen = te::EditRenderer::render (MaxAI::Listen::params (project.getEdit(), {}, 0, end, File ("/tmp/rebuild_out.wav")), [] (tl::expected<File, std::string> r) { std::cout << "REBUILD RENDER " << (r.has_value() ? "ok" : r.error()) << std::endl; }); };
+                        Timer::callAfterDelay (2000, *poll);
+                    });
+                }
+                else if (shot.contains ("mcpask"))          // the live bridge: a request, a second one in the same chat; "mcpstop": stopped in the middle
                 {
                     toggleMaxAI(); Prefs::S().set ("ai.brain", 0);
                     aiPanel->ask ("Bas yozib ber");
@@ -12703,6 +12723,7 @@ public:
             auto& h = MaxAI::host();
             h.project = [this] { return aiProject(); };
             h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
+            h.newCall = [this] { aiNewTrack = nullptr; };
             h.listensLeft = [this] { return jmax (0, 30 - aiListens); };
             h.state = [this] (bool open, bool working)
             {
@@ -12710,8 +12731,8 @@ public:
                 if (! working) aiUndoAfter = project.getEdit().getUndoManager().getUndoDescriptions();     // (what "Undo all" must still find on top)
             };
             h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
-            h.progress = [this] { return aiListen != nullptr ? aiListen->getProgress() : -1.0f; };
-            h.cancel = [this] { if (aiListen != nullptr) aiListen->cancel(); };
+            h.progress = [this] { return aiListen != nullptr ? aiListen->getProgress() : MaxAI::SongTools::progress().load(); };
+            h.cancel = [this] { if (aiListen != nullptr) aiListen->cancel(); MaxAI::SongTools::stop() = true; };
             h.undo = [this] (const String& name)
             {
                 // (2026-12-24) only when nothing came after the plan; its steps may have made undo steps of their own: all of
@@ -13202,6 +13223,126 @@ public:
     }
 
     // one step of a plan; "" = done (done = what happened, for the list), else why not
+    // the track a part is written on. (2026-12-25) "new" with a name of its own is a new track, never the last new one again: the
+    // bass was written over the drums, the guitar over the bass ...
+    te::Track* aiPartTrack (const var& st)
+    {
+        const auto ref = st.getProperty ("track", var()), name = st.getProperty ("name", var()); auto* t = aiTrack (ref);
+        if (t == nullptr || ! ref.toString().trim().equalsIgnoreCase ("new")) return t;
+        const auto nm = name.toString().trim(); if (nm.isNotEmpty() && ! nm.equalsIgnoreCase (t->getName())) return nullptr;
+        if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) for (auto* c : ct->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) return nullptr;          // it has its part already
+        return t;
+    }
+
+    // an async step of Max AI's ended (message thread)
+    void aiStepEnd (bool ok, const String& info, const String& to, const String& why)
+    {
+        MaxAI::SongTools::progress() = -1.0f;
+        if (aiAsyncToHook (ok, info, why)) return;
+        if (aiPanel != nullptr) aiPanel->stepFinished (ok, info, to, why);
+    }
+    std::map<uint64, std::vector<MaxAI::SongTools::Pick>> aiPicks;                       // the last sounds chosen for a track
+
+    String aiSongStep (const String& d, const var& st, MaxAI::Done& done)
+    {
+        namespace T = MaxAI::SongTools; auto& e = project.getEdit(); auto& kept = T::store();
+        auto num = [&] (const char* k, double def) { const auto v = st.getProperty (k, var()); return v.isVoid() ? def : (double) v; };
+        Component::SafePointer<MainComponent> self (this); const auto serial = project.editSerial;
+        if (d == "readSong")
+        {
+            if (T::progress() >= 0) return "it is reading already";
+            if (! NeuralModels::haveNotes()) return "the note reading is not in this build";
+            Array<te::Track*> only; if (auto* a = st.getProperty ("tracks", var()).getArray()) for (auto& x : *a) if (auto* t = aiTrack (x)) only.add (t);
+            auto s = std::make_shared<T::Store>(); s->stems = T::stemsOf (aiTracks(), only, s->t0); s->serial = (uint32) serial; const double bpm = e.tempoSequence.getBpmAt (te::TimePosition());
+            if (T::beatsPerBar (e) != 4) return "the reading knows 4/4 only";
+            int drums = 0; for (auto& r : s->stems) drums += r.kind == maxdsp::song::Kind::drums; if (drums == 0) return "no drum stem among the audio tracks: a track with \"Drums\" in its name is needed (rename it, or split the song into stems first)";
+            T::stop() = false; T::progress() = 0.0f;
+            Thread::launch ([self, s, bpm, serial]
+            {
+                std::vector<maxdsp::song::Stem> in; for (auto& r : s->stems) if (! T::stop()) in.push_back ({ r.name.toStdString(), r.kind, T::readStem (r, s->t0) });
+                s->song = maxdsp::song::read (in, bpm, T::noteNet, [] (float p, const char*) { T::progress() = p; return ! T::stop().load(); });
+                MessageManager::callAsync ([self, s, serial]
+                {
+                    if (self == nullptr) return; T::progress() = -1.0f; if (self->project.editSerial != serial) return;
+                    if (s->song.ok) T::store() = s;
+                    self->aiStepEnd (s->song.ok, s->song.ok ? T::report (self->project.getEdit(), *s) : String(), "read", s->song.error);
+                });
+            });
+            done.async = true; done.kind = "look"; done.label = "Read the song"; done.to = String ((int) s->stems.size()) + " stems"; return {};
+        }
+        if (kept == nullptr || kept->serial != (uint32) serial) return "read the song first (readSong)";
+        { double t0 = 0; Array<te::Track*> mine; for (auto& r : kept->stems) if (auto* t = te::findTrackForID (e, r.track)) mine.add (t); T::stemsOf (mine, mine, t0); if (std::abs (t0 - kept->t0) > 0.002) return "the stems were moved since they were read: readSong again"; }
+        if (d == "alignStems")
+        {
+            const double err = T::gridErrorMs (e, *kept) / 1000.0; if (std::abs (err) < 0.002) { done.label = "Stems on the grid"; done.to = "already there"; return {}; }
+            if (std::abs (kept->song.bpm - e.tempoSequence.getBpmAt (te::TimePosition())) > 0.02) return "the project's tempo is not the stems' (" + String (kept->song.bpm, 2) + "): set it first (tempo)";
+            double first = 1e9; Array<te::WaveAudioClip*> all; for (auto* t : aiTracks()) if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) if (! t->getName().containsIgnoreCase ("referen")) for (auto* c : ct->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) { all.add (w); first = jmin (first, w->getPosition().getStart().inSeconds()); }
+            const double bar = 4 * 60.0 / kept->song.bpm; double by = -err; bool later = false; if (first + by < -1e-6) { by += bar; later = true; }
+            for (auto* c : all) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (by), false, true);
+            for (auto& r : kept->stems) for (auto& b : r.clips) b.at += by; kept->t0 += by;
+            done.label = "Stems on the grid"; done.kind = "track"; done.to = String (roundToInt (by * 1000)) + " ms, " + String (all.size()) + " clips";
+            done.info = "All the audio clips (vocals too) moved together by " + String (by * 1000, 1) + " ms" + (later ? String (" - one bar later than before, because there was no room in front: every bar number is now one higher") : String()) + ". Left over: " + String (T::gridErrorMs (e, *kept), 1) + " ms. Song part and other markers were not moved.\n" + T::report (e, *kept);
+            arrange.repaintClips(); return {};
+        }
+        if (d == "readPart" || d == "writePart")
+        {
+            auto* p = T::partNamed (*kept, st.getProperty ("part", var()).toString()); if (p == nullptr) return "no part of that name (see what readSong listed)";
+            const auto notes = T::notesIn (e, *kept, p->notes, (int) num ("fromBar", 0), (int) num ("toBar", 0)); if (notes.empty()) return "no notes in those bars";
+            if (d == "readPart") { done.kind = "look"; done.label = "Read part"; done.to = p->name; done.info = T::notesText (e, notes, p->name); return {}; }
+            const auto nm = st.getProperty ("name", var()).toString().trim(); auto* t = aiPartTrack (st);
+            if (t == nullptr) { t = SamplerTracks::newTrack (e, nm.isNotEmpty() ? nm : String (p->name) + " (live)", nullptr); aiNewTrack = t; }
+            if (t == nullptr) return "the track could not be made";
+            int n = 0; const auto why = MaxAI::Rebuild::writeNotes (e, *t, T::toVar (notes, (int) num ("transpose", 0)), (bool) st.getProperty ("replace", true), n); if (why.isNotEmpty()) return why;
+            done.kind = "music"; done.track = t->getName(); done.label = "Part written"; done.to = String (n) + " notes"; done.info = "\"" + String (p->name) + "\" is on the track \"" + t->getName() + "\": " + String (n) + " notes\n"; arrange.repaintClips(); return {};
+        }
+        auto* t = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var()))); if (t == nullptr) return "which track? (\"track\": its name)";
+        const auto trackID = t->itemID; const auto notes = T::notesOfTrack (e, *t, *kept);
+        if (d == "checkPart")
+        {
+            if (notes.empty()) return "no notes on " + t->getName(); std::vector<std::string> names; std::vector<T::StemRef> refs;
+            Array<var> ask; if (auto* a = st.getProperty ("against", var()).getArray()) ask = *a; else ask.add (st.getProperty ("against", var()));
+            for (auto& x : ask) for (auto& r : kept->stems) { auto* q = aiTrack (x); if (q != nullptr && q->itemID == r.track) { names.push_back (r.name.toStdString()); refs.push_back (r); } }
+            if (refs.empty()) return "against which stem? (\"against\": [its track name])"; const auto title = t->getName(); T::stop() = false; T::progress() = 0.0f; const auto song = kept;
+            Thread::launch ([self, serial, song, refs, names, notes, title]
+            {
+                std::vector<maxdsp::song::Stem> in; for (auto& r : refs) in.push_back ({ r.name.toStdString(), r.kind, T::readStem (r, song->t0) }); const auto c = maxdsp::song::check (in, names, song->song, notes);
+                MessageManager::callAsync ([self, serial, song, c, title]
+                {
+                    if (self == nullptr) return; T::progress() = -1.0f; if (self->project.editSerial != serial) return; auto& ed = self->project.getEdit(); String o; StringArray weak;
+                    for (size_t b = 0; b < c.bar.size(); ++b) if (c.bar[b] >= 0 && c.bar[b] < 0.7) weak.add (String (T::barOf (ed, *song, (int) b)) + " (" + String (roundToInt (c.bar[b] * 100)) + ")");
+                    o << "NOTES CHECK of " << title << ": the notes agree with the stem " << roundToInt (c.match * 100) << " of 100, they cover " << roundToInt (c.covered * 100) << " % of the time it sounds. " << (weak.isEmpty() ? String ("No weak bars.") : "Weak bars: " + weak.joinIntoString (", ")) << "\n";
+                    self->aiStepEnd (true, o, String (roundToInt (c.match * 100)) + " of 100", {});
+                });
+            });
+            done.async = true; done.kind = "look"; done.label = "Check the notes"; done.track = t->getName(); return {};
+        }
+        // pickSound
+        if (const int choice = (int) num ("choice", 0); choice > 0)
+        {
+            auto& l = aiPicks[trackID.getRawID()]; if (choice > (int) l.size()) return "there is no choice " + String (choice) + " for that track"; if (! T::putSound (e, *t, l[(size_t) choice - 1])) return "the sound could not be loaded";
+            done.kind = "plugin"; done.label = "Sound"; done.track = t->getName(); done.to = l[(size_t) choice - 1].file.getFileNameWithoutExtension(); return {};
+        }
+        auto* p = T::partNamed (*kept, st.getProperty ("part", var()).toString()); if (p == nullptr) return "which part is it? (\"part\": a name from readSong; its stem is what the sound is chosen by)";
+        if (p->kind == maxdsp::song::Kind::drums) return "drums get a \"drumKit\""; if (! BrowserIndex::Index::get().ready()) return "the sound library is still being indexed - ask again in a moment";
+        maxdsp::song::Part played = *p; if (! notes.empty()) played.notes = notes; auto job = std::make_shared<T::PickJob>(); double from = 0; T::fourBars (*kept, played, *job, from); if (job->notes.size() < 3) return "too few notes to choose a sound by";
+        job->bass = p->kind == maxdsp::song::Kind::bass; job->words = st.getProperty ("query", var()).toString(); job->role = String (p->stems.front()).toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz ").trim(); std::vector<T::StemRef> refs; for (auto& r : kept->stems) if (std::find (p->stems.begin(), p->stems.end(), r.name.toStdString()) != p->stems.end()) refs.push_back (r);
+        T::stop() = false; T::progress() = 0.0f; const double t0 = kept->t0;
+        Thread::launch ([self, serial, job, refs, t0, from, trackID]
+        {
+            const size_t n = (size_t) (job->seconds * 48000); job->stem48.assign (n, 0.0f); for (auto& r : refs) { const auto x = T::readStem (r, t0); for (size_t i = 0; i < n; ++i) { const double q = (from + (double) i / 48000) * 44100; const auto k = (size_t) jmax (0.0, q); if (k + 1 < x.size()) job->stem48[i] += x[k] + (float) (q - (double) k) * (x[k + 1] - x[k]); } }
+            auto got = std::make_shared<std::vector<T::Pick>> (T::pickSounds (*job));
+            MessageManager::callAsync ([self, serial, got, trackID]
+            {
+                if (self == nullptr) return; T::progress() = -1.0f; if (self->project.editSerial != serial) return; auto& ed = self->project.getEdit(); auto* at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (ed, trackID));
+                if (at == nullptr || got->empty()) { self->aiStepEnd (false, {}, {}, at == nullptr ? "the track is gone" : "nothing in the library fits (other \"query\" words, or an instrument plug-in)"); return; }
+                self->aiPicks[trackID.getRawID()] = *got; const bool ok = T::putSound (ed, *at, got->front()); String o; o << "SOUNDS for " << at->getName() << ", each played with the part and set beside the stem (distance: smaller is nearer; under 8 close, over 13 another sound). The first is on the track; \"choice\": n takes another:\n"; int i = 0;
+                for (auto& x : *got) o << " " << ++i << ": " << x.file.getFileNameWithoutExtension() << " [" << x.file.getParentDirectory().getFileName() << "] distance " << String (x.dist, 1) << ", its note " << MidiMessage::getMidiNoteName (roundToInt (x.midi), true, true, 4) << "\n";
+                self->aiStepEnd (ok, o, got->front().file.getFileNameWithoutExtension(), ok ? String() : String ("the sound could not be loaded"));
+            });
+        });
+        done.async = true; done.kind = "plugin"; done.label = "Sound chosen by ear"; done.track = t->getName(); return {};
+    }
+
     String aiRun (const var& st, MaxAI::Done& done)
     {
         auto& e = project.getEdit();
@@ -13725,6 +13866,8 @@ public:
             done.async = true; done.label = "Learn my sounds"; done.to = learn != nullptr ? learn->plugin : String();
             return {};
         }
+        //---- the song read from its stems, and what is done with that (MaxAISong.h)
+        if (d == "readSong" || d == "alignStems" || d == "readPart" || d == "writePart" || d == "checkPart" || d == "pickSound") return aiSongStep (d, st, done);
         if (d == "drumKit")
         {
             // a kit chosen by ear (DrumKit.h) on T from the drum stem S - what the Rebuild Song window does for its library kit
@@ -13735,26 +13878,34 @@ public:
             te::WaveAudioClip* wc = nullptr;
             if (auto* ct = dynamic_cast<te::ClipTrack*> (stem)) for (auto* c : ct->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
             if (wc == nullptr) return "no audio clip on " + stem->getName();
+            if (! BrowserIndex::Index::get().ready()) return "the sound library is still being indexed - ask again in a moment";
+            const int library = (int) BrowserIndex::Index::get().snapshot().size();
             auto audio = std::make_shared<std::vector<float>>(); double rate = 0;
             if (! AudioToMidi::readUsed (*wc, *audio, rate)) return "could not read " + stem->getName();
             const auto style = st.getProperty ("style", var()).toString().trim();
             auto sounds = std::make_shared<std::vector<DrumKit::Sound>>();
-            for (int key : { 36, 38, 42 }) { DrumKit::Sound so; so.key = key; so.drum = DrumKit::drumOf (key); sounds->push_back (so); }
+            for (int key : { 36, 38, 39, 42 }) { DrumKit::Sound so; so.key = key; so.drum = DrumKit::drumOf (key); sounds->push_back (so); }
             const auto kitTrack = t->itemID; const auto serial = project.editSerial;       // (2026-12-24: by id - the project may change meanwhile)
+            // (2026-12-25) the kick is layered: sub + punch + click, tuned to the song's key ("no thin kicks")
+            const auto read = MaxAI::SongTools::store(); const bool haveRead = read != nullptr && read->serial == (uint32) project.editSerial;
+            const int kickRoot = haveRead ? read->song.tonic : MaxAI::SongTools::rootOfKey (e.state.getProperty ("maxKey").toString());
+            const double kickBpm = e.tempoSequence.getBpmAt (te::TimePosition()); auto kickWhat = std::make_shared<String>();
+            MaxAI::SongTools::stop() = false;
             Component::SafePointer<MainComponent> self (this);
-            Thread::launch ([sounds, audio, rate, style, kitTrack, serial, self]
+            Thread::launch ([sounds, audio, rate, style, kitTrack, serial, self, kickRoot, kickBpm, kickWhat, library]
             {
                 const auto hits = AudioToMidi::drumsByBands (*audio, rate);
                 AudioFormatManager fm; fm.registerBasicFormats();
-                for (auto& so : *sounds) { so.portrait = DrumKit::portrait (*audio, rate, hits, so.key); so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10); }
-                MessageManager::callAsync ([sounds, style, kitTrack, serial, self]
+                for (auto& so : *sounds) { so.portrait = DrumKit::portrait (*audio, rate, hits, so.key == 39 ? 38 : so.key); so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10); }
+                if (const auto k = MaxAI::SongTools::makeKick (style, kickRoot, kickBpm, *kickWhat); k.existsAsFile()) for (auto& so : *sounds) if (so.key == 36) so.cands.insert (so.cands.begin(), { k, 0.0f });
+                MessageManager::callAsync ([sounds, style, kitTrack, serial, self, kickWhat, library]
                 {
                     if (self == nullptr || self->project.editSerial != serial) return;
                     auto* keep = te::findTrackForID (self->project.getEdit(), kitTrack);
                     const bool ok = keep != nullptr && DrumKit::build (self->project.getEdit(), *keep, *sounds, style);
                     String what;
                     for (auto& so : *sounds) what << (what.isEmpty() ? "" : " / ") << (so.cands.empty() ? String ("built-in") : so.cands[0].file.getFileNameWithoutExtension() + " " + String (DrumKit::matchPercent (so.cands[0].dist)) + " %");
-                    const String info = ok ? "DRUM KIT on " + keep->getName() + ": kick / snare / hat = " + what + " (10 candidates each in the Drum Kit window)\n" : String();
+                    const String info = ok ? "DRUM KIT on " + keep->getName() + ": kick / snare / clap / hat = " + what + " (10 candidates each in the Drum Kit window)\n" + (kickWhat->isNotEmpty() ? "the kick is layered: " + *kickWhat + "\n" : String ("the kick is NOT layered: too few kicks in the library\n")) + (library < 100 ? "only " + String (library) + " sounds in the library: tell the user to add his sample folder in the Browser\n" : String()) : String();
                     if (self->aiAsyncToHook (ok, info, ok ? String() : String ("the kit could not be made"))) return;
                     if (self->aiPanel != nullptr) self->aiPanel->stepFinished (ok, info, ok ? what : String(), ok ? String() : String ("the kit could not be made"));
                 });
@@ -13776,7 +13927,7 @@ public:
         if (d == "notes")
         {
             // read: the notes of a track; write: "notes": [[pitch, startBeat, lengthBeats, velocity], ...] (+ "replace": true)
-            auto* t = aiTrack (st.getProperty ("track", var()));
+            auto* t = st.hasProperty ("notes") ? aiPartTrack (st) : aiTrack (st.getProperty ("track", var()));
             if (t == nullptr && st.getProperty ("track", var()).toString() == "new" && st.hasProperty ("notes"))
             {
                 // "new" with no new track yet: an instrument track is made for the part
@@ -13793,7 +13944,7 @@ public:
                 done.label = "Notes written"; done.to = String (n) + " notes on " + t->getName();
                 arrange.repaintClips(); return {};
             }
-            done.label = "Notes"; done.info = MaxAI::Rebuild::notesOf (e, *t); done.to = t->getName();
+            done.label = "Notes"; done.info = MaxAI::Rebuild::notesOf (e, *t, 1200, (int) num ("fromBar", 0), (int) num ("toBar", 0)); done.to = t->getName();
             return {};
         }
         if (d == "compare")

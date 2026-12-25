@@ -306,13 +306,14 @@ namespace Neural
     {
         Model model;
         struct Note { double start, len; int pitch; float amp; };
+        struct Raw { std::vector<double> t; std::vector<float> frames, onsets; };      // [time][88]
         static constexpr int sr = 22050, hop = 256, nSamples = sr * 2 - hop, nFrames = 172, overlap = 30;
 
         bool load (const std::string& path, bool neuralEngine = true) { return model.load (path, neuralEngine); }
 
         // x: mono at 22050 Hz
         bool notes (const std::vector<float>& x, std::vector<Note>& out, std::function<bool (float)> progress = {},
-                    float onsetThresh = 0.5f, float frameThresh = 0.3f, int minLen = 11, bool dropOctaveGhosts = true)
+                    float onsetThresh = 0.5f, float frameThresh = 0.3f, int minLen = 11, bool dropOctaveGhosts = true, Raw* raw = nullptr)
         {
             out.clear();
             const int olapLen = overlap * hop, hopSize = nSamples - olapLen, half = overlap / 2;
@@ -351,6 +352,13 @@ namespace Neural
             const size_t T = std::min (expected, frames.size() / 88);
             frames.resize (T * 88); onsets.resize (T * 88);
             auto F = [&] (size_t t, int p) -> float& { return frames[t * 88 + (size_t) p]; };
+
+            if (raw != nullptr)          // the activations themselves (SongRead: our own reading of them)
+            {
+                raw->t.resize (T); for (size_t f = 0; f < T; ++f) raw->t[f] = ((double) (f / (size_t) (nFrames - overlap)) * hopSize + (double) (f % (size_t) (nFrames - overlap)) * hop) / sr;
+                raw->frames = std::move (frames); raw->onsets = std::move (onsets);
+                return true;
+            }
 
             // inferred onsets: rises in the frame activations
             {

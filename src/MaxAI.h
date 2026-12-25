@@ -206,7 +206,8 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      too: bright / dark / warm / sub / deep / pluck / short / pad / long / noisy / clean / punchy, next to name words ("warm sub bass").
      A plug-in that keeps its presets for itself (library files, "pick in window") cannot be learned: say so, pick by name.
  {"do":"drumKit","track":T|"new","stem":S,"style":"deep house"}   a Drum Kit on T chosen BY EAR from the user's library: the kick / snare / hat
-     hits are cut out of the drum stem S and the nearest one-shots (by sound, style words a bonus) put on keys 36 / 38 / 42 (the user swaps
+     hits are cut out of the drum stem S and the nearest one-shots (by sound, style words a bonus) put on keys 36 / 38 / 39 (clap) / 42; the kick is
+     layered from three samples (sub + punch + click) and tuned to the key (the user swaps
      them in the Drum Kit window). Always this for a drum part you wrote with "notes" - a bare Max Sampler has no sound. Comes back when done.
  {"do":"groove","track":T,"fromBar":1,"toBar":32}   the hits of a drum stem (audio clip on T) as numbers: per class (kick / snare / hat) count,
      histogram per 16th of the bar, timing vs the grid (mean / sd ms), strength; the first 8 bars as x... patterns - comes back like inspect.
@@ -218,6 +219,16 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"compare","tracks":[T],"against":[S],"fromBar":17,"toBar":24}   render T (the live part) and S (its stem) for the same bars and set
      the numbers side by side: loudness, crest, the 7 bands (T minus S), likeness % - comes back like inspect. Under 70 % = another sound:
      change the instrument / preset / sample / gain / EQ and compare again (up to 30 listens for one request).
+ THE SONG FROM ITS STEMS (for a rebuild: always these, never audioToMidi, "chords" or the command Detect Chords - they read worse):
+ {"do":"readSong"}   reads all the stems on the arrangement (track names say what they are: Drums, Bass, Vocals, Guitar ...): how far they are off the
+     grid, the key, the chords bar by bar, the sections, and every part's notes - each part with a "match" (0-100: how far to trust it). Changes nothing.
+ {"do":"alignStems"}   moves all the audio clips together so the stems' bar lines fall on the project's
+ {"do":"readPart","part":"Bass","fromBar":9,"toBar":16}   the notes of a read part, bar by bar
+ {"do":"writePart","part":"Bass","track":T|"new","name":"Bass (live)","fromBar":1,"toBar":32,"transpose":0,"replace":true}   writes a read part as MIDI (no bars = whole song;
+     "replace": false adds to what is on the track)
+ {"do":"checkPart","track":T,"against":[S]}   compares the notes on T with the stem S note by note: 0-100 and the weak bars (free: it is not a listen)
+ {"do":"pickSound","track":T,"part":"Bass","query":"analog synth bass"}   chooses T's sound by ear: plays the part with up to 260 single notes of the user's library, keeps the nearest to
+     the stem (level matched); "query": words for the style. {"do":"pickSound","track":T,"choice":2} takes the 2nd of its list
  {"do":"placeMidi","sample":"S4","track":T|"new","name":"Piano","bar":1,"transpose":0,"channel":0}
      a MIDI file found with findSamples (kind "midi") as a clip on an instrument track (a missing track is made). To "play it with
      <an instrument>": addTrack instrument -> addPlugin (<an instrument from INSTRUMENTS>) -> placeMidi on it -> then inspect / findPreset
@@ -257,8 +268,10 @@ words (often Uzbek, Russian or English). You do it with your tools: they work in
    "find_samples" and "measure" are the same as the actions with those names. "project" reads the project again.
  - The notes further down were written for plans in JSON with rounds. You have no rounds: where they say "plan" or "in the next
    round", call the next tool; where they say "say", write it to the user; never write "continue" or a JSON plan as text.
+ - "new" as a track is only the track made in the same tool call; in the next call use the name the result gave it.
  - Read each result. A step that failed changed nothing: correct it and go on, do not leave it. After writing a part, check it
-   (read_notes, listen or compare) before the next one.
+   (check_part for the notes, compare for the sound) before the next one.
+ - You do not hear: you know only what the tools measured. Never say a part sounds good; say what was measured, and what the user should judge.
  - Between tools write at most one short sentence, only when a new part of the work starts. End with one to three short sentences:
    what was done, what the user should check by ear. In the user's language, plain text, no markdown.
 )MAXAI") + promptActions() + String (R"MAXAI(
@@ -360,6 +373,7 @@ Rules:
         std::function<String (const var& step, Done& done)> run;              // "" = done, else why not
         std::function<void (const String& name)> beginUndo;                   // one undo step for the whole plan
         std::function<bool (const String& name)> undo;                        // undo it if it is still the last one
+        std::function<void()> newCall;                                        // a tool call begins: "new" means a track made in this call
         std::function<int()> listensLeft;                                     // how many listen / compare renders this request may still do
         std::function<void (bool open, bool working)> state;                  // the top bar's button follows the panel
         std::function<float()> progress;                                      // an async step's progress 0..1 (< 0: none)
@@ -1203,6 +1217,12 @@ namespace MaxAI
             else if (k == "drumKit") { d.kind = "music"; d.label = "Drum Kit by ear"; }
             else if (k == "learnSounds") { d.kind = "look"; d.label = "Learn my sounds: " + s.getProperty ("plugin", var()).toString(); }
             else if (k == "notes") { d.kind = s.hasProperty ("notes") ? "music" : "look"; d.label = s.hasProperty ("notes") ? "Notes written" : "Notes"; }
+            else if (k == "readSong") { d.kind = "look"; d.label = "Read the song"; }
+            else if (k == "alignStems") { d.kind = "track"; d.label = "Stems on the grid"; }
+            else if (k == "readPart") { d.kind = "look"; d.label = "Read part: " + s.getProperty ("part", var()).toString(); }
+            else if (k == "writePart") { d.kind = "music"; d.label = "Part written: " + s.getProperty ("part", var()).toString(); }
+            else if (k == "checkPart") { d.kind = "look"; d.label = "Check the notes"; }
+            else if (k == "pickSound") { d.kind = "plugin"; d.label = "Sound by ear"; }
             else if (k == "compare") { d.kind = "look"; d.label = "Compare"; }
             else if (k == "placeMidi") { d.kind = "music"; d.label = "MIDI clip"; }
             else if (k == "master") { d.kind = "fader"; d.label = "Master"; }
@@ -1372,6 +1392,7 @@ namespace MaxAI
             for (auto& s : *arr) { pending.push_back (s); Step x; x.d = describe (s); x.age = -0.1f; m.steps.push_back (x); }
             m.sub = String ((int) m.steps.size()) + (m.steps.size() == 1 ? " step" : " steps") + String (CharPointer_UTF8 (" \xc2\xb7 one Undo"));
             liveReply = std::move (c.reply);
+            if (host().newCall) host().newCall();
             list.relayout(); scrollToEnd(); repaint();
         }
         // every step of the call has run, or one failed: the answer to the tool call
@@ -1468,7 +1489,7 @@ namespace MaxAI
                 // an async step (listen): its progress on its row; it ends in stepFinished()
                 const float pr = host().progress ? host().progress() : -1.0f;
                 if (! msgs.empty() && next < msgs.back().steps.size())
-                    msgs.back().steps[next].why = pr >= 0 ? "rendering " + String (roundToInt (pr * 100.0f)) + " %" : String ("rendering");
+                    msgs.back().steps[next].why = pr >= 0 ? "working " + String (roundToInt (pr * 100.0f)) + " %" : String ("working");
                 moving = true;
             }
             else if (busy && next < pending.size() && ++stepTick >= (liveReply ? 2 : 5))

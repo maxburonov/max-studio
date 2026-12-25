@@ -82,6 +82,7 @@ namespace DrumKit
             int sc = BrowserIndex::score (en, words);
             if (sc <= 0 || en.hay.contains ("loop") || en.hay.contains ("fill")) continue;
             if (drum == "hat" && en.hay.contains ("open")) continue;
+            if (drum != "kick" && en.hay.contains ("kick")) continue;          // ("Kick_Clap": a kick, not a clap)
             if (drum == "snare" && (en.hay.contains ("clap") || en.hay.contains ("rim"))) sc -= 10;
             for (auto& w : styleWords) if (w.isNotEmpty() && en.hay.contains (w.toLowerCase())) sc += 15;
             named.push_back ({ sc, en });
