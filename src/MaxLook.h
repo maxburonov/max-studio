@@ -376,7 +376,8 @@ namespace MaxAB
 // app-data/Presets/Max/<plug-in>/ (the host's own properties and A / B stay out)
 namespace MaxPresets
 {
-    inline bool kept (const String& id) { return ! MaxAB::skipped (id, { "presetUser", "rackAB", "rackA", "rackB", "analyzerMode", "learnedVoice", "learnedFloor", "chainName" }); }
+    inline bool kept (const String& id) { return ! id.startsWith ("heard") && ! MaxAB::skipped (id, { "presetUser", "rackAB", "rackA", "rackB", "analyzerMode", "learnedVoice", "learnedFloor", "chainName",
+                                                                                                            "voiceSpec", "learnt", "tDelta", "listen" }); }     // (what was learnt from one voice is no setting)
     inline File dirFor (te::Plugin& p)
     {
         auto d = Settings::appDataDir().getChildFile ("Presets").getChildFile ("Max").getChildFile (File::createLegalFileName (p.getPluginType()));

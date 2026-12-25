@@ -80,3 +80,20 @@ TEST_CASE ("Max Tape: Input makes no steps", "[tape][pluginfix]")
     };
     CHECK (run (true) < run (false) * 1.8);
 }
+
+#include "maxdsp/MaxVoice.h"
+TEST_CASE ("Max Voice: silent at the start, the cards work alone, Match goes back to automatic", "[maxvoice][pluginfix]")
+{
+    auto run = [] (MaxVoice& m, std::vector<float> v) { auto r = v; for (size_t i = 0; i < v.size(); i += 480) { float* p[2] = { v.data() + i, r.data() + i }; m.process (p, 2, 480); } return std::pair { v, r }; };
+    MaxVoice s; s.prepare (48000, 512); s.setColorOn (true); s.setIntensity (80); const auto q = run (s, std::vector<float> (24000, 0.0f));
+    CHECK (db (q.first, 0) < -200.0);
+    // TONE and DYNAMICS off: SPACE is heard now, not in the old sound
+    auto tail = [&] (bool alone) { MaxVoice m; m.prepare (48000, 512); m.setToneOn (false); m.setDynamicsOn (false); m.setColorOn (false); m.setSpaceOn (true); m.setCardsAlone (alone); m.setIntensity (100);
+                                   auto v = sine (96000, 500, 0.3); for (size_t i = 24000; i < v.size(); ++i) v[i] = 0; return db (run (m, v).first, 36000); };
+    CHECK (tail (true) > -90.0); CHECK (tail (true) > tail (false) + 20.0);
+    // MATCH by hand and back is the same as never touched
+    std::vector<float> voice ((size_t) VoiceMatchEq::kGridN); for (int i = 0; i < VoiceMatchEq::kGridN; ++i) voice[(size_t) i] = (float) (-20.0 - 6.0 * std::sin (i * 0.2));
+    MaxVoice a, b; for (auto* m : { &a, &b }) { m->prepare (48000, 512); m->matchEq().setVoiceSpectrum (voice); m->updateTone(); m->setIntensity (50); }
+    a.setMatchAmount (100); const double moved = a.toneCurveDb (3000); a.setMatchAuto(); a.setIntensity (50);
+    CHECK (a.toneCurveDb (3000) == Catch::Approx (b.toneCurveDb (3000)).margin (1e-6)); CHECK (std::abs (moved - b.toneCurveDb (3000)) > 0.01);
+}

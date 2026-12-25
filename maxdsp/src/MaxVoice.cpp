@@ -279,7 +279,7 @@ namespace maxdsp
     void MaxVoice::reset()
     {
         comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); space.reset(); tune.reset(); pkEnv = pkGr = 0;
-        std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0;
+        std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0; ginS = goutS = -1;
         for (int c = 0; c < 2; ++c) sideHp.z1[c] = sideHp.z2[c] = dblHp.z1[c] = dblHp.z2[c] = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = bodyB.z1[c] = bodyB.z2[c] = presB.z1[c] = presB.z2[c] = 0;
         for (auto& d : dlyBuf) std::fill (d.begin(), d.end(), 0.0f); dlyPos = 0;
@@ -422,20 +422,27 @@ namespace maxdsp
         const float gout = (float) std::pow (10.0, (outDb + (lv ? learntNow.outGainDb : 0.0)) / 20.0);
         const float guser = (float) std::pow (10.0, inDb / 20.0);
         nc = std::min (nc, 2);
+        const float gin0 = ginS < 0 ? gin : ginS, gout0 = goutS < 0 ? gout : goutS; ginS = gin; goutS = gout;
+        auto level = [&] (float from, float to)
+        {
+            for (int c = 0; c < nc; ++c)
+                if (from == to) for (int i = 0; i < n; ++i) ch[c][i] *= to;
+                else for (int i = 0; i < n; ++i) ch[c][i] *= from + (to - from) * (float) (i + 1) / (float) n;
+        };
         if (learning && n <= (int) mono.size())                   // the voice as it comes in (after the input trim)
         {
             for (int i = 0; i < n; ++i) mono[(size_t) i] = guser * (nc > 1 ? 0.5f * (ch[0][i] + ch[1][i]) : ch[0][i]);
             match.learnFeed (mono.data(), n);
         }
         if (tuneOn) tune.process (ch, nc, n);                                 // TUNE first: the voice as sung
-        for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gin;
+        level (gin0, gin);
         if (toneOn)
         {
             eq.process (ch, nc, n); tone.process (ch, nc, n); mud.process (ch, nc, n);
             if (uBody != 0.0 || uPres != 0.0)
                 for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) presB.run (bodyB.run (ch[c][i], c), c);
         }
-        const bool dl = delta && tameOn && n <= (int) pre[0].size();
+        const bool dl = delta && deltaAllowed && tameOn && n <= (int) pre[0].size();
         if (dl) for (int c = 0; c < nc; ++c) std::copy (ch[c], ch[c] + n, pre[c].begin());
         if (tameOn) res.process (ch, nc, n);                                  // the learnt resonances (static / dynamic)
         if (tameMode == TameMode::spectral) { spec.setAmount (tameOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
@@ -452,12 +459,13 @@ namespace maxdsp
                 }
                 dlyPos = (dlyPos + 1) % L;
             }
-            for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;
+            level (gout0, gout);
             return;
         }
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
         else grDb.store (0.0f);
-        if (colorOn && (toneOn || dynOn)) color.process (ch, nc, n);                              // COLOR: harmonics, after the compressor
+        const bool alone = cardsAlone || toneOn || dynOn;
+        if (colorOn && alone) color.process (ch, nc, n);                              // COLOR: harmonics, after the compressor
         if (airOn)
             for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) air.run (ch[c][i], c);
         if (tameOn) des.process (ch, nc, n);
@@ -477,7 +485,7 @@ namespace maxdsp
             }
         }
         // AIR: width and the mono-safe doubler (stereo only)
-        if (nc == 2 && ! dbuf.empty() && airOn && (toneOn || dynOn))
+        if (nc == 2 && ! dbuf.empty() && airOn && alone)
         {
             const int L = (int) dbuf.size();
             const double w = std::clamp (widthPct_, 0.0, 200.0) / 100.0, dg = std::clamp (doublerPct_, 0.0, 100.0) / 100.0 * 0.11;
@@ -500,8 +508,8 @@ namespace maxdsp
                 ch[0][i] = (float) (m + s); ch[1][i] = (float) (m - s);
             }
         }
-        if (spaceOn && (toneOn || dynOn)) space.process (ch, nc, n);           // SPACE: echo and reverb, in parallel
-        for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;
+        if (spaceOn && alone) space.process (ch, nc, n);           // SPACE: echo and reverb, in parallel
+        level (gout0, gout);
     }
 
     double MaxVoice::kEchoAutoDb = -14.0, MaxVoice::kReverbAutoDb = -12.0;   // SPACE at Intensity 50 % (tools may change them; see better.md)

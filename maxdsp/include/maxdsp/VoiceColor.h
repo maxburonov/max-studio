@@ -58,6 +58,6 @@ namespace maxdsp
         Mode mode = Mode::console;
         double g = 0.64, t = 0.22, gb = 0.22, norm = 1.0, wet = 1.0;     // drive gain, tanh(g b), g b, 1 / (g (1 - t^2)), drive fade-in
         Bq preTilt, postTilt, preFocus, postFocus, dc, warm, tapeTop;
-        std::array<TanhResidualAdaa, 2> adaa {};
+        std::array<TanhResidualAdaa, 2> adaa {}; bool fresh = true;
     };
 }
