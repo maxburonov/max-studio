@@ -7,6 +7,7 @@
 #include "Common.h"
 #include "AiLook.h"
 #include <map>
+#include <mutex>
 #include "maxdsp/AutoFx.h"
 
 namespace AutoFxUI
@@ -203,6 +204,34 @@ namespace AutoFxUI
     struct Mark { int phrase = 0; bool atEnd = true; int recipeIndex = -1; af::Recipe recipe; };
     enum Mode { automatic = 0, byHand = 1, mixed = 2 };
 
+    // (2026-12-26, tools-6) the mode and the marks as JSON: kept in the AUTO FX folder, so it opens again as it was made
+    inline var handToVar (int mode, const std::vector<Mark>& marks)
+    {
+        auto* o = new DynamicObject(); o->setProperty ("mode", mode);
+        Array<var> a;
+        for (auto& m : marks)
+        {
+            auto* i = new DynamicObject(); i->setProperty ("p", m.phrase); i->setProperty ("end", m.atEnd); i->setProperty ("own", m.recipeIndex < 0);
+            i->setProperty ("recipe", recipesToVar ({ m.recipe })); a.add (var (i));
+        }
+        o->setProperty ("marks", a);
+        return var (o);
+    }
+    inline std::vector<Mark> marksFromVar (const var& v, const std::vector<af::Recipe>& recipes)
+    {
+        std::vector<Mark> out;
+        if (auto* a = v["marks"].getArray())
+            for (auto& i : *a)
+            {
+                auto r = recipesFromVar (i["recipe"]);
+                if (r.empty()) continue;
+                Mark m; m.phrase = (int) i["p"]; m.atEnd = (bool) i["end"]; m.recipe = std::move (r.front());
+                if (! (bool) i["own"]) for (size_t k = 0; k < recipes.size() && m.recipeIndex < 0; ++k) if (recipes[k].name == m.recipe.name) m.recipeIndex = (int) k;
+                out.push_back (std::move (m));
+            }
+        return out;
+    }
+
     // what the preview holds: the hand marks' FX (each item for sure) and, Automatic / Mixed, the rolled rest
     inline void computeFx (const Source& src, const std::vector<af::Event>& locked, const af::Settings& st, const std::vector<Mark>& marks,
                            int mode, std::vector<af::Event>& out, std::vector<af::Event>& hand, std::vector<String>& notes)
@@ -215,9 +244,12 @@ namespace AutoFxUI
                 for (auto& e : r.events) hand.push_back (std::move (e));
                 for (auto& n : r.notes) notes.push_back ("Mark " + String ((int) m + 1) + ": " + String (n));
             }
-        if (mode == byHand) { out = hand; std::sort (out.begin(), out.end(), [] (const af::Event& a, const af::Event& b) { return a.start < b.start; }); return; }
-        auto keep = locked;
-        if (mode == mixed) keep.insert (keep.end(), hand.begin(), hand.end());
+        // (2026-12-26, tools-6) what is locked stays, By hand too (a mark on the same place comes before it; it was dropped, or there twice)
+        std::vector<af::Event> keep;
+        for (auto& l : locked)
+            if (std::none_of (hand.begin(), hand.end(), [&l] (const af::Event& h) { return h.phrase == l.phrase && h.slot() == l.slot(); })) keep.push_back (l);
+        keep.insert (keep.end(), hand.begin(), hand.end());
+        if (mode == byHand) { out = std::move (keep); std::sort (out.begin(), out.end(), [] (const af::Event& a, const af::Event& b) { return a.start < b.start; }); return; }
         out = af::mergeLocked (keep, af::generate (src.mono.data(), src.mono.size(), src.sampleRate, src.phrases, src.tempo, st, src.sectionEnd, src.sectionDensity));
     }
 
@@ -228,7 +260,8 @@ namespace AutoFxUI
     {
     public:
         // the settings, the FX as shown (locked ones included) and whether the AUTO FX bus gets its live plug-ins
-        std::function<void (const af::Settings&, const std::vector<af::Event>&, bool)> onCreate;
+        // hand: the mode and the marks (handToVar)
+        std::function<void (const af::Settings&, const std::vector<af::Event>&, bool, const var& hand)> onCreate;
         // Listen: the app plays the project from `from` seconds (on the vocal's time line) and adds this FX mix to it;
         // `onStop` ends it; `playPos` says where it is (seconds on the vocal's time line, < 0: not playing)
         std::function<void (std::shared_ptr<AudioBuffer<float>>, double sampleRate, double from)> onPlay;
@@ -284,15 +317,16 @@ namespace AutoFxUI
             random.onClick = [this]
             {
                 settings.seed = (uint32_t) Random::getSystemRandom().nextInt (999999) + 1;
+                removed.clear();
                 regenerate();
             };
             cancel.onClick = [this] { close(); };
             create.onClick = [this]
             {
                 save (settings, liveBus);
-                auto cb = onCreate; auto s = settings; auto ev = events; auto lb = liveBus;
+                auto cb = onCreate; auto s = settings; auto ev = events; auto lb = liveBus; const auto hand = handToVar (mode, marks);
                 close();
-                if (cb) cb (s, ev, lb);
+                if (cb) cb (s, ev, lb, hand);
             };
             auto knob = [this] (Slider& k, double lo, double hi, double step, double v, const String& suffix, std::function<void (double)> set)
             {
@@ -304,6 +338,15 @@ namespace AutoFxUI
                 k.setTextValueSuffix (suffix);
                 k.setValue (v, dontSendNotification);
                 k.onValueChange = [this, &k, set] { set (k.getValue()); startTimer (120); repaint(); };
+                k.setPopupMenuEnabled (false);
+                k.addMouseListener (&knobKeys, false);
+            };
+            // (2026-12-26, tools-68) a double-click resets a knob, a right-click asks for its value
+            knobKeys.f = [this] (Slider& k)
+            {
+                Component::SafePointer<Slider> sp (&k);
+                UI::askValue (k.getScreenBounds(), "Value (" + String (k.getMinimum(), 0) + " ... " + String (k.getMaximum(), 0) + k.getTextValueSuffix() + ")", String (k.getValue(), k.getInterval() < 1.0 ? 1 : 0), "20 = set   +5 / --5 = up / down by 5",
+                              [sp] (const String& t) { if (sp != nullptr) if (auto x = UI::parseValueEdit (t, sp->getValue(), sp->getMinimum(), sp->getMaximum())) sp->setValue (*x); });
             };
             knob (density, 0, 100, 1, settings.density * 100, " %", [this] (double v) { settings.density = v / 100.0; });
             knob (level, -20, 0, 0.5, settings.levelDb, " dB", [this] (double v) { settings.levelDb = v; });
@@ -315,6 +358,12 @@ namespace AutoFxUI
             knob (fillDensity, 0, 100, 1, settings.fillDensity * 100, " %", [this] (double v) { settings.fillDensity = v / 100.0; });
             knob (washDensity, 0, 100, 1, settings.washDensity * 100, " %", [this] (double v) { settings.washDensity = v / 100.0; });
             knob (pumpDensity, 0, 100, 1, settings.pumpDensity * 100, " %", [this] (double v) { settings.pumpDensity = v / 100.0; });
+            {
+                const af::Settings d;                       // (the values a new installation starts with)
+                const std::pair<Slider*, double> back[10] = { { &density, d.density * 100 }, { &level, d.levelDb }, { &variety, d.variety }, { &underDensity, d.underDensity * 100 }, { &underLevel, d.underLevelDb },
+                                                              { &underVariety, d.underVariety }, { &startDensity, d.startDensity * 100 }, { &fillDensity, d.fillDensity * 100 }, { &washDensity, d.washDensity * 100 }, { &pumpDensity, d.pumpDensity * 100 } };
+                for (auto& b : back) b.first->setDoubleClickReturnValue (true, b.second);
+            }
             // the modes and the recipes (user 2026-12-22, design/autofx_marks_mock.png)
             look.accA = K::accent; look.accB = K::accent2; look.accGrad = Colour (0xff2a72d6);
             playBtn.colour = K::accent;
@@ -380,13 +429,85 @@ namespace AutoFxUI
             else locked.push_back (events[i]);
             regenerate();
         }
+        // (2026-12-26, tools-41) a right-click on an FX: another one in its place, off, or locked - the others stay as they are
+        void fxMenu (size_t i)
+        {
+            if (i >= events.size() || computing) return;
+            const int id = genId;
+            Component::SafePointer<Dialog> safe (this);
+            auto still = [safe, id, i] { return safe != nullptr && safe->genId == id && i < safe->events.size(); };
+            PopupMenu m;
+            auto mk = isHand (events[i]) ? std::find_if (marks.begin(), marks.end(), [&] (const Mark& x) { return x.phrase == events[i].phrase; }) : marks.end();
+            if (mk != marks.end())
+                m.addItem (String (CharPointer_UTF8 ("Another recipe or effect here\xe2\x80\xa6")), [safe, phrase = mk->phrase, end = mk->atEnd] { if (safe != nullptr) safe->placeMenu (phrase, end); });
+            else m.addItem ("Another FX here", [safe, still, i] { if (still()) safe->anotherHere (i); });
+            m.addItem ("Remove", [safe, still, i] { if (still()) safe->removeFx (i); });
+            m.addSeparator();
+            m.addItem (isLocked (events[i]) ? "Unlock" : "Lock (Random and every change keep it)", [safe, still, i] { if (still()) safe->toggleLock (i); });
+            m.showMenuAsync (PopupMenu::Options().withMousePosition());
+        }
+        void anotherHere (size_t i)
+        {
+            if (source == nullptr || i >= events.size()) return;
+            const auto old = events[i]; const int slot = old.slot();
+            auto st = settings; st.duck = ! liveBus; st.onlyPhrase = old.phrase;
+            st.density = slot == 0 ? 1.0 : 0.0; st.underDensity = slot == 1 ? 1.0 : 0.0; st.startDensity = slot == 2 ? 1.0 : 0.0; st.fillDensity = slot == 3 ? 1.0 : 0.0;
+            if (slot == 0) st.variety = 7;
+            if (slot == 1) st.underVariety = 6;
+            if (slot >= 4) { st.washDensity = slot == 4 ? 1.0 : 0.0; st.pumpDensity = slot == 5 ? 1.0 : 0.0; }
+            for (int tryN = 0; tryN < 40; ++tryN)
+            {
+                st.seed = (uint32_t) Random::getSystemRandom().nextInt (999999) + 1;
+                for (auto& x : af::generate (source->mono.data(), source->mono.size(), source->sampleRate, source->phrases, source->tempo, st, source->sectionEnd, source->sectionDensity))
+                    if (x.phrase == old.phrase && x.slot() == slot && x.label != old.label) { replaceFx (i, x); return; }
+            }
+        }
+        // the FX i is `e` now (locked, so it stays), or gone; nothing else is made again
+        void replaceFx (size_t i, const af::Event& e)
+        {
+            unlockAt (events[i]);
+            locked.push_back (e); events[i] = e; fxChanged();
+        }
+        void removeFx (size_t i)
+        {
+            if (i >= events.size()) return;
+            const auto e = events[i];
+            unlockAt (e);
+            if (isHand (e))              // out of its mark: that effect goes from the mark's own copy of the recipe
+                for (size_t k = 0; k < marks.size(); ++k)
+                    if (marks[k].phrase == e.phrase)
+                    {
+                        auto& items = marks[k].recipe.items;
+                        if (auto it = std::find_if (items.begin(), items.end(), [&] (const af::RecipeItem& x) { return x.kind == e.kind; }); it != items.end()) items.erase (it);
+                        marks[k].recipeIndex = -1;
+                        if (items.empty()) marks.erase (marks.begin() + (long) k);
+                        break;
+                    }
+            if (! isHand (e) || mode == mixed) removed.push_back ({ e.phrase, e.slot() });          // (it does not come back with the next change; Random forgets it)
+            events.erase (events.begin() + (long) i);
+            fxChanged();
+        }
+        std::vector<std::pair<int, int>> removed;
+        void dropRemoved (std::vector<af::Event>& ev) const
+        {
+            ev.erase (std::remove_if (ev.begin(), ev.end(), [this] (const af::Event& e)
+            {
+                return ! isLocked (e) && ! isHand (e) && std::any_of (removed.begin(), removed.end(), [&e] (const std::pair<int, int>& r) { return r.first == e.phrase && r.second == e.slot(); });
+            }), ev.end());
+        }
+        void unlockAt (const af::Event& e) { locked.erase (std::remove_if (locked.begin(), locked.end(), [&] (const af::Event& l) { return l.phrase == e.phrase && l.slot() == e.slot() && l.start == e.start; }), locked.end()); }
+        void fxChanged()
+        {
+            ++eventsVersion; updateRandomText(); repaint();
+            if (playing && onPlay && ! dryBtn[0].getToggleState()) onPlay (fxMix(), source->sampleRate, playAt);
+        }
         bool isLocked (const af::Event& e) const
         {
             return std::any_of (locked.begin(), locked.end(), [&] (const af::Event& l) { return l.phrase == e.phrase && l.slot() == e.slot() && l.start == e.start && l.label == e.label; });
         }
         int numLocked() const { return (int) locked.size(); }
         ~Dialog() override { if (onStop) onStop(); *alive = false;      // the preview always off when it closes (278)
-            pool.removeAllJobs (true, 10000); setLookAndFeel (nullptr); }
+            work->latest = -1; setLookAndFeel (nullptr); }              // (tools-63: the FX in the making run out on their own thread, nothing waits for them)
 
         // the FX alone, mixed, as they will sound (with the live bus: ducked by the vocal as its compressor will -
         // -30 dB threshold, 4:1, 5 ms / 250 ms - so what is heard here is what Create makes)
@@ -424,7 +545,7 @@ namespace AutoFxUI
         }
         // opened again on an AUTO FX made before: its settings, seed, and the FX as they are on its tracks (nothing is
         // rolled again until something is changed)
-        void restore (const af::Settings& st, bool live_, std::vector<af::Event> current)
+        void restore (const af::Settings& st, bool live_, std::vector<af::Event> current, const var& hand = {})
         {
             ++genId;                                           // (the first roll of the constructor is not wanted)
             const auto key = settings;
@@ -432,6 +553,19 @@ namespace AutoFxUI
             liveBus = live_; live.setToggleState (liveBus, dontSendNotification);
             syncKnobs();
             events = std::move (current); locked.clear(); ++eventsVersion;
+            // (2026-12-26, tools-6) the marks and the mode too: without them the next change made everything from nothing. One made before
+            // they were kept: its FX are locked, so none is lost
+            marks.clear(); handEvents.clear();
+            if (hand.isObject())
+            {
+                mode = jlimit (0, 2, (int) hand["mode"]);
+                for (auto& m : marksFromVar (hand, recipes)) if (source != nullptr && m.phrase >= 0 && m.phrase < (int) source->phrases.size()) marks.push_back (m);
+                if (mode != automatic) for (auto& e : events) if (std::any_of (marks.begin(), marks.end(), [&] (const Mark& m) { return m.phrase == e.phrase; })) handEvents.push_back (e);
+                for (int i = 0; i < 3; ++i) modeBtn[(size_t) i].setToggleState (i == mode, dontSendNotification);
+                updateModeControls(); resized();
+            }
+            else if (mode != automatic) locked = events;
+            updateRandomText();
             restored = true; computing = false; create.setEnabled (true);
             repaint();
         }
@@ -466,15 +600,17 @@ namespace AutoFxUI
             computing = true; create.setEnabled (false); repaint();
             auto src = source; auto lk = locked; auto alive_ = alive; auto mk = marks; const int md = mode;
             Component::SafePointer<Dialog> safe (this);
-            pool.removeAllJobs (false, 0);                      // a request still waiting is not needed any more
-            pool.addJob ([src, lk, st, id, alive_, safe, mk, md]
+            work->latest = id;
+            Thread::launch ([src, lk, st, id, alive_, safe, mk, md, w = work]
             {
+                std::lock_guard<std::mutex> one (w->lock);
+                if (w->latest != id) return;                    // a request still waiting is not needed any more
                 std::vector<af::Event> ev, hand; std::vector<String> nt;
                 computeFx (*src, lk, st, mk, md, ev, hand, nt);
                 MessageManager::callAsync ([safe, id, alive_, ev = std::move (ev), hand = std::move (hand), nt = std::move (nt)]() mutable
                 {
                     if (! *alive_ || safe == nullptr || id != safe->genId) return;
-                    safe->events = std::move (ev); safe->handEvents = std::move (hand); safe->markNotes = std::move (nt); ++safe->eventsVersion; safe->computing = false; safe->create.setEnabled (true); safe->updateRandomText(); safe->repaint();
+                    safe->handEvents = std::move (hand); safe->dropRemoved (ev); safe->events = std::move (ev); safe->markNotes = std::move (nt); ++safe->eventsVersion; safe->computing = false; safe->create.setEnabled (true); safe->updateRandomText(); safe->repaint();
                     if (safe->playing && safe->onPlay && ! safe->dryBtn[0].getToggleState()) safe->onPlay (safe->fxMix(), safe->source->sampleRate, safe->playAt);
                 });
             });
@@ -621,6 +757,12 @@ namespace AutoFxUI
         void mouseExit (const MouseEvent&) override { if (hover >= 0) { hover = -1; repaint (previewArea); } }
         void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
         {
+            if (mode != automatic && leftArea.contains (e.getPosition()))
+            {
+                auto& at = cardsArea.contains (e.position) ? cardsAt : itemsAt;
+                at = jlimit (0.0f, &at == &cardsAt ? cardsMax : itemsMax, at - w.deltaY * 220.0f);
+                repaint (leftArea); return;
+            }
             if (! lanesArea.contains (e.position)) return;
             if (e.mods.isCommandDown() || e.mods.isCtrlDown()) { zoom.setValue (std::clamp (zoom.getValue() * (w.deltaY > 0 ? 1.15 : 1.0 / 1.15), 1.0, 16.0)); return; }
             viewStart -= (w.deltaX != 0 ? w.deltaX : w.deltaY) * viewLen() * 0.25; clampView(); repaint (previewArea);
@@ -634,7 +776,7 @@ namespace AutoFxUI
                 if (leftArea.contains (e.getPosition())) { recipeClick (e); return; }
             }
             for (size_t i = 0; i < hits.size(); ++i)
-                if (hits[i].expanded (2.0f).contains (e.position)) { toggleLock (i); return; }
+                if (hits[i].expanded (2.0f).contains (e.position)) { if (e.mods.isPopupMenu()) fxMenu (i); else toggleLock (i); return; }
             // elsewhere on the time line: Listen starts there (and jumps there while it plays)
             if (lanesArea.contains (e.position) && e.position.x >= px0 && pw > 0 && source != nullptr)
             {
@@ -693,7 +835,8 @@ namespace AutoFxUI
         std::vector<String> markNotes;              // what did not fit at a mark
         struct Hit { Rectangle<float> r; int a = -1, b = -1, what = 0; };
         std::vector<Hit> recipeHits, itemHits, placeHits;
-        Rectangle<float> addItemRect;
+        Rectangle<float> addItemRect, cardsArea, itemsArea;
+        float cardsAt = 0, cardsMax = 0, itemsAt = 0, itemsMax = 0;          // how far the two lists are scrolled (points)
 
         static double defaultLevel (af::Kind k) { const auto p = af::placeOf (k); return p == af::Place::before ? -9.0 : p == af::Place::over ? -14.0 : -7.0; }
         bool isHand (const af::Event& e) const
@@ -729,6 +872,7 @@ namespace AutoFxUI
         {
             recipes.push_back ({ "Recipe " + std::to_string (recipes.size() + 1), {} });
             curRecipe = (int) recipes.size() - 1;
+            cardsAt = 1.0e6f; itemsAt = 0;                      // (the end of the list, where the new one is; held to the range when drawn)
             saveRecipes (recipes); updateModeControls(); repaint();
             addItemMenu();
         }
@@ -755,6 +899,7 @@ namespace AutoFxUI
                         {
                             if (curRecipe >= (int) recipes.size()) return;
                             recipes[(size_t) curRecipe].items.push_back ({ (af::Kind) k, settings.choice[k], defaultLevel ((af::Kind) k) });
+                            itemsAt = 1.0e6f;
                             recipeChanged();
                         });
             }
@@ -780,7 +925,7 @@ namespace AutoFxUI
                     }
                 }), true);
             });
-            m.addItem ("Duplicate", [this, i] { auto r = recipes[(size_t) i]; r.name += " 2"; recipes.push_back (r); curRecipe = (int) recipes.size() - 1; saveRecipes (recipes); repaint(); });
+            m.addItem ("Duplicate", [this, i] { auto r = recipes[(size_t) i]; r.name += " 2"; recipes.push_back (r); curRecipe = (int) recipes.size() - 1; cardsAt = 1.0e6f; itemsAt = 0; saveRecipes (recipes); repaint(); });
             m.addItem ("Delete", recipes.size() > 1, false, [this, i]
             {
                 recipes.erase (recipes.begin() + i);
@@ -795,6 +940,7 @@ namespace AutoFxUI
             for (auto& h : recipeHits)
                 if (h.r.contains (e.position))
                 {
+                    if (curRecipe != h.a) itemsAt = 0;
                     curRecipe = h.a; repaint();
                     if (e.mods.isPopupMenu()) recipeMenu (h.a);
                     return;
@@ -859,8 +1005,22 @@ namespace AutoFxUI
             g.drawText ("several effects at one place", (int) L.getX() + 108, (int) y, 200, 28, Justification::centredLeft);
             y += 38;
             const float cardH = recipes.size() > 5 ? 46.0f : 56.0f;
-            for (int i = 0; i < (int) recipes.size() && y < (float) leftArea.getY() + 330; ++i)
+            // (2026-12-26, tools-40) both lists scroll (the wheel): the 7th recipe and the 5th effect could not be seen
+            auto bar = [&] (Rectangle<float> r, float total, float at)
             {
+                if (total <= r.getHeight() + 0.5f) return;
+                const float h = jmax (24.0f, r.getHeight() * r.getHeight() / total);
+                g.setColour (Colours::white.withAlpha (0.25f)); g.fillRoundedRectangle (r.getRight() + 3.0f, r.getY() + (r.getHeight() - h) * at / (total - r.getHeight()), 4.0f, h, 2.0f);
+            };
+            const float cardsAll = (float) recipes.size() * (cardH + 7);
+            cardsArea = { L.getX(), y, L.getWidth(), jmin (cardsAll, (float) leftArea.getY() + 330 + cardH - y) };
+            cardsMax = jmax (0.0f, cardsAll - cardsArea.getHeight()); cardsAt = jlimit (0.0f, cardsMax, cardsAt);
+            bar (cardsArea, cardsAll, cardsAt);
+            g.saveState(); g.reduceClipRegion (cardsArea.expanded (1.0f, 0.0f).toNearestInt());
+            y -= cardsAt;
+            for (int i = 0; i < (int) recipes.size(); ++i)
+            {
+                if (y + cardH < cardsArea.getY() || y > cardsArea.getBottom()) { y += cardH + 7; continue; }
                 const auto& r = recipes[(size_t) i];
                 const bool sel = i == curRecipe;
                 Rectangle<float> c (L.getX(), y, L.getWidth(), cardH);
@@ -896,11 +1056,12 @@ namespace AutoFxUI
                     g.setColour (kindColour (r.items[(size_t) j].kind)); g.fillRoundedRectangle (a, yy, w, h, 2.0f);
                 }
                 g.setColour (Colours::white); g.fillRect (mx, mini.getY(), 1.5f, mini.getHeight());
-                recipeHits.push_back ({ c, i, -1, 0 });
+                recipeHits.push_back ({ c.getIntersection (cardsArea), i, -1, 0 });
                 y += cardH + 7;
             }
+            g.restoreState();
             // the chosen recipe's effects
-            y += 6;
+            y = cardsArea.getBottom() + 6;
             g.setColour (K::line); g.fillRect (L.getX(), y, L.getWidth(), 1.0f);
             y += 8;
             if (curRecipe < (int) recipes.size())
@@ -913,8 +1074,15 @@ namespace AutoFxUI
                 g.setColour (C::text3); g.setFont (FontOptions (10.5f));
                 g.drawText ("right-click a recipe: rename / delete", (int) L.getRight() - 220, (int) y, 216, 26, Justification::centredRight);
                 y += 32;
+                const float itemsAll = (float) r.items.size() * 54.0f;
+                itemsArea = { L.getX(), y, L.getWidth(), jmin (itemsAll, jmax (54.0f, (float) sectionBtn.getY() - 132.0f - y)) };
+                itemsMax = jmax (0.0f, itemsAll - itemsArea.getHeight()); itemsAt = jlimit (0.0f, itemsMax, itemsAt);
+                bar (itemsArea, itemsAll, itemsAt);
+                g.saveState(); g.reduceClipRegion (itemsArea.expanded (1.0f, 0.0f).toNearestInt());
+                y -= itemsAt;
                 for (int j = 0; j < (int) r.items.size(); ++j)
                 {
+                    if (y + 48 < itemsArea.getY() || y > itemsArea.getBottom()) { y += 54; continue; }
                     const auto& it = r.items[(size_t) j];
                     const auto col = kindColour (it.kind);
                     Rectangle<float> row (L.getX(), y, L.getWidth(), 48);
@@ -940,7 +1108,7 @@ namespace AutoFxUI
                         g.drawText (t, pr.reduced (8, 0).toNearestInt(), Justification::centredLeft, true);
                         g.setColour (C::text3); g.setFont (FontOptions (8.0f));
                         g.drawText (String (CharPointer_UTF8 ("\xe2\x96\xbc")), pr.reduced (6, 0).toNearestInt(), Justification::centredRight);
-                        itemHits.push_back ({ pr, curRecipe, j, what });
+                        itemHits.push_back ({ pr.getIntersection (itemsArea), curRecipe, j, what });
                     };
                     const auto ch = af::choices (it.kind, source ? source->tempo.beatsPerBar : 4);
                     const String cv = ch.empty() ? String() : String (CharPointer_UTF8 (ch[(size_t) jlimit (0, (int) ch.size() - 1, it.choice)].first.c_str()));
@@ -949,10 +1117,11 @@ namespace AutoFxUI
                     pill ({ row.getRight() - 104, row.getCentreY() - 13, 74, 26 }, String (it.levelDb, 0).replace ("-", minus) + " dB", 2);
                     Rectangle<float> x (row.getRight() - 26, row.getCentreY() - 10, 20, 20);
                     g.setColour (C::text3); g.setFont (FontOptions (14.0f)); g.drawText (String (CharPointer_UTF8 ("\xc3\x97")), x.toNearestInt(), Justification::centred);
-                    itemHits.push_back ({ x, curRecipe, j, 3 });
+                    itemHits.push_back ({ x.getIntersection (itemsArea), curRecipe, j, 3 });
                     y += 54;
-                    if (y > (float) sectionBtn.getY() - 140) break;
                 }
+                g.restoreState();
+                y = itemsArea.getBottom();
                 addItemRect = { L.getX(), y, L.getWidth(), 34 };
                 Path dash; dash.addRoundedRectangle (addItemRect.reduced (0.5f), 9.0f);
                 Path out; const float d[2] = { 5.0f, 4.0f };
@@ -976,6 +1145,11 @@ namespace AutoFxUI
         }
 
         AiLook::Look look;
+        struct KnobKeys : public MouseListener
+        {
+            std::function<void (Slider&)> f;
+            void mouseUp (const MouseEvent& e) override { if (auto* s = dynamic_cast<Slider*> (e.eventComponent); s != nullptr && e.mods.isPopupMenu() && f) f (*s); }
+        } knobKeys;
         std::shared_ptr<Source> source;
         af::Settings settings;
         std::vector<af::Event> events;
@@ -984,7 +1158,8 @@ namespace AutoFxUI
         bool restored = false;                  // opened as it was made (until the first change)
         bool computing = false;
         std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
-        ThreadPool pool { 1 };
+        struct Work { std::mutex lock; std::atomic<int> latest { 0 }; };      // one at a time, the last request wins
+        std::shared_ptr<Work> work = std::make_shared<Work>();
         std::vector<Rectangle<float>> hits;            // where each FX of the preview was drawn (a click locks it)
         int hover = -1;
         bool liveBus = true;

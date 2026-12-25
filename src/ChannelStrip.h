@@ -1510,7 +1510,7 @@ public:
     // drag plugins between slots and strips (Cmd - or Option - held while dropping = copy)
     static te::Plugin::Ptr& draggedPlugin() { static te::Plugin::Ptr p; return p; }
 
-    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("maxplugin:"); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("maxplugin:") || d.description.toString().startsWith ("maxchoice:"); }
 
     int dropSlotAt (Point<int> p) const
     {
@@ -1524,6 +1524,12 @@ public:
     void itemDropped (const SourceDetails& d) override
     {
         dropHover = -1;
+        if (d.description.toString().startsWith ("maxchoice:"))          // out of the browser
+        {
+            auto drop = std::exchange (TrackHelpers::browserDrop(), nullptr);
+            if (drop && project.getEditPtr() != nullptr && (isMaster || currentTrack != nullptr)) drop (isMaster ? nullptr : currentTrack.get(), dropSlotAt (d.localPosition), isMaster);
+            triggerAsyncUpdate(); repaint(); return;
+        }
         auto plugin = draggedPlugin();
         draggedPlugin() = nullptr;
         auto slot = dropSlotAt (d.localPosition);

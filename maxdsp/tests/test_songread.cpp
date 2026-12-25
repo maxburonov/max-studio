@@ -52,6 +52,16 @@ TEST_CASE ("SongRead: grid, chords, bass and parts of a made song", "[songread]"
     }
 }
 
+TEST_CASE ("SongRead: the drums in two stems read like the drums in one", "[songread]")
+{
+    const auto one = make(); auto two = one; two.st.push_back ({ "Snare", Kind::drums, two.st[0].x }); two.st[0].name = "Kick";
+    const size_t half = two.st[0].x.size() / 2; std::fill (two.st[0].x.begin() + (long) half, two.st[0].x.end(), 0.0f); std::fill (two.st.back().x.begin(), two.st.back().x.begin() + (long) half, 0.0f);
+    auto net = [] (const std::vector<float>& x, Posteriors& P) { const size_t T = x.size() / 256; P.t.resize (T); P.frames.assign (T * 88, 0); P.onsets.assign (T * 88, 0); for (size_t i = 0; i < T; ++i) P.t[i] = (double) i * 256 / 22050; return true; };
+    const auto a = read (one.st, 100, net), b = read (two.st, 100, net); REQUIRE (a.ok); REQUIRE (b.ok); CHECK (b.bpm == Catch::Approx (a.bpm).margin (0.01));
+    auto drums = [] (const Song& s) -> const Part& { for (auto& p : s.parts) if (p.kind == Kind::drums) return p; return s.parts.front(); };
+    CHECK (drums (a).notes.size() > 60); CHECK (drums (b).notes.size() == drums (a).notes.size()); CHECK (drums (b).stems.size() == 2);
+}
+
 TEST_CASE ("SongRead: a shot's pitch, the nearest sound, the layered kick", "[songread]")
 {
     auto tone = [] (double f, double dec, int harm, double sec) { std::vector<float> x ((size_t) (sec * 48000)); for (size_t i = 0; i < x.size(); ++i) { const double t = (double) i / 48000; for (int h = 1; h <= harm; ++h) x[i] += (float) (0.4 * std::sin (2 * pi * f * h * t) / h * std::exp (-t * dec)); } return x; };

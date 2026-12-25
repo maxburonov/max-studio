@@ -261,16 +261,22 @@ namespace AudioToMidi
         return back;
     }
 
-    inline te::MidiClip* toTrack (Project& project, te::WaveAudioClip& c, const std::vector<Note>& notes, bool isDrums)
+    // onto: a track that is there already (the next clip of the same stem); none: a new one
+    inline te::MidiClip* toTrack (Project& project, te::WaveAudioClip& c, const std::vector<Note>& notes, bool isDrums, te::EditItemID onto = {})
     {
         auto& edit = project.getEdit();
         auto src = dynamic_cast<te::AudioTrack*> (c.getTrack());
         if (src == nullptr || notes.empty()) return nullptr;
         edit.getUndoManager().beginNewTransaction ("Audio to MIDI");
-        auto t = edit.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
-        t->setName (c.getName() + (isDrums ? " (drums MIDI)" : " (MIDI)"));
-        t->setColour (src->getColour());
-        t->state.setProperty ("maxKind", "instrument", nullptr);
+        te::AudioTrack::Ptr t = dynamic_cast<te::AudioTrack*> (te::findTrackForID (edit, onto));
+        if (t == nullptr)
+        {
+            t = edit.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
+            if (t == nullptr) return nullptr;
+            t->setName (c.getName() + (isDrums ? " (drums MIDI)" : " (MIDI)"));
+            t->setColour (src->getColour());
+            t->state.setProperty ("maxKind", "instrument", nullptr);
+        }
         auto& ts = edit.tempoSequence;
         auto start = c.getPosition().getStart(), end = c.getPosition().getEnd();
         auto mc = t->insertMIDIClip (c.getName() + " MIDI", { start, end }, nullptr);

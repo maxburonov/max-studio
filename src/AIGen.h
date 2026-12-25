@@ -211,19 +211,22 @@ namespace AI::Gen
     inline String drumBeat (PatternModel& pm, int styleIndex, Random& rnd)
     {
         auto& st = styles()[(size_t) jlimit (0, (int) styles().size() - 1, styleIndex)];
+        // (2026-12-26, tools-11) every change is in the undo step; nothing is touched when there is no channel to write to
+        auto* um = &pm.edit.getUndoManager();
+        bool any = false; for (auto t : pm.getChannelTracks()) any |= drumRole (*t).isNotEmpty();
+        if (! any) return "AI beat: no Kick / Snare / Hat channels in the Step Rack (name them, or add samples)";
         auto pat = pm.getSelected();
-        if (! pat.isValid()) pat = pm.addPattern ("Beat A", 32);
+        if (! pat.isValid()) pat = pm.addPattern ("Beat A", 32, um);
         auto id = pat[IDs::patternId].toString();
         // keep the old beat
         {
-            auto copy = pm.clonePattern (pat);
-            copy.setProperty (IDs::name, pat[IDs::name].toString() + " (before AI)", nullptr);
+            auto copy = pm.clonePattern (pat, um);
+            copy.setProperty (IDs::name, pat[IDs::name].toString() + " (before AI)", um);
             pm.select (id);
         }
         int len = jmax (32, (int) pat[IDs::lengthSteps]);
-        pat.setProperty (IDs::lengthSteps, len, nullptr);
-        pat.setProperty (IDs::swing, st.bpm < 100 ? 0.12 : 0.0, nullptr);      // a little swing for the slow grooves
-        int used = 0;
+        pat.setProperty (IDs::lengthSteps, len, um);
+        pat.setProperty (IDs::swing, st.bpm < 100 ? 0.12 : 0.0, um);      // a little swing for the slow grooves
         StringArray missing { "kick", "snare / clap", "hat" };
         for (auto t : pm.getChannelTracks())
         {
@@ -234,7 +237,6 @@ namespace AI::Gen
             if (role == "kick") missing.removeString ("kick");
             if (role == "snare" || role == "clap") missing.removeString ("snare / clap");
             if (role == "hat") missing.removeString ("hat");
-            ++used;
             for (int s = 0; s < len; ++s)
             {
                 auto bar = (s / 16) % 2;
@@ -250,11 +252,10 @@ namespace AI::Gen
                 }
                 // the last bar of a 4-bar pattern gets a small fill on the snare
                 if (role == "snare" && len >= 64 && s >= len - 4 && rnd.nextFloat() < 0.6f) v = 70 + (s - (len - 4)) * 12;
-                pm.setStepNoRegen (pat, t->itemID, s, jlimit (0, 127, v));
+                pm.setStepNoRegen (pat, t->itemID, s, jlimit (0, 127, v), um);
             }
         }
         pm.regenerate (pat);
-        if (used == 0) return "AI beat: no Kick / Snare / Hat channels in the Step Rack (name them, or add samples)";
         String msg = "AI beat: " + String (st.name) + " (" + String (st.bpm) + " BPM feel) into " + pat[IDs::name].toString()
                    + ", the old one is kept as \"" + pat[IDs::name].toString() + " (before AI)\"";
         if (! missing.isEmpty()) msg << ". No channel for: " << missing.joinIntoString (", ");
@@ -486,7 +487,7 @@ namespace AI::Song
         { juce::Array<te::Track*> all; for (auto t : tracks) all.add (t); p.tracksToDo = te::toBitSet (all); }
         p.usePlugins = true;
         p.useMasterPlugins = false;
-        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) { tmp.deleteFile(); return out; }
+        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) { tmp.deleteFile(); return {}; }       // (tools-43: stopped - nothing was heard)
 
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (tmp));
@@ -662,18 +663,22 @@ namespace AI::Song
             for (auto c : t->getClips()) if (! c->isMuted()) endBeat = jmax (endBeat, ts.toBeats (c->getPosition().getEnd()).inBeats());
         const int bars = (int) std::ceil (endBeat / bpb - 1.0e-6);
         if (bars < 8) return "Song structure: the song is too short (needs at least 8 bars of music)";
-        auto secs = analyse (listen (edit, tracks, bars));
+        // (2026-12-26, tools-43) Cancel in the render wrote "Break" over the song's parts
+        const auto heard = listen (edit, tracks, bars);
+        if (heard.empty()) return "Song structure: stopped - nothing was changed";
+        auto secs = analyse (heard);
         if (secs.size() < 2) return "Song structure: the song sounds the same all the way through - no parts to mark";
 
         auto& um = edit.getUndoManager();
-        if (auto l = Arranger::list (edit, false); l.isValid()) l.removeAllChildren (&um);
+        int old = 0;
+        if (auto l = Arranger::list (edit, false); l.isValid()) { old = l.getNumChildren(); l.removeAllChildren (&um); }
         StringArray summary;
         for (auto& s : secs)
         {
             Arranger::add (edit, s.start * bpb, s.len * bpb, s.name);
             summary.add (s.name + " " + String (s.len));
         }
-        return "Song structure (bars): " + summary.joinIntoString (", ");
+        return "Song structure (bars): " + summary.joinIntoString (", ") + (old > 0 ? " - in place of the " + String (old) + " parts there were (Undo brings them back)" : String());
     }
 }
 

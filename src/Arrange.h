@@ -5439,10 +5439,15 @@ public:
     }
     void hideDropGhost() { dropGhost.setVisible (false); }
 
-    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("mediafile"); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("mediafile") || d.description.toString().startsWith ("maxchoice:"); }
     void itemDropped (const SourceDetails& d) override
     {
         hideDropGhost();
+        if (d.description.toString().startsWith ("maxchoice:"))          // (tools-65) a plug-in or a preset out of the browser
+        {
+            if (auto drop = std::exchange (TrackHelpers::browserDrop(), nullptr)) drop (trackAtY (d.localPosition.y), -1, false);
+            return;
+        }
         StringArray files;
         if (auto desc = d.description.toString(); desc.startsWith ("mediafile:"))
             files = StringArray::fromLines (desc.fromFirstOccurrenceOf ("mediafile:", false, false));

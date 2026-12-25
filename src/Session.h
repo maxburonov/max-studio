@@ -701,6 +701,10 @@ namespace TrackHelpers
         else Timer::callAfterDelay (200, open);
     }
 
+    // (2026-12-26, tools-65) an instrument, an effect or a preset dragged out of the browser ("maxchoice:"): what letting it go on a
+    // track (nullptr: the master, or no track) does; slot -1: after the last one
+    inline std::function<void (te::Track*, int slot, bool onMaster)>& browserDrop() { static std::function<void (te::Track*, int, bool)> f; return f; }
+
     // Inserts the plugin and (by default) opens its window right away, so it is
     // visible in front of the main window instead of only sitting in the slot.
     inline te::Plugin::Ptr addPluginToTrack (te::Edit& edit, te::Track* track, const PluginChoice& choice, int slot = -1, bool openWindow = true)

@@ -496,7 +496,7 @@ struct Work
             D v ((size_t) n, -99.0), db; for (auto& h : H[k]) { const int i = (int) std::lround ((h.t - s.off) / sp * 4); if (i >= 0 && i < n) v[(size_t) i] = std::max (v[(size_t) i], h.db); db.push_back (h.db); }
             const double r = pct (db, 88); for (auto& x : v) x = std::clamp ((x - r + 24) / 24, 0.0, 1.15); lv[k] = v;
         }
-        const auto &K = lv["kick"], &Cc = lv["clap"], &Hh = lv["hat"]; std::vector<char> on ((size_t) n); { const int id = find (Kind::drums); for (int i = 0; i < n; ++i) on[(size_t) i] = s.on[st[(size_t) id].name][(size_t) (i / 16)]; }
+        const auto &K = lv["kick"], &Cc = lv["clap"], &Hh = lv["hat"]; std::vector<char> on ((size_t) n); for (auto& m : st) if (m.kind == Kind::drums) for (int i = 0; i < n; ++i) if (s.on[m.name][(size_t) (i / 16)]) on[(size_t) i] = 1;
         auto otsu = [] (const D& v, int steps, double& gap) { const double a = pct (v, 3), z = pct (v, 97); double best = -1, cut = a; gap = 0; for (int k = 0; k < steps; ++k) { const double t = a + (z - a) * k / (steps - 1); double x = 0, y = 0; int c = 0, d = 0; for (auto q : v) if (q <= t) { x += q; ++c; } else { y += q; ++d; } if (c == 0 || d == 0) continue; const double g = y / d - x / c, b = c * (double) d * g * g; if (b > best) { best = b; cut = t; gap = g; } } return cut; };
         auto split = [&] (const D& L, double& d) { D v; for (auto x : L) if (x > 0.12) v.push_back (x); if (v.size() < 30) { d = 0; return 0.6; } double g; const double c = otsu (v, 60, g); d = 24 * g; return c; };
         double ds, dk; const double xs = split (Cc, ds), xk = split (K, dk); std::vector<char> isS ((size_t) n), isK ((size_t) n), isH ((size_t) n);
@@ -589,7 +589,7 @@ Song read (const std::vector<Stem>& in, double hint, const NoteNet& net, const s
 {
     Song s; Work w { in, s, {}, {}, {}, 0, 0.5, {}, {} }; auto step = [&] (float p, const char* t) { if (progress && ! progress (p, t)) { s.error = "stopped"; return false; } return true; };
     if (w.find (Kind::drums) < 0) { s.error = "no drum stem: the grid is read from it"; return s; }
-    for (auto& m : in) { w.dur = std::max (w.dur, (double) m.x.size() / FS); if (m.kind == Kind::drums && w.drum.empty()) w.drum = m.x; }
+    for (auto& m : in) { w.dur = std::max (w.dur, (double) m.x.size() / FS); if (m.kind == Kind::drums) { if (w.drum.size() < m.x.size()) w.drum.resize (m.x.size(), 0.0f); for (size_t i = 0; i < m.x.size(); ++i) w.drum[i] += m.x[i]; } }        // (2026-12-26, tools-16: kick, snare, hat ... as stems of their own: all of them)
     if (w.dur < 8) { s.error = "the stems are shorter than 8 seconds"; return s; }
     if (! step (0.02f, "listening")) return s;
     w.x22.resize (in.size()); w.C.resize (in.size()); kernels();
@@ -601,7 +601,7 @@ Song read (const std::vector<Stem>& in, double hint, const NoteNet& net, const s
     if (! w.grid (hint)) { s.error = "no steady beat found in the drum stem"; return s; }
     w.levels(); const auto G = w.groups(); if (! step (0.38f, "key and chords")) return s; w.chords (G); w.form(); if (s.chords.empty()) { s.error = "no bass or harmony stem: no chords to read"; return s; }
     auto add = [&] (Part p, const Cqt& c, const V& x) { const auto k = checkOn (c, x, s, p.notes); p.match = k.match; for (int b = 0; b < s.bars; ++b) if (k.bar[(size_t) b] >= 0 && k.bar[(size_t) b] < 0.7) p.weakBars.push_back (b); s.parts.push_back (std::move (p)); };
-    { Part d; d.name = "Drums"; d.kind = Kind::drums; d.stems = { in[(size_t) w.find (Kind::drums)].name }; d.notes = w.drums(); d.match = -1; s.parts.push_back (d); }
+    { Part d; d.name = "Drums"; d.kind = Kind::drums; for (auto& m : in) if (m.kind == Kind::drums) d.stems.push_back (m.name); d.notes = w.drums(); d.match = -1; s.parts.push_back (d); }
     if (! step (0.42f, "the bass line")) return s;
     if (const int b = w.find (Kind::bass); b >= 0) { Part p; p.name = "Bass"; p.kind = Kind::bass; p.stems = { in[(size_t) b].name }; p.notes = w.bassLine (b); if (! p.notes.empty()) add (p, w.C[(size_t) b], w.x22[(size_t) b]); }
     int k = 0;
