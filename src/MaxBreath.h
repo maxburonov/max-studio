@@ -174,10 +174,10 @@ public:
     void paint (Graphics& g) override
     {
         using namespace MaxHW;
-        if (back.isNull()) back = buildBack();
+        if (back.isNull()) { back = buildBack(); bar.lampCol = accent; }
         g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
         bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Natural Vocal").toString(),
-                   (int) plugin.state.getProperty ("abSlot", 0) == 1, accent);
+                   (int) plugin.state.getProperty ("abSlot", 0) == 1);
 
         auto& core = plugin.getCore();
         // left: Auto-learn and what it learnt

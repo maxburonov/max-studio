@@ -525,8 +525,8 @@ public:
             // right-click: what can be done at this point of the song
             const double sec = downSec;
             PopupMenu m;
-            m.addItem ("Move the playhead here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
-            m.addItem ("Play from here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
+            m.addItem ("Move the Playhead Here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
+            m.addItem ("Play from Here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
             m.addSeparator();
             m.addItem ("Cycle starts here", [this, &tr, sec]
             {
@@ -539,7 +539,7 @@ public:
             });
             m.addItem ("Cycle on / off", hasLoop(), tr.looping.get(), [this, &tr] { tr.looping = ! tr.looping.get(); repaint(); });
             m.addSeparator();
-            m.addItem ("Add a marker here", [this, sec]
+            m.addItem ("Add a Marker Here", [this, sec]
             {
                 auto& e2 = project.getEdit();
                 e2.getUndoManager().beginNewTransaction ("Add marker");
@@ -1556,12 +1556,12 @@ public:
         {
             // (user 2026-11-13) the whole plug-in chain and the routing, copied onto other tracks (the selection)
             PopupMenu c;
-            c.addItem ("Copy plug-ins", act ("copyFx"));
-            c.addItem ("Paste plug-ins (replace)", ChainClipboard::hasPlugins(), false, act ("pasteFxReplace"));
-            c.addItem ("Paste plug-ins (add after)", ChainClipboard::hasPlugins(), false, act ("pasteFxAdd"));
+            c.addItem ("Copy Plug-ins", act ("copyFx"));
+            c.addItem ("Paste Plug-ins (replace)", ChainClipboard::hasPlugins(), false, act ("pasteFxReplace"));
+            c.addItem ("Paste Plug-ins (add after)", ChainClipboard::hasPlugins(), false, act ("pasteFxAdd"));
             c.addSeparator();
-            c.addItem ("Copy routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
-            c.addItem ("Paste routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
+            c.addItem ("Copy Routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
+            c.addItem ("Paste Routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
             sub ("Plug-ins and routing", "dup", c);
         }
         {
@@ -1610,7 +1610,7 @@ public:
                 if (auto* p = getParentComponent()) p->repaint();
                 repaint();
             };
-            groups.addItem ("No group", true, curGroup == 0, [setG] { setG (0); });
+            groups.addItem ("No Group", true, curGroup == 0, [setG] { setG (0); });
             for (int gi = 1; gi <= 8; ++gi)
             {
                 PopupMenu::Item it ("Group " + Groups::letter (gi) + "  (volume, mute, solo linked)");
@@ -1643,7 +1643,7 @@ public:
                 custom.addItem (files[i].getFileNameWithoutExtension(), true, curIcon == key, [this, key] { track->state.setProperty (IDs::trackIcon, key, nullptr); repaint(); });
             }
             if (files.size() > 0) custom.addSeparator();
-            custom.addItem (String (juce::CharPointer_UTF8 ("Add a picture\xe2\x80\xa6")), [this]
+            custom.addItem (String (juce::CharPointer_UTF8 ("Add a Picture\xe2\x80\xa6")), [this]
             {
                 auto fc = std::make_shared<FileChooser> ("Icon picture", File::getSpecialLocation (File::userPicturesDirectory), "*.png;*.jpg;*.jpeg");
                 te::Track::Ptr t = track;
@@ -3307,7 +3307,7 @@ private:
             fx.addSubMenu (p->getName() + (p->isEnabled() ? String() : String ("  (bypassed)")), one);
         }
         fx.addSeparator();
-        fx.addItem (String (juce::CharPointer_UTF8 ("Add plug-in to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+        fx.addItem (String (juce::CharPointer_UTF8 ("Add Plug-in to This Clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
         fx.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (fxChip.toNearestInt())));
     }
 
@@ -3553,8 +3553,8 @@ private:
         m.addSectionHeader (isX ? "CROSSFADE" : (isIn ? "FADE IN" : "FADE OUT"));
         if (isX)
         {
-            m.addItem ("Equal power (smooth, for music)", true, curType == te::AudioFadeCurve::convex, [setType] { setType (te::AudioFadeCurve::convex, te::AudioFadeCurve::convex); });
-            m.addItem ("Equal gain (linear, for the same sound)", true, curType == te::AudioFadeCurve::linear, [setType] { setType (te::AudioFadeCurve::linear, te::AudioFadeCurve::linear); });
+            m.addItem ("Equal Power (smooth, for music)", true, curType == te::AudioFadeCurve::convex, [setType] { setType (te::AudioFadeCurve::convex, te::AudioFadeCurve::convex); });
+            m.addItem ("Equal Gain (linear, for the same sound)", true, curType == te::AudioFadeCurve::linear, [setType] { setType (te::AudioFadeCurve::linear, te::AudioFadeCurve::linear); });
             m.addItem ("S-curve", true, curType == te::AudioFadeCurve::sCurve, [setType] { setType (te::AudioFadeCurve::sCurve, te::AudioFadeCurve::sCurve); });
             m.addItem ("Fast (concave)", true, curType == te::AudioFadeCurve::concave, [setType] { setType (te::AudioFadeCurve::concave, te::AudioFadeCurve::concave); });
         }
@@ -3982,7 +3982,7 @@ private:
             if (auto ct = dynamic_cast<te::ClipTrack*> (clip->getTrack())) { SplitHold::begin (ct->edit); ct->splitClip (*clip, pos); }
         }));
         if (clip->state.hasProperty (IDs::patternId))
-            m.addItem ("Make unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
+            m.addItem ("Make Unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
         if (ClipMenuExtras::add) ClipMenuExtras::add (m, *clip);       // the app's own entries (Auto FX: another FX here)
         {
             PopupMenu env;
@@ -3990,13 +3990,13 @@ private:
             for (auto k : { Take::Kind::vol, Take::Kind::pan, Take::Kind::pitch })
                 env.addItem (Take::nameOf (k), true, cur == k, [this, k, cur] { Take::show (*clip, cur == k ? Take::Kind::none : k); repaint(); });
             env.addSeparator();
-            env.addItem ("Reset all take envelopes", [this]
+            env.addItem ("Reset All Take Envelopes", [this]
             {
                 if (auto* l = clip->getAutomationCurveList (false))
                     for (int i = (int) l->getItems().size(); --i >= 0;) l->removeCurve (i);
                 repaint();
             });
-            m.addSubMenu ("Take envelopes", env);
+            m.addSubMenu ("Take Envelopes", env);
         }
         // Clip FX: plugins on this clip only (before the track's chain)
         if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()); ac != nullptr && ac->getPluginList() != nullptr)
@@ -4013,7 +4013,7 @@ private:
                 fx.addSubMenu (p->getName(), one);
             }
             if (ac->getPluginList()->size() > 0) fx.addSeparator();
-            fx.addItem (String (juce::CharPointer_UTF8 ("Add plug-in to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+            fx.addItem (String (juce::CharPointer_UTF8 ("Add Plug-in to This Clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
             m.addSubMenu ("Clip FX" + (ac->getPluginList()->size() > 0 ? "  (" + String (ac->getPluginList()->size()) + ")" : String()), fx);
         }
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
@@ -4027,7 +4027,7 @@ private:
             // the untouched recording back (the render file stays where it is)
             if (const auto orig = wac->state.getProperty ("mspitchOriginal").toString(); orig.isNotEmpty() && File (orig).existsAsFile()
                                                                                          && wac->getOriginalFile() != File (orig))
-                m.addItem ("Back to the original recording (before the pitch edit)", [wac, orig]
+                m.addItem ("Back to the Original Recording (before the pitch edit)", [wac, orig]
                 {
                     wac->edit.getUndoManager().beginNewTransaction ("Original recording");
                     wac->state.setProperty (te::IDs::source, orig, &wac->edit.getUndoManager());
@@ -4042,9 +4042,9 @@ private:
                     takes.addItem (names[i], true, TrackHelpers::currentTake (*wac) == i, [wac, i] { TrackHelpers::selectTake (*wac, i); });
                 takes.addSeparator();
                 te::Clip::Ptr keepC (wac);
-                takes.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6  (pick the best parts)")), [this, keepC] { if (onCompTakes) onCompTakes (*keepC); });
-                takes.addItem ("Explode takes to new tracks", [wac] { wac->unpackTakes (true); });
-                takes.addItem ("Delete unused takes", [wac] { wac->deleteAllUnusedTakes (false); });
+                takes.addItem (String (juce::CharPointer_UTF8 ("Comp Takes\xe2\x80\xa6  (pick the best parts)")), [this, keepC] { if (onCompTakes) onCompTakes (*keepC); });
+                takes.addItem ("Explode Takes to New Tracks", [wac] { wac->unpackTakes (true); });
+                takes.addItem ("Delete Unused Takes", [wac] { wac->deleteAllUnusedTakes (false); });
                 m.addSubMenu ("Takes", takes);
             }
             PopupMenu ch;
@@ -4067,12 +4067,12 @@ private:
                 if (analysed) info = Warp::analyse (project.engine, wac->getOriginalFile());
                 PopupMenu wm;
                 if (! analysed)
-                    wm.addItem ("Analyse tempo and key" + String (CharPointer_UTF8 ("\xe2\x80\xa6")), [safe = Component::SafePointer<ClipView> (this), f = wac->getOriginalFile(), &engine = project.engine]
+                    wm.addItem ("Analyse Tempo and Key" + String (CharPointer_UTF8 ("\xe2\x80\xa6")), [safe = Component::SafePointer<ClipView> (this), f = wac->getOriginalFile(), &engine = project.engine]
                     {
                         Tools::background() ("Listening to " + f.getFileName(), [f, &engine] { Warp::analyse (engine, f); }, [safe] { if (safe != nullptr) safe->showMenu(); });
                     });
                 else wm.addSectionHeader ("Detected: " + (Warp::describe (info).isNotEmpty() ? Warp::describe (info) : String ("nothing")));
-                wm.addItem ("Follow project tempo", info.bpm > 0 && ! info.oneShot, wac->getAutoTempo(), [this, w, info]
+                wm.addItem ("Follow Project Tempo", info.bpm > 0 && ! info.oneShot, wac->getAutoTempo(), [this, w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow tempo");
                     if (w->getAutoTempo()) { w->setAutoTempo (false); w->state.removeProperty ("maxSampleBpm", &w->edit.getUndoManager()); }
@@ -4080,36 +4080,36 @@ private:
                     repaint();
                 });
                 auto keySet = project.getEdit().state.hasProperty ("maxKey");
-                wm.addItem ("Follow project key" + (keySet ? String() : String (" (set the project key first)")), info.root >= 0 && keySet,
+                wm.addItem ("Follow Project Key" + (keySet ? String() : String (" (set the project key first)")), info.root >= 0 && keySet,
                             wac->state.hasProperty ("maxSampleKey") && ! wac->state.hasProperty ("maxFollowChords"), [this, w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow key");
                     Warp::followKey (*w, info); repaint();
                 });
                 auto hasChords = Chords::list (project.getEdit(), false).getNumChildren() > 0;
-                wm.addItem ("Follow chord track (cut at chord changes)", info.root >= 0 && hasChords, false, [w, info]
+                wm.addItem ("Follow Chord Track (cut at chord changes)", info.root >= 0 && hasChords, false, [w, info]
                 {
                     w->edit.getUndoManager().beginNewTransaction ("Follow chords");
                     Warp::followChords (*w, info);
                 });
                 wm.addSeparator();
                 for (auto pct : { 100, 50 })
-                    wm.addItem ("Warp transients to grid " + String (pct) + "% (no cuts)", [this, w, pct]
+                    wm.addItem ("Warp Transients to Grid " + String (pct) + "% (no cuts)", [this, w, pct]
                     {
                         w->edit.getUndoManager().beginNewTransaction ("Warp to grid");
                         Warp::warpToGrid (*w, view.gridBeats, pct / 100.0f); repaint();
                     });
-                wm.addItem ("Clear warp markers", wac->getWarpTime(), false, [this, w]
+                wm.addItem ("Clear Warp Markers", wac->getWarpTime(), false, [this, w]
                 {
                     w->getWarpTimeManager().removeAllMarkers(); w->setWarpTime (false); StretchMarkers::setPins (*w, {}); repaint();
                 });
                 wm.addSeparator();
-                wm.addItem ("Set project tempo from this clip", info.bpm > 0, false, [this, info]
+                wm.addItem ("Set Project Tempo from This Clip", info.bpm > 0, false, [this, info]
                 {
                     project.getEdit().getUndoManager().beginNewTransaction ("Project tempo from clip");
                     TempoEdit::setBpm (project.getEdit(), *project.getEdit().tempoSequence.getTempo (0), info.bpm);   // (review Q1)
                 });
-                wm.addItem ("Set project key from this clip", info.root >= 0, false, [this, info]
+                wm.addItem ("Set Project Key from This Clip", info.root >= 0, false, [this, info]
                 {
                     project.getEdit().state.setProperty ("maxKey", Warp::keyName (info.root, info.minor), nullptr);
                 });
@@ -4120,8 +4120,8 @@ private:
                     auto md = ch.mode;
                     sm.addItem (ch.name, true, mode == md, [w, md] { w->edit.getUndoManager().beginNewTransaction ("Stretch mode"); w->setTimeStretchMode (md); });
                 }
-                wm.addSubMenu ("Pitch shift / time stretch mode", sm);
-                m.addSubMenu ("Warp & follow", wm);
+                wm.addSubMenu ("Pitch Shift / Time Stretch Mode", sm);
+                m.addSubMenu ("Warp & Follow", wm);
             }
             m.addItem ((ExternalEditors::name (0).isEmpty() ? String ("Open in external editor") : "Open in " + ExternalEditors::name (0)) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), [this] { if (onOpen) onOpen (*clip); });
         }
@@ -4535,7 +4535,7 @@ public:
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
         {
             const bool inst = TrackHelpers::findInstrument (at) != nullptr;
-            m.addItem ("New MIDI clip here (1 bar)", inst, false, [this, at, bar = bar, barEnd = barEnd]
+            m.addItem ("New MIDI Clip Here (1 bar)", inst, false, [this, at, bar = bar, barEnd = barEnd]
             {
                 auto& ts2 = project.getEdit().tempoSequence;
                 project.getEdit().getUndoManager().beginNewTransaction ("New MIDI clip");
@@ -4548,7 +4548,7 @@ public:
             project.getEdit().getTransport().setPosition (barT);
             if (onPaste) onPaste();
         });
-        m.addItem ("Select all clips on this track", [this]
+        m.addItem ("Select All Clips on This Track", [this]
         {
             if (auto ct = dynamic_cast<te::ClipTrack*> (track.get()))
             {
@@ -4557,8 +4557,8 @@ public:
             }
         });
         m.addSeparator();
-        m.addItem ("Move the playhead here", [this, sec] { project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (sec)); });
-        m.addItem ("Add a marker here", [this, barT]
+        m.addItem ("Move the Playhead Here", [this, sec] { project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (sec)); });
+        m.addItem ("Add a Marker Here", [this, barT]
         {
             auto& e2 = project.getEdit();
             e2.getUndoManager().beginNewTransaction ("Add marker");
@@ -4853,8 +4853,8 @@ public:
             {
                 // right-click under the tracks: a new track, or paste
                 PopupMenu m;
-                m.addItem (String (CharPointer_UTF8 ("Add a track\xe2\x80\xa6")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
-                m.addItem ("Paste at the playhead", TrackLane::onPaste != nullptr, false, [] { if (TrackLane::onPaste) TrackLane::onPaste(); });
+                m.addItem (String (CharPointer_UTF8 ("Add a Track\xe2\x80\xa6")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
+                m.addItem ("Paste at the Playhead", TrackLane::onPaste != nullptr, false, [] { if (TrackLane::onPaste) TrackLane::onPaste(); });
                 m.showMenuAsync (PopupMenu::Options().withMousePosition());
                 return;
             }

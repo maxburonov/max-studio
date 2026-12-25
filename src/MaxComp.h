@@ -752,9 +752,9 @@ public:
         using namespace MaxHW;
         const int ch = plugin.characterV.get();
         const auto L = lookOf (ch);
-        if (back.isNull() || backChar != ch) { back = buildBack (ch); backChar = ch; }
+        if (back.isNull() || backChar != ch) { back = buildBack (ch); backChar = ch; bar.lampCol = L.acc; }
         g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
-        bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Vocal Magic").toString(), (int) plugin.state.getProperty ("abSlot", 0) == 1, L.acc);
+        bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Vocal Magic").toString(), (int) plugin.state.getProperty ("abSlot", 0) == 1);
         g.setFont (font (7.5f, true, 0.3f)); g.setColour (classicR.contains (mousePos) ? Colour (0xffe8e8ec) : Colour (0xff8a8b93));
         g.drawText ("CLASSIC LOOK", classicR, Justification::centredRight, false);
         // the character keys

@@ -763,7 +763,7 @@ namespace AutoFxUI
         void recipeMenu (int i)
         {
             PopupMenu m;
-            m.addItem ("Rename...", [this, i]
+            m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, i]
             {
                 auto* w = new AlertWindow ("Recipe", "A name for this recipe", MessageBoxIconType::NoIcon);
                 w->addTextEditor ("name", String (recipes[(size_t) i].name));
@@ -841,9 +841,9 @@ namespace AutoFxUI
                 one.addItem (kindTitle (k), [this, phrase, atEnd, k]
                 { setMark (phrase, atEnd, -1, af::Recipe { kindTitle (k), { { (af::Kind) k, settings.choice[k], defaultLevel ((af::Kind) k) } } }); });
             m.addSeparator();
-            m.addSubMenu (String (CharPointer_UTF8 ("One effect\xe2\x80\xa6")), one);
+            m.addSubMenu (String (CharPointer_UTF8 ("One Effect\xe2\x80\xa6")), one);
             const bool has = std::any_of (marks.begin(), marks.end(), [&] (const Mark& mk) { return mk.phrase == phrase; });
-            if (has) m.addItem ("Remove the mark (automatic there)", [this, phrase] { removeMark (phrase); });
+            if (has) m.addItem ("Remove the Mark (automatic there)", [this, phrase] { removeMark (phrase); });
             m.showMenuAsync (PopupMenu::Options().withMousePosition());
         }
 
@@ -1047,7 +1047,7 @@ namespace AutoFxUI
         {
             PopupMenu m;
             auto all = presets();
-            m.addItem ("Save these settings as...", [this]
+            m.addItem (String (CharPointer_UTF8 ("Save These Settings As\xe2\x80\xa6")), [this]
             {
                 auto* w = new AlertWindow ("My Styles", "A name for these settings", MessageBoxIconType::NoIcon);
                 w->addTextEditor ("name", "My style");

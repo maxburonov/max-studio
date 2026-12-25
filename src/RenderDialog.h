@@ -750,10 +750,10 @@ public:
         {
             PopupMenu m;
             const int n = queue.count ? queue.count() : 0;
-            m.addItem ("Add to queue", queue.add != nullptr, false, [this] { addPiecesToQueue(); });
-            m.addItem ("Add to queue and close window", queue.add != nullptr, false, [this] { if (addPiecesToQueue()) close(); });
+            m.addItem ("Add to Queue", queue.add != nullptr, false, [this] { addPiecesToQueue(); });
+            m.addItem ("Add to Queue and Close Window", queue.add != nullptr, false, [this] { if (addPiecesToQueue()) close(); });
             m.addSeparator();
-            m.addItem (String (CharPointer_UTF8 ("Open queue\xe2\x80\xa6")) + (n > 0 ? "  (" + String (n) + ")" : String()), queue.open != nullptr, false, [this] { if (queue.open) queue.open(); });
+            m.addItem (String (CharPointer_UTF8 ("Open Queue\xe2\x80\xa6")) + (n > 0 ? "  (" + String (n) + ")" : String()), queue.open != nullptr, false, [this] { if (queue.open) queue.open(); });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&queueB).withMinimumWidth (240));
         };
         startTimerHz (4);        // (the window stays open while the song is edited: the range follows the cycle / selection / clips)
@@ -821,8 +821,8 @@ public:
         footer = all.removeFromBottom (64);
         {
             auto f = footer.reduced (16, 14);
-            renderB.setBounds (f.removeFromRight (110)); f.removeFromRight (8);
-            cancelB.setBounds (f.removeFromRight (90)); f.removeFromRight (8);
+            renderB.setBounds (f.removeFromRight (96)); f.removeFromRight (8);        // (2026-12-26, design-26)
+            cancelB.setBounds (f.removeFromRight (96)); f.removeFromRight (8);
             queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (8);
             f.removeFromRight (4);
             summaryArea = f;
@@ -977,7 +977,7 @@ private:
     {
         PopupMenu m;
         const auto pr = projectRenders();
-        m.addItem ("Project folder" + (pr != File() ? "  (" + pr.getParentDirectory().getFileName() + "/Renders)" : String ("  (save the project first)")),
+        m.addItem ("Project Folder" + (pr != File() ? "  (" + pr.getParentDirectory().getFileName() + "/Renders)" : String ("  (save the project first)")),
                    pr != File(), intoProject, [this] { intoProject = true; Settings::get().setValue ("render.intoProject", true); updateSummary(); });
         m.addItem ("Folder: " + folder.getFullPathName(), true, ! intoProject, [this] { intoProject = false; Settings::get().setValue ("render.intoProject", false); updateSummary(); });
         m.addSeparator();

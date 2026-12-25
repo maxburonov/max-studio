@@ -403,7 +403,7 @@ namespace MaxAI
             input.setMultiLine (false);
             input.setReturnKeyStartsNewLine (false);
             input.setFont (FontOptions (15.0f));
-            input.setTextToShowWhenEmpty ("Say what you want done...", P().text3);
+            input.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Say what you want done\xe2\x80\xa6")), P().text3);
             input.setColour (TextEditor::backgroundColourId, Colours::transparentBlack);
             input.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
             input.setColour (TextEditor::focusedOutlineColourId, Colours::transparentBlack);

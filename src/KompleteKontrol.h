@@ -103,7 +103,7 @@ public:
         Project::surfacePorts().addIfNotAlreadyThere (inName);      // the DAW port never plays notes on a track
         if (project.hasEdit()) project.routeMidiTo (project.selectedAudioTrack());
         input->start();
-        status = "Found " + inName + ", connecting...";
+        status = "Found " + inName + ", connecting" + String (CharPointer_UTF8 ("\xe2\x80\xa6"));
         helloTries = 0; helloWait = 0;
         sayHello();
     }

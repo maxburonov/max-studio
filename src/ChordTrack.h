@@ -629,7 +629,7 @@ private:
     void showMenu (int idx)
     {
         PopupMenu m;
-        m.addItem ("Detect chords from the selected audio clips (or the selected track)", [this] { if (onDetect) onDetect(); });
+        m.addItem ("Detect Chords from the Selected Audio Clips (or the selected track)", [this] { if (onDetect) onDetect(); });
         auto hasChords = Chords::list (project.getEdit(), false).getNumChildren() > 0;
         auto target = project.selectedAudioTrack();
         // players: a new track (4OSC sound) playing the chords in a style; rewritten whenever the chords change
@@ -642,7 +642,7 @@ private:
                 sub.addItem (list[(size_t) k].name, hasChords, false, [this, role, k] { status (Players::create (project.getEdit(), role, k)); });
             players.addSubMenu (ChordPlay::roleName (role), sub, hasChords);
         }
-        m.addSubMenu ("Add a player (follows the chords)", players, hasChords);
+        m.addSubMenu ("Add a Player (follows the chords)", players, hasChords);
         // the selected MIDI clip as the pattern: its rhythm and shape, played over every chord
         te::MidiClip* patClip = nullptr;
         for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { patClip = c; break; }
@@ -652,8 +652,8 @@ private:
             {
                 for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { status (Players::createFromClip (*c, role)); break; }
             });
-        m.addSubMenu ("Selected MIDI clip as a pattern for", pat, hasChords && patClip != nullptr);
-        m.addItem ("Update players to the chords", hasChords, false, [this]
+        m.addSubMenu ("Selected MIDI Clip as a Pattern for", pat, hasChords && patClip != nullptr);
+        m.addItem ("Update Players to the Chords", hasChords, false, [this]
         {
             auto& ed = project.getEdit();
             ed.getUndoManager().beginNewTransaction ("Update players");
@@ -665,7 +665,7 @@ private:
         m.addSeparator();
         if (idx >= 0)
         {
-            m.addItem ("Delete this chord", [this, idx]
+            m.addItem ("Delete This Chord", [this, idx]
             {
                 auto& ed = project.getEdit();
                 ed.getUndoManager().beginNewTransaction ("Delete chord");
@@ -676,9 +676,9 @@ private:
             PopupMenu tr;
             for (int st : { -2, -1, 1, 2 })
                 tr.addItem ((st > 0 ? "+" : "") + String (st) + " semitone" + (std::abs (st) > 1 ? "s" : ""), [this, st] { transposeAll (st); });
-            m.addSubMenu ("Transpose all chords", tr);
+            m.addSubMenu ("Transpose All Chords", tr);
         }
-        m.addItem ("Clear chord track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
+        m.addItem ("Clear Chord Track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

@@ -75,7 +75,7 @@ public:
         if (track && plugins.isEmpty())
         {
             g.setColour (c.text3);
-            g.drawText ("No plug-ins on this track yet", knobArea, Justification::centred);
+            g.drawText ("No plugins on this track yet", knobArea, Justification::centred);
         }
         g.setColour (c.line);
         g.fillRect (panKnob.getRight() + 18, header.getBottom() + 10, 1, getHeight() - header.getBottom() - 20);
@@ -171,7 +171,7 @@ public:
             auto* b = buttons.add (new UI::FlatButton (labelOf (id)));
             auto key = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
             b->setTooltip (nameOf (id) + ": right-click to remove it or customize the toolbar"
-                           + (key.isEmpty() ? String() : " (" + key.getFirst().getTextDescriptionWithIcons() + ")"));
+                           + (key.isEmpty() ? String() : " (" + UI::keyText (key.getFirst()) + ")"));
             b->onClick = [this, id] { commands.invokeDirectly (id, true); };
             b->addMouseListener (this, false);
             addAndMakeVisible (b);
@@ -230,7 +230,7 @@ public:
         if (index >= 0)
             m.addItem ("Remove \"" + labelOf (items[index]) + "\" from the toolbar", [this, index] { auto ids = items; ids.remove (index); save (ids); setItems (ids); });
         m.addItem (String (juce::CharPointer_UTF8 ("Customize Toolbar\xe2\x80\xa6")), [this] { customize(); });
-        m.addItem ("Reset to the default buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
+        m.addItem ("Reset to the Default Buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
@@ -312,7 +312,7 @@ private:
             g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
             g.drawText (owner->commands.getNameOfCommand (id), 8, 0, w - 90, h, Justification::centredLeft, true);
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (ci->categoryName, w - 90, 0, 84, h, Justification::centredRight, true);
+            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (UI::categoryText (ci->categoryName), w - 90, 0, 84, h, Justification::centredRight, true);
         }
         void listBoxItemDoubleClicked (int, const MouseEvent&) override { owner->addSelected(); }
     } allModel;

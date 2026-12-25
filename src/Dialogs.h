@@ -405,8 +405,8 @@ public:
         setProject.setBounds (r.removeFromTop (24));
         trimBars.setBounds (r.removeFromTop (24));
         auto bottom = r.removeFromBottom (30);
-        apply.setBounds (bottom.removeFromRight (110)); bottom.removeFromRight (8);
-        cancel.setBounds (bottom.removeFromRight (90));
+        apply.setBounds (bottom.removeFromRight (96)); bottom.removeFromRight (8);       // (2026-12-26, design-26)
+        cancel.setBounds (bottom.removeFromRight (96));
     }
 
     int getNumRows() override { return rows.size(); }
@@ -800,7 +800,7 @@ public:
             { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },
         }), true);
         tabs.addTab ("Editing", P().bg2, new OptionsPage ("Editing", {
-            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle...", {}, 1 },
+            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle", {}, 1 },
             { "rippleMode", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0 },
             { "dropMulti", "Several files dropped at once", "The last choice of the Insert Multiple Media Items question", { "Separate tracks", "One after another on a track", "Takes (lanes) on one track" }, 0 },
             { "defaultEqOnNewTracks", "Channel EQ on every new track", "Flat, so it costs nothing to the sound until you use it", {}, 1 },
@@ -818,7 +818,7 @@ public:
         }), true);
         tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
         tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);
-        tabs.addTab ("Plugins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,
+        tabs.addTab ("Plug-ins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,
                                                                    p.engine.getPluginManager().knownPluginList,
                                                                    p.engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
                                                                    std::addressof (p.engine.getPropertyStorage().getPropertiesFile())), true);

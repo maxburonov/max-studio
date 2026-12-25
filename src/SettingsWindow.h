@@ -88,6 +88,9 @@ namespace PrefsUI
         return s;
     }
 
+    // (2026-12-26, design-32) as it is written on the screen (the names inside stay: settings remember them)
+    inline String spelled (const String& s) { return s.replace ("Plugin", "Plug-in").replace ("plugin", "plug-in"); }
+
     // the tabs of a page and the groups on each (a page with one tab shows none)
     struct Tab { String name; StringArray groups; };
     inline const std::vector<Tab>& tabsOf (const String& page)
@@ -217,7 +220,7 @@ namespace PrefsUI
                 case Prefs::Type::text:
                 {
                     auto* t = new TextEditor();
-                    t->setFont (font (12.5f)); UI::styleField (*t);
+                    t->setFont (font (12.5f));
                     t->onReturnKey = [this, t] { setValue (t->getText()); };
                     t->onFocusLost = [this, t] { if (t->getText() != Prefs::S().getString (def.key)) setValue (t->getText()); };
                     control.reset (t);
@@ -250,6 +253,7 @@ namespace PrefsUI
                     break;
                 case Prefs::Type::colour: break;
             }
+            if (auto* field = dynamic_cast<TextEditor*> (control.get())) UI::styleField (*field);        // (2026-12-26, design-27)
             if (control != nullptr) addAndMakeVisible (*control);
             if (def.type != Prefs::Type::action && def.type != Prefs::Type::embed)
             {
@@ -456,7 +460,7 @@ namespace PrefsUI
         void paint (Graphics& g) override
         {
             g.setColour (P().text); g.setFont (font (12.5f, true));
-            g.drawText (heading, 22, 10, getWidth() - 44, 22, Justification::centredLeft);
+            g.drawText (spelled (heading), 22, 10, getWidth() - 44, 22, Justification::centredLeft);
             if (grid()) paintHeaderPreview (g, Rectangle<float> ((float) getWidth() * 0.5f - 310.0f, 38.0f, 620.0f, 70.0f).getIntersection (getLocalBounds().toFloat().reduced (30.0f, 0.0f)));
             if (! last) { g.setColour (P().bg3); g.fillRect (22, getHeight() - 1, getWidth() - 44, 1); }
         }
@@ -517,7 +521,7 @@ namespace PrefsUI
                 const auto ink = sel ? Colours::white : i == hover ? c.text : c.text2;
                 drawPageIcon (g, Rectangle<float> (22.0f, 22.0f).withCentre ({ (float) r.getCentreX(), (float) r.getY() + 20.0f }), sections[i], ink);
                 g.setColour (ink); g.setFont (font (11.0f));
-                g.drawFittedText (shortName (sections[i]), r.withTrimmedTop (36).withHeight (16), Justification::centred, 1, 0.8f);
+                g.drawFittedText (spelled (shortName (sections[i])), r.withTrimmedTop (36).withHeight (16), Justification::centred, 1, 0.8f);
                 // a problem on the page (a missing device, crashed plugins): a red mark at the icon
                 if (const auto problem = Prefs::ctx().problems ? Prefs::ctx().problems (sections[i]) : String(); problem.isNotEmpty())
                 { g.setColour (c.red); g.fillEllipse ((float) r.getCentreX() + 10.0f, (float) r.getY() + 7.0f, 7.0f, 7.0f); }
@@ -651,7 +655,7 @@ namespace PrefsUI
         static bool matches (const Prefs::Def& d, const String& q)
         {
             for (auto& w : StringArray::fromTokens (q, " ", {}))
-                if (w.isNotEmpty() && ! (d.label.containsIgnoreCase (w) || d.help.containsIgnoreCase (w) || d.group.containsIgnoreCase (w)
+                if (w.isNotEmpty() && ! (d.label.containsIgnoreCase (w) || d.label.removeCharacters ("-").containsIgnoreCase (w) || d.help.containsIgnoreCase (w) || d.group.containsIgnoreCase (w)
                                          || d.section.containsIgnoreCase (w) || d.keywords.joinIntoString (" ").containsIgnoreCase (w)
                                          || d.inPlace.containsIgnoreCase (w)))
                     return false;

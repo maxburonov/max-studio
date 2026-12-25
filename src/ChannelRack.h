@@ -362,7 +362,7 @@ public:
 private:
     Project& project;
     UI::FlatButton newPattern { "+ New pattern" }, clonePattern { "Clone" }, sendToPlaylist { juce::CharPointer_UTF8 ("Send to Arrange \xe2\x86\xb5") },
-                   addChannel { "+ Sample or plug-in" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
+                   addChannel { "+ Sample or plugin" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
                    loadSample { String (juce::CharPointer_UTF8 ("Replace sample\xe2\x80\xa6")) };
     ComboBox stepsBox;
     Slider swing;
@@ -471,7 +471,7 @@ private:
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
             aw->enterModalState (true, ModalCallbackFunction::create ([aw, live] (int r) { if (r == 1) if (auto* t2 = live()) t2->setName (aw->getTextEditorContents ("n")); }), true);
         });
-        m.addItem ("Clear steps", [this, live]
+        m.addItem ("Clear Steps", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;
@@ -480,7 +480,7 @@ private:
             for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, 0, um);
             pm().regenerate (pat); repaint();
         });
-        m.addItem ("Fill every 4 steps", [this, live]
+        m.addItem ("Fill Every 4 Steps", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;
@@ -504,7 +504,7 @@ private:
             pm().regenerate (pat); repaint();
         });
         m.addSeparator();
-        m.addItem ("Delete channel", [this, live]
+        m.addItem ("Delete Channel", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;

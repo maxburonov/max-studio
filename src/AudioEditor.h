@@ -181,7 +181,7 @@ public:
         else
         {
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText ("Reading the audio...", clipRect, Justification::centred);
+            g.drawText (String (CharPointer_UTF8 ("Reading the audio\xe2\x80\xa6")), clipRect, Justification::centred);
         }
 
         // transients

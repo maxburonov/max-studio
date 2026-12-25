@@ -23,7 +23,7 @@ struct MissingVst3Scan : public Component, private Timer
         if (s->files.isEmpty())
         {
             delete s;
-            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plugins", "Every VST3 bundle is already in the list.");
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plug-ins", "Every VST3 bundle is already in the list.");
             return;
         }
         DialogWindow::LaunchOptions o;
@@ -589,7 +589,7 @@ private:
             if (owner->shown.isEmpty())
             {
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-                g.drawText (owner->search.getText().isEmpty() ? String ("No plug-ins yet - Plug-in manager... scans for them") : String ("No plug-ins found"), getLocalBounds(), Justification::centred);
+                g.drawText (owner->search.getText().isEmpty() ? String (CharPointer_UTF8 ("No plug-ins yet: Plug-in manager\xe2\x80\xa6 scans for them")) : String ("No plug-ins found"), getLocalBounds(), Justification::centred);
             }
         }
 
@@ -873,7 +873,7 @@ private:
                 for (auto& c : all) if (c.id == ch.id) c.category = PluginChoice::categoryFor (c.desc);
                 filter();
             });
-            m.addSubMenu ("Move to group", gm);
+            m.addSubMenu ("Move to Group", gm);
         }
         m.showMenuAsync (PopupMenu::Options());
     }
@@ -916,10 +916,10 @@ private:
     {
         PopupMenu m;
         auto& pm = project.engine.getPluginManager();
-        m.addItem ("Scan for new or changed plug-ins", [this] { showPluginScanner(); });
+        m.addItem ("Scan for new or changed plugins", [this] { showPluginScanner(); });
         m.addItem ("Clear list and rescan everything", [&pm, this] { pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); showPluginScanner(); });
         m.addSeparator();
-        m.addItem ("Find missing VST3 plug-ins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
+        m.addItem ("Find Missing VST3 Plug-ins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&manage));
     }
 
@@ -927,7 +927,7 @@ private:
     {
         auto& engine = project.engine;
         DialogWindow::LaunchOptions o;
-        o.dialogTitle = "Plugins";
+        o.dialogTitle = "Plug-ins";
         o.dialogBackgroundColour = P().bg1;
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;

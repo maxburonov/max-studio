@@ -43,7 +43,7 @@ public:
             Row r { info->shortName.trimCharactersAtEnd (String (CharPointer_UTF8 ("\xe2\x80\xa6")) + "."), ks.joinIntoString (" / ") };
             if (q.isNotEmpty() && ! r.name.toLowerCase().contains (q) && ! r.keys.toLowerCase().contains (q)
                 && ! keyWords (keys).contains (q)) continue;
-            auto cat = info->categoryName.isEmpty() ? String ("Other") : info->categoryName;
+            auto cat = info->categoryName.isEmpty() ? String ("Other") : UI::categoryText (info->categoryName);
             if (! order.contains (cat)) order.add (cat);
             byCat[cat].name = cat;
             byCat[cat].rows.push_back (r);
@@ -90,7 +90,9 @@ public:
                     {
                         const float fs = jmin (12.0f, rowH * 0.6f);
                         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (fs)));
-                        auto keyW = jmin (colW * 0.55f, (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs - 1.0f), Font::bold), r.keys) + 14.0f);
+                        // (2026-12-26, design-22) the keys take what the name leaves: "Slip Contents" ended in three dots
+                        const float nameW = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs)), r.name) + 14.0f;
+                        auto keyW = jmin (jmax (colW * 0.55f, colW - nameW), (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs - 1.0f), Font::bold), r.keys) + 14.0f);
                         g.drawText (r.name, Rectangle<float> (x0(), y, colW - keyW - 6.0f, rowH), Justification::centredLeft, true);
                         auto kb = Rectangle<float> (x0() + colW - keyW, y + 1.5f, keyW, rowH - 3.0f);
                         g.setColour (c.bg3); g.fillRoundedRectangle (kb, 4.0f);
@@ -116,18 +118,7 @@ public:
 
     void resized() override { search.setBounds (getWidth() - 340, 16, 320, 28); }
 
-    static String pretty (const KeyPress& k)
-    {
-       #if JUCE_MAC
-        return k.getTextDescriptionWithIcons();
-       #else
-        // (independent UI test 2026-11-12) written as in the menus: "Ctrl+Alt+B", not "ctrl + alt + b"
-        StringArray bits; bits.addTokens (k.getTextDescription(), "+", {});
-        for (auto& b : bits) { b = b.trim(); b = b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase(); }
-        bits.removeEmptyStrings();
-        return bits.joinIntoString ("+");
-       #endif
-    }
+    static String pretty (const KeyPress& k) { return UI::keyText (k); }
 
 private:
     // "cmd+d" / "ctrl+d" / "shift" typed in the filter

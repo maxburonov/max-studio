@@ -500,14 +500,14 @@ private:
                 len.addItem (String (bars) + " bars", [this, play, bars, bar, n] { addAtBeat (play, bars * bar, n); });
             atPlay.addSubMenu (n, len);
         }
-        m.addSubMenu ("Add section from the cycle", fromCycle, ce > cs);
-        m.addSubMenu ("Add section at the playhead", atPlay);
+        m.addSubMenu ("Add Section from the Cycle", fromCycle, ce > cs);
+        m.addSubMenu ("Add Section at the Playhead", atPlay);
         if (s.isValid())
         {
             m.addSeparator();
-            m.addItem ("Rename...", [this, s] { rename (s); });
-            m.addItem ("Select everything in it", [this, s] { Arranger::selectMaterial (project, s); });
-            m.addItem ("Set the cycle to it", [this, s]
+            m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, s] { rename (s); });
+            m.addItem ("Select Everything in It", [this, s] { Arranger::selectMaterial (project, s); });
+            m.addItem ("Set the Cycle to It", [this, s]
             {
                 auto& e2 = project.getEdit();
                 auto a = Arranger::toSec (e2, (double) s[Arranger::startID]), b = Arranger::toSec (e2, (double) s[Arranger::startID] + (double) s[Arranger::lenID]);
@@ -515,8 +515,8 @@ private:
                 e2.getTransport().looping = true;
             });
             m.addItem ("Duplicate (the song gets longer)", [this, s] { Arranger::duplicateSection (project.getEdit(), s); if (onStatus) onStatus ("Section duplicated"); repaint(); });
-            m.addItem ("Delete with its music (the song closes up)", [this, s] { Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
-            m.addItem ("Remove the marker only", [this, s] { auto& e2 = project.getEdit(); Arranger::list (e2, false).removeChild (s, &e2.getUndoManager()); repaint(); });
+            m.addItem ("Delete with Its Music (the song closes up)", [this, s] { Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
+            m.addItem ("Remove the Marker Only", [this, s] { auto& e2 = project.getEdit(); Arranger::list (e2, false).removeChild (s, &e2.getUndoManager()); repaint(); });
         }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }

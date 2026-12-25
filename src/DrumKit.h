@@ -243,7 +243,7 @@ namespace DrumKit
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText ("CHOSEN BY EAR", 28, 14, 120, 20, Justification::centredLeft);
             g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (busy ? "listening to the library..." : "each sound is the library sample closest to the hit in the stem" + (style.isNotEmpty() ? "  -  style: " + style : String()),
+            g.drawText (busy ? String (CharPointer_UTF8 ("listening to the library\xe2\x80\xa6")) : "each sound is the library sample closest to the hit in the stem" + (style.isNotEmpty() ? "  -  style: " + style : String()),
                         150, 14, getWidth() - 180, 20, Justification::centredLeft, true);
             g.setColour (P().line); g.fillRect (28, 40, getWidth() - 56, 1);
             if (dropHover) { g.setColour (P().accent.withAlpha (0.25f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (6.0f), 10.0f); }

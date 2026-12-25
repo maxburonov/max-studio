@@ -1998,7 +1998,7 @@ private:
     void referenceMenu()
     {
         PopupMenu m;
-        m.addItem ("Load a reference vocal (isolated / acapella)...", [this]
+        m.addItem (String (CharPointer_UTF8 ("Load a reference vocal (isolated / acapella)\xe2\x80\xa6")), [this]
         {
             chooser = std::make_unique<FileChooser> ("Reference vocal", File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)

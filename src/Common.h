@@ -87,6 +87,23 @@ namespace UI
         return lowDensity && size < 12.6f ? 12.6f - (12.6f - size) * 0.45f : size;
     }
 
+    // (2026-12-26, design-32) a shortcut as the menus write it
+    inline String keyText (const KeyPress& k)
+    {
+       #if JUCE_MAC
+        return k.getTextDescriptionWithIcons();
+       #else
+        // (independent UI test 2026-11-12) written as in the menus: "Ctrl+Alt+B", not "ctrl + alt + b"
+        StringArray bits; bits.addTokens (k.getTextDescription(), "+", {});
+        for (auto& b : bits) { b = b.trim(); b = b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase(); }
+        bits.removeEmptyStrings();
+        return bits.joinIntoString ("+");
+       #endif
+    }
+
+    // (2026-12-26, design-32) a command's category as it is shown: "Item" is the name inside, everywhere else it is a clip
+    inline String categoryText (const String& c) { return c == "Item" ? String ("Clip") : c; }
+
     // (2026-12-26, design-9) a number without decimals: String (x, 0) does not round, it writes every decimal there is
     inline String whole (double v)      { return std::isfinite (v) ? String ((juce::int64) std::llround (v)) : String ("-"); }
     // a tempo: "120", but "127.5" stays readable

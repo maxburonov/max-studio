@@ -273,7 +273,7 @@ public:
             // (user 2026-12-03) one click from a clip: the Render window opens with "each selected clip" chosen
             {
                 te::Clip::Ptr rc (&c);
-                m.addItem (String (CharPointer_UTF8 ("Render selected clips\xe2\x80\xa6")), [this, rc]
+                m.addItem (String (CharPointer_UTF8 ("Render Selected Clips\xe2\x80\xa6")), [this, rc]
                 {
                     if (! project.getSelection().isSelected (rc.get())) project.getSelection().selectOnly (rc.get());
                     renderDialog (true);
@@ -452,12 +452,12 @@ public:
                 const int rip = Prefs::choice ("rippleMode");
                 PopupMenu r; int k = 0;
                 for (auto n : { "Off", "Per track", "All tracks" }) { r.addItem (n, true, rip == k, [k] { Prefs::S().set ("rippleMode", k); }); ++k; }
-                m.addSubMenu ("Ripple edit (deleting closes the gap)", r);
+                m.addSubMenu ("Ripple Edit (deleting closes the gap)", r);
                 const bool layer = Prefs::flag ("clips.layer");
-                m.addItem ("Overlapping clips play together (layers)", true, layer, [layer] { Prefs::S().set ("clips.layer", ! layer); });
-                m.addItem ("Short fades on new audio clips", true, Prefs::flag ("edit.autoFades"), [] { Prefs::S().set ("edit.autoFades", ! Prefs::flag ("edit.autoFades")); });
+                m.addItem ("Overlapping Clips Play Together (layers)", true, layer, [layer] { Prefs::S().set ("clips.layer", ! layer); });
+                m.addItem ("Short Fades on New Audio Clips", true, Prefs::flag ("edit.autoFades"), [] { Prefs::S().set ("edit.autoFades", ! Prefs::flag ("edit.autoFades")); });
                 m.addSeparator();
-                m.addItem (String (CharPointer_UTF8 ("Track header buttons\xe2\x80\xa6")), [] { if (Prefs::ctx().trackHeaderPanel) Prefs::ctx().trackHeaderPanel(); });
+                m.addItem (String (CharPointer_UTF8 ("Track Header Buttons\xe2\x80\xa6")), [] { if (Prefs::ctx().trackHeaderPanel) Prefs::ctx().trackHeaderPanel(); });
                 return m;
             }
             for (double b : { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125 })
@@ -525,7 +525,7 @@ public:
             if (aiPanel != nullptr) aiPanel->projectChanged();
             aiListen.reset();
             if (learn != nullptr) { learn->render.reset(); SoundCatalogue::save (learn->plugin, learn->done); learn.reset(); }
-            closeProjectToolWindows ({ "Settings", "Keyboard Shortcuts", "Key Shortcuts", "Mouse Actions" });
+            closeProjectToolWindows ({ "Settings", "Keyboard Shortcuts", "Edit Shortcuts", "Mouse Actions" });
         };
 
         buildExtras();
@@ -5868,8 +5868,8 @@ public:
         }
         if (files.isEmpty()) m.addItem ("(no track templates yet: Save as Template makes one)", false, false, [] {});
         m.addSeparator();
-        m.addSubMenu ("Insert as a new track", asNew, ! files.isEmpty());
-        m.addItem ("Show templates folder", [] { trackTemplatesDir().revealToUser(); });
+        m.addSubMenu ("Insert as a New Track", asNew, ! files.isEmpty());
+        m.addItem ("Show Templates Folder", [] { trackTemplatesDir().revealToUser(); });
         m.showMenuAsync (origin != nullptr ? PopupMenu::Options().withMousePosition() : PopupMenu::Options());
     }
 
@@ -6945,7 +6945,7 @@ public:
         // Max AI: sign in with Claude / type an API key (user 2026-11-25); the slow calls run off the screen thread
         c.claudeSignIn = [this] (const String& what)
         {
-            setStatus (what == "login" ? "Sign in: finish it in your browser ..." : "Claude: working ...");
+            setStatus (String (CharPointer_UTF8 (what == "login" ? "Sign in: finish it in your browser\xe2\x80\xa6" : "Claude: working\xe2\x80\xa6")));
             Component::SafePointer<Component> safe (this);
             std::thread ([safe, what]
             {
@@ -6955,7 +6955,7 @@ public:
         };
         c.apiKeyTest = [this]
         {
-            setStatus ("Testing the API key ...");
+            setStatus (String (CharPointer_UTF8 ("Testing the API key\xe2\x80\xa6")));
             Component::SafePointer<Component> safe (this);
             std::thread ([safe]
             {
@@ -8215,39 +8215,39 @@ public:
     {
         PopupMenu m;
         m.addSectionHeader ("LISTENS TO THE AUDIO");
-        m.addItem ("Name, icon & colour tracks (only ones with default names)", [this] { aiNameTracks (false, false); });
-        m.addItem ("Rename every audio track from its sound", [this] { aiNameTracks (true, false); });
-        m.addItem ("Name the selected tracks", [this] { aiNameTracks (true, true); });
-        m.addItem ("What is on this track?", [this] { aiWhatIsThis(); });
+        m.addItem ("Name, Icon & Colour Tracks (only ones with default names)", [this] { aiNameTracks (false, false); });
+        m.addItem ("Rename Every Audio Track from Its Sound", [this] { aiNameTracks (true, false); });
+        m.addItem ("Name the Selected Tracks", [this] { aiNameTracks (true, true); });
+        m.addItem ("What Is on This Track?", [this] { aiWhatIsThis(); });
         m.addSectionHeader ("IDEAS: WRITES MIDI (STYLE RULES, NOT A TRAINED MODEL)");
         {
             PopupMenu beats;
             for (int i = 0; i < (int) AI::Gen::styles().size(); ++i)
                 beats.addItem (String (AI::Gen::styles()[(size_t) i].name) + "  (" + String (AI::Gen::styles()[(size_t) i].bpm) + " BPM feel)", [this, i] { aiBeat (i); });
-            m.addSubMenu ("Drum beat into the Step Rack", beats);
+            m.addSubMenu ("Drum Beat into the Step Rack", beats);
         }
-        m.addItem ("Chord progression in the project key", [this] { aiChords(); });
+        m.addItem ("Chord Progression in the Project Key", [this] { aiChords(); });
         {
             PopupMenu bass;
-            bass.addItem ("808 on the kick, following the chords", [this] { aiBass (0); });
+            bass.addItem ("808 on the Kick, Following the Chords", [this] { aiBass (0); });
             bass.addItem ("Bass in 8ths", [this] { aiBass (1); });
-            bass.addItem ("Root and fifth", [this] { aiBass (2); });
-            m.addSubMenu ("Bass line on the selected track", bass);
+            bass.addItem ("Root and Fifth", [this] { aiBass (2); });
+            m.addSubMenu ("Bass Line on the Selected Track", bass);
         }
         m.addItem ("Melody on the selected track (follows the chords)", [this] { aiMelody(); });
         m.addSectionHeader ("MIX");
-        m.addItem ("Balance the mix (faders and pans from the sound)", [this] { aiMix(); });
+        m.addItem ("Balance the Mix (faders and pans from the sound)", [this] { aiMix(); });
         m.addSectionHeader ("SONG STRUCTURE (ARRANGER TRACK)");
-        m.addItem ("Find the parts of the song (listens: works on one stereo mix too)", [this] { aiSong (-1); });
+        m.addItem ("Find the Parts of the Song (listens: works on one stereo mix too)", [this] { aiSong (-1); });
         {
             PopupMenu forms;
             for (int i = 0; i < (int) AI::Song::forms().size(); ++i)
                 forms.addItem (AI::Song::forms()[(size_t) i].name, [this, i] { aiSong (i); });
-            m.addSubMenu ("Lay out a song form", forms);
+            m.addSubMenu ("Lay Out a Song Form", forms);
         }
         m.addSeparator();
         auto onDrop = Settings::get().getBoolValue ("ai.nameOnDrop", true);
-        m.addItem ("Name new tracks when audio is dropped", true, onDrop, [onDrop] { Settings::get().setValue ("ai.nameOnDrop", ! onDrop); });
+        m.addItem ("Name New Tracks When Audio Is Dropped", true, onDrop, [onDrop] { Settings::get().setValue ("ai.nameOnDrop", ! onDrop); });
         return m;
     }
 
@@ -11767,7 +11767,7 @@ public:
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Stem Splitter: select an audio clip (a song or a mix)"); return; }
         if (! NeuralModels::available()) { setStatus ("Stem Splitter is not in this build (no ONNX Runtime)"); return; }
-        if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
+        if (stemJobRunning) { setStatus (String (CharPointer_UTF8 ("Stem Splitter is already working\xe2\x80\xa6"))); return; }
         auto* dlg = new StemUI::SetupDialog (c->getName(), c->getPosition().getLength().inSeconds());
         const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr held by jobs)
         Component::SafePointer<MainComponent> safe (this);
@@ -11784,7 +11784,7 @@ public:
     {
         auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
         if (c == nullptr || c->getTrack() == nullptr) { setStatus ("Stem Splitter: the clip was removed meanwhile"); return; }
-        if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
+        if (stemJobRunning) { setStatus (String (CharPointer_UTF8 ("Stem Splitter is already working\xe2\x80\xa6"))); return; }
         bool need[4] = { wanted[0], wanted[1], wanted[2], wanted[3] || instrumental };
         Component::SafePointer<MainComponent> safe (this);
 
@@ -11985,7 +11985,7 @@ public:
             countL.setText ("Number", dontSendNotification); nameL.setText ("Name", dontSendNotification); inputL.setText ("Input", dontSendNotification);
             addAndMakeVisible (count); count.setRange (1, 16, 1); count.setValue (1); count.setSliderStyle (Slider::IncDecButtons); count.setTextBoxStyle (Slider::TextBoxLeft, false, 40, 24);
             addAndMakeVisible (nameEd); nameEd.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("automatic (Audio 1, Audio 2\xe2\x80\xa6)")), P().text3); UI::styleField (nameEd);
-            addAndMakeVisible (inputBox); inputBox.addItem ("No input", 1);
+            addAndMakeVisible (inputBox); inputBox.addItem ("No Input", 1);
             int id = 2;
             for (auto in : e.getAllInputDevices())
                 if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice) inputBox.addItem (in->getInputDevice().getName(), id++);
@@ -12623,7 +12623,7 @@ public:
                 for (auto c : at->getClips())
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
         if (clips.isEmpty()) { setStatus ("Select audio clips (or a track with audio) to read chords from"); return; }
-        if (chordJobRunning) { setStatus ("Already reading chords..."); return; }
+        if (chordJobRunning) { setStatus (String (CharPointer_UTF8 ("Already reading chords\xe2\x80\xa6"))); return; }
         setStatus (NeuralModels::available() && NeuralModels::haveVocalSplit()
                    ? "Reading chords... (vocals split off on the " + NeuralModels::device() + ", in the background)"
                    : String ("Reading chords... (in the background)"));
@@ -12688,13 +12688,13 @@ public:
         for (auto& f : files)
         {
             PopupMenu sub;
-            sub.addItem ("Replace current plug-ins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, true)) + " plug-ins loaded"); });
-            sub.addItem ("Add to current plug-ins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, false)) + " plug-ins loaded"); });
+            sub.addItem ("Replace Current Plug-ins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, true)) + " plug-ins loaded"); });
+            sub.addItem ("Add to Current Plug-ins", [this, t, f] { setStatus (String (Tools::loadChain (*t, f, false)) + " plug-ins loaded"); });
             m.addSubMenu (f.getFileNameWithoutExtension(), sub);
         }
         if (files.isEmpty()) m.addItem ("No saved chains yet", false, false, [] {});
         m.addSeparator();
-        m.addItem (String (juce::CharPointer_UTF8 ("Open chains folder\xe2\x80\xa6")), [] { Tools::chainsDir().revealToUser(); });
+        m.addItem (String (juce::CharPointer_UTF8 ("Open Chains Folder\xe2\x80\xa6")), [] { Tools::chainsDir().revealToUser(); });
         m.showMenuAsync ({});
     }
 
@@ -13058,7 +13058,7 @@ public:
         }
         L->t0 = Time::getMillisecondCounterHiRes();
         learn = std::move (L);
-        setStatus ("Learning " + learn->plugin + ": " + String ((int) learn->presets.size()) + " presets to play...");
+        setStatus ("Learning " + learn->plugin + ": " + String ((int) learn->presets.size()) + String (CharPointer_UTF8 (" presets to play\xe2\x80\xa6")));
         learnNext();
         return {};
     }
@@ -15193,9 +15193,9 @@ public:
             case Cmd::copyTime:       info.setInfo ("Copy Time Between Locators", "Every track's clips and automation between the locators, for Paste Time", "Edit", 0); break;
             case Cmd::pasteTime:      info.setInfo ("Paste Time at Playhead", "Puts the copied time in at the playhead on every track; what was after it moves right", "Edit", 0); break;
             case Cmd::duplicateTime:  info.setInfo ("Duplicate Time Between Locators", "Every track's clips and automation between the locators again right after them; the rest moves right", "Edit", 0); break;
-            case Cmd::cutSection:     info.setInfo ("Cut Section Between Locators", "Removes the loop range from every track (markers and later clips move left)", "Edit", 0);
+            case Cmd::cutSection:     info.setInfo ("Cut Section Between Locators", "Removes the cycle range from every track (markers and later clips move left)", "Edit", 0);
                                       info.addDefaultKeypress ('x', cmdK | ctrlX); break;
-            case Cmd::insertSilence:  info.setInfo ("Insert Silence Between Locators", "Pushes everything from the loop start to the right by the loop length", "Edit", 0);
+            case Cmd::insertSilence:  info.setInfo ("Insert Silence Between Locators", "Pushes everything from the cycle start to the right by the cycle length", "Edit", 0);
                                       info.addDefaultKeypress ('z', cmdK | ctrlX); break;
             case Cmd::toggleLoop:     info.setInfo ("Cycle", "Play / record the cycle range over and over", "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); info.setTicked (project.getEditPtr() != nullptr && project.getEdit().getTransport().looping.get()); break;
             case Cmd::toggleMaster:   info.setInfo ("Master Channel", "The master channel on the right; off hides it (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
@@ -15222,7 +15222,7 @@ public:
             case Cmd::toggleToolbar:   info.setInfo ("Toolbar", {}, "View", 0); info.addDefaultKeypress ('t', ctrlX); info.setTicked (toolbarVisible); break;
             case Cmd::toggleSmart:     info.setInfo ("Quick Controls", {}, "View", 0); info.addDefaultKeypress ('b', 0); info.setTicked (smartVisible); break;
             case Cmd::showEditors:     info.setInfo ("Editors", {}, "View", 0); info.setTicked (pianoVisible || audioEdVisible); break;
-            case Cmd::loopToMarquee:  info.setInfo ("Set Loop to Marquee Selection", {}, "Edit", 0); info.addDefaultKeypress ('u', cmdK); break;
+            case Cmd::loopToMarquee:  info.setInfo ("Set Cycle to Marquee Selection", {}, "Edit", 0); info.addDefaultKeypress ('u', cmdK); break;
             case Cmd::takeVol:   info.setInfo ("Show Take Volume Envelope", {}, "Item", 0); break;
             case Cmd::takePan:   info.setInfo ("Show Take Pan Envelope", {}, "Item", 0); break;
             case Cmd::takePitch: info.setInfo ("Show Take Pitch Envelope", {}, "Item", 0); break;
@@ -15283,13 +15283,13 @@ public:
             case Cmd::soloTrack:      info.setInfo ("Solo Track", {}, "Track", 0); info.addDefaultKeypress ('s', 0); info.setTicked (project.selectedTrack != nullptr && project.selectedTrack->isSolo (false)); break;
             case Cmd::split:          info.setInfo ("Split at Playhead", {}, "Item", 0); info.addDefaultKeypress ('a', 0); break;
             case Cmd::deleteItems:    info.setInfo ("Delete", {}, "Item", 0); info.addDefaultKeypress (K::deleteKey, 0); info.addDefaultKeypress (K::backspaceKey, 0); break;
-            case Cmd::muteItem:       info.setInfo ("Mute Item", {}, "Item", 0); info.addDefaultKeypress ('w', 0); break;
+            case Cmd::muteItem:       info.setInfo ("Mute Clip", {}, "Item", 0); info.addDefaultKeypress ('w', 0); break;
             case Cmd::gridToAudio:    info.setInfo (String (CharPointer_UTF8 ("Grid to Audio\xe2\x80\xa6")), "The bar and beat lines onto the selected clip's hits (the audio stays as played)", "Item", 0); info.addDefaultKeypress ('g', ctrlX); break;
             case Cmd::gridLineToPlayhead: info.setInfo ("Grid Line to Playhead", "The nearest grid line moves onto the playhead (the lines before and after stay)", "Item", 0); info.addDefaultKeypress ('g', ctrlX | sh); break;
             case Cmd::soloItem:       info.setInfo ("Hear Only This Clip", "The selected clip plays; the clips over / under it on its track are muted", "Item", 0); info.addDefaultKeypress ('w', alt); break;
-            case Cmd::glue:           info.setInfo ("Glue Items", "Joins the selected clips on a track into one (audio is rendered, MIDI notes are merged)", "Item", 0); info.addDefaultKeypress ('j', ModifierKeys::commandModifier); break;
+            case Cmd::glue:           info.setInfo ("Glue Clips", "Joins the selected clips on a track into one (audio is rendered, MIDI notes are merged)", "Item", 0); info.addDefaultKeypress ('j', ModifierKeys::commandModifier); break;
             case Cmd::duplicate:      info.setInfo ("Duplicate", {}, "Item", 0); info.addDefaultKeypress ('d', cmdK); break;
-            case Cmd::itemProps:      info.setInfo (String (juce::CharPointer_UTF8 ("Item Properties\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress (K::F1Key, 0); break;
+            case Cmd::itemProps:      info.setInfo (String (juce::CharPointer_UTF8 ("Clip Properties\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress (K::F1Key, 0); break;
             case Cmd::tempoMatch:     info.setInfo (String (juce::CharPointer_UTF8 ("Tempo Match\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress ('7', cmdK | alt | sh | ctrlX); break;
             case Cmd::externalEdit:   info.setInfo (ExternalEditors::name (0).isEmpty() ? String ("Open in External Editor") : "Open in " + ExternalEditors::name (0), {}, "Item", 0); info.addDefaultKeypress ('e', cmdK | alt | sh); break;
             case Cmd::undo:           info.setInfo ("Undo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK); break;
@@ -15663,7 +15663,7 @@ public:
                 if (arrange.view.hasMarquee()) deleteMarqueeRange();
                 else deleteClipsRippling (selClips);
                 break;
-            case Cmd::muteItem:         e.getUndoManager().beginNewTransaction ("Mute Item"); for (auto c : selClips) c->setMuted (! c->isMuted()); break;
+            case Cmd::muteItem:         e.getUndoManager().beginNewTransaction ("Mute Clip"); for (auto c : selClips) c->setMuted (! c->isMuted()); break;
             case Cmd::soloItem:
             {
                 e.getUndoManager().beginNewTransaction ("Hear only this clip");
@@ -15883,6 +15883,51 @@ public:
         return "[" + (std::abs (k - std::round (k)) < 0.01 ? String ((int) std::round (k)) : String (k, 1)) + " kHz]";
     }
 
+    // (2026-12-26, design-41) the clip functions: about 45 entries stood in one list, taller than the screen. The daily ones stay on top,
+    // the rest is in submenus by what it does; nothing is left out (an entry that is not named here goes under "More").
+    // fromClip: in a clip's own menu, which has "Match to Reference" and the external editor for that very clip already
+    PopupMenu clipFunctions (bool fromClip)
+    {
+        enum { top, stretch, pitch, takes, move, ai, melodyne, more, numGroups };
+        static const char* names[] = { "", "Stretch & Tempo", "Pitch & Gain", "Takes", "Move", "AI & Convert", "Melodyne", "More" };
+        std::array<PopupMenu, numGroups> g;
+        auto groupOf = [] (const PopupMenu::Item& it) -> int
+        {
+            switch (it.itemID)
+            {
+                case Cmd::itemProps: case Cmd::muteItem: case Cmd::soloItem: case Cmd::batchFades: case Cmd::glue: case Cmd::bounceInPlace: case Cmd::externalEdit: return top;
+                case Cmd::audioQuantize: case Cmd::gridToAudio: case Cmd::gridLineToPlayhead: case Cmd::tempoMatch: case Cmd::addStretchMarker: return stretch;
+                case Cmd::nextTake: case Cmd::prevTake: case Cmd::explodeTakes: case Cmd::takeVol: case Cmd::takePan: case Cmd::takePitch: case Cmd::takeReset: return takes;
+                case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipTrackUp: case Cmd::clipTrackDown: return move;
+                case Cmd::autoFx: case Cmd::detectChords: return ai;
+                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::unlinkMelodyne: return melodyne;
+                default: break;
+            }
+            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
+                                                                 { "comp takes", takes }, { "explode overlapping", move }, { "strip silence", ai }, { "chop sample", ai }, { "convert audio", ai },
+                                                                 { "stem splitter", ai }, { "auto fx", ai }, { "match to reference", ai } };
+            for (auto& w : words) if (it.text.startsWithIgnoreCase (w.first)) return w.second;
+            return more;
+        };
+        const auto all = legacyMenu (4);
+        for (PopupMenu::MenuItemIterator it (all); it.next();)
+        {
+            auto& item = it.getItem();
+            if (item.isSeparator || item.isSectionHeader) continue;
+            if (fromClip && (item.itemID == Cmd::externalEdit || item.text.startsWithIgnoreCase ("match to reference"))) continue;
+            if (item.subMenu != nullptr && item.text.startsWithIgnoreCase ("clip gain"))         // (its entries, not a list in a list)
+            {
+                for (PopupMenu::MenuItemIterator sub (*item.subMenu); sub.next();) g[pitch].addItem (sub.getItem());
+                continue;
+            }
+            g[(size_t) groupOf (item)].addItem (item);
+        }
+        auto m = g[top];
+        m.addSeparator();
+        for (int i = stretch; i < numGroups; ++i) if (g[(size_t) i].getNumItems() > 0) m.addSubMenu (names[i], g[(size_t) i]);
+        return m;
+    }
+
     PopupMenu sampleRateMenu()
     {
         PopupMenu m;
@@ -15901,7 +15946,7 @@ public:
                 menuItemsChanged();
             });
         m.addSeparator();
-        m.addItem (String (juce::CharPointer_UTF8 ("Audio settings\xe2\x80\xa6")), [this] { commands.invokeDirectly (Cmd::settings, true); });
+        m.addItem (String (juce::CharPointer_UTF8 ("Audio Settings\xe2\x80\xa6")), [this] { commands.invokeDirectly (Cmd::settings, true); });
         return m;
     }
 
@@ -15962,7 +16007,7 @@ public:
                 add (Cmd::tapTempo);
                 m.addItem ("Capture MIDI (keep what was just played)", [this] { captureMidi(); });
                 add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes);
-                m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), [this] { showCompEditor(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Comp Takes\xe2\x80\xa6")), [this] { showCompEditor(); });
                 return m;
             }
             case 5:                                                          // Mix
@@ -16013,7 +16058,7 @@ public:
                     m.addSubMenu (String ("Theme:  ") + names[jlimit (0, 2, cur)], th);
                 }
                 m.addSeparator();
-                m.addSubMenu ("More options", legacyMenu (6));
+                m.addSubMenu ("More Options", legacyMenu (6));
                 return m;
             }
             case 7:                                                          // Window
@@ -16032,51 +16077,6 @@ public:
             case 9: return sampleRateMenu();
             default: break;
         }
-        return m;
-    }
-
-    // (2026-12-26, design-41) the clip functions: about 45 entries stood in one list, taller than the screen. The daily ones stay on top,
-    // the rest is in submenus by what it does; nothing is left out (an entry that is not named here goes under "More").
-    // fromClip: in a clip's own menu, which has "Match to Reference" and the external editor for that very clip already
-    PopupMenu clipFunctions (bool fromClip)
-    {
-        enum { top, stretch, pitch, takes, move, ai, melodyne, more, numGroups };
-        static const char* names[] = { "", "Stretch & Tempo", "Pitch & Gain", "Takes", "Move", "AI & Convert", "Melodyne", "More" };
-        std::array<PopupMenu, numGroups> g;
-        auto groupOf = [] (const PopupMenu::Item& it) -> int
-        {
-            switch (it.itemID)
-            {
-                case Cmd::itemProps: case Cmd::muteItem: case Cmd::soloItem: case Cmd::batchFades: case Cmd::glue: case Cmd::bounceInPlace: case Cmd::externalEdit: return top;
-                case Cmd::audioQuantize: case Cmd::gridToAudio: case Cmd::gridLineToPlayhead: case Cmd::tempoMatch: case Cmd::addStretchMarker: return stretch;
-                case Cmd::nextTake: case Cmd::prevTake: case Cmd::explodeTakes: case Cmd::takeVol: case Cmd::takePan: case Cmd::takePitch: case Cmd::takeReset: return takes;
-                case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipTrackUp: case Cmd::clipTrackDown: return move;
-                case Cmd::autoFx: case Cmd::detectChords: return ai;
-                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::unlinkMelodyne: return melodyne;
-                default: break;
-            }
-            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
-                                                                 { "comp takes", takes }, { "explode overlapping", move }, { "strip silence", ai }, { "chop sample", ai }, { "convert audio", ai },
-                                                                 { "stem splitter", ai }, { "auto fx", ai }, { "match to reference", ai } };
-            for (auto& w : words) if (it.text.startsWithIgnoreCase (w.first)) return w.second;
-            return more;
-        };
-        const auto all = legacyMenu (4);
-        for (PopupMenu::MenuItemIterator it (all); it.next();)
-        {
-            auto& item = it.getItem();
-            if (item.isSeparator || item.isSectionHeader) continue;
-            if (fromClip && (item.itemID == Cmd::externalEdit || item.text.startsWithIgnoreCase ("match to reference"))) continue;
-            if (item.subMenu != nullptr && item.text.startsWithIgnoreCase ("clip gain"))         // (its entries, not a list in a list)
-            {
-                for (PopupMenu::MenuItemIterator sub (*item.subMenu); sub.next();) g[pitch].addItem (sub.getItem());
-                continue;
-            }
-            g[(size_t) groupOf (item)].addItem (item);
-        }
-        auto m = g[top];
-        m.addSeparator();
-        for (int i = stretch; i < numGroups; ++i) if (g[(size_t) i].getNumItems() > 0) m.addSubMenu (names[i], g[(size_t) i]);
         return m;
     }
 
@@ -16141,20 +16141,20 @@ public:
                     }
                     if (files.isEmpty()) backups.addItem ("No backups yet", false, false, [] {});
                     backups.addSeparator();
-                    backups.addItem (String (juce::CharPointer_UTF8 ("Show backups folder\xe2\x80\xa6")), [this] { project.backupDirForProject().revealToUser(); });
-                    m.addSubMenu ("Restore from backup", backups);
+                    backups.addItem (String (juce::CharPointer_UTF8 ("Show Backups Folder\xe2\x80\xa6")), [this] { project.backupDirForProject().revealToUser(); });
+                    m.addSubMenu ("Restore from Backup", backups);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Open in Safe Mode (plug-ins off)\xe2\x80\xa6")), [this] { openSafeDialog(); });
                 {
                     PopupMenu pd;
-                    pd.addItem (String (juce::CharPointer_UTF8 ("Write plug-in diagnostics report\xe2\x80\xa6")), [this] { BridgeSupport::writeDiagnostics (project.engine).revealToUser(); });
-                    pd.addItem ("Show Max Bridge log", [] { BridgeSupport::logFile().revealToUser(); });
+                    pd.addItem (String (juce::CharPointer_UTF8 ("Write Plug-in Diagnostics Report\xe2\x80\xa6")), [this] { BridgeSupport::writeDiagnostics (project.engine).revealToUser(); });
+                    pd.addItem ("Show Max Bridge Log", [] { BridgeSupport::logFile().revealToUser(); });
                     auto bl = BridgeSupport::blacklist();
                     PopupMenu blm;
-                    for (auto& path : bl) blm.addItem ("Allow again: " + File (path).getFileName(), [path] { BridgeSupport::removeFromBlacklist (path); });
+                    for (auto& path : bl) blm.addItem ("Allow Again: " + File (path).getFileName(), [path] { BridgeSupport::removeFromBlacklist (path); });
                     if (bl.isEmpty()) blm.addItem ("(none)", false, false, [] {});
-                    pd.addSubMenu ("Blocked plug-ins (crashed while scanning)", blm);
-                    m.addSubMenu ("Plug-in diagnostics", pd);
+                    pd.addSubMenu ("Blocked Plug-ins (crashed while scanning)", blm);
+                    m.addSubMenu ("Plug-in Diagnostics", pd);
                 }
                #if ! JUCE_MAC
                 // (the Mac has Quit in the application menu; elsewhere it belongs at the end of File)
@@ -16200,7 +16200,7 @@ public:
                         for (auto f : files) tt.addItem (f.getFileNameWithoutExtension(), [this, f] { insertTrackTemplate (f); });
                         if (files.isEmpty()) tt.addItem ("(no track templates yet)", false, false, [] {});
                         tt.addSeparator();
-                        tt.addItem ("Show templates folder", [this] { trackTemplatesDir().revealToUser(); });
+                        tt.addItem ("Show Templates Folder", [this] { trackTemplatesDir().revealToUser(); });
                         m.addSubMenu ("Insert Track from Template", tt);
                     }
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
@@ -16211,7 +16211,7 @@ public:
                 {
                     PopupMenu q;
                     for (auto pct : { 100, 75, 50, 25 })
-                        q.addItem ("Quantize to grid, strength " + String (pct) + "%", [this, pct]
+                        q.addItem ("Quantize to Grid, Strength " + String (pct) + "%", [this, pct]
                         {
                             int moved = 0;
                             forSelectedAudio ([this, pct, &moved] (te::WaveAudioClip& c)
@@ -16234,26 +16234,26 @@ public:
                     for (auto id : { Cmd::clipGainUp, Cmd::clipGainDown, Cmd::clipGainReset, Cmd::clipPitchUp, Cmd::clipPitchDown,
                                      Cmd::clipOctaveUp, Cmd::clipOctaveDown, Cmd::clipPitchReset })
                         gp.addCommandItem (&commands, id);
-                    m.addSubMenu ("Clip gain & pitch", gp);
+                    m.addSubMenu ("Clip Gain & Pitch", gp);
                     m.addCommandItem (&commands, Cmd::slipLeft); m.addCommandItem (&commands, Cmd::slipRight);
                 }
-                m.addItem ("Strip silence (selected audio clips)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::stripSilence (c); }, "Strip silence"); });
-                m.addItem ("Normalize clip gain (peak -1 dB)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }, "Normalize"); });
-                m.addItem ("Chop sample to Step Rack (one channel per hit)", anyAudio, false, [this] { chopToRack(); });
+                m.addItem ("Strip Silence (selected audio clips)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::stripSilence (c); }, "Strip silence"); });
+                m.addItem ("Normalize Clip Gain (peak -1 dB)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }, "Normalize"); });
+                m.addItem ("Chop Sample to Step Rack (one channel per hit)", anyAudio, false, [this] { chopToRack(); });
                 {
                     PopupMenu am;
                     am.addItem ("Melody (vocal, bass, lead line)", [this] { audioToMidi (false); });
                     am.addItem ("Drums (kick, snare, hi-hat)", [this] { audioToMidi (true); });
                     am.addItem ("Polyphonic (piano, guitar, chords)", NeuralModels::haveNotes(), false, [this] { audioToMidi (2); });
-                    m.addSubMenu ("Convert audio to MIDI", am, anyAudio);
+                    m.addSubMenu ("Convert Audio to MIDI", am, anyAudio);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals, drums, bass, other\xe2\x80\xa6")), anyAudio, false, [this] { stemSplit(); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Match to Reference: tune a vocal to a reference vocal\xe2\x80\xa6")), anyAudio, false, [this] { matchToReference(); });
-                m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), anyAudio, false, [this] { showCompEditor(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Comp Takes\xe2\x80\xa6")), anyAudio, false, [this] { showCompEditor(); });
                 {
                     PopupMenu st;
-                    st.addItem ("Set the project tempo from the selected clip", [this] { smartTempo (false); });
-                    st.addItem ("Follow the playing (a tempo point every bar)", [this] { smartTempo (true); });
+                    st.addItem ("Set the Project Tempo from the Selected Clip", [this] { smartTempo (false); });
+                    st.addItem ("Follow the Playing (a tempo point every bar)", [this] { smartTempo (true); });
                     m.addSubMenu ("Tempo Detect (recorded without a click)", st, anyAudio);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Add Clip FX\xe2\x80\xa6")), [this] { for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) { showClipFxSearch (*c); break; } });
@@ -16263,21 +16263,21 @@ public:
                 m.addSeparator();
                 {
                     auto at = project.selectedAudioTrack();
-                    m.addItem ("Freeze track (render to audio, frees CPU)", at != nullptr, at != nullptr && at->isFrozen (te::Track::individualFreeze), [this] { toggleFreeze(); });
+                    m.addItem ("Freeze Track (render to audio, frees CPU)", at != nullptr, at != nullptr && at->isFrozen (te::Track::individualFreeze), [this] { toggleFreeze(); });
                 }
                 m.addItem ("Capture MIDI (keep what was just played)", [this] { captureMidi(); });
                 m.addSeparator();
                 m.addSubMenu (String (juce::CharPointer_UTF8 ("\xe2\x9c\xa6 AI")), aiTrackMenu());
                 m.addItem ("MIDI Learn  (touch a knob, move a controller)", true, project.engine.getMidiLearnState().isActive(), [this] { toggleMidiLearn(); });
-                m.addItem (String (juce::CharPointer_UTF8 ("MIDI controller mappings\xe2\x80\xa6")), [this] { showToolWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this, true, commands.getKeyMappings()); });
-                m.addItem (String (juce::CharPointer_UTF8 ("Save FX chain of selected track\xe2\x80\xa6")), project.selectedTrack != nullptr, false, [this] { saveChainDialog(); });
-                m.addItem (String (juce::CharPointer_UTF8 ("Load FX chain onto selected track\xe2\x80\xa6")), project.selectedTrack != nullptr, false, [this] { loadChainMenu(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("MIDI Controller Mappings\xe2\x80\xa6")), [this] { showToolWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this, true, commands.getKeyMappings()); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Save FX Chain of Selected Track\xe2\x80\xa6")), project.selectedTrack != nullptr, false, [this] { saveChainDialog(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Load FX Chain Onto Selected Track\xe2\x80\xa6")), project.selectedTrack != nullptr, false, [this] { loadChainMenu(); });
                 {
                     PopupMenu snaps;
                     for (int i = 1; i <= 4; ++i)
                     {
                         auto has = Tools::hasSnapshot (project.getEdit(), i);
-                        snaps.addItem ("Recall snapshot " + String (i), has, false, [this, i] { Tools::recallSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " recalled"); });
+                        snaps.addItem ("Recall Snapshot " + String (i), has, false, [this, i] { Tools::recallSnapshot (project.getEdit(), i); setStatus ("Mix snapshot " + String (i) + " recalled"); });
                     }
                     snaps.addSeparator();
                     for (int i = 1; i <= 4; ++i)
@@ -16285,7 +16285,7 @@ public:
                     m.addSubMenu ("Mix snapshots", snaps);
                     {
                         auto n = project.countSafeModePlugins();
-                        m.addItem ("Restore plug-ins taken out in safe mode" + (n > 0 ? " (" + String (n) + ")" : String()), n > 0, false, [this]
+                        m.addItem ("Restore Plug-ins Taken Out in Safe Mode" + (n > 0 ? " (" + String (n) + ")" : String()), n > 0, false, [this]
                         {
                             auto r = project.restoreSafeModePlugins();
                             setStatus (String (r) + " plug-in(s) restored");
@@ -16310,7 +16310,7 @@ public:
                         PopupMenu eq;
                         auto on = Prefs::flag ("defaultEqOnNewTracks");
                         auto cur = TrackHelpers::defaultEq (project.engine);
-                        eq.addItem ("New tracks start with an EQ" + (cur ? "  (" + cur->name + ")" : String ("  (none found)")), true, on,
+                        eq.addItem ("New Tracks Start with an EQ" + (cur ? "  (" + cur->name + ")" : String ("  (none found)")), true, on,
                                     [on] { Prefs::S().set ("defaultEqOnNewTracks", ! on); });
                         eq.addSeparator();
                         for (auto& c : PluginChoice::all (project.engine, false))
@@ -16320,7 +16320,7 @@ public:
                     }
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
-                    m.addSeparator(); add (Cmd::actionList); add (Cmd::mouseActions); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
+                    m.addSeparator(); add (Cmd::actionList); add (Cmd::mouseActions); m.addItem (String (juce::CharPointer_UTF8 ("Edit Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
             case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::mixerWindow); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); add (Cmd::maxAI); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
@@ -16503,7 +16503,7 @@ public:
 
     void showKeyEditor()
     {
-        showToolWindow ("Key Shortcuts", new SearchableKeyEditor (*commands.getKeyMappings()), this, true);
+        showToolWindow ("Edit Shortcuts", new SearchableKeyEditor (*commands.getKeyMappings()), this, true);
     }
 
     void confirmDiscard (std::function<void()> then)
@@ -17195,7 +17195,7 @@ public:
                                                  : String (CharPointer_UTF8 ("Making a new project\xe2\x80\xa6")), 0.6f);
         if (toOpen.existsAsFile())
         {
-            stage ("opening the project...");
+            stage ("opening the project");
             opened = project->openProject (toOpen);
             stage (opened ? "project open" : "project could not be opened");
         }

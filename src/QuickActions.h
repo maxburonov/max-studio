@@ -35,11 +35,18 @@ namespace QuickMacros
         Settings::get().setValue ("quickMacros", x.toString());
     }
 
+    // (2026-12-26, design-32) a macro keeps its steps by name: the names before a renaming still find their command
+    inline String nowCalled (const String& name)
+    {
+        return name.replace ("Plugin", "Plug-in").replace ("Item Properties", "Clip Properties").replace ("Mute Item", "Mute Clip").replace ("Glue Items", "Glue Clips")
+                   .replace ("Set Loop to Marquee", "Set Cycle to Marquee");
+    }
+
     inline CommandID idForName (ApplicationCommandManager& cm, const String& name)
     {
         for (auto& cat : cm.getCommandCategories())
             for (auto id : cm.getCommandsInCategory (cat))
-                if (cm.getNameOfCommand (id) == name) return id;
+                if (nowCalled (cm.getNameOfCommand (id)) == nowCalled (name)) return id;
         return 0;
     }
 

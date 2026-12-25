@@ -731,7 +731,7 @@ private:
         auto last = lastTouchedParam ? lastTouchedParam() : nullptr;
         if (last != nullptr && last->getPlugin() == &plugin)
         {
-            m.addItem ("Last moved: " + last->getParameterName(), [last] { automateParam (last); });
+            m.addItem ("Last Moved: " + last->getParameterName(), [last] { automateParam (last); });
             m.addSeparator();
         }
         int n = 0;
@@ -743,8 +743,8 @@ private:
             all.addItem (prm->getParameterName(), [pp] { automateParam (pp); });
         }
         if (n == 0) m.addItem ("This plug-in has no parameters to automate", false, false, [] {});
-        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plug-in, or pick one:"); m.addSubMenu ("All parameters", all); }
-        else m.addSubMenu ("All parameters", all);
+        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plug-in, or pick one:"); m.addSubMenu ("All Parameters", all); }
+        else m.addSubMenu ("All Parameters", all);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (autoB.isVisible() ? (Component*) &autoB : (Component*) &moreB));
     }
 
@@ -787,17 +787,17 @@ private:
                 factory.addItem (ext->getProgramName (i).isNotEmpty() ? ext->getProgramName (i) : "Program " + String (i + 1),
                                  [this, i] { plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
                                              loaded(); ext->setCurrentProgram (i, true); presetName = ext->getProgramName (i); loaded(); updateLabels(); });
-            m.addSubMenu ("Factory presets", factory);
+            m.addSubMenu ("Factory Presets", factory);
         }
         m.addSeparator();
-        m.addItem (String (CharPointer_UTF8 ("Save preset\xe2\x80\xa6")), [this] { savePresetAs(); });
+        m.addItem (String (CharPointer_UTF8 ("Save Preset\xe2\x80\xa6")), [this] { savePresetAs(); });
         auto def = PluginPresets::defaultFile (d);
-        m.addItem ("Set as default (new instances open like this)", [this, def] { PluginPresets::save (*ext, def); flash ("Default saved"); });
-        m.addItem ("Clear the default", def.existsAsFile(), false, [def] { def.deleteFile(); });
-        m.addItem ("Reset to factory settings", [this] { resetToFactory(); });
+        m.addItem ("Set as Default (new instances open like this)", [this, def] { PluginPresets::save (*ext, def); flash ("Default saved"); });
+        m.addItem ("Clear the Default", def.existsAsFile(), false, [def] { def.deleteFile(); });
+        m.addItem ("Reset to Factory Settings", [this] { resetToFactory(); });
         m.addSeparator();
-        m.addItem ("Copy settings", [this] { SystemClipboard::copyTextToClipboard ("MAXPLUGINSTATE:" + PluginPresets::stateOf (*ext)); });
-        m.addItem ("Paste settings", [this]
+        m.addItem ("Copy Settings", [this] { SystemClipboard::copyTextToClipboard ("MAXPLUGINSTATE:" + PluginPresets::stateOf (*ext)); });
+        m.addItem ("Paste Settings", [this]
         {
             auto t = SystemClipboard::getTextFromClipboard();
             if (! t.startsWith ("MAXPLUGINSTATE:")) return;
@@ -806,7 +806,7 @@ private:
                 if (auto* pi = ext->getAudioPluginInstance())
                     PluginStateUndo::run (*ext, "paste settings", [&] { pi->setStateInformation (mb.getData(), (int) mb.getSize()); });
         });
-        m.addItem ("Show presets folder", [d] { PluginPresets::dirFor (d).revealToUser(); });
+        m.addItem ("Show Presets Folder", [d] { PluginPresets::dirFor (d).revealToUser(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetB));
     }
 
@@ -915,16 +915,16 @@ private:
         }
         if (ext != nullptr && ! copyB.isVisible())
         {
-            m.addItem ("Copy settings " + copyB.label, [this] { copyAB(); }); any = true;
+            m.addItem ("Copy Settings " + copyB.label, [this] { copyAB(); }); any = true;
         }
         if (ext != nullptr && ! starB.isVisible())
         {
-            m.addItem ("Favourite preset", true, isFavourite (presetName), [this] { toggleFavourite(); }); any = true;
+            m.addItem ("Favourite Preset", true, isFavourite (presetName), [this] { toggleFavourite(); }); any = true;
         }
         if (! autoB.isVisible())
         {
-            m.addItem (String (CharPointer_UTF8 ("Automate a parameter\xe2\x80\xa6")), [this] { showAutomateMenu(); });
-            m.addItem ("Keep on top", true, isPinned(), [this] { setPinned (! isPinned()); });
+            m.addItem (String (CharPointer_UTF8 ("Automate a Parameter\xe2\x80\xa6")), [this] { showAutomateMenu(); });
+            m.addItem ("Keep on Top", true, isPinned(), [this] { setPinned (! isPinned()); });
             any = true;
         }
         if (ext != nullptr && ! latB.isVisible())
@@ -932,9 +932,9 @@ private:
             m.addItem ("Latency: " + latB.label + " (" + String (jmax (0, latencySamples)) + " samples)", false, false, [] {}); any = true;
         }
         if (any) m.addSeparator();
-        m.addItem ("Generic controls (every parameter as a slider)", [this] { showGenericControls (&plugin); });
+        m.addItem ("Generic Controls (every parameter as a slider)", [this] { showGenericControls (&plugin); });
         if (ext != nullptr)
-            m.addItem ("Randomize settings", [this]
+            m.addItem ("Randomize Settings", [this]
             {
                 if (auto* pi = ext->getAudioPluginInstance())
                 {
@@ -964,7 +964,7 @@ private:
             }), true);
         });
         if (ext != nullptr)
-            m.addItem ("Reload plug-in", [this] { ext->forceFullReinitialise(); });
+            m.addItem ("Reload Plug-in", [this] { ext->forceFullReinitialise(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreB));
     }
 

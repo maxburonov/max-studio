@@ -269,7 +269,7 @@ public:
         const auto pos = getMouseXYRelative();
         for (auto& sl : slotRects)
             if (sl.area.contains (pos))
-                return sl.plugin == nullptr ? String ("Click to insert a plug-in")
+                return sl.plugin == nullptr ? String ("Click to insert a plugin")
                                             : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain and more"));
         return {};
     }
@@ -532,7 +532,7 @@ public:
                 m.addItem ("Peak", true, cur == 0, [this, t] { t->state.removeProperty ("maxMeterMode", nullptr); project.placeMetersNow(); meter.tag = {}; meter.repaint(); });
                 m.addItem ("RMS (average level)", true, cur == 1, [this, t] { t->state.setProperty ("maxMeterMode", 1, nullptr); project.placeMetersNow(); meter.tag = "RMS"; meter.repaint(); });
                 m.addSeparator();
-                m.addItem ("Reset peak", [this] { meter.resetPeak(); meter.repaint(); });
+                m.addItem ("Reset Peak", [this] { meter.resetPeak(); meter.repaint(); });
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (&meter).withMousePosition());
             };
         }
@@ -1075,7 +1075,7 @@ public:
         inputBox.clear (dontSendNotification);
         inputChoices.clear();
         if (project.getEditPtr() == nullptr || currentTrack == nullptr) return;
-        inputBox.addItem ("No input", 1);
+        inputBox.addItem ("No Input", 1);
         bool midiHead = false;
         int sel = 1, id = 2;
         for (auto in : project.getEdit().getAllInputDevices())
@@ -1196,15 +1196,15 @@ public:
         m.addSectionHeader ("Stereo track");
         const int mode = vp->stereoPanMode.get();
         m.addItem ("Balance (each side turned down)", true, mode == 0, [this, keep, vp] { vp->stereoPanMode = 0; repaint(); });
-        m.addItem ("Stereo pan (the whole image moves)", true, mode == 1, [this, keep, vp] { vp->stereoPanMode = 1; repaint(); });
-        m.addItem ("Dual pan (left and right placed each by itself)", true, mode == 2, [this, keep, vp]
+        m.addItem ("Stereo Pan (the whole image moves)", true, mode == 1, [this, keep, vp] { vp->stereoPanMode = 1; repaint(); });
+        m.addItem ("Dual Pan (left and right placed each by itself)", true, mode == 2, [this, keep, vp]
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Dual pan");
             if (vp->stereoPanMode.get() != 2 && std::abs (vp->getPan()) < 1.0e-4f) { vp->setPan (-1.0f); vp->stereoPanRight = 1.0f; }   // start wide
             vp->stereoPanMode = 2; repaint();
         });
         if (mode == 2)
-            m.addItem ("Right channel pan: " + String (roundToInt (vp->stereoPanRight.get() * 100.0f)) + String (CharPointer_UTF8 ("\xe2\x80\xa6 (the pan knob places the left)")), [this, keep, vp, area]
+            m.addItem ("Right Channel Pan: " + String (roundToInt (vp->stereoPanRight.get() * 100.0f)) + String (CharPointer_UTF8 ("\xe2\x80\xa6 (the pan knob places the left)")), [this, keep, vp, area]
             {
                 UI::askValue (localAreaToGlobal (area), "Right channel pan (-100 left ... 100 right)", String (roundToInt (vp->stereoPanRight.get() * 100.0f)), "the pan knob places the left channel",
                               [this, keep, vp] (const String& t)
@@ -1231,7 +1231,7 @@ public:
                 }
             });
         });
-        m.addItem ("Width back to 100 %", vp->stereoWidth.get() != 1.0f, false, [this, keep, vp] { vp->stereoWidth = 1.0f; repaint(); });
+        m.addItem ("Width Back to 100 %", vp->stereoWidth.get() != 1.0f, false, [this, keep, vp] { vp->stereoWidth = 1.0f; repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
@@ -1523,11 +1523,11 @@ private:
     {
         PopupMenu m;
         auto& rp = ReferencePlayer::get();
-        m.addItem (String (juce::CharPointer_UTF8 ("Choose reference file\xe2\x80\xa6")), [this] { chooseReference(); });
+        m.addItem (String (juce::CharPointer_UTF8 ("Choose Reference File\xe2\x80\xa6")), [this] { chooseReference(); });
         if (rp.hasFile())
         {
             if (rp.getRefLufs() > -70.0f) m.addSectionHeader ("Reference: " + String (rp.getRefLufs(), 1) + " LUFS integrated");
-            m.addItem ("Remove reference", [] { ReferencePlayer::get().clear(); });
+            m.addItem ("Remove Reference", [] { ReferencePlayer::get().clear(); });
         }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&refB));
     }
@@ -2542,7 +2542,7 @@ private:
         }
         m.addItem ("Open", [plugin] { TrackHelpers::openWhenReady (plugin, 0); });
         if (ext != nullptr)
-            m.addItem ("Generic controls (if the plug-in window stays blank)", [this, plugin]
+            m.addItem ("Generic Controls (if the plug-in window stays blank)", [this, plugin]
             {
                 DialogWindow::LaunchOptions o;
                 o.dialogTitle = plugin->getName() + " - controls";
@@ -2554,7 +2554,7 @@ private:
                 o.launchAsync();
             });
         if (ext != nullptr)
-            m.addItem ("Reload plug-in", [this, plugin]
+            m.addItem ("Reload Plug-in", [this, plugin]
             {
                 if (auto e = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
                 {
@@ -2580,7 +2580,7 @@ private:
                 plugin->removeFromParent();
                 TrackHelpers::insertAtSlot (project.getEdit(), t, plugin, i);
             });
-        m.addSubMenu ("Move to slot", move);
+        m.addSubMenu ("Move to Slot", move);
         m.addSeparator();
         m.addItem ("Remove", [plugin] { plugin->deleteFromParent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());

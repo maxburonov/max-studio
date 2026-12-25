@@ -199,7 +199,7 @@ public:
     {
         using namespace MaxHW;
         if (front.isNull()) front = buildFront();
-        g.drawImage (front, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
+        g.drawImage (front, Rectangle<float> (0.0f, (float) barH, (float) W, (float) (H - barH)), RectanglePlacement::stretchToFit);   // (2026-12-26, design-36) under the bar: over the whole window it was stretched, the title cut and the plates off the knobs
         paintBar (g);
         const int m = jlimit (0, 4, roundToInt (plugin.mode->getCurrentValue()));
         // the mode buttons: the chosen one lit

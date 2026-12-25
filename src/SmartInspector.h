@@ -834,7 +834,7 @@ private:
                 }
             }
             for (auto& k : rowOrder)
-                if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plugins" && k != "Clips")
+                if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plug-ins" && k != "Clips")
                     row (k, rowsByLabel[k].text ? rowsByLabel[k].text() : String());
         }
 

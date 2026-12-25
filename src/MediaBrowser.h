@@ -519,10 +519,10 @@ private:
                     { placeList.getReference (row).name = w->getTextEditorContents ("name"); saveShortcuts(); places.repaint(); }
                 }), true);
             });
-            m.addItem ("Move up", row > 0, false, [this, row] { placeList.swap (row, row - 1); saveShortcuts(); places.repaint(); });
-            m.addItem ("Remove shortcut", [this, row] { placeList.remove (row); saveShortcuts(); buildPlaces(); });
+            m.addItem ("Move Up", row > 0, false, [this, row] { placeList.swap (row, row - 1); saveShortcuts(); places.repaint(); });
+            m.addItem ("Remove Shortcut", [this, row] { placeList.remove (row); saveShortcuts(); buildPlaces(); });
         }
-        else if (! pl.recent) m.addItem ("Add to shortcuts", [this, pl] { addShortcut (pl.dir); });
+        else if (! pl.recent) m.addItem ("Add to Shortcuts", [this, pl] { addShortcut (pl.dir); });
         if (pl.dir.isDirectory()) m.addItem ("Reveal in Finder", [pl] { pl.dir.revealToUser(); });
         if (pl.recent) m.addItem ("Clear recent", [this] { Settings::get().removeValue ("browserRecent"); if (showingRecent) openRecent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&places).withMousePosition());
@@ -1042,15 +1042,15 @@ private:
         if (k == Kind::dir)
         {
             m.addItem ("Open", [this, it] { open (it.file); });
-            m.addItem ("Add to shortcuts", [this, it] { addShortcut (it.file); });
+            m.addItem ("Add to Shortcuts", [this, it] { addShortcut (it.file); });
             m.addItem ("Reveal in Finder", [it] { it.file.revealToUser(); });
         }
         else if (! isFileItem (it))
         {
             if (it.plugin.isInstrument)
             {
-                m.addItem ("New track with it", [this, it] { usePlugin (it, false); });
-                m.addItem ("Put on the selected track", project.selectedAudioTrack() != nullptr, false, [this, it] { usePlugin (it, true); });
+                m.addItem ("New Track with It", [this, it] { usePlugin (it, false); });
+                m.addItem ("Put on the Selected Track", project.selectedAudioTrack() != nullptr, false, [this, it] { usePlugin (it, true); });
             }
             else
                 m.addItem (project.selectedAudioTrack() != nullptr ? "Add to the selected track" : "Add to Master", [this, it] { usePlugin (it, true); });
@@ -1065,34 +1065,34 @@ private:
                 if (auto r = list.getSelectedRow (i); isPositiveAndBelow (r, items.size()) && kindOf (items[r]) == Kind::audio) sel.add (items[r].file);
             if (k == Kind::audio)
             {
-                m.addItem ("New track with this sound", [this, it] { insertFiles ({ it.file }, true); });
-                m.addItem ("Place at the playhead (selected track)", [this] { insertSelected(); });
+                m.addItem ("New Track with This Sound", [this, it] { insertFiles ({ it.file }, true); });
+                m.addItem ("Place at the Playhead (selected track)", [this] { insertSelected(); });
                 m.addSeparator();
-                m.addItem ("New Sampler track (played across the keys)", [this, it]
+                m.addItem ("New Sampler Track (played across the keys)", [this, it]
                 {
                     auto& edit = project.getEdit();
                     if (auto t = SamplerTracks::makeChromatic (edit, it.file, project.selectedAudioTrack())) project.selectTrack (t);
                     pushRecent (it.file);
                 });
-                m.addItem ("New Drum Kit track" + (sel.size() > 1 ? " (" + String (sel.size()) + " sounds)" : String()), [this, sel, it]
+                m.addItem ("New Drum Kit Track" + (sel.size() > 1 ? " (" + String (sel.size()) + " sounds)" : String()), [this, sel, it]
                 {
                     auto files = sel.isEmpty() ? Array<File> { it.file } : sel;
                     if (auto t = SamplerTracks::makeKit (project.getEdit(), files, project.selectedAudioTrack())) project.selectTrack (t);
                     for (auto& f : files) pushRecent (f);
                 });
-                m.addItem (String (CharPointer_UTF8 ("Find similar sounds")), [this, it] { findSimilar (it.file); });
+                m.addItem (String (CharPointer_UTF8 ("Find Similar Sounds")), [this, it] { findSimilar (it.file); });
             }
             else
-                m.addItem ("Show the chords", [this, it] { showFileInfo (it.file); });
+                m.addItem ("Show the Chords", [this, it] { showFileInfo (it.file); });
             m.addSeparator();
             m.addItem (fav ? "Remove from Favorites" : "Add to Favorites", [this, it] { toggleFavourite (it); });
-            m.addItem ("Rename...", [this, it] { renameFile (it.file); });
+            m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, it] { renameFile (it.file); });
             m.addItem ("Show in Finder", [it] { it.file.revealToUser(); });
             m.addItem ("Show in its folder", [this, it] { open (it.file.getParentDirectory()); });
             m.addItem ("Info", [this, it] { showFileInfo (it.file); });
-            m.addItem ("Add enclosing folder to shortcuts", [this, it] { addShortcut (it.file.getParentDirectory()); });
+            m.addItem ("Add Enclosing Folder to Shortcuts", [this, it] { addShortcut (it.file.getParentDirectory()); });
             m.addSeparator();
-            m.addItem ("Move to Trash...", [this, it] { moveToTrash (it.file); });
+            m.addItem (String (CharPointer_UTF8 ("Move to Trash\xe2\x80\xa6")), [this, it] { moveToTrash (it.file); });
         }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&list).withMousePosition());
     }

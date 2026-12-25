@@ -742,7 +742,7 @@ private:
                                  [this, sixteenths, pct] { Groove::set (project.getEdit(), Groove::makeMpc (project.engine, sixteenths, pct), Groove::strength (project.getEdit())); });
             }
             mpc.addSeparator();
-            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing amount\xe2\x80\xa6  (any %)")), [this] { showSwingPanel(); });
+            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing Amount\xe2\x80\xa6  (any %)")), [this] { showSwingPanel(); });
             grooves.addSubMenu (String ("MPC Swing") + (isMpc ? "  (" + cur.fromFirstOccurrenceOf ("MPC ", false, false) + ")" : String()), mpc);
         }
 
@@ -751,12 +751,12 @@ private:
             strengthMenu.addItem (String (pct) + "%", true, std::abs (str * 100.0f - (float) pct) < 1.0f,
                                   [this, pct] { Groove::set (project.getEdit(), Groove::current (project.getEdit()), (float) pct / 100.0f); });
         strengthMenu.addSeparator();
-        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any amount\xe2\x80\xa6")), [this] { showSwingPanel(); });
+        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any Amount\xe2\x80\xa6")), [this] { showSwingPanel(); });
         grooves.addSubMenu ("Strength", strengthMenu);
         grooves.addSeparator();
-        grooves.addItem (String (juce::CharPointer_UTF8 ("Read groove from file\xe2\x80\xa6")), [this] { readGrooveFromFile(); });
+        grooves.addItem (String (juce::CharPointer_UTF8 ("Read Groove from File\xe2\x80\xa6")), [this] { readGrooveFromFile(); });
         auto selClips = project.getSelection().getItemsOfType<te::Clip>();
-        grooves.addItem ("Read groove from selected clip", ! selClips.isEmpty(), false, [this]
+        grooves.addItem ("Read Groove from Selected Clip", ! selClips.isEmpty(), false, [this]
         {
             for (auto c : project.getSelection().getItemsOfType<te::Clip>())
             {
@@ -973,8 +973,8 @@ public:
                 m.addItem (bars == 0 ? String ("Off") : String (bars) + (bars == 1 ? " bar" : " bars"), true, pr == bars,
                            [this, bars] { project.getEdit().state.setProperty ("maxPreRoll", bars, nullptr); });
             m.addSeparator();
-            m.addItem ("Punch in/out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
-            m.addItem ("Loop recording creates takes (Shift+T to switch)", false, true, [] {});
+            m.addItem ("Punch In / Out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
+            m.addItem ("Loop Recording Creates Takes (Shift+T to switch)", false, true, [] {});
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&recB));
         };
         loopB.onClick = [this] { if (onToggleCycle) onToggleCycle(); else { auto& t = project.getEdit().getTransport(); t.looping = ! t.looping.get(); } };
@@ -989,13 +989,13 @@ public:
         {
             auto& e = project.getEdit();
             PopupMenu m;
-            m.addItem ("Metronome on", true, e.clickTrackEnabled.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEnabled = ! ed.clickTrackEnabled.get(); });
-            m.addItem ("Only while recording", true, e.clickTrackRecordingOnly.get(), [this]
+            m.addItem ("Metronome On", true, e.clickTrackEnabled.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEnabled = ! ed.clickTrackEnabled.get(); });
+            m.addItem ("Only While Recording", true, e.clickTrackRecordingOnly.get(), [this]
             {
                 auto& ed = project.getEdit();
                 Prefs::S().set ("metronome.when", ed.clickTrackRecordingOnly.get() ? 0 : 1);      // (applies it)
             });
-            m.addItem ("Accent the first beat", true, e.clickTrackEmphasiseBars.get(), [this]
+            m.addItem ("Accent the First Beat", true, e.clickTrackEmphasiseBars.get(), [this]
             {
                 auto& st = Prefs::S();
                 st.set ("metronome.accent", ! project.getEdit().clickTrackEmphasiseBars.get(), st.hasProjectValue ("metronome.accent"));

@@ -559,9 +559,9 @@ public:
         auto bar = mixBar.withTrimmedTop (20.0f).withSizeKeepingCentre (mixBar.getWidth(), 8.0f);
         g.setColour (card2); g.fillRoundedRectangle (bar, 4.0f);
         g.setColour (ac); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * s.mix), 4.0f);
-        g.setColour (faint); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawFittedText ("Hold a pad: it plays while pressed (mouse, touch or MIDI C1-G1). Shift-click: it stays on. "
-                          "Everything is automatable.", hint.reduced (4.0f, 0.0f).toNearestInt(), Justification::centredLeft, 2);
+        g.setColour (dim); g.setFont (FontOptions (UI::fs (11.5f)));       // (2026-12-26, design-29) short enough not to be squeezed, readable grey
+        g.drawFittedText ("Hold a pad to play it (mouse, touch or MIDI C1-G1).\n"
+                          "Shift-click: it stays on. Everything is automatable.", hint.reduced (4.0f, 0.0f).toNearestInt(), Justification::centredLeft, 2);
     }
 
     static void drawPadIcon (Graphics& g, int i, Point<float> c, float u)

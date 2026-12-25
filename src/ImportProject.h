@@ -62,7 +62,7 @@ public:
         g.drawText ("NAME", col (2), Justification::centredLeft);
         g.drawText ("TYPE", col (3), Justification::centredLeft);
         g.drawText ("CONTENT", col (4), Justification::centred);
-        g.drawText ("PLUGINS", col (5), Justification::centred);
+        g.drawText ("PLUG-INS", col (5), Justification::centred);
         g.drawText ("SENDS", col (6), Justification::centred);
         g.setColour (c.bg1); g.fillRect (list.getBounds());
         if (rows.isEmpty())

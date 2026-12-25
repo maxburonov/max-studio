@@ -113,7 +113,7 @@ public:
         key.setSelectedItemIndex (Prefs::choice ("new.key"), dontSendNotification);
         key.onChange = [this] { Prefs::S().set ("new.key", key.getSelectedItemIndex()); };
         startWith.addItem ("Empty", 1);
-        startWith.addItem ("Beat starter", 2);
+        startWith.addItem ("Beat Starter", 2);
         int id = 3;
         for (auto& f : Settings::templatesDir().findChildFiles (File::findFiles, false, "*.maxs")) { startWith.addItem (f.getFileNameWithoutExtension(), id++); templateFiles.add (f); }
         startWith.setSelectedId (1, dontSendNotification);
@@ -555,11 +555,11 @@ private:
     void templateMenu()
     {
         PopupMenu m;
-        m.addItem ("Beat starter (drums, 808, synth, vocals)", [this] { if (act.fromTemplate) act.fromTemplate (File()); });
+        m.addItem ("Beat Starter (drums, 808, synth, vocals)", [this] { if (act.fromTemplate) act.fromTemplate (File()); });
         if (! templateFiles.isEmpty()) m.addSeparator();
         for (auto& f : templateFiles) m.addItem (f.getFileNameWithoutExtension(), [this, f] { if (act.fromTemplate) act.fromTemplate (f); });
         m.addSeparator();
-        m.addItem ("Show the templates", [this] { tab = 1; rebuild(); repaint(); });
+        m.addItem ("Show the Templates", [this] { tab = 1; rebuild(); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (templR)));
     }
 

@@ -165,7 +165,7 @@ namespace StemUI
             : clip (clipName), length (seconds), peaks (std::move (peaksIn)), wanted (wantedParts), need (needParts), passes (jmax (1, passesIn)), run (std::move (r))
         {
             addAndMakeVisible (cancel);
-            cancel.onClick = [this] { run->cancel = true; cancel.text = "Cancelling..."; cancel.setEnabled (false); cancel.repaint(); };
+            cancel.onClick = [this] { run->cancel = true; cancel.text = String (CharPointer_UTF8 ("Cancelling\xe2\x80\xa6")); cancel.setEnabled (false); cancel.repaint(); };
             setSize (440, 214);
             startTimerHz (15);
         }
