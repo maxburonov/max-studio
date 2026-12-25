@@ -311,7 +311,12 @@ public:
             return;
         }
         dragMarker = m;
-        if (m >= 0) project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
+        rulerDrag = false;
+        if (m >= 0)
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
+            HeldDrag::begin (*this, [this] { project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragMarker = -1; repaint(); });      // (2026-12-26, control-11)
+        }
         else if (viewArea().contains (e.getPosition()) && e.y > viewArea().getY() + rulerH)
         {
             grabKeyboardFocus();
@@ -323,35 +328,56 @@ public:
             if (e.mods.isPopupMenu()) { rangeMenu(); return; }
             rangeFrom = t; ranging = true;
             rangeA = rangeB = 0;
+            HeldDrag::begin (*this, [this] { ranging = false; rangeA = rangeB = 0; repaint(); });       // (control-11)
             project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (t));
             repaint();
+        }
+        else if (viewArea().contains (e.getPosition()) && ! e.mods.isPopupMenu())      // (control-19: its ruler, as in the piano roll: the playhead goes there and follows the drag; the range stays)
+        {
+            grabKeyboardFocus(); rulerDrag = true;
+            project.getEdit().getTransport().setPosition (rulerTime (e));
         }
     }
 
     void mouseDrag (const MouseEvent& e) override
     {
+        if (clip != nullptr && rulerDrag) { project.getEdit().getTransport().setPosition (rulerTime (e)); return; }
         if (clip != nullptr && ranging)
         {
             // (2026-12-26, midi-46) a part of the audio is selected (not on the grid: it is for a click, a breath, a word)
-            if (! hasRange() && e.getDistanceFromDragStart() < 4) return;
+            if (! hasRange() && ! reallyDragged (e)) return;
+            edgeScroll (e);
             const double t = jmax (0.0, xToTime (jlimit (viewArea().getX(), viewArea().getRight(), e.x)));
             rangeA = jmin (rangeFrom, t); rangeB = jmax (rangeFrom, t);
             repaint();
             return;
         }
-        if (clip == nullptr || dragMarker < 0) return;
+        if (clip == nullptr || dragMarker < 0 || ! reallyDragged (e)) return;       // (2026-12-26, control-13)
         const double cs = clip->getPosition().getStart().inSeconds(), off = contentAtStart();
         auto t = snap (xToTime (e.x), MouseActions::resolve ("marker", e.mods).mods.isShiftDown());
         clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds ((t - cs + off) * Tools::fileRate (*clip)));
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragMarker = -1; ranging = false; repaint(); }
-    void mouseMagnify (const MouseEvent& e, float scale) override
+    void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragMarker = -1; ranging = rulerDrag = false; repaint(); }
+    bool rulerDrag = false;
+    std::function<bool()> getSnap;             // (2026-12-26, user) Snap is on: the ruler puts the playhead on the grid, Cmd (or Shift) = exactly under the mouse
+    te::TimePosition rulerTime (const MouseEvent& e) const
+    { return te::TimePosition::fromSeconds (jmax (0.0, snap (jmax (0.0, xToTime (e.x)), ! (getSnap && getSnap()) || e.mods.isCommandDown() || e.mods.isShiftDown()))); }
+    // (2026-12-26, control-20) the range held at the edge of the view: it scrolls (the range counts from a time, not a pixel)
+    uint32 lastEdgeMs = 0;
+    void edgeScroll (const MouseEvent& e)
     {
-        const double span = viewEnd - viewStart, at = xToTime (e.x), ns = jlimit (0.05, 3600.0, span / jmax (0.1, (double) scale));
-        viewStart = jmax (0.0, at - (at - viewStart) * ns / span); viewEnd = viewStart + ns;
-        repaint();
+        const auto v = viewArea();
+        const int from = e.getMouseDownX(), past = e.x > v.getRight() - 16 && e.x - from > 8 ? e.x - (v.getRight() - 16) : e.x < v.getX() + 16 && from - e.x > 8 ? e.x - (v.getX() + 16) : 0;
+        if (past == 0) return;
+        const auto ms = Time::getMillisecondCounter();
+        const double dt = ms - lastEdgeMs > 100 ? 0.016 : (double) (ms - lastEdgeMs) * 0.001, span = viewEnd - viewStart;
+        lastEdgeMs = ms;
+        const double px = (past > 0 ? 1.0 : -1.0) * jmin (1600.0, 100.0 + 15.0 * std::abs (past)) * dt;
+        viewStart = jmax (0.0, viewStart + px * span / jmax (1, v.getWidth())); viewEnd = viewStart + span;
+        followHeld = true;
+        beginDragAutoRepeat (33);
     }
 
     void mouseDoubleClick (const MouseEvent& e) override
@@ -378,17 +404,27 @@ public:
         if (e.mods.isCommandDown() || e.mods.isCtrlDown())
         {
             auto at = xToTime (e.x);
-            auto f = std::pow (0.85, w.deltaY * 4.0);
+            auto f = std::exp (-(double) Wheel::amount (w) * ArrangeView::zoomSpeed());      // (2026-12-26, control-3: as in the arrange)
             auto ns = jlimit (0.05, 3600.0, span * f);
             viewStart = jmax (0.0, at - (at - viewStart) * ns / span);
             viewEnd = viewStart + ns;
         }
         else
         {
-            auto d = -(w.deltaX != 0 ? w.deltaX : w.deltaY) * span * 0.3;
+            auto d = -Wheel::amount (w) * span * 0.3;           // (the stronger direction: a hair of the other one took over)
             viewStart = jmax (0.0, viewStart + d); viewEnd = viewStart + span;
             followHeld = true;                   // (he looks elsewhere: the view stays until the next start)
         }
+        repaint();
+    }
+
+    void mouseMagnify (const MouseEvent& e, float scale) override       // (2026-12-26, control-6)
+    {
+        if (! (scale > 0.0f)) return;
+        const auto span = viewEnd - viewStart, at = xToTime (e.x), ns = jlimit (0.05, 3600.0, span / scale);
+        viewStart = jmax (0.0, at - (at - viewStart) * ns / span);
+        viewEnd = viewStart + ns;
+        followHeld = true;
         repaint();
     }
 
@@ -396,10 +432,12 @@ public:
     {
         if (k == KeyPress::escapeKey)
         {
+            if (HeldDrag::escape()) return true;                                        // (control-11)
             if (hasRange()) { rangeA = rangeB = 0; repaint(); return true; }
             if (onClose) onClose();
             return true;
         }
+        if (HeldDrag::active() && k != KeyPress::spaceKey) return true;
         if (hasRange() && (k.getKeyCode() == KeyPress::deleteKey || k.getKeyCode() == KeyPress::backspaceKey)) { cutRange(); return true; }
         return false;
     }
@@ -675,7 +713,8 @@ private:
             if (auto& tr = project.getEdit().getTransport(); tr.isPlaying())
             {
                 const double ph = tr.getPosition().inSeconds(), span = viewEnd - viewStart;
-                if (Prefs::flag ("view.follow") && ! followHeld && ! ranging && dragMarker < 0 && ph >= pos.getStart().inSeconds() && ph < pos.getEnd().inSeconds()
+                if (ph >= viewStart && ph <= viewEnd - span * 0.02) followHeld = false;       // (control-7: back in the view, as in the arrange)
+                if (Prefs::flag ("view.follow") && ! followHeld && ! ranging && ! rulerDrag && dragMarker < 0 && ph >= pos.getStart().inSeconds() && ph < pos.getEnd().inSeconds()
                      && (ph < viewStart || ph > viewEnd - span * 0.02)) { viewStart = jmax (0.0, ph - span * 0.05); viewEnd = viewStart + span; }
             }
             else followHeld = false;

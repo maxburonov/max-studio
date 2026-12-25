@@ -48,6 +48,7 @@ public:
     // the app's own commands ("playStop", "record", "goStart", "toggleLoop", "toggleClick", "prevTrack",
     // "nextTrack", "addMarker", "undo", "redo", "zoomIn", "zoomOut")
     std::function<void (const char*)> action;
+    std::function<void()> moved;                 // (2026-12-26, control-8) the playhead was moved from here: the view goes along
 
     static bool looksLikeFaderPort (const String& name)
     {
@@ -117,6 +118,8 @@ public:
         if (m.isPitchWheel())
         {
             auto pos = jlimit (0.0f, 1.0f, (float) m.getPitchWheelValue() / 16383.0f);
+            // (2026-12-26, control-25) its own undo step
+            if (auto* what = selected(); what != nullptr || faderTarget() != nullptr) ControllerStep::next (edit->getUndoManager(), mode == Mode::master || what == nullptr ? 1 : (int64) what->itemID.getRawID(), "Fader");
             if (auto* ft = vcaTarget()) { TrackHelpers::setFolderSliderPos (*ft, pos); lastFaderSent = (int) std::lround (pos * 16383.0f); }      // (a plain folder: its VCA)
             else if (auto* vp = faderTarget())
             {
@@ -172,10 +175,10 @@ public:
             case FP::click:   run ("toggleClick"); break;
             case FP::prev:    run (shiftHeld ? "undo" : "prevTrack"); break;
             case FP::next:    run (shiftHeld ? "redo" : "nextTrack"); break;
-            case FP::mute:    if (t != nullptr) { edit->getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;      // (2026-12-26, session-33)
-            case FP::solo:    if (t != nullptr) { edit->getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
-            case FP::muteClear: edit->getUndoManager().beginNewTransaction ("Unmute All"); for (auto x : te::getAllTracks (*edit)) x->setMute (false); break;
-            case FP::soloClear: edit->getUndoManager().beginNewTransaction ("Unsolo All"); for (auto x : te::getAllTracks (*edit)) x->setSolo (false); break;
+            case FP::mute:    if (t != nullptr) project.toggleMute (*t); break;      // (2026-12-26, session-33)
+            case FP::solo:    if (t != nullptr) project.toggleSolo (*t); break;
+            case FP::muteClear: edit->getUndoManager().beginNewTransaction ("Unmute All"); for (auto x : te::getAllTracks (*edit)) if (x->isMuted (false)) TrackSwitch::set (*x, te::IDs::mute, false); break;
+            case FP::soloClear: edit->getUndoManager().beginNewTransaction ("Unsolo All"); for (auto x : te::getAllTracks (*edit)) if (x->isSolo (false)) TrackSwitch::set (*x, te::IDs::solo, false); break;
             case FP::arm:     if (at != nullptr) toggleArm (*edit, *at); break;
             // (commands-19) as the strip's power button: back on come only the plug-ins it switched off, one undo step
             case FP::bypass:  if (auto* list = fxList()) TrackHelpers::toggleAllFx (*list, *edit); break;
@@ -183,9 +186,9 @@ public:
             case FP::write:
             case FP::touchMode: { auto& a = edit->getAutomationRecordManager(); a.setWritingAutomation (! a.isWritingAutomation()); break; }
             case FP::knobPush:
-                if (mode == Mode::pan && t != nullptr) { if (auto* vp = volOf (t)) vp->setPan (0.0f); }
+                if (mode == Mode::pan && t != nullptr) { if (auto* vp = volOf (t)) { edit->getUndoManager().beginNewTransaction ("Pan"); vp->setPan (0.0f); } }
                 else if (mode == Mode::marker) run ("addMarker");
-                else if (mode == Mode::master) { if (auto vp = edit->getMasterVolumePlugin()) vp->setVolumeDb (0.0f); }
+                else if (mode == Mode::master) { if (auto vp = edit->getMasterVolumePlugin()) { edit->getUndoManager().beginNewTransaction ("Master level"); vp->setVolumeDb (0.0f); } }
                 break;
             case FP::marker:  if (shiftHeld) run ("addMarker"); else setMode (Mode::marker); break;
             case FP::pan:     setMode (Mode::pan); break;
@@ -286,10 +289,10 @@ private:
         switch (mode)
         {
             case Mode::pan:
-                if (auto* vp = volOf (t)) vp->setPan (jlimit (-1.0f, 1.0f, vp->getPan() + 0.02f * (float) steps));
+                if (auto* vp = volOf (t)) { ControllerStep::next (edit.getUndoManager(), (int64) vp->itemID.getRawID(), "Pan"); vp->setPan (jlimit (-1.0f, 1.0f, vp->getPan() + 0.02f * (float) steps)); }
                 break;
             case Mode::master:
-                if (auto vp = edit.getMasterVolumePlugin()) vp->setVolumeDb (jlimit (-60.0f, 6.0f, vp->getVolumeDb() + 0.5f * (float) steps));
+                if (auto vp = edit.getMasterVolumePlugin()) { ControllerStep::next (edit.getUndoManager(), 2, "Master level"); vp->setVolumeDb (jlimit (-60.0f, 6.0f, vp->getVolumeDb() + 0.5f * (float) steps)); }
                 break;
             case Mode::channel:
                 for (int i = 0; i < std::abs (steps); ++i) run (steps > 0 ? "nextTrack" : "prevTrack");
@@ -308,6 +311,7 @@ private:
                                          : edit.getMarkerManager().getPrevMarker (tr.getPosition());
                     if (mk != nullptr) tr.setPosition (mk->getPosition().getStart());
                 }
+                if (moved) moved();
                 break;
             }
         }
@@ -319,6 +323,7 @@ private:
         auto& tr = edit.getTransport();
         auto b = edit.tempoSequence.toBeats (tr.getPosition()).inBeats() + beats;
         tr.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (jmax (0.0, b))));
+        if (moved) moved();
     }
 
     void nudgeBars (int bars)
@@ -331,6 +336,7 @@ private:
         int bar = bb.bars + bars;
         if (bars < 0 && bb.beats.inBeats() > 0.25) bar += 1;           // first back = start of this bar
         tr.setPosition (ts.toTime (ts.toBeats (te::tempo::BarsAndBeats { jmax (0, bar), {} })));
+        if (moved) moved();
     }
 
 public:

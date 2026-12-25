@@ -11,6 +11,7 @@
 namespace te = tracktion;
 using namespace juce;
 using namespace std::literals;
+#include "Handling.h"
 
 // (TODO 370) glass pop-ups: `on` mirrors the setting "ui.glass" (Mac only; set at start and when the setting changes), so the
 // look and feel can ask without reading settings. attachPane puts the system's blur under a see-through pop-up window.
@@ -2001,7 +2002,7 @@ namespace SoloSafe
     inline void click (te::Track& t)
     {
         if (ModifierKeys::getCurrentModifiers().isAltDown()) toggle (t);
-        else { t.edit.getUndoManager().beginNewTransaction ("Solo"); t.setSolo (! t.isSolo (false)); }     // (2026-12-26, session-33)
+        else { TrackSwitch::solo (t, ! t.isSolo (false)); }     // (2026-12-26, session-33)
     }
 }
 

@@ -384,9 +384,10 @@ public:
         { const SpinLock::ScopedLockType sl (snapLock); s = snapshot; }
         s.bpm = edit.tempoSequence.getBpmAt (rc.editTime.getStart());
         engine.set (s);
-        // (2026-12-26, code-9) in quarters, as the tempo counts: the engine's beat is an eighth in 6/8 (Motion jumped at every block)
+        // (2026-12-26, code-9) in quarters, as the tempo counts: the engine's beat is an eighth in 6/8 (Motion jumped at every block). A
+        // sampler of a project saved before keeps what it had
         auto& ts = edit.tempoSequence;
-        const double beat = rc.isPlaying ? ts.toBeats (rc.editTime.getStart()).inBeats() * 4.0 / jmax (1, ts.getTimeSigAt (rc.editTime.getStart()).denominator.get()) : -1.0;
+        const double beat = rc.isPlaying ? ts.toBeats (rc.editTime.getStart()).inBeats() * (quarters.load() ? 4.0 / jmax (1, ts.getTimeSigAt (rc.editTime.getStart()).denominator.get()) : 1.0) : -1.0;
         float* l = buf.getWritePointer (0, rc.bufferStartSample);
         const bool mono = buf.getNumChannels() < 2;
         if (mono && (int) monoR.size() < rc.bufferNumSamples) return;          // (sized in initialise)
@@ -442,8 +443,10 @@ public:
             if (id == key (i, "file")) loadLayer (i);           // (undo / redo of a loaded sound)
         refreshSnapshot();
     }
+    std::atomic<bool> quarters { true };
     void refreshSnapshot()
     {
+        quarters = MaxState::fixed (state);
         auto s = settings();
         const SpinLock::ScopedLockType sl (snapLock);
         snapshot = s;
@@ -866,7 +869,7 @@ public:
             if (dragKnob >= (int) ks.size()) return;
             auto& k = ks[(size_t) dragKnob];
             const float range = k.hi - k.lo;
-            setKnob (k, dragStart - e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 800.0f : 200.0f) * range);
+            setKnob (k, dragStart + FineDrag::up (e) / 200.0f * range);
             repaint(); return;
         }
         if (dragTrim > 0)

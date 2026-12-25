@@ -132,8 +132,8 @@ namespace Tools
                     vp->setSliderPos ((float) tr.getProperty ("vol", vp->getSliderPos()));
                     vp->setPan ((float) tr.getProperty ("pan", vp->getPan()));
                 }
-                t->setMute ((bool) tr.getProperty ("mute"));
-                t->setSolo ((bool) tr.getProperty ("solo"));
+                TrackSwitch::set (*t, te::IDs::mute, (bool) tr.getProperty ("mute"));
+                TrackSwitch::set (*t, te::IDs::solo, (bool) tr.getProperty ("solo"));
                 for (auto pl : tr)
                     for (auto p : t->pluginList)
                         if (p->itemID.toString() == pl.getProperty ("id").toString())

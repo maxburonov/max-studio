@@ -1741,7 +1741,7 @@ public:
                 // (2026-12-26, plugins-18 / 33) a click only looks: a band that is off goes on when it is really dragged; the point
                 // is moved by the way of the mouse from where it is, it does not jump to the pointer
                 const bool tilt = plugin.values[(size_t) best].shape.get() == ChannelEQ::tiltShelf;
-                drag.last = pos; drag.at = { (float) freqToX (pr.freq->getCurrentValue()), (float) dbToY (pr.gain->getCurrentValue() * (tilt ? 0.5 : 1.0)) };
+                drag.last = {}; drag.at = { (float) freqToX (pr.freq->getCurrentValue()), (float) dbToY (pr.gain->getCurrentValue() * (tilt ? 0.5 : 1.0)) };
                 for (auto* x : { pr.freq.get(), pr.gain.get(), pr.q.get() }) x->parameterChangeGestureBegin();
             }
             repaint();
@@ -1750,28 +1750,25 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
-        const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
-        if (e.mods.isShiftDown() != drag.fine)                    // (no jump when Shift changes)
-        {
-            drag.fine = ! drag.fine; drag.startY = e.position.y;
-            if (auto* p = drag.param != nullptr ? drag.param : drag.band >= 0 ? plugin.params[(size_t) drag.band].q.get() : nullptr) drag.startNorm = p->getCurrentNormalisedValue();
-        }
+        const float up = FineDrag::up (e), right = FineDrag::right (e);         // (2026-12-26, control-15)
         if (drag.param != nullptr)
         {
-            drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.005f * fine), sendNotification);
+            drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + up * 0.005f), sendNotification);
             repaint(); return;
         }
         if (drag.band < 0) return;
         auto& pr = plugin.params[(size_t) drag.band];
         const int shape = plugin.values[(size_t) drag.band].shape.get();
-        if (! drag.moved && e.getDistanceFromDragStart() < 3) return;
+        if (! drag.moved && ! reallyDragged (e)) return;
         if (! std::exchange (drag.moved, true) && pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
         if (drag.qMode)
-            pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.004f * fine), sendNotification);
+            pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + up * 0.004f), sendNotification);
         else
         {
+            // from where the point stood, by the way of the mouse (Shift = fine, FineDrag); past the edge the way back begins at once
             const float k = shape == ChannelEQ::tiltShelf ? 2.0f : 1.0f;
-            drag.at += (e.position - drag.last) * fine; drag.last = e.position;
+            const Point<float> gone (right, -up);
+            drag.at += gone - drag.last; drag.last = gone;
             drag.at = { jlimit ((float) graph.getX(), (float) graph.getRight(), drag.at.x), jlimit ((float) dbToY (24.0 / k), (float) dbToY (-24.0 / k), drag.at.y) };
             pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (drag.at.x)), sendNotification);
             if (ChannelEQ::hasGain (shape))
@@ -1831,12 +1828,13 @@ public:
 
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
+        if (w.isInertial) return;               // (2026-12-26, control-18: the momentum of a swipe turned it on after the fingers had left)
         te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
         MaxWheel::step (plugin, prm, "Max EQ " + prm->getParameterName());
         wheelParam = prm; wheelUntil = Time::getMillisecondCounterHiRes() + 600.0;
-        const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+        const float step = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         prm->setNormalisedParameter (jlimit (0.0f, 1.0f, prm->getCurrentNormalisedValue() + step), sendNotification);
         repaint();
     }
@@ -1854,6 +1852,7 @@ public:
             const bool fine = k.getModifiers().isShiftDown();
             auto& pr = plugin.params[(size_t) selected];
             const int kc = k.getKeyCode();
+            if (kc == KeyPress::leftKey || kc == KeyPress::rightKey || kc == KeyPress::upKey || kc == KeyPress::downKey) MaxWheel::step (plugin, &pr, "Max EQ Nudge");      // (2026-12-26, control-17: it went into the undo step before)
             if (kc == KeyPress::leftKey || kc == KeyPress::rightKey)
             {
                 const float st = (kc == KeyPress::rightKey ? 1.0f : -1.0f) * (fine ? 0.1f : 1.0f);
@@ -1945,7 +1944,7 @@ private:
         return false;
     }
     MaxUndo::Watch undoWatch;
-    struct Drag { int band = -1; bool qMode = false, moved = false, fine = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; Point<float> last, at; } drag;
+    struct Drag { int band = -1; bool qMode = false, moved = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; Point<float> last, at; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;

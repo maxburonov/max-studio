@@ -1147,7 +1147,7 @@ public:
         if (pressKnob (p))
         {
             if (e.mods.isCommandDown()) { typeKnob (p); dragKind = 0; return; }           // (plugins-41)
-            dragY = e.position.y; pressAt = p; fine = e.mods.isShiftDown(); MaxUndo::begin (plugin, knobStep);
+            MaxUndo::begin (plugin, knobStep);
             if (dragKind < 24) if (held = plugin.paramFor (dragRule (dragKind).key); held != nullptr) held->parameterChangeGestureBegin();
             return;
         }
@@ -1188,7 +1188,7 @@ public:
         return r[jlimit (0, 23, kind)];
     }
     // the knob under p: dragKind, dragStart (its value now) and knobStep (the undo step's name); nothing is changed yet
-    String knobStep; te::AutomatableParameter::Ptr held; float dragY = 0; Point<float> pressAt; bool fine = false;
+    String knobStep; te::AutomatableParameter::Ptr held;
     bool pressKnob (Point<float> p)
     {
         auto hit = [this] (int kind, double v, const char* step) { dragKind = kind; dragStart = v; knobStep = step; return true; };
@@ -1246,8 +1246,8 @@ public:
     double wheelLeft = 0; int wheelKind = 0;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        const double dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
-        if (dy == 0 || dragKind != 0 || showAnalysis || ! pressKnob (e.position)) return;
+        const double dy = Wheel::turn (w);
+        if (dy == 0 || w.isInertial || dragKind != 0 || showAnalysis || ! pressKnob (e.position)) return;
         const int kind = std::exchange (dragKind, 0);
         if (kind != wheelKind) { wheelKind = kind; wheelLeft = 0; }
         wheelLeft += dy * (e.mods.isShiftDown() ? 12.0 : 60.0);         // (what is less than a step waits for the next turn)
@@ -1259,9 +1259,8 @@ public:
     {
         if (dragKind == 0) return;
         const bool knob = dragKind < 24 || (dragKind >= 300 && dragKind < 330);
-        if (knob && e.mods.isShiftDown() != fine) { fine = ! fine; const int k = dragKind; if (pressKnob (pressAt)) dragKind = k; dragY = e.position.y; }    // (no jump when Shift changes)
-        if (knob) { setKnobTo (dragKind, movedBy (dragKind, (dragY - e.position.y) * (fine ? 0.1 : 0.5))); return; }
-        const double d = -e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.1 : 0.5);
+        const double d = FineDrag::up (e) * 0.5;                // (2026-12-26, control-15: Shift = a fifth of the way, no jump when it changes)
+        if (knob) { setKnobTo (dragKind, movedBy (dragKind, d)); return; }
         if (dragKind == 24) plugin.set ("echoLo", jlimit (20.0, plugin.echoHi() / 1.5, std::round (filterHz (e.position.x))), {});
         if (dragKind == 25) plugin.set ("echoHi", jlimit (jmax (1000.0, plugin.echoLo() * 1.5), 20000.0, std::round (filterHz (e.position.x) / 10.0) * 10.0), {});
         if (dragKind == 26) plugin.set ("revLo", jlimit (20.0, plugin.revHi() / 1.5, std::round (filterHz (e.position.x, 1))), {});

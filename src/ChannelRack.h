@@ -170,13 +170,14 @@ public:
     }
 
     // (2026-12-26, mixer-22) many channels: the wheel scrolls the rows (over the patterns: sideways)
+    Wheel::Pixels wheelX, wheelY;   // (2026-12-26, control-3)
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         const float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
-        if (chipArea.contains (e.getPosition())) { chipScroll -= roundToInt (d * 300.0f); resized(); repaint(); return; }
+        if (chipArea.contains (e.getPosition())) { chipScroll -= wheelX.take (d * 300.0); resized(); repaint(); return; }
         if (! rowsArea().contains (e.getPosition()) || dragRow >= 0) return;
         const int was = scroll;
-        scroll = jlimit (0, maxScroll(), scroll - roundToInt (w.deltaY * 200.0f));
+        scroll = jlimit (0, maxScroll(), scroll - wheelY.take (w.deltaY * 300.0));
         if (scroll != was) repaint (rackArea);
     }
 
@@ -389,7 +390,7 @@ public:
             auto* t = chans[row];
             auto nameR = Rectangle<int> (rackArea.getX() + 56, rowY (row) + 6, 160, rowH - 12);
             auto ledR = Rectangle<int> (rackArea.getX() + 30, rowY (row), 18, rowH);
-            if (ledR.contains (e.getPosition())) { t->edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); repaint(); return; }
+            if (ledR.contains (e.getPosition())) { project.toggleMute (*t); repaint(); return; }
             if (nameR.contains (e.getPosition()))
             {
                 setSelected (t);
