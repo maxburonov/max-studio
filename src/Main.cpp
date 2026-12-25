@@ -678,6 +678,7 @@ public:
         };
         toolbar->dynamicLabel = [] (CommandID id) { return id == Cmd::externalEdit && ExternalEditors::shortName (0).isNotEmpty() ? ExternalEditors::shortName (0) : String(); };
         toolbar->dynamicName  = [] (CommandID id) { return id == Cmd::externalEdit && ExternalEditors::name (0).isNotEmpty() ? "Open in " + ExternalEditors::name (0) : String(); };
+        toolbar->dynamicColour = [] (CommandID id) { return id == Cmd::toggleLoop || id == Cmd::toggleClick ? P().mode : id == Cmd::toggleSnap ? P().accent : Colour(); };
         toolbar->setItems (toolbar->load());
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
@@ -11982,7 +11983,7 @@ public:
             for (auto* l : { &countL, &nameL, &inputL }) { addAndMakeVisible (l); l->setColour (Label::textColourId, P().text2); l->setFont (FontOptions (UI::fs (12.0f))); }
             countL.setText ("Number", dontSendNotification); nameL.setText ("Name", dontSendNotification); inputL.setText ("Input", dontSendNotification);
             addAndMakeVisible (count); count.setRange (1, 16, 1); count.setValue (1); count.setSliderStyle (Slider::IncDecButtons); count.setTextBoxStyle (Slider::TextBoxLeft, false, 40, 24);
-            addAndMakeVisible (nameEd); nameEd.setTextToShowWhenEmpty ("automatic (Audio 1, Audio 2...)", P().text3);
+            addAndMakeVisible (nameEd); nameEd.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("automatic (Audio 1, Audio 2\xe2\x80\xa6)")), P().text3); UI::styleField (nameEd);
             addAndMakeVisible (inputBox); inputBox.addItem ("No input", 1);
             int id = 2;
             for (auto in : e.getAllInputDevices())
@@ -11999,7 +12000,7 @@ public:
             cancelB.onClick = [this] { close(); };
             nameEd.onReturnKey = [this] { createB.triggerClick(); };
             setType (Settings::get().getIntValue ("newTrackType", 0));
-            setSize (420, 250);
+            setSize (420, 242);
         }
         void setType (int t)
         {
@@ -12025,8 +12026,8 @@ public:
             line (countL, count); count.setSize (130, count.getHeight()); line (nameL, nameEd); line (inputL, inputBox);
             auto t = r.removeFromTop (24); armT.setBounds (t.removeFromLeft (150)); searchT.setBounds (t);
             r.removeFromTop (8);
-            auto bt = r.removeFromTop (28);
-            createB.setBounds (bt.removeFromRight (100)); bt.removeFromRight (8); cancelB.setBounds (bt.removeFromRight (90));
+            auto bt = r.removeFromTop (30);
+            createB.setBounds (bt.removeFromRight (96)); bt.removeFromRight (8); cancelB.setBounds (bt.removeFromRight (96));
         }
         int type = 0;
         OwnedArray<UI::FlatButton> typeB;
@@ -12077,15 +12078,16 @@ public:
         MappingsPanel (te::Edit& e) : edit (e)
         {
             addAndMakeVisible (list); list.setModel (this); list.setRowHeight (24);
-            list.setColour (ListBox::backgroundColourId, P().bg1);
+            list.setColour (ListBox::backgroundColourId, Colours::transparentBlack);
             addAndMakeVisible (removeB); addAndMakeVisible (learnHint);
             learnHint.setText ("Add mappings with Track > MIDI Learn", dontSendNotification);
             learnHint.setColour (Label::textColourId, P().text3);
             removeB.onClick = [this]
             {
                 auto r = list.getSelectedRow();
-                if (r >= 0) { edit.getParameterControlMappings().removeMapping (r); list.updateContent(); repaint(); }
+                if (r >= 0) { edit.getParameterControlMappings().removeMapping (r); list.updateContent(); selectedRowsChanged (list.getSelectedRow()); repaint(); }
             };
+            selectedRowsChanged (-1);
             setSize (460, 340);
         }
         int getNumRows() override { return edit.getParameterControlMappings().getNumControllerIDs(); }
@@ -12106,7 +12108,15 @@ public:
             r.removeFromBottom (6);
             list.setBounds (r);
         }
-        void paint (Graphics& g) override { g.fillAll (P().bg2); }
+        void selectedRowsChanged (int row) override { removeB.setEnabled (isPositiveAndBelow (row, getNumRows())); }      // (2026-12-26, design-39)
+        void paint (Graphics& g) override
+        {
+            g.fillAll (P().bg2);
+            g.setColour (P().bg1); g.fillRect (list.getBounds());
+            if (getNumRows() > 0) return;
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.drawFittedText ("No controller is mapped yet. Switch Track > MIDI Learn on, touch a plug-in knob, then move a controller knob.", list.getBounds().reduced (24, 0), Justification::centred, 3);
+        }
         te::Edit& edit;
         ListBox list;
         UI::FlatButton removeB { "Remove" };
@@ -16012,7 +16022,8 @@ public:
                     // from the old Actions menu: the action list and Key Shortcuts (the transport is under Navigate / Record)
                     auto src = legacyMenu (7);
                     for (PopupMenu::MenuItemIterator it (src); it.next();)
-                        if (it.getItem().commandManager == nullptr || it.getItem().itemID == Cmd::actionList) m.addItem (it.getItem());
+                        if (! it.getItem().isSeparator      // (2026-12-26, design-33: a line of its own already stands above)
+                            && (it.getItem().commandManager == nullptr || it.getItem().itemID == Cmd::actionList)) m.addItem (it.getItem());
                 }
                 add (Cmd::settings);
                 return m;
@@ -16168,7 +16179,7 @@ public:
                         forSelectedAudio ([this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 1.0f, 0.85f); }, "Audio quantize");
                         transientCache.clear();
                     });
-                    m.addSubMenu ("Audio quantize (transients)", q, anyAudio);
+                    m.addSubMenu ("Quick Quantize to the Grid", q, anyAudio);      // (2026-12-26, design-41: "Audio Quantize" stood twice)
                 }
                 add (Cmd::detectChords);
                 add (Cmd::editInMelodyne); add (Cmd::removeMelodyne); add (Cmd::unlinkMelodyne);
@@ -16191,7 +16202,6 @@ public:
                     m.addSubMenu ("Convert audio to MIDI", am, anyAudio);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals, drums, bass, other\xe2\x80\xa6")), anyAudio, false, [this] { stemSplit(); });
-                m.addItem (String (juce::CharPointer_UTF8 ("Auto FX: vocal throws on the tempo\xe2\x80\xa6")), anyAudio, false, [this] { autoFx(); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Match to Reference: tune a vocal to a reference vocal\xe2\x80\xa6")), anyAudio, false, [this] { matchToReference(); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), anyAudio, false, [this] { showCompEditor(); });
                 {

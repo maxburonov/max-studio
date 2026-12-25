@@ -396,10 +396,10 @@ public:
                 if (band.getWidth() > 18.0f) { g.fillRect (x, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); g.fillRect (x + 2.0f, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); }
             if (band.getWidth() > 70.0f)
             {
-                g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 auto& ts2 = edit.tempoSequence;
                 auto bars = std::round ((ts2.toBeats (loop.getEnd()).inBeats() - ts2.toBeats (loop.getStart()).inBeats()) / jmax (1, ts2.getTimeSigAt (loop.getStart()).numerator.get()) * 1000.0) / 1000.0;
-                g.drawText (on ? "Cycle, " + String (bars, bars == std::floor (bars) ? 0 : 2) + " bars" : String ("Cycle off"), band.reduced (10, 0), Justification::centred);
+                g.drawText (on ? "Cycle, " + (bars == std::floor (bars) ? UI::whole (bars) : String (bars, 2)) + (bars == 1.0 ? " bar" : " bars") : String ("Cycle off"), band.reduced (10, 0), Justification::centred);
             }
         }
 
@@ -1067,7 +1067,7 @@ public:
         {
             g.setColour (! colourBar ? (sel ? c.text : c.text2) : col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
             g.setFont (FontOptions (UI::fs (numberW >= 20 ? 11.5f : 10.0f)));
-            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 6), 0, numberW - (colourBar ? 0 : 6), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1), Justification::centred);
+            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent + (colourBar ? 0 : 6), 0, numberW - (colourBar ? 0 : 6), colourBar ? jmin (getHeight() - 1, 40) : getHeight() - 1 - ArrangeView::automationHeight (*track)), Justification::centred);      // (design-12: not under the automation row)
         }
         // M S and R A sit in two pill groups (Logic Pro 13: #404040 capsules on the #262626 header)
         auto pill = [&] (Component& a, Component& b)
@@ -1116,13 +1116,13 @@ public:
             if (open) tri.addTriangle (tx, ty - 2.5f, tx + 8.0f, ty - 2.5f, tx + 4.0f, ty + 2.5f);
             else      tri.addTriangle (tx + 1.5f, ty - 4.0f, tx + 1.5f, ty + 4.0f, tx + 6.5f, ty);
             g.setColour (c.text2); g.fillPath (tri);
-            g.setColour (c.text3);
+            g.setColour (sel ? c.text2 : c.text3);
             g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (juce::CharPointer_UTF8 ("Folder \xc2\xb7 bus")), getLocalBounds().withTrimmedRight (8).withHeight (28), Justification::centredRight);
         }
         else if (TrackHelpers::roleOf (*track) == "rackChannel")
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.setColour (sel ? c.text2 : c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText ("Rack", getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight);
         }
         else if (auto inst = HeaderConfig::on ("th.instrument") ? TrackHelpers::findInstrument (track.get()) : nullptr)
@@ -1139,7 +1139,7 @@ public:
             g.setColour (Colour (0xff7fc8ff).withAlpha (0.12f)); g.fillRect (tagArea);
             auto tag = tagArea.removeFromRight (56).withSizeKeepingCentre (54, 14).toFloat();
             g.setColour (Colour (0xff7fc8ff)); g.fillRoundedRectangle (tag, 3.0f);
-            g.setColour (Colour (0xff10202c)); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+            g.setColour (Colour (0xff10202c)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("FROZEN", tag, Justification::centred);
         }
     }
@@ -1180,7 +1180,7 @@ public:
         if (autoH > 0)
         {
             refreshParamBox();
-            auto row = autoArea.withTrimmedLeft (indent + 12).reduced (0, 8).withTrimmedRight (10).withHeight (24);
+            auto row = autoArea.withTrimmedLeft (indent + numberW + 10).reduced (0, 8).withTrimmedRight (10).withHeight (24);
             modeB.setVisible (dynamic_cast<te::AudioTrack*> (track.get()) != nullptr);
             if (modeB.isVisible()) { modeB.setBounds (row.removeFromLeft (52).reduced (0, 2)); row.removeFromLeft (6); updateModeButton(); }
             paramBox.setBounds (row);
@@ -1764,14 +1764,14 @@ private:
     struct ParamBox : public ComboBox { std::function<void()> before; void showPopup() override { if (before) before(); ComboBox::showPopup(); } };
     ParamBox paramBox;       // (2026-12-24) its list is made when it opens: a removed plug-in's parameter stayed in it as a dead pointer
     UI::FlatButton modeB { "Read" };
-    // Logic's automation mode button: Read green, Touch / Latch amber, Write red
+    // the automation mode button: Read green, Touch / Latch orange, Write red (2026-12-26, design-20: violet belongs to the transport)
     void updateModeButton()
     {
         auto at = dynamic_cast<te::AudioTrack*> (track.get());
         if (at == nullptr) return;
         auto m = at->automationMode.get();
         modeB.setButtonText (m == te::AutomationMode::read ? "Read" : m == te::AutomationMode::touch ? "Touch" : m == te::AutomationMode::latch ? "Latch" : "Write");
-        modeB.onColour = m == te::AutomationMode::read ? UI::vivid (Colour (0xff00c853)) : m == te::AutomationMode::write ? UI::vivid (Colour (0xffff3d2e)) : UI::vivid (Colour (0xff8f5bff));   // (review DS3)
+        modeB.onColour = m == te::AutomationMode::read ? UI::vivid (Colour (0xff00c853)) : m == te::AutomationMode::write ? UI::vivid (Colour (0xffff3d2e)) : P().solo;   // (review DS3)
         modeB.setToggleState (true, dontSendNotification);
     }
     StringArray boxKeys;
@@ -4128,13 +4128,16 @@ private:
         if (itemMenu)
         {
             m.addSeparator();
-            m.addSectionHeader ("ITEM");
+            m.addSectionHeader ("CLIP");
+            const bool wave = dynamic_cast<te::WaveAudioClip*> (clip.get()) != nullptr;
             auto im = itemMenu();
             for (PopupMenu::MenuItemIterator it (im); it.next();)
             {
                 auto& item = it.getItem();
                 if (item.isSeparator) m.addSeparator();
                 else if (item.isSectionHeader) m.addSectionHeader (item.text);
+                else if (wave && (item.text.startsWith ("Match to Reference")      // (design-41: these two stand above already, for this very clip)
+                                  || item.text.equalsIgnoreCase (ExternalEditors::name (0).isEmpty() ? String ("Open in external editor") : "Open in " + ExternalEditors::name (0)))) continue;
                 else m.addItem (item);
             }
         }
@@ -4880,6 +4883,11 @@ public:
             g.setColour (Colours::white.withAlpha (0.06f));
             for (int y = totalHeight - view.scrollY + jmax (28, view.defaultTrackH); y < laneArea.getHeight(); y += jmax (28, view.defaultTrackH))
                 if (y > 0) g.fillRect (0, y - 1, laneArea.getWidth(), 1);
+            if (lanes.isEmpty())        // (2026-12-26, design-39)
+            {
+                g.setColour (P().text2); g.setFont (FontOptions (UI::fs (13.0f)));
+                g.drawText ("Drop audio or stems here, or press + for a track", laneArea.getLocalBounds(), Justification::centred);
+            }
         };
         addAndMakeVisible (playhead);
         addAndMakeVisible (hScroll);
@@ -4965,7 +4973,10 @@ public:
     {
         auto r = getLocalBounds();
         auto barR = r.removeFromTop (Bar::H);
-        bar.right = barR.getWidth() - 184;
+        // (2026-12-26, design-2) a narrow bar has no room for the zoom sliders: they lay on its buttons
+        const bool sliders = barR.getWidth() >= 620;
+        zoomSliders.setVisible (sliders);
+        bar.right = sliders ? barR.getWidth() - 184 : barR.getWidth();
         bar.setBounds (barR);
         zoomSliders.setBounds (barR.removeFromRight (184).withTrimmedRight (10).reduced (0, 5));
         auto top = r.removeFromTop (rulerH);
@@ -5253,14 +5264,24 @@ private:
             x = group (x, { { "globals", "", "Global tracks: tempo, chords, markers... on / off (Shift+G)", false, false, {} }, { "tall", "", "Tall tracks / normal tracks", false, false, {} } });
             x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
             x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it", false, false, {} } });
-            const int end = right > 0 ? right : getWidth();
-            if (end - x > 96) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } });
-            if (end - x > 460) x = group (x, { { "cmdtool", String (CharPointer_UTF8 ("\xe2\x8c\x98 tool")), "What a drag on a clip does while Cmd is held", true, false, {} } });
-            if (end - x > 420) x = group (x, { { "more", String (CharPointer_UTF8 ("\xe2\x8b\xaf")), "How clips and tracks behave", true, false, {} } });
-            // from the right: the zoom sliders' place, the two fits, snap with the grid
-            if (end - x > 80) { const int w = 64; const int gx = end - w - 8; group (gx, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
-                if (gx - x > 200) { const int gw = 32 + GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), "1/16 bars") + 34; snapLabel = gx - gw - 8 - 46;
-                                    group (gx - gw - 8, { { "snap", "", "Snap to the grid on / off", false, false, {} }, { "grid", "1/16 bars", "The grid", true, false, {} } }); } }
+            // (2026-12-26, design-3) snap with the grid first: he needs it more often than the tools. What finds no place goes in this
+            // order: more, the Cmd tool, the tool, the two fits, snap
+            int end = right > 0 ? right : getWidth();
+            auto textW = [] (const String& t) { return GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), t) + 34; };
+            if (const int gw = 32 + textW ("1/16 bars"); end - x >= gw + 4)
+            {
+                if (end - x > gw + 46 + 72 + 100) { snapLabel = x; x += 46; }          // ("Snap:" only where there is room)
+                x = group (x, { { "snap", "", "Snap to the grid on / off", false, false, {} }, { "grid", "1/16 bars", "The grid", true, false, {} } });
+            }
+            if (end - x >= 72)      // from the right: the zoom sliders' place, the two fits
+            {
+                end -= 72;
+                group (end, { { "fitsel", "", "Zoom to the selection", false, false, {} }, { "fitall", "", "The whole song on the screen", false, false, {} } });
+            }
+            const String cmdTool (CharPointer_UTF8 ("\xe2\x8c\x98 tool")), more (CharPointer_UTF8 ("\xe2\x8b\xaf"));
+            if (end - x >= textW ("Pointer") + 8) x = group (x, { { "tool", "Pointer", "The tool: Smart (the place on a clip picks the job) or a plain pointer", true, false, {} } }); else return;
+            if (end - x >= textW (cmdTool) + 8) x = group (x, { { "cmdtool", cmdTool, "What a drag on a clip does while Cmd is held", true, false, {} } }); else return;
+            if (end - x >= textW (more) + 8) group (x, { { "more", more, "How clips and tracks behave", true, false, {} } });
         }
         static Path icon (const String& id)
         {

@@ -543,8 +543,7 @@ namespace GridToAudio
             if (w == nullptr || t1 <= t0) return;
             const float x0 = xAt (t0), x1 = xAt (t1);
             auto body = Rectangle<float> (x0, wave.getY(), x1 - x0, wave.getHeight());
-            auto col = w->getColour();
-            if (col.isTransparent()) if (auto* t = w->getTrack()) col = TrackHelpers::colourOf (*t);
+            const auto col = TrackHelpers::clipColour (*w);       // (2026-12-26, design-8: as the arrange; the engine's default is a pure red)
             g.setColour (ClipLook::body (col, w->isMuted(), false)); g.fillRoundedRectangle (body, 5.0f);
             auto file = w->getOriginalFile();
             if (file != waveFile)
@@ -670,9 +669,8 @@ namespace GridToAudio
             };
             follow.setRange (0, 100, 1); follow.setValue (100, dontSendNotification);
             follow.setSliderStyle (Slider::LinearHorizontal); follow.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
-            follow.setColour (Slider::trackColourId, P().accent); follow.setColour (Slider::backgroundColourId, P().bg4);
+            follow.setColour (Slider::backgroundColourId, P().bg4);
             follow.setColour (Slider::thumbColourId, Colour (0xfff2f2f2));
-            follow.getProperties().set ("trackColour", (int64) P().accent.getARGB());      // the house slider is green by default
             follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; repaint(); relayDue = 4; };
             addAndMakeVisible (follow);
             for (auto* b : { &applyB, &cancelB }) addAndMakeVisible (b);
@@ -744,7 +742,8 @@ namespace GridToAudio
             linesSeg.setBounds (96, rowY, 240, 26);
             downbeatBox.setBounds (466, rowY, 196, 26);
             follow.setBounds (732, rowY, 128, 26);
-            applyB.setBounds (getWidth() - 256, getHeight() - 54, 110, 34); cancelB.setBounds (getWidth() - 136, getHeight() - 54, 110, 34);
+            // (2026-12-26, design-26) as every dialog: Cancel, then the main button at the right edge
+            cancelB.setBounds (getWidth() - 228, getHeight() - 50, 96, 30); applyB.setBounds (getWidth() - 120, getHeight() - 50, 96, 30);
         }
 
         void mouseUp (const MouseEvent& e) override

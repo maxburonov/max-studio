@@ -13,7 +13,7 @@ public:
         search.setTextToShowWhenEmpty (String ("Filter: a command or a key (zoom, split, ") + (SystemStats::getOperatingSystemType() & SystemStats::MacOSX ? "cmd+d)" : "ctrl+d)"), P().text3);
         search.setColour (TextEditor::backgroundColourId, P().bg0);
         search.setColour (TextEditor::outlineColourId, P().line);
-        search.setFont (FontOptions (UI::fs (13.0f)));
+        search.setFont (FontOptions (UI::fs (13.0f))); UI::styleField (search);
         search.onTextChange = [this] { collect(); repaint(); };
         addAndMakeVisible (search);
         collect();
@@ -79,7 +79,7 @@ public:
                 if (col >= cols) return false;
                 if (draw)
                 {
-                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+                    g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));       // (2026-12-26, design-15: deep blue ink was 2.7 : 1)
                     g.drawText (gr.name, Rectangle<float> (x0(), y, colW, head - 4.0f), Justification::centredLeft);
                 }
                 y += head;

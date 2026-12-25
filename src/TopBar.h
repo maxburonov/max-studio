@@ -404,7 +404,9 @@ public:
             // bars . beats . division . ticks in fixed columns, so the numbers don't jump around
             auto drawBars = [&] (Rectangle<int> row, float h, Colour col)
             {
-                const int cw[] = { 4, 2, 2, 4 };      // characters per field
+                // characters per field (2026-12-26, design-38: the bar's own number of digits, so it stands on the left edge of the
+                // time below it; it moves only at bars 10, 100, 1000)
+                const int cw[] = { String (bb.bars + 1).length(), 2, 2, 4 };
                 const int vals[] = { bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks };
                 auto f = mono (h, false);
                 if (auto need = zeroWidth (f) * 15.0f; need > (float) row.getWidth())
@@ -457,15 +459,18 @@ public:
         if (! cells[4].isEmpty() && g.clipRegionIntersects (cells[4]))
         {
             auto lr = tr.getLoopRange();
-            auto fmt = [&] (te::TimePosition t) { auto x = ts.toBarsAndBeats (t); return String (x.bars + 1) + " " + String (x.getWholeBeats() + 1) + " 1 1"; };
+            auto fmt = [&] (te::TimePosition t) { // (2026-12-26, design-38: it always ended in "1 1") rounded to the tick, so 1.1.3 is not shown as 1.1.2.240
+                auto x = ts.toBarsAndBeats (te::TimePosition::fromSeconds (t.inSeconds() + 1.0e-6));
+                const auto f = x.getFractionalBeats().inBeats() * 4.0;
+                return String (x.bars + 1) + " " + String (x.getWholeBeats() + 1) + " " + String ((int) std::floor (f) + 1) + " " + String ((int) std::floor (std::fmod (f, 1.0) * 240.0) + 1); };
             auto on = tr.looping.get();
             auto cr = cells[4].reduced (8, 7);
             auto row = [&] (Rectangle<int> rr, const char* l, const String& v)
             {
-                g.setColour (dim); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                g.setColour (dim); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 g.drawText (l, rr.removeFromLeft (12), Justification::centredLeft);
                 g.setColour (on ? text : text.withAlpha (0.35f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
-                g.drawText (v, rr, Justification::centredLeft);
+                g.drawFittedText (v, rr, Justification::centredLeft, 1, 0.75f);
             };
             row (cr.removeFromTop (cr.getHeight() / 2), "L", fmt (lr.getStart()));
             row (cr, "R", fmt (lr.getEnd()));
@@ -483,7 +488,7 @@ public:
             {
                 auto lr = Rectangle<int> (cr.getX() + (i % 2) * w, cr.getY() + (i / 2) * h, w, h).reduced (2, 1).toFloat();
                 // no boxes: the word is lit when its mode is on, faint when it is not
-                g.setColour (lights[i].on ? (lights[i].col == c.accent ? c.accent2 : lights[i].col) : dim.withAlpha (0.75f));
+                g.setColour (lights[i].on ? (lights[i].col == c.accent ? c.accent2 : lights[i].col) : dim.brighter (0.25f));      // (2026-12-26, design-28: was 2.5 : 1)
                 g.setFont (FontOptions (UI::fs (10.0f)));
                 g.drawText (lights[i].t, lr, Justification::centred);
             }
@@ -1235,6 +1240,7 @@ public:
                 vb[i]->setBounds (views.removeFromLeft (32).withSizeKeepingCentre (32, 32));
                 views.removeFromLeft (4);
             }
+            r.removeFromLeft (8);          // (2026-12-26, design-38: the transport touched them in a small window)
         }
         // display in the middle, transport on its left, modes on its right
         const bool lcdOn = shown ("lcd");
@@ -1385,15 +1391,17 @@ private:
             auto r = getLocalBounds().toFloat().reduced (1.0f);
             const bool lit = open || working;
             // flat: a grey button, the accent while the panel is open or it works (no rim, no glow)
-            g.setColour ((lit ? p.neutralOn : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
+            // (2026-12-26, design-5: black on dark grey in Studio Grey) the fill of Quick FX beside it, the ink by the fill
+            const auto ink = lit ? p.onNeutral() : Colours::white.withAlpha (0.92f);
+            g.setColour ((lit ? p.neutralOn : ThemeManager::get().isLogicTheme() ? p.bg3 : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
             g.fillRoundedRectangle (r, 8.0f);
             auto ic = r.withWidth (r.getHeight()).reduced (6.0f).translated (4.0f, 0.0f);
-            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? Colours::white : Colour (0xffc4c4c4), Colours::white, false);
+            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? ink : Colour (0xffc4c4c4), ink, false);
             if (r.getWidth() < 80.0f) return;
             auto tr = r.withTrimmedLeft (ic.getRight() - r.getX() + 6.0f).withTrimmedRight (10.0f);
-            g.setColour (p.topText); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.setColour (ink); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText ("Max AI", tr, Justification::centredLeft, false);
-            g.setColour (lit ? Colours::white.withAlpha (0.7f) : p.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.setColour (ink.withMultipliedAlpha (lit ? 0.75f : 0.65f)); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
             g.drawText (String (CharPointer_UTF8 ("\xe2\x8c\x98\xe2\x87\xa7K")), tr, Justification::centredRight, false);
         }
     } maxAi;

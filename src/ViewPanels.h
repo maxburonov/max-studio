@@ -59,7 +59,9 @@ public:
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-        g.drawText ("SMART CONTROLS", header.withTrimmedLeft (230).withWidth (140), Justification::centredLeft);
+        // (2026-12-26, design-38) right after the name, and called as in the menu
+        const int nameW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (13.0f), Font::bold), track ? track->getName() : String ("No track selected"));
+        g.drawText ("QUICK CONTROLS", header.withTrimmedLeft (jmin (220, nameW) + 12).withWidth (140), Justification::centredLeft);
 
         g.setFont (FontOptions (UI::fs (10.5f)));
         auto label = [&] (Component& k, const String& t)
@@ -84,7 +86,7 @@ public:
         auto r = getLocalBounds().reduced (14, 8);
         header = r.removeFromTop (24);
         auto h = header;
-        openB.setBounds (h.removeFromRight (90));
+        openB.setBounds (h.removeFromRight (112));
         h.removeFromRight (6);
         pluginBox.setBounds (h.removeFromRight (220));
         r.removeFromTop (6);
@@ -179,6 +181,7 @@ public:
 
     // a button may name what it opens (the external editor chosen in the settings): the main window calls this now and then
     std::function<String (CommandID)> dynamicLabel, dynamicName;
+    std::function<Colour (CommandID)> dynamicColour;       // (2026-12-26, design-16) an "on" that is not grey: violet = a transport mode, blue = snap
     String labelOf (CommandID id) const { auto t = dynamicLabel ? dynamicLabel (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     String nameOf (CommandID id) const  { auto t = dynamicName ? dynamicName (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     // an on / off action shows its state on its button (lit = on)
@@ -189,6 +192,7 @@ public:
             {
                 ApplicationCommandInfo info (items[i]);
                 bool on = false;
+                if (dynamicColour) b->onColour = dynamicColour (items[i]);
                 if (auto* t = commands.getTargetForCommand (items[i], info)) { (void) t; on = (info.flags & ApplicationCommandInfo::isTicked) != 0; }
                 if (b->getToggleState() != on) b->setToggleState (on, dontSendNotification);
             }
@@ -246,7 +250,7 @@ public:
     {
         ids = bar.load();
         addAndMakeVisible (current); current.setModel (this); current.setRowHeight (22);
-        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3);
+        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3); UI::styleField (search);
         search.onTextChange = [this] { filter(); };
         search.onReturnKey = [this] { addSelected(); };
         allModel.owner = this; addAndMakeVisible (all); all.setModel (&allModel); all.setRowHeight (22);
@@ -273,7 +277,8 @@ public:
         auto left = r.removeFromLeft (r.getWidth() / 2 - 6); r.removeFromLeft (12);
         auto lb = left.removeFromBottom (28); left.removeFromBottom (6);
         current.setBounds (left);
-        for (auto* b : { &upB, &downB, &removeB, &sepB }) { b->setBounds (lb.removeFromLeft (lb.getWidth() / 4 + 1).reduced (2, 0)); }
+        const int w = lb.getWidth() / 4;        // (2026-12-26, design-14: a quarter of the whole row, not of what is left)
+        for (auto* b : { &upB, &downB, &removeB, &sepB }) b->setBounds (lb.removeFromLeft (w).reduced (2, 0));
         search.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
         addB.setBounds (r.removeFromBottom (28)); r.removeFromBottom (6);
         all.setBounds (r);

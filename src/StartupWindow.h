@@ -93,7 +93,7 @@ public:
     {
         setSize (1100, 660);
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty ("Search projects", P().text3);
+        search.setTextToShowWhenEmpty ("Search projects", P().text3); UI::styleField (search);
         search.addListener (this);
         // the new-project settings (the same as Settings > General > New projects)
         tempo.setRange (30.0, 300.0, 1.0);
@@ -103,7 +103,7 @@ public:
         // drag up / down to change it, no fill bar
         tempo.setColour (Slider::trackColourId, Colours::transparentBlack);
         tempo.setColour (Slider::backgroundColourId, sig.findColour (ComboBox::backgroundColourId));
-        tempo.setColour (Slider::textBoxOutlineColourId, sig.findColour (ComboBox::outlineColourId));
+        tempo.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);      // (2026-12-26, design-38: paint() draws the round field, as the lists beside it)
         tempo.setValue (Prefs::number ("new.tempo"), dontSendNotification);
         tempo.onValueChange = [this] { Prefs::S().set ("new.tempo", tempo.getValue()); };
         sig.addItemList ({ "4/4", "3/4", "6/8", "2/4", "5/4", "7/8", "12/8" }, 1);
@@ -181,12 +181,14 @@ public:
         {
             g.setColour (c.bg2); g.fillRoundedRectangle (settingsR.toFloat(), 10.0f);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-            g.drawText ("New project", settingsR.getX() + 12, settingsR.getY() + 8, 200, 14, Justification::centredLeft);
+            g.drawText ("New project", settingsR.getX() + 12, settingsR.getY() + 4, 200, 14, Justification::centredLeft);
+            g.setColour (sig.findColour (ComboBox::backgroundColourId)); g.fillRoundedRectangle (tempo.getBounds().toFloat().reduced (0.5f), jmin (7.0f, tempo.getHeight() * 0.3f));
+            g.setColour (c.text3);
             for (auto [comp, label] : { std::pair<Component*, const char*> { &tempo, "Tempo" }, { &sig, "Signature" }, { &key, "Key" }, { &startWith, "Start with" }, { &rate, "Sample rate" } })
                 g.drawText (label, comp->getX(), comp->getY() - 14, comp->getWidth(), 12, Justification::centredLeft);
         }
-        paintBig (g, openR, String (CharPointer_UTF8 ("\xe2\x86\x97")), String (CharPointer_UTF8 ("Open\xe2\x80\xa6")), "A project from disk", String (CharPointer_UTF8 ("\xe2\x8c\x98O")), false);
-        paintBig (g, templR, String (CharPointer_UTF8 ("\xe2\x96\xa4")), "From Template", templateFiles.isEmpty() ? String ("Beat starter, your templates") : String (templateFiles.size()) + " templates + beat starter", {}, false);
+        paintBig (g, openR, "folder", String (CharPointer_UTF8 ("Open\xe2\x80\xa6")), "A project from disk", String (CharPointer_UTF8 ("\xe2\x8c\x98O")), false);
+        paintBig (g, templR, "page", "From Template", templateFiles.isEmpty() ? String ("Beat starter, your templates") : String (templateFiles.size()) + " templates + beat starter", {}, false);
         // the drop place
         {
             auto d = dropR.toFloat();
@@ -263,7 +265,7 @@ public:
         const int tw = GlyphArrangement::getStringWidthInt (g.getCurrentFont(), devText);
         g.drawText (devText, 32, foot.getY(), tw + 4, foot.getHeight(), Justification::centredLeft);
         changeR = { 32 + tw + 14, foot.getY(), 70, foot.getHeight() };
-        g.setColour (c.accent); g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), changeR, Justification::centredLeft);
+        g.setColour (c.accent2); g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), changeR, Justification::centredLeft);
     }
 
     void resized() override
@@ -425,7 +427,10 @@ private:
         g.setColour (accent ? (hot ? c.accent.brighter (0.1f) : c.accent) : (hot ? c.bg3 : c.bg2)); g.fillRoundedRectangle (r.toFloat(), 10.0f);
         auto ic = Rectangle<int> (r.getX() + 12, r.getCentreY() - 15, 30, 30);
         g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (ic.toFloat(), 8.0f);
-        g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (15.0f), Font::bold)); g.drawText (icon, ic, Justification::centred);
+        g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (15.0f), Font::bold));
+        if (const auto sign = UI::menuGlyph (icon); ! sign.isEmpty())        // (design-38: the drawn folder and page, as in the menus)
+            g.strokePath (sign, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation ((float) ic.getCentreX() - 8.0f, (float) ic.getCentreY() - 8.0f));
+        else g.drawText (icon, ic, Justification::centred);
         g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (title, r.getX() + 54, r.getY() + 8, r.getWidth() - 110, 22, Justification::centredLeft, true);
         g.setColour (Colours::white.withAlpha (accent ? 0.85f : 0.6f)); g.setFont (FontOptions (UI::fs (10.5f)));

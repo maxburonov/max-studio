@@ -187,7 +187,8 @@ public:
         externalB2.setEnabled (externalB.isEnabled());
         okB.onClick = [this] { if (auto* dw = findParentComponentOfClass<DialogWindow>()) dw->exitModalState (0); };
 
-        setSize (640, 420);
+        UI::styleField (name);
+        setSize (640, 306);
     }
 
     void paint (Graphics& g) override
@@ -195,9 +196,10 @@ public:
         Glass::fillBackground (g, *this, P().bg2);
         g.setColour (P().text3);
         g.setFont (FontOptions (UI::fs (10.0f)));
-        g.drawText ("TIME STRETCH / PITCH SHIFT", 20, 196, 300, 14, Justification::centredLeft);
-        g.drawText ("EXTERNAL EDITOR", 20, 318, 300, 14, Justification::centredLeft);
+        g.drawText ("TIME STRETCH / PITCH SHIFT", stretchTitle, Justification::centredLeft);      // (2026-12-26, design-1: resized() gives the places)
+        g.drawText ("EXTERNAL EDITOR", editorTitle, Justification::centredLeft);
     }
+    Rectangle<int> stretchTitle, editorTitle;
 
     void resized() override
     {
@@ -206,11 +208,11 @@ public:
         row (nameL, name);
         row (gainL, gain);
         { auto rr = r.removeFromTop (28); fadeInL.setBounds (rr.removeFromLeft (110)); fadeIn.setBounds (rr.removeFromLeft (rr.getWidth() / 2 - 8)); rr.removeFromLeft (16); fadeOutL.setBounds (rr.removeFromLeft (70)); fadeOut.setBounds (rr); r.removeFromTop (6); }
-        r.removeFromTop (22);
+        stretchTitle = r.removeFromTop (22).withTrimmedTop (4).withHeight (14);
         row (modeL, mode);
         { auto rr = r.removeFromTop (28); pitchL.setBounds (rr.removeFromLeft (110)); pitch.setBounds (rr.removeFromLeft (rr.getWidth() / 2 - 8)); rr.removeFromLeft (16); rateL.setBounds (rr.removeFromLeft (50)); rate.setBounds (rr); r.removeFromTop (6); }
         { auto rr = r.removeFromTop (24); rr.removeFromLeft (110); keepPitch.setBounds (rr.removeFromLeft (260)); reverse.setBounds (rr); }
-        r.removeFromTop (26);
+        editorTitle = r.removeFromTop (26).withTrimmedTop (7).withHeight (14);
         { auto rr = r.removeFromTop (28); externalB.setBounds (rr.removeFromLeft (220)); rr.removeFromLeft (8); externalB2.setBounds (rr.removeFromLeft (220)); okB.setBounds (rr.removeFromRight (80)); }
     }
 
@@ -422,7 +424,8 @@ public:
         g.setColour (r.sure ? P().green : P().yellow);
         g.fillEllipse (360.0f, h * 0.5f - 4, 8, 8);
         g.setColour (P().text2);
-        g.drawText ((r.sure ? "" : juce::CharPointer_UTF8 ("\xe2\x9a\xa0 ")) + r.from, 374, 0, 120, h, Justification::centredLeft);
+        g.drawText ((r.sure ? String() : String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 "))) + r.from,      // (2026-12-26, design-7: one ?: made plain bytes of the sign)
+ 374, 0, 120, h, Justification::centredLeft);
         g.drawText (r.bars > 0 ? String (r.bars, r.bars == std::floor (r.bars) ? 0 : 1) + " bars" : "-", 500, 0, 80, h, Justification::centredLeft);
         auto target = project.getEdit().tempoSequence.getTempoAt (r.clip->getPosition().getStart()).getBpm();
         g.setColour (P().accent2); g.drawText (String (target, 1), 590, 0, 70, h, Justification::centredLeft);

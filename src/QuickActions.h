@@ -67,6 +67,7 @@ public:
         addAndMakeVisible (nameEd); nameEd.setText (macro.name, dontSendNotification);
         addAndMakeVisible (steps); steps.setModel (&stepModel); stepModel.owner = this; steps.setRowHeight (22);
         addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions", P().text3);
+        UI::styleField (nameEd); UI::styleField (search);
         search.onTextChange = [this] { filter(); };
         addAndMakeVisible (all); all.setModel (this); all.setRowHeight (22);
         for (auto* b : { &addB, &removeB, &upB, &downB, &saveB, &cancelB }) addAndMakeVisible (b);
@@ -104,8 +105,8 @@ public:
         nameEd.setBounds (r.removeFromTop (26).withWidth (r.getWidth() / 2 - 12));
         r.removeFromTop (24);
         auto bottom = r.removeFromBottom (30);
-        cancelB.setBounds (bottom.removeFromRight (90)); bottom.removeFromRight (6);
-        saveB.setBounds (bottom.removeFromRight (110));
+        saveB.setBounds (bottom.removeFromRight (110)); bottom.removeFromRight (8);      // (2026-12-26, design-26: the main button at the right edge)
+        cancelB.setBounds (bottom.removeFromRight (96));
         r.removeFromBottom (8);
         auto left = r.removeFromLeft (r.getWidth() / 2 - 6);
         r.removeFromLeft (12);
@@ -192,7 +193,7 @@ public:
     {
         addAndMakeVisible (search);
         search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search actions\xe2\x80\xa6  (\xe2\x86\xb5 runs the first one)")), P().text3);
-        search.setFont (FontOptions (UI::fs (15.0f)));
+        search.setFont (FontOptions (UI::fs (15.0f))); UI::styleField (search);
         search.onTextChange = [this] { rebuild(); };
         search.onReturnKey = [this] { if (auto* b = buttons[jmax (0, cur)]) b->triggerClick(); };
         search.onEscapeKey = [this] { close(); };

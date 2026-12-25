@@ -241,7 +241,7 @@ public:
     {
         arrowKeys.owner = this;
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty ("Search actions or shortcuts", P().text3);
+        search.setTextToShowWhenEmpty ("Search actions or shortcuts", P().text3); UI::styleField (search);
         search.onTextChange = [this] { rebuild(); };
         search.onReturnKey = [this] { run(); };
         search.addKeyListener (&arrowKeys);
