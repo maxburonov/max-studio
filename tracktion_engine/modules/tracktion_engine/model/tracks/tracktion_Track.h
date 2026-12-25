@@ -54,6 +54,10 @@ public:
     /** Returns the name of the Track. */
     juce::String getName() const override                       { return trackName; }
 
+    /** [Max Studio] (2026-12-26, render-settings-1) While a render of other tracks needs this one only for its sends or
+        as a side-chain key: it runs, but its own sound stays out of the file. Never saved; message thread only. */
+    bool feedOnlyInRender = false;
+
     /** Sets the name of the Track. */
     void setName (const juce::String&);
 

@@ -1734,6 +1734,19 @@ std::unique_ptr<tracktion::graph::Node> createNodeForSubmixTrack (FolderTrack& s
     auto sumNode = std::make_unique<tracktion::graph::SummingNode>();
     sumNode->setDoubleProcessingPrecision (submixTrack.edit.engine.getPropertyStorage().getProperty (SettingID::use64Bit, false));
 
+    // [Max Studio] (2026-12-26, render-settings-1) a track that only feeds (sends, side-chain key) runs but is not heard in the folder
+    bool feedOnly = false;
+    auto addToSum = [&] (Track& t, std::unique_ptr<Node> n)
+    {
+        if (params.forRendering && t.feedOnlyInRender)
+        {
+            n = makeNode<SinkNode> (std::move (n));
+            feedOnly = true;
+        }
+
+        sumNode->addInput (std::move (n));
+    };
+
     // Create nodes for any submix tracks
     for (auto ft : subFolderTracks)
     {
@@ -1746,14 +1759,14 @@ std::unique_ptr<tracktion::graph::Node> createNodeForSubmixTrack (FolderTrack& s
         if (ft->isSubmixFolder())
         {
             if (auto node = createNodeForSubmixTrack (*ft, params))
-                sumNode->addInput (std::move (node));
+                addToSum (*ft, std::move (node));
         }
         else
         {
             for (auto at : ft->getAllAudioSubTracks (false))
                 if (params.allowedTracks == nullptr || params.allowedTracks->contains (at))
                     if (auto node = createNodeForAudioTrack (*at, params))
-                        sumNode->addInput (std::move (node));
+                        addToSum (*at, std::move (node));
         }
     }
 
@@ -1762,10 +1775,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForSubmixTrack (FolderTrack& s
         if (params.allowedTracks == nullptr || params.allowedTracks->contains (at))
             if (at->isProcessing (true))
                 if (auto node = createNodeForAudioTrack (*at, params))
-                    sumNode->addInput (std::move (node));
+                    addToSum (*at, std::move (node));
 
     if (sumNode->getDirectInputNodes().empty())
         return {};
+
+    if (feedOnly)
+        sumNode->addInput (makeNode<SilentNode> (2));       // [Max Studio] (the folder's own effects get their channels)
 
     // Finally the effects
     std::unique_ptr<Node> node = std::move (sumNode);
@@ -2237,7 +2253,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForEdit (Edit& edit, const Cre
         if (auto node = createNodeForTrack (*t, params))
         {
             // [Max Studio] a track whose output is switched off still runs (its sends feed buses) but is not heard
-            if (auto output = getTrackOutput (*t); output != nullptr && output->outputsToNone())
+            if (auto output = getTrackOutput (*t); t->feedOnlyInRender || (output != nullptr && output->outputsToNone()))
                 node = makeNode<SinkNode> (std::move (node));
 
             trackNodes.push_back (std::move (node));

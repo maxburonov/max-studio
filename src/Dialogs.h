@@ -25,6 +25,13 @@ inline void showInWindow (const String& title, Component* content, Component* pa
 // brings it to the front); the main window's key commands still work while it has the focus (keys it does not use
 // go on to them); closed with the project like the dialogs.
 inline std::function<bool()>& toolWindowBlocker() { static std::function<bool()> f; return f; }
+// (2026-12-26, render-settings-20) what an open tool window shows (nullptr: not open)
+inline Component* toolWindowContent (const String& title)
+{
+    for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+        if (auto* w = dynamic_cast<DocumentWindow*> (TopLevelWindow::getTopLevelWindow (i)); w != nullptr && w->getProperties()["maxTool"].toString() == title) return w->getContentComponent();
+    return nullptr;
+}
 inline void showToolWindow (const String& title, Component* content, Component* parent, bool resizable = true, KeyListener* keys = nullptr)
 {
     for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)

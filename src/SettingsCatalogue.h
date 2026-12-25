@@ -515,6 +515,7 @@ namespace Prefs
         add (choice ("bounce.norm", "Files & Render", "Bounce in Place", "Level", "Protect: a 32-bit float file, nothing can clip in it", { "As it is, 24-bit", "Protect from overload", "Normalise to -0.1 dB" }, 1));
         add (toggle ("bounce.fx", "Files & Render", "Bounce in Place", "With the track's effects", "Off: the plug-ins are left out of the file and put on the new track", true));
         add (toggle ("bounce.vol", "Files & Render", "Bounce in Place", "With volume and pan", "Off: the new track gets the old one's fader and pan instead", true));
+        add (toggle ("bounce.sends", "Files & Render", "Bounce in Place", "Keep the sends", "The new track sends to the same reverb and delay buses as the old one", true));      // (2026-12-26, render-settings-40)
         //============================================================================== Max AI (MaxAI.h, user 2026-11-18)
         add (choice ("ai.brain", "Max AI", "Brain", "What Max AI thinks with",
                      "Claude - signed in: your own Claude plan through Claude Code on this Mac (press \"Sign in with Claude\" below; counts against the plan's limits). "
