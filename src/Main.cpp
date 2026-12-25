@@ -6447,6 +6447,14 @@ public:
         return out;
     }
 
+    // (2026-12-26, tools-63) the tempo as it is now, a copy: the FX are made on a thread that may outlive the window and the project
+    void autoFxTempo (AutoFxUI::Source& s, double t0)
+    {
+        auto seq = std::make_shared<te::tempo::Sequence> (project.getEdit().tempoSequence.getInternalSequence());
+        s.tempo.toBeats = [seq, t0] (double t) { return seq->toBeats (te::TimePosition::fromSeconds (t0 + t)).inBeats(); };
+        s.tempo.toSeconds = [seq, t0] (double bt) { return seq->toTime (te::BeatPosition::fromBeats (bt)).inSeconds() - t0; };
+    }
+
     // the analysis of a vocal (one buffer, any channels) on the edit from range.start
     std::optional<AutoFxJob> makeAutoFxJob (const AudioBuffer<float>& b, double rate, te::Track* src, te::TimeRange range)
     {
@@ -6459,10 +6467,8 @@ public:
         s->length = (double) b.getNumSamples() / rate;
         s->phrases = maxdsp::autofx::findPhrases (s->mono.data(), s->mono.size(), s->sampleRate);
         s->name = src->getName();
-        auto* ep = &e;
         const double t0 = range.getStart().inSeconds();
-        s->tempo.toBeats = [ep, t0] (double t) { return ep->tempoSequence.toBeats (te::TimePosition::fromSeconds (t0 + t)).inBeats(); };
-        s->tempo.toSeconds = [ep, t0] (double bt) { return ep->tempoSequence.toTime (te::BeatPosition::fromBeats (bt)).inSeconds() - t0; };
+        autoFxTempo (*s, t0);
         auto& sig = e.tempoSequence.getTimeSigAt (range.getStart());
         s->tempo.beatsPerBar = jmax (1, (int) sig.numerator.get());
         s->tempoText = "Tempo " + String (e.tempoSequence.getBpmAt (range.getStart()), 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " BPM  "
@@ -6584,10 +6590,16 @@ public:
                         e.start = pos.getStart().inSeconds() - job.start;
                         e.label = w->getName().toStdString();
                         e.phrase = (int) w->state.getProperty ("maxAfxPhrase", -1);
-                        const float g = Decibels::decibelsToGain (w->getGainDB());
+                        // the clip's level, pan and fades go into the sound (2026-12-26, tools-39: the fades and the pan were lost)
+                        float gl = Decibels::decibelsToGain (w->getGainDB()), gr = gl;
+                        if (std::abs (w->getPan()) > 0.001f) te::getGainsFromVolumeFaderPositionAndPan (te::decibelsToVolumeFaderPosition (w->getGainDB()), w->getPan(), te::getDefaultPanLaw(), gl, gr);
                         e.left.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
                         e.right.assign (b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0), b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0) + b.getNumSamples());
-                        if (g != 1.0f) { for (auto& v : e.left) v *= g; for (auto& v : e.right) v *= g; }
+                        if (gl != 1.0f) for (auto& v : e.left) v *= gl;
+                        if (gr != 1.0f) for (auto& v : e.right) v *= gr;
+                        const int len = (int) e.left.size(), fi = jmin (len, (int) std::lround (w->getFadeIn().inSeconds() * sr)), fo = jmin (len, (int) std::lround (w->getFadeOut().inSeconds() * sr));
+                        for (int i = 0; i < fi; ++i) { const float k = te::AudioFadeCurve::alphaToGainForType (w->getFadeInType(), (float) i / (float) fi); e.left[(size_t) i] *= k; e.right[(size_t) i] *= k; }
+                        for (int i = 0; i < fo; ++i) { const float k = te::AudioFadeCurve::alphaToGainForType (w->getFadeOutType(), (float) i / (float) fo); e.left[(size_t) (len - 1 - i)] *= k; e.right[(size_t) (len - 1 - i)] *= k; }
                         out.push_back (std::move (e));
                     }
             }
@@ -6609,13 +6621,13 @@ public:
                 bool live = (bool) f->state.getProperty ("maxAfxLive", true);
                 auto st = AutoFxUI::fromVar (JSON::parse (f->state.getProperty ("maxAfxSettings").toString()), &live);
                 st.seed = (uint32_t) (int) f->state.getProperty ("maxAfxSeed", (int) st.seed);
-                dlg->restore (st, live, eventsFromFolder (*f, *job));
+                dlg->restore (st, live, eventsFromFolder (*f, *job), JSON::parse (f->state.getProperty ("maxAfxHand").toString()));
             }
         Component::SafePointer<MainComponent> safe (this);
-        dlg->onCreate = [safe, j = *job] (const maxdsp::autofx::Settings& st, const std::vector<maxdsp::autofx::Event>& ev, bool live)
+        dlg->onCreate = [safe, j = *job] (const maxdsp::autofx::Settings& st, const std::vector<maxdsp::autofx::Event>& ev, bool live, const var& hand)
         {
             if (safe != nullptr) safe->autoFxStopListening();          // the preview off before the FX tracks are there
-            if (safe != nullptr) safe->createAutoFx (j, st, ev, live);
+            if (safe != nullptr) safe->createAutoFx (j, st, ev, live, hand);
         };
         dlg->onPlay = [safe, j = *job] (std::shared_ptr<AudioBuffer<float>> mix, double sr, double from) { if (safe != nullptr) safe->autoFxListen (j, std::move (mix), sr, from); };
         dlg->onStop = [safe] { if (safe != nullptr) safe->autoFxStopListening(); };
@@ -6728,7 +6740,7 @@ public:
     }
 
     // returns the AUTO FX folder made (or nullptr); `ev`: the FX as the dialog showed them (locked ones included)
-    te::Track* createAutoFx (const AutoFxJob& job, const maxdsp::autofx::Settings& st, std::vector<maxdsp::autofx::Event> ev, bool liveBus)
+    te::Track* createAutoFx (const AutoFxJob& job, const maxdsp::autofx::Settings& st, std::vector<maxdsp::autofx::Event> ev, bool liveBus, const var& hand = {})
     {
         namespace af = maxdsp::autofx;
         auto& e = project.getEdit();
@@ -6749,17 +6761,36 @@ public:
         auto& um = e.getUndoManager();
         um.beginNewTransaction ("Auto FX");
         const auto id = src->itemID.toString();
-        // the previous Auto FX of this vocal is replaced (Undo brings it back)
+        // (2026-12-26, tools-39) made again: the folder stays with its fader, plug-ins, sends and lanes as they were mixed; only its FX
+        // clips are replaced (the whole folder was deleted, and the mix on it with it). Undo brings them back
+        te::Track::Ptr folder;
         for (auto t : te::getAllTracks (e))
-            if (t->state.getProperty ("maxAutoFx").toString() == id) { project.selectTrack (nullptr); e.deleteTrack (t); break; }
-        auto folder = e.insertNewFolderTrack (te::TrackInsertPoint (*src, false), nullptr, true);
+            if (folder == nullptr && t->state.getProperty ("maxAutoFx").toString() == id && dynamic_cast<te::FolderTrack*> (t) != nullptr) folder = t;
+        const bool kept = folder != nullptr, wasLive = kept && (bool) folder->state.getProperty ("maxAfxLive", false);
+        if (! kept)
+        {
+            folder = e.insertNewFolderTrack (te::TrackInsertPoint (*src, false), nullptr, true);
+            if (folder == nullptr) return nullptr;
+            folder->setName ("AUTO FX");
+            folder->setColour (AutoFxUI::kindColour (af::delayThrow));
+            folder->state.setProperty ("maxAutoFx", id, &um);
+            if (Settings::get().getBoolValue ("autofx.oneTrack", false)) folder->state.setProperty ("maxAfxOne", true, &um);
+        }
         auto* ft = dynamic_cast<te::FolderTrack*> (folder.get());
         if (ft == nullptr) return nullptr;
-        folder->setName ("AUTO FX");
-        folder->setColour (AutoFxUI::kindColour (af::delayThrow));
-        folder->state.setProperty ("maxAutoFx", id, &um);
+        if (kept)
+        {
+            project.getSelection().deselectAll();
+            for (auto sub : ft->getAllSubTracks (false))
+                if (auto at = dynamic_cast<te::AudioTrack*> (sub))
+                {
+                    Array<te::Clip::Ptr> old;
+                    for (auto* c : at->getClips()) if (c->state.hasProperty ("maxAfxPhrase")) old.add (c);          // (a clip of his own stays)
+                    for (auto& c : old) c->removeFromParent();
+                }
+        }
         folder->state.setProperty ("maxAfxStart", job.start, &um);
-        if (Settings::get().getBoolValue ("autofx.oneTrack", false)) folder->state.setProperty ("maxAfxOne", true, &um);
+        folder->state.setProperty ("maxAfxHand", hand.isObject() ? JSON::toString (hand, true) : String(), &um);
         folder->state.setProperty ("maxAfxEnd", job.end, &um);
         folder->state.setProperty ("maxAfxLive", liveBus, &um);
         folder->state.setProperty ("maxAfxSettings", JSON::toString (AutoFxUI::toVar (st, liveBus), true), &um);
@@ -6769,10 +6800,31 @@ public:
         for (size_t i = 0; i < ev.size(); ++i)
             if (auto* t = autoFxLane (*ft, (int) ev[i].kind))
                 if (placeAutoFx (*t, ev[i], files[i], job.start, s.sampleRate) != nullptr) { ++placed; kinds.insert ((int) ev[i].kind); }
+        // a lane with nothing on it any more goes, unless it was mixed (its fader, pan or plug-ins)
+        if (kept)
+        {
+            Array<te::AudioTrack*> bare;
+            for (auto sub : ft->getAllSubTracks (false))
+                if (auto at = dynamic_cast<te::AudioTrack*> (sub); at != nullptr && at->getClips().isEmpty() && (at->state.hasProperty ("maxAfxKind") || at->state.hasProperty ("maxAfxAll")))
+                {
+                    bool mixed = false;
+                    for (auto* p : at->pluginList) mixed |= dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr;
+                    if (auto* vp = at->getVolumePlugin()) mixed |= std::abs (vp->getVolumeDb()) > 0.05f || std::abs (vp->getPan()) > 0.005f;
+                    if (! mixed) bare.add (at);
+                }
+            if (! bare.isEmpty()) project.selectTrack (nullptr);
+            for (auto* at : bare) e.deleteTrack (at);
+        }
+        // "Live FX bus" switched off now: what it put there goes (the FX are ducked in their own sound instead)
+        if (wasLive && ! liveBus)
+            for (int i = folder->pluginList.size(); --i >= 0;)
+                if (auto* p = folder->pluginList[i]; p != nullptr && (p->state.hasProperty ("maxAfxBus") || (dynamic_cast<te::CompressorPlugin*> (p) != nullptr && p->getSidechainSourceID() == src->itemID))) p->deleteFromParent();
         // the live bus: an EQ, a little reverb, and a compressor the vocal ducks (the FX step back while it sings)
-        if (liveBus)
+        if (liveBus && ! wasLive)
         {
             auto& pc = e.getPluginCache();
+            Array<te::Plugin*> before; for (auto* p : folder->pluginList) before.add (p);
+            const ScopeGuard mark { [&] { for (auto* p : folder->pluginList) if (! before.contains (p)) p->state.setProperty ("maxAfxBus", true, &um); } };
             if (auto eq = pc.createNewPlugin (ChannelEQPlugin::xmlTypeName, {})) folder->pluginList.insertPlugin (eq, -1, nullptr);
             // a glue compressor for the whole bus (Max Comp, its "Mix Glue": the bus character, gentle) - set here, not
             // by its preset (that would be an Undo step of its own)
@@ -6810,7 +6862,7 @@ public:
         autoFxJobs[id] = job;
         project.selectTrack (src);
         arrange.repaintClips();
-        setStatus ("Auto FX: " + String (placed) + " FX on " + String ((int) kinds.size()) + " tracks in AUTO FX" + (liveBus ? " (live bus: EQ, reverb, ducking)" : "") + " - Cmd+Z undoes it");
+        setStatus ("Auto FX: " + String (placed) + " FX on " + String ((int) kinds.size()) + " tracks in AUTO FX" + (liveBus ? " (live bus: EQ, reverb, ducking)" : "") + (kept ? ", the mix on it kept" : "") + " - Cmd+Z undoes it");
         return folder.get();
     }
 
@@ -6839,6 +6891,7 @@ public:
         }
         const auto& job = it->second;
         auto& s = *job.source;
+        autoFxTempo (s, job.start);                  // (kept from before: the tempo may have been changed since)
         bool live = (bool) folder->state.getProperty ("maxAfxLive", false);
         auto st = AutoFxUI::fromVar (JSON::parse (folder->state.getProperty ("maxAfxSettings").toString()), &live);
         st.keyTonic = s.key.tonic; st.keyMinor = s.key.minor;
