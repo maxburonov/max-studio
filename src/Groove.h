@@ -1,5 +1,6 @@
 #pragma once
 #include "Project.h"
+#include "Tools.h"
 
 //==============================================================================
 // Grooves: the built-in 6/8 groove plus grooves read from an existing file
@@ -131,6 +132,54 @@ namespace Groove
         edit.state.setProperty ("maxGrooveStrength", s, &edit.getUndoManager());
         applyToClips (edit);
     }
+
+    // (2026-12-26, midi-23) the chosen swing for MIDI clips made afterwards (recorded, drawn, dropped, pasted): they played straight.
+    // In the same undo step, a message later. An older song where some clips are straight already is left as it sounds: there
+    // only choosing the swing again takes them all.
+    class Watcher : private ValueTree::Listener, private AsyncUpdater
+    {
+    public:
+        ~Watcher() override { follow (nullptr); }
+        void follow (te::Edit* e)
+        {
+            if (edit != nullptr) tree.removeListener (this);
+            cancelPendingUpdate(); added.clear();
+            edit = e; tree = e != nullptr ? e->state : ValueTree();
+            if (edit != nullptr) tree.addListener (this);
+        }
+        te::Edit* following() const { return edit; }
+    private:
+        te::Edit* edit = nullptr;
+        ValueTree tree;
+        std::vector<ValueTree> added;
+        void valueTreeChildAdded (ValueTree&, ValueTree& child) override
+        {
+            if (edit == nullptr || edit->getUndoManager().isPerformingUndoRedo() || ! tree.hasProperty ("maxGroove")) return;
+            if (child.hasType (te::IDs::MIDICLIP)) added.push_back (child);
+            else if (child.hasType (te::IDs::TRACK)) { for (auto c : child) if (c.hasType (te::IDs::MIDICLIP)) added.push_back (c); }
+            else return;
+            if (! added.empty()) triggerAsyncUpdate();
+        }
+        void handleAsyncUpdate() override
+        {
+            auto fresh = std::exchange (added, {});
+            if (edit == nullptr || fresh.empty() || current (*edit).isEmpty()) return;
+            const auto name = current (*edit); const float s = strength (*edit);
+            std::vector<te::MidiClip*> todo;
+            for (auto t : te::getAudioTracks (*edit))
+                for (auto c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        if (std::find (fresh.begin(), fresh.end(), mc->state) != fresh.end()) todo.push_back (mc);
+                        else if (mc->getGrooveTemplate() != name) return;
+                    }
+            for (auto* mc : todo)
+            {
+                if (mc->getGrooveTemplate() != name) mc->setGrooveTemplate (name);
+                if (std::abs (mc->getGrooveStrength() - s) > 0.001f) mc->setGrooveStrength (s);
+            }
+        }
+    };
 
     //==============================================================================
     // onsets (in beats, quarter = 1) -> per-16th latenesses over one bar
@@ -266,7 +315,21 @@ namespace Groove
             return Result::ok();
         }
         if (auto wc = dynamic_cast<te::WaveAudioClip*> (&clip))
-            return extractFromFile (project, wc->getOriginalFile(), nameOut);
+        {
+            // (2026-12-26, midi-40) the hits of the CLIP, where they play in the song (its trims, stretch and place were ignored, and the
+            // tempo came from a number in the file's name)
+            Array<double> beats;
+            auto& ts = edit.tempoSequence;
+            const double q = 4.0 / jmax (1, ts.getTimeSig (0)->denominator.get());
+            for (auto h : Tools::clipTransients (*wc, 0.5f))
+                beats.add (ts.toBeats (wc->getPosition().getStart() + te::TimeDuration::fromSeconds (h)).inBeats() * q);
+            Array<float> lat;
+            if (! latenessesFromOnsets (beats, sixteenthsPerBar (edit), lat))
+                return Result::fail ("Not enough hits found in this clip");
+            nameOut = clip.getName().substring (0, 24);
+            addTemplate (project.engine, nameOut, notesPerBeat (edit, false), lat);
+            return Result::ok();
+        }
         return Result::fail ("Select a MIDI or audio clip");
     }
 }

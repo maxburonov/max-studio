@@ -3,6 +3,7 @@
 #include "Project.h"
 #include "ClipRate.h"
 #include "Resample.h"
+#include <mutex>
 
 //==============================================================================
 // Smaller editing / mixing tools: FX chain presets, mix snapshots,
@@ -202,20 +203,37 @@ namespace Tools
         return -1;
     }
 
-    // Reads the part of the source file a clip plays (mono-summed peak envelope)
-    inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
+    // (2026-12-26, midi-29) what a clip plays of its file, taken on the window's thread, so that a background thread can read it
+    struct ClipPart
     {
-        auto f = c.getOriginalFile();
+        File file; double offset = 0, length = 0, speed = 1; bool reversed = false;
+        String key (float sensitivity) const
+        {
+            return file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (offset, 6) + "|" + String (length, 6)
+                 + "|" + String (speed, 8) + (reversed ? "|r|" : "|") + String (sensitivity, 4);
+        }
+    };
+    inline ClipPart partOf (te::WaveAudioClip& c)
+    {
+        const auto pos = c.getPosition();
+        return { c.getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(), fileRate (c), c.getIsReversed() };
+    }
+
+    // Reads the part of the source file a clip plays (mono-summed peak envelope)
+    inline bool readClipAudio (const ClipPart& c, std::vector<float>& out, double& rate);
+    inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return readClipAudio (partOf (c), out, rate); }
+    inline bool readClipAudio (const ClipPart& c, std::vector<float>& out, double& rate)       // (any thread)
+    {
+        auto f = c.file;
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
         if (reader == nullptr) return false;
         rate = reader->sampleRate;
-        auto pos = c.getPosition();
-        auto speed = fileRate (c);
-        auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
-        auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
+        const double speed = c.speed;
+        auto start = (int64) (c.offset * speed * rate);
+        auto len = (int64) (c.length * speed * rate);
         // a reversed clip plays the file backwards from its end: the offset counts from the end of the file
-        const bool reversed = c.getIsReversed();
+        const bool reversed = c.reversed;
         if (reversed) start = jmax ((int64) 0, reader->lengthInSamples - start - len);
         len = jmin (len, reader->lengthInSamples - start);
         if (len <= 0) return false;
@@ -305,7 +323,26 @@ namespace Tools
     //==============================================================================
     // Transients of a clip, in seconds from the clip's start on the timeline.
     // sensitivity 0..1 (higher finds softer hits)
-    inline std::vector<double> clipTransients (te::WaveAudioClip& c, float sensitivity = 0.5f)
+    // (2026-12-26, midi-29) from a ClipPart on any thread; the last ones are kept, so what a window has found in the background is
+    // there at once when it is applied
+    inline std::vector<double> findPartTransients (const ClipPart& c, float sensitivity);
+    inline std::vector<double> clipTransients (const ClipPart& c, float sensitivity = 0.5f)
+    {
+        static std::mutex lock;
+        static std::vector<std::pair<String, std::vector<double>>> kept;
+        const auto key = c.key (sensitivity);
+        {
+            const std::lock_guard<std::mutex> g (lock);
+            for (auto& k : kept) if (k.first == key) return k.second;
+        }
+        auto hits = findPartTransients (c, sensitivity);
+        const std::lock_guard<std::mutex> g (lock);
+        if (kept.size() >= 200) kept.erase (kept.begin(), kept.begin() + 50);
+        kept.push_back ({ key, hits });
+        return hits;
+    }
+    inline std::vector<double> clipTransients (te::WaveAudioClip& c, float sensitivity = 0.5f) { return clipTransients (partOf (c), sensitivity); }
+    inline std::vector<double> findPartTransients (const ClipPart& c, float sensitivity)
     {
         std::vector<double> out;
         std::vector<float> a; double rate = 0;
@@ -323,7 +360,7 @@ namespace Tools
         const int win = 24;
         const float mult = jmap (sensitivity, 2.4f, 1.2f), floorDb = jmap (sensitivity, -3.5f, -5.5f);
         double last = -1.0;
-        auto speed = fileRate (c);
+        const double speed = c.speed;
         for (size_t i = 1; i + 1 < flux.size(); ++i)
         {
             float mean = 0; int n = 0;

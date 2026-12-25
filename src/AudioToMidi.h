@@ -11,15 +11,15 @@ namespace AudioToMidi
 {
     struct Note { double start, len; int pitch, vel; };
 
-    inline bool readUsed (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
+    // (2026-12-26, midi-29) from a ClipPart on any thread
+    inline bool readUsed (const Tools::ClipPart& c, std::vector<float>& out, double& rate)
     {
         AudioFormatManager fm; fm.registerBasicFormats();
-        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (c.getOriginalFile()));
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (c.file));
         if (r == nullptr) return false;
         rate = r->sampleRate;
-        auto speed = Tools::fileRate (c);
-        auto s0 = (int64) (c.getPosition().getOffset().inSeconds() * speed * rate);
-        auto n = jmin ((int64) (c.getPosition().getLength().inSeconds() * speed * rate), r->lengthInSamples - s0);
+        auto s0 = (int64) (c.offset * c.speed * rate);
+        auto n = jmin ((int64) (c.length * c.speed * rate), r->lengthInSamples - s0);
         if (n <= 0) return false;
         AudioBuffer<float> b ((int) r->numChannels, (int) n);
         r->read (&b, 0, (int) n, s0, true, true);
@@ -28,6 +28,7 @@ namespace AudioToMidi
             for (int i = 0; i < (int) n; ++i) out[(size_t) i] += b.getSample (ch, i) / (float) b.getNumChannels();
         return true;
     }
+    inline bool readUsed (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return readUsed (Tools::partOf (c), out, rate); }
 
     // YIN pitch for one frame; returns Hz (0 = unvoiced) and a confidence 0..1
     inline float yin (const float* x, int N, double rate, float& conf)

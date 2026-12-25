@@ -514,8 +514,9 @@ public:
             sideFolder.reset();
             if (kk != nullptr) kk->releaseEdit();
             masterStrip.setTrack (nullptr, false);
+            grooveWatcher.follow (nullptr);
             piano.setClip (nullptr);
-            audioEd.setClip (nullptr);          // (it kept the old project's clip alive: crash on New Project)
+            audioEd.setClip (nullptr);         // (it kept the old project's clip alive: crash on New Project)
             closeAllDialogs();                  // clip properties, comp editor... (they hold clips too)
             ClipProperties::ExternalEditWatcher::stopAll();
             araPanel.release();
@@ -10109,7 +10110,7 @@ public:
                             AudioQuantize::Settings s; s.grid = 1; s.triplet = true; s.onlyRange = false;
                             Settings::get().setValue ("audioQuantize.last", s.toString());
                             AudioQuantize::Dialog d (project, { c.get() }, {});
-                            d.setSize (760, 600);
+                            d.setSize (760, 600); d.findHitsNow();
                             Image img (Image::ARGB, 760, 600, true); Graphics gi (img); d.paintEntireComponent (gi, false);
                             for (auto& [from, to] : d.previewMoves())
                             {
@@ -11446,6 +11447,8 @@ public:
     }
     struct A2MResult { bool ok = false; int notes = 0, before = 0, lowest = 0, highest = 0; String clip; };
     A2MResult lastA2M;        // what the last conversion gave (Max AI reads it)
+    std::shared_ptr<std::vector<AudioToMidi::Note>> a2mHeard; te::EditItemID a2mHeardClip;      // (midi-29: the drum hits found in the background)
+    bool a2mDrumsNow = false;                                                                   // (Max AI's step needs the answer at once)
     // the notes of a conversion after the clean-up settings (Settings > Editing > Audio to MIDI)
     std::vector<AudioToMidi::Note> a2mFinish (const std::vector<AudioToMidi::Note>& notes, te::WaveAudioClip& wc, bool mono, String* what = nullptr)
     {
@@ -11468,12 +11471,38 @@ public:
         te::WaveAudioClip* c = nullptr;
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Select an audio clip (a vocal / bass line, or a drum loop)"); return; }
+        if (drums && ! a2mDrumsNow && a2mHeard == nullptr)
+        {
+            // (2026-12-26, midi-29) the drums are listened to in the background; then this again, with what was heard
+            struct Heard { std::vector<AudioToMidi::Note> notes; bool read = false; };
+            auto heard = std::make_shared<Heard>();
+            const auto part = Tools::partOf (*c);
+            runInBackground ("Audio to MIDI: " + c->getName(), [heard, part]
+            {
+                std::vector<float> x; double sr = 0;
+                heard->read = AudioToMidi::readUsed (part, x, sr);
+                if (heard->read) heard->notes = AudioToMidi::drumsByBands (x, sr);
+            },
+            [this, heard, part, id = c->itemID, name = c->getName()]
+            {
+                auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), id));
+                if (wc == nullptr || wc->getTrack() == nullptr) { setStatus ("Audio to MIDI: the clip was removed"); return; }
+                if (! heard->read) { setStatus ("Could not read " + name); return; }
+                if (Tools::partOf (*wc).key (0) != part.key (0)) { setStatus ("Audio to MIDI: " + name + " was changed meanwhile - do it once more"); return; }
+                a2mHeard = std::make_shared<std::vector<AudioToMidi::Note>> (heard->notes); a2mHeardClip = id;
+                audioToMidi (1);
+                a2mHeard = nullptr;
+            });
+            return;
+        }
+        if (a2mHeard != nullptr) c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), a2mHeardClip));
+        if (c == nullptr) return;
         std::vector<float> a; double rate = 0;
-        if (! AudioToMidi::readUsed (*c, a, rate)) { setStatus ("Could not read " + c->getName()); return; }
+        if (a2mHeard == nullptr && ! AudioToMidi::readUsed (*c, a, rate)) { setStatus ("Could not read " + c->getName()); return; }
         if (drums)
         {
             // kick / snare / hi-hat each by its own band (2026-11-09; the hits found in the clip's own audio)
-            auto notes = AudioToMidi::drumsByBands (a, rate);
+            auto notes = a2mHeard != nullptr ? *a2mHeard : AudioToMidi::drumsByBands (a, rate);
             const auto speed = Tools::fileRate (*c);
             for (auto& n : notes) { n.start /= speed; n.len /= speed; }
             if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
@@ -11486,6 +11515,7 @@ public:
                     {
                         auto& ts0 = e0.tempoSequence;             // (2026-12-24) the song's tempo map, not its first tempo
                         maxdsp::QuantizeGrid g; g.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; g.strength = 1.0;
+                        g.gridBeats *= Tools::beatsPerQuarter (ts0, c->getPosition().getStart());      // (midi-7)
                         const double off = c->getPosition().getStart().inSeconds();
                         for (auto& n : notes)
                         {
@@ -13698,7 +13728,7 @@ public:
             if (mode.startsWith ("drum"))
             {
                 lastA2M = {};
-                audioToMidi (1);
+                { const ScopedValueSetter<bool> now (a2mDrumsNow, true); audioToMidi (1); }
                 if (! lastA2M.ok) return "no drum hits found in " + wc->getName();
                 done.to = String (lastA2M.notes) + " drum hits on a new track"; return {};
             }
@@ -16545,6 +16575,7 @@ private:
         }
     }
     MediaBrowser browser;
+    Groove::Watcher grooveWatcher;
     PianoRoll piano;
     GroupLinker groupLinker { project };
     RegionInspector regionInspector { project };
@@ -16707,6 +16738,7 @@ private:
             rack.refresh();
             browser.followProject();
             if (auto* now = project.getEditPtr(); now != nullptr && now != boundEdit) Groove::fitToSignature (*now);       // (the grooves in this song's signature)
+            if (grooveWatcher.following() != project.getEditPtr()) grooveWatcher.follow (project.getEditPtr());                  // (midi-23)
             if (piano.getClip() != nullptr && &piano.getClip()->edit != project.getEditPtr()) piano.setClip (nullptr);
         }
         // (290) a selection that keeps the same track (a clip, a note, more tracks): the strips stay bound and nothing of

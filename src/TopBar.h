@@ -755,10 +755,21 @@ private:
         {
             for (auto c : project.getSelection().getItemsOfType<te::Clip>())
             {
-                String name;
-                auto r = Groove::extractFromClip (project, *c, name);
-                if (r.wasOk()) Groove::set (project.getEdit(), name, Groove::strength (project.getEdit()));
-                else AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, "Groove", r.getErrorMessage());
+                auto take = [this, sp = Component::SafePointer<Component> (this), id = c->itemID]
+                {
+                    if (sp == nullptr) return;
+                    auto* clip = te::findClipForID (project.getEdit(), id);
+                    if (clip == nullptr) return;
+                    String name;
+                    auto r = Groove::extractFromClip (project, *clip, name);
+                    project.getEdit().getUndoManager().beginNewTransaction ("Groove " + name);
+                    if (r.wasOk()) Groove::set (project.getEdit(), name, Groove::strength (project.getEdit()));
+                    else AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, "Groove", r.getErrorMessage());
+                };
+                // (2026-12-26, midi-40) an audio clip's hits are found in the background first
+                if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c); wc != nullptr && Tools::background())
+                    Tools::background() ("Listening to " + wc->getName(), [part = Tools::partOf (*wc)] { Tools::clipTransients (part, 0.5f); }, take);
+                else take();
                 break;
             }
         });
