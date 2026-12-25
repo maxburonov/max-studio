@@ -117,6 +117,7 @@ public:
     }
 
     float getPeakDb() const     { return jmax (peakHoldDb[0], peakHoldDb[1]); }
+    float getPeakDb (int ch) const { return peakHoldDb[ch == 1 ? 1 : 0]; }      // (2026-12-26, mixer-30)
     float getLevelDb() const    { return jmax (level[0], level[1]); }
     void resetPeak()            { peakHoldDb[0] = peakHoldDb[1] = -100.0f; }
 
@@ -186,6 +187,7 @@ public:
         MouseActions::TableSlider<Slider>::mouseUp (e);
     }
 
+    bool isBound() const { return param != nullptr; }
     void bind (te::AutomatableParameter* p)
     {
         if (param != nullptr) param->removeListener (this);
@@ -269,8 +271,15 @@ public:
         const auto pos = getMouseXYRelative();
         for (auto& sl : slotRects)
             if (sl.area.contains (pos))
-                return sl.plugin == nullptr ? String ("Click to insert a plugin")
+                return ! sl.more.empty() ? String ("More plugins than rows: click for the list")
+                     : sl.plugin == nullptr ? String ("Click to insert a plugin")
                                             : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain and more"));
+        // (2026-12-26, mixer-44) the level box: its label lets no mouse through, so its own tooltip never came
+        if ((dbLabel.isVisible() && dbLabel.getBounds().contains (pos)) || (cLevelLcd.contains (pos) && pos.x < cLevelLcd.getCentreX()))
+            return "Click: type the level (+3 / --3 = change, -6 = set)";
+        if (cLevelLcd.contains (pos)) return "The highest peak. Double-click: reset";
+        if (cPanLcd.contains (pos)) return "Click: type the pan. Right-click: how it pans";
+        if (isMaster && lufsBox.contains (pos)) return "Double-click: the big meters. Right-click: reset the measurement";
         return {};
     }
 
@@ -286,8 +295,10 @@ public:
         fader.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         dbLabel.setJustificationType (Justification::centred);
         dbLabel.setFont (FontOptions (UI::fs (11.0f)));
-        dbLabel.setInterceptsMouseClicks (false, false);      // a click on it = type the fader value (handled by the strip)
-        dbLabel.setTooltip ("Click: type the level (+3 / -3 = change, -6 = set)");
+        dbLabel.setInterceptsMouseClicks (false, false);      // a click on it = type the fader value (handled by the strip; its tooltip too)
+        // (2026-12-26, mixer-1) the wheel scrolls the mixer, it never turns these (as in the arrange header)
+        fader.setScrollWheelEnabled (false);
+        pan.setScrollWheelEnabled (false);
         meter.showScale = (style == Style::master);
 
         for (auto* b : { &muteB, &soloB, &recB }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
@@ -306,8 +317,8 @@ public:
         }
         muteB.onColour = P().mute; soloB.onColour = P().solo; recB.onColour = P().rec;
         soloB.blinkWhenOn = true;
-        muteB.onClick = [this] { if (auto t = track()) t->setMute (! t->isMuted (false)); refreshButtons(); };
-        soloB.onClick = [this] { if (auto t = track()) SoloSafe::click (*t); refreshButtons(); repaint(); };
+        muteB.onClick = [this] { if (auto t = track()) project.toggleMute (*t); refreshButtons(); };          // (2026-12-26, mixer-26: every selected track)
+        soloB.onClick = [this] { if (auto t = track()) project.clickSolo (*t); refreshButtons(); repaint(); };
         recB.onClick  = [this] { if (auto t = track(); t == nullptr || ! RecSafe::intercept (*t)) toggleArm(); refreshButtons(); repaint(); };
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
 
@@ -385,7 +396,11 @@ public:
             };
             groupBox.addItem ("No Group", 1);
             for (int i = 0; i < 8; ++i) groupBox.addItem ("Group " + String::charToString ((juce_wchar) ('A' + i)), i + 2);
-            groupBox.onChange = [this] { if (auto t = track()) Groups::setGroup (*t, groupBox.getSelectedId() - 1); refreshConsole(); };
+            groupBox.onChange = [this]
+            {
+                if (auto t = track()) { project.getEdit().getUndoManager().beginNewTransaction ("Group"); Groups::setGroup (*t, groupBox.getSelectedId() - 1); }
+                refreshConsole();
+            };
             commentEd.setMultiLine (true, true);
             commentEd.setReturnKeyStartsNewLine (true);
             commentEd.setFont (FontOptions (UI::fs (9.5f)));
@@ -393,7 +408,7 @@ public:
             commentEd.setColour (TextEditor::backgroundColourId, Colour (0xff1c1c1c));
             commentEd.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
             commentEd.setColour (TextEditor::textColourId, P().text2);
-            commentEd.onTextChange = [this] { if (auto t = track()) t->state.setProperty ("maxComment", commentEd.getText(), nullptr); };
+            commentEd.onTextChange = [this] { if (auto t = track()) { t->state.setProperty ("maxComment", commentEd.getText(), nullptr); project.getEdit().markAsChanged(); } };      // (2026-12-26, mixer-9: closing lost it without a question)
         }
         if (style == Style::master)
         {
@@ -401,10 +416,20 @@ public:
             addAndMakeVisible (targetBox);
             targetBox.addItemList ({ "-14 Streaming", "-16 Apple Music", "-9 CD / loud", "-8 Club", "-23 Broadcast" }, 1);
             targetBox.setSelectedId (Prefs::choice ("loud.target") + 1, dontSendNotification);
-            targetBox.onChange = [this] { Prefs::S().set ("loud.target", targetBox.getSelectedId() - 1); repaint(); };
+            // (2026-12-26, mixer-41) one target with the big meter window (MasterDash, through these hooks)
+            targetBox.onChange = [this]
+            {
+                const int i = targetBox.getSelectedId() - 1;
+                if (i < 0) return;
+                Prefs::S().set ("loud.target", i);
+                if (setLoudTarget) setLoudTarget (targetOf (i));
+                repaint();
+            };
             loudListen = Prefs::S().listen ("loud.target", [sp = SafePointer<Component> (this), this]
             {
-                if (sp != nullptr) { targetBox.setSelectedId (Prefs::choice ("loud.target") + 1, dontSendNotification); repaint(); }
+                if (sp == nullptr) return;
+                if (setLoudTarget) setLoudTarget (targetOf (Prefs::choice ("loud.target")));
+                syncTarget();
             });
             for (auto* b : { &abA, &abB, &matchB, &refB, &abCol }) b->onColour = P().neutralOn;
             abA.onClick = [] { ReferencePlayer::get().setB (false); };
@@ -419,11 +444,49 @@ public:
             auto last = File (Settings::get().getValue ("referenceFile"));
             if (last.existsAsFile() && ! ReferencePlayer::get().hasFile()) ReferencePlayer::get().load (last);
             muteB.setVisible (true);
-            muteB.onClick = [this] { if (auto vp = project.getEdit().getMasterVolumePlugin()) { vp->muteOrUnmute(); updateDb(); muteB.setToggleState (vp->getVolumeDb() < -99.0f, dontSendNotification); } };
+            muteB.onClick = [this] { toggleMasterMute(); };
         }
 
         startTimerHz (style == Style::master ? 24 : 8);
     }
+
+    // (2026-12-26, mixer-10) the master's mute pulls its fader down: the level it had is kept in the project (it was only in
+    // memory: after reopening M gave back 0 dB), and it is one undo step
+    static inline const Identifier preMuteID { "maxPreMuteDb" };
+    static bool masterMuted (te::VolumeAndPanPlugin& vp) { return vp.getVolumeDb() < -90.0f; }
+    void toggleMasterMute()
+    {
+        if (project.getEditPtr() == nullptr) return;
+        auto vp = project.getEdit().getMasterVolumePlugin();
+        if (vp == nullptr) return;
+        auto& um = project.getEdit().getUndoManager();
+        if (! masterMuted (*vp))
+        {
+            um.beginNewTransaction ("Mute the master");
+            const float db = vp->getVolumeDb();
+            vp->state.setProperty (preMuteID, db, &um);
+            vp->setVolumeDb (db - 0.01f);           // (as the engine does it: automation is written from the old level)
+            vp->setVolumeDb (-100.0f);
+        }
+        else
+        {
+            um.beginNewTransaction ("Unmute the master");
+            if (vp->state.hasProperty (preMuteID))
+            {
+                const float db = jlimit (-90.0f, 6.0f, (float) vp->state.getProperty (preMuteID));
+                vp->state.removeProperty (preMuteID, &um);
+                vp->setVolumeDb (-99.99f);
+                vp->setVolumeDb (db);
+            }
+            else vp->muteOrUnmute();                // (muted by a controller, or by an older version)
+        }
+        updateDb();
+        muteB.setToggleState (masterMuted (*vp), dontSendNotification);
+    }
+    static inline std::function<float()> loudTarget;                 // (mixer-41) the loudness target in use ...
+    static inline std::function<void (float)> setLoudTarget;         // ... and a new one
+    static inline std::function<void()> resetLoudness, followPlay;   // (mixer-21) set by the main window (MasterDash)
+    static inline std::function<void (const String&)> say;           // a line in the main window's status bar
 
     ~ChannelStrip() override
     {
@@ -530,8 +593,8 @@ public:
                 const int cur = (int) t->state.getProperty ("maxMeterMode", 0);
                 PopupMenu m;
                 m.addSectionHeader ("Track meter");
-                m.addItem ("Peak", true, cur == 0, [this, t] { t->state.removeProperty ("maxMeterMode", nullptr); project.placeMetersNow(); meter.tag = {}; meter.repaint(); });
-                m.addItem ("RMS (average level)", true, cur == 1, [this, t] { t->state.setProperty ("maxMeterMode", 1, nullptr); project.placeMetersNow(); meter.tag = "RMS"; meter.repaint(); });
+                m.addItem ("Peak", true, cur == 0, [this, t] { t->state.removeProperty ("maxMeterMode", nullptr); t->edit.markAsChanged(); project.placeMetersNow(); meter.tag = {}; meter.repaint(); });
+                m.addItem ("RMS (average level)", true, cur == 1, [this, t] { t->state.setProperty ("maxMeterMode", 1, nullptr); t->edit.markAsChanged(); project.placeMetersNow(); meter.tag = "RMS"; meter.repaint(); });
                 m.addSeparator();
                 m.addItem ("Reset peak", [this] { meter.resetPeak(); meter.repaint(); });
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (&meter).withMousePosition());
@@ -557,6 +620,10 @@ public:
     static inline int layoutCount = 0;   // (self-test: how often strips lay out)
     bool showsMaster() const           { return isMaster; }
     std::function<void (te::Track*)> onSelect;
+    // (2026-12-26, mixer-26) a click on the strip itself with its keys: Cmd = in / out, Shift = up to here (the arrange's rule)
+    std::function<void (te::Track&, const ModifierKeys&)> onTrackClick;
+    // (mixer-27) right-click on the name: the track header's menu (set by the main window); its Rename is done here, on the strip
+    static inline std::function<bool (te::Track&, std::function<void()> rename)> onNameMenu;
     std::function<void (te::Track*, int slot, Component*)> onEmptySlotClicked;
     std::function<void()> onAutomationToggled;
     // (the inspector's SENDS, 277) the "+ Add send" menu and a send's own menu, for this strip's track
@@ -564,7 +631,7 @@ public:
     void openSendOptions (te::AuxSendPlugin* s)  { if (s != nullptr && currentTrack != nullptr) showSendMenu (s); }
     static bool sendIsPreFader (te::AuxSendPlugin& s) { return isPreFader (s); }
     static int  sendTapOf (te::AuxSendPlugin& s)       { return sendTap (s); }              // 0 post-fader, 1 pre-fader, 2 pre-FX
-    static int  sendIndexForTap (te::Track& t, int tap) { return indexForTap (t, tap); }
+    static int  sendIndexForTap (te::Track& t, int tap) { return TrackHelpers::indexForTap (t, tap); }
 
     void paint (Graphics& g) override
     {
@@ -688,6 +755,7 @@ public:
                 g.fillRoundedRectangle (s.area.toFloat().expanded (1.0f), 4.0f);
             }
             auto sr = s.area.toFloat();
+            if (! s.more.empty()) { paintMoreRow (g, s.area, (int) s.more.size()); continue; }
             if (s.plugin != nullptr)
             {
                 // Logic Pro: an effect is a blue slot, an instrument a green one, white names; switched off = grey
@@ -744,6 +812,7 @@ public:
         for (auto& sr : sendRects)
         {
             if (! g.clipRegionIntersects (sr.area.expanded (3))) continue;
+            if (! sr.more.empty()) { paintMoreRow (g, sr.area, (int) sr.more.size()); continue; }
             if (sr.plugin == nullptr && (style == Style::mixer || style == Style::side) && ! isMaster)
             {
                 bool firstFree = true;
@@ -772,7 +841,7 @@ public:
             if (hot || hover)
             {
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-                g.drawText (sr.level + " dB", rr, Justification::centredLeft, true);
+                g.drawText (UI::dbToString (sr.plugin->getGainDb()) + " dB", rr, Justification::centredLeft, true);
             }
             else
             {
@@ -1046,9 +1115,9 @@ public:
         return String (roundToInt (std::abs (p) * 100.0f)) + (p < 0 ? "%L" : "%R");
     }
 
-    String peakText (int) const
+    String peakText (int ch) const
     {
-        auto pk = meter.getPeakDb();
+        auto pk = meter.getPeakDb (ch);
         return pk > -99 ? String (pk, 1) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e"));
     }
 
@@ -1104,14 +1173,32 @@ public:
         auto& edit = project.getEdit();
         auto idx = inputBox.getSelectedId() - 2;
         if (! inputsAlive()) { inputsKey = 0; refreshInputs(); return; }
+        // (2026-12-26, mixer-16) while recording the engine refuses: the box goes back to the input that is set, and it is said
+        if (edit.getTransport().isRecording())
+        {
+            inputsKey = 0; refreshInputs();
+            if (say) say ("The input cannot be changed while recording");
+            return;
+        }
+        edit.getUndoManager().beginNewTransaction ("Track input");
         // detach every input currently feeding this track, then attach the chosen one
+        bool armed = false;               // (mixer-16) an armed track stays armed on its new input
         for (auto in : inputChoices)
             if (te::isOnTargetTrack (*in, *currentTrack, 0))
+            {
+                armed = armed || in->isRecordingEnabled (currentTrack->itemID);
                 [[maybe_unused]] auto res = in->removeTarget (currentTrack->itemID, &edit.getUndoManager());
+            }
         if (isPositiveAndBelow (idx, inputChoices.size()))
-            [[maybe_unused]] auto res = inputChoices[idx]->setTarget (currentTrack->itemID, false, &edit.getUndoManager(), 0);
+        {
+            auto res = inputChoices[idx]->setTarget (currentTrack->itemID, false, &edit.getUndoManager(), 0);
+            if (! res.has_value()) { if (say) say (res.error()); }
+            else if (armed) inputChoices[idx]->setRecordingEnabled (currentTrack->itemID, true);
+        }
         edit.restartPlayback();
+        inputsKey = 0;
         refreshInputs();
+        refreshButtons();
     }
 
     // (2026-12-24) the listed inputs are plain pointers: after a device restart they may be gone until the next refresh
@@ -1156,6 +1243,7 @@ public:
     void mouseDoubleClick (const MouseEvent& e) override
     {
         if (style == Style::mixer && cLevelLcd.contains (e.getPosition())) { meter.resetPeak(); repaint (cLevelLcd); return; }
+        if (style == Style::mixer && cNameRow.contains (e.getPosition()) && ! e.mods.isPopupMenu()) { startRename(); return; }     // (2026-12-26, mixer-27)
         if (style == Style::side && topSpace.contains (e.getPosition()))
         {
             fxBarB.triggerClick();
@@ -1168,6 +1256,30 @@ public:
     }
 public:
     static inline std::function<void()> onBigAnalyzer;
+
+    // (2026-12-26, mixer-27) the track's name typed on the strip: Return or a click elsewhere keeps it, Esc does not
+    std::unique_ptr<TextEditor> renameEd;
+    void startRename()
+    {
+        if (currentTrack == nullptr || cNameRow.isEmpty()) return;
+        renameEd = std::make_unique<TextEditor>();
+        renameEd->setFont (FontOptions (UI::fs (11.0f), Font::bold));
+        renameEd->setText (currentTrack->getName(), false);
+        renameEd->setBounds (cNameRow.reduced (1));
+        addAndMakeVisible (*renameEd);
+        renameEd->grabKeyboardFocus(); renameEd->selectAll();
+        auto end = [this, t = te::Track::Ptr (currentTrack)] (bool keep)
+        {
+            if (renameEd == nullptr || ! renameEd->isVisible()) return;
+            const auto text = renameEd->getText().trim();
+            renameEd->setVisible (false);                    // (deleted after its own callback)
+            if (keep && text.isNotEmpty() && text != t->getName()) { t->edit.getUndoManager().beginNewTransaction ("Rename track"); t->setName (text); }
+            MessageManager::callAsync ([sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr && sp->renameEd != nullptr && ! sp->renameEd->isVisible()) sp->renameEd.reset(); });
+        };
+        renameEd->onReturnKey = [end] { end (true); };
+        renameEd->onFocusLost = [end] { end (true); };
+        renameEd->onEscapeKey = [end] { end (false); };
+    }
 
     // the fader's dB read-out: click = type how much up / down (or the value)
     void askFaderValue (Rectangle<int> area)
@@ -1219,6 +1331,7 @@ public:
                 });
             });
         m.addSeparator();
+        m.addItem (String (CharPointer_UTF8 ("Type the pan\xe2\x80\xa6")), [this, keep, vp, area] { if (volume == vp) askPanValue (area); });      // (2026-12-26, mixer-25)
         m.addItem ("Width: " + String (roundToInt (vp->stereoWidth.get() * 100.0f)) + String (CharPointer_UTF8 (" %\xe2\x80\xa6")), [this, keep, vp, area]
         {
             UI::askValue (localAreaToGlobal (area), "Width (%)", String (roundToInt (vp->stereoWidth.get() * 100.0f)), "100 = as recorded   0 = mono   -100 = sides swapped",
@@ -1270,12 +1383,37 @@ public:
         // a plugin clicked on a strip that was not selected yet opens on the mouse-down - one click, not two)
         const bool selectionChanges = isMaster ? ! project.masterSelected
                                                : (currentTrack != nullptr && project.selectedTrack.get() != (te::Track*) currentTrack.get());
-        if (onSelect && ! isMaster) onSelect (currentTrack.get());
+        // (2026-12-26, mixer-26) on the strip itself the arrange's click rule (Cmd / Shift add tracks); on a slot or a send the
+        // same keys mean something else there
+        bool onRow = false;
+        for (auto& s : slotRects) onRow = onRow || s.area.contains (e.getPosition());
+        for (auto& s : sendRects) onRow = onRow || s.area.contains (e.getPosition());
+        const bool nameMenu = style == Style::mixer && ! isMaster && currentTrack != nullptr && e.mods.isPopupMenu() && cNameRow.contains (e.getPosition());
+        if (! isMaster && currentTrack != nullptr && onTrackClick && ! onRow && ! e.mods.isPopupMenu()) onTrackClick (*currentTrack, e.mods);
+        else if (onSelect && ! isMaster) onSelect (currentTrack.get());
+        if (nameMenu)          // (mixer-27) the track header's menu
+        {
+            auto rename = [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->startRename(); };
+            if (onNameMenu && onNameMenu (*currentTrack, rename)) return;
+            PopupMenu m;       // (a track hidden in the arrange has no header there)
+            m.addItem ("Rename", rename);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+            return;
+        }
         if (isMaster && ! project.masterSelected) { project.selectMaster(); repaint(); }
+        if (isMaster && style == Style::master && e.mods.isPopupMenu() && lufsBox.contains (e.getPosition()))      // (mixer-21)
+        {
+            PopupMenu m;
+            m.addItem ("Reset the measurement", [] { if (resetLoudness) resetLoudness(); else LoudnessMeter::get().reset(); });
+            m.addItem (String (CharPointer_UTF8 ("Big meters\xe2\x80\xa6")), [] { if (onBigAnalyzer) onBigAnalyzer(); else SpectrumWindow::show(); });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+            return;
+        }
 
         for (auto& s : slotRects)
         {
             if (! s.area.contains (e.getPosition())) continue;
+            if (! s.more.empty()) { showMorePlugins (s.more); return; }
             if (s.plugin != nullptr)
             {
                 // (user 2026-11-19 00:29) Shift-click = bypass on / off, Option-click = delete it, Cmd-drag = copy it
@@ -1306,6 +1444,7 @@ public:
         for (auto& sr : sendRects)
             if (sr.area.contains (e.getPosition()))
             {
+                if (! sr.more.empty()) { showMoreSends (sr.more); return; }
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
                 if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin.get()); return; }
                 // the knob: drag up / down to turn it, Option-click = 0 dB, double-click = type the level
@@ -1321,29 +1460,21 @@ public:
                     if (e.getNumberOfClicks() < 2)
                     {
                         project.getEdit().getUndoManager().beginNewTransaction ("Send level");
-                        draggingSend = sr.plugin; dragStartDb = sr.plugin->getGainDb();
+                        draggingSend = sr.plugin; dragStartDb = jmax (-60.0f, sr.plugin->getGainDb());
                         repaint();
                         return;
                     }
+                    if (e.getNumberOfClicks() == 2) askSendLevel (*sr.plugin, sr.area);      // (2026-12-26, mixer-32)
+                    return;
                 }
                 // a click on the level (right part of the row) = type the send level
                 if (e.x > sr.area.getX() + sr.area.getWidth() * 0.55f && e.getNumberOfClicks() == 1)
                 {
-                    te::Plugin::Ptr keep (sr.plugin);
-                    auto* send = sr.plugin.get();
-                    UI::askValue (localAreaToGlobal (sr.area), "Send level (dB)", UI::dbToString (send->getGainDb()), "-6 = set   +3 / --3 = up / down by 3   -inf = off",
-                                  [this, keep, send] (const String& t)
-                    {
-                        if (auto v = UI::parseValueEdit (t, send->getGainDb(), -60.0, 6.0))
-                        {
-                            project.getEdit().getUndoManager().beginNewTransaction ("Send level");
-                            send->setGainDb ((float) *v);
-                            triggerAsyncUpdate();
-                        }
-                    });
+                    askSendLevel (*sr.plugin, sr.area);
                     return;
                 }
-                else { draggingSend = sr.plugin; dragStartDb = sr.plugin ? sr.plugin->getGainDb() : 0.0f; }
+                project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                draggingSend = sr.plugin; dragStartDb = jmax (-60.0f, sr.plugin->getGainDb());
                 return;
             }
 
@@ -1373,7 +1504,7 @@ public:
         }
         if (draggingSend != nullptr)
         {
-            draggingSend->setGainDb (jlimit (-60.0f, 6.0f, dragStartDb - e.getDistanceFromDragStartY() * 0.25f));
+            draggingSend->setGainDb (Buses::sendDb (dragStartDb - e.getDistanceFromDragStartY() * 0.25f));      // (2026-12-26, mixer-31: the lower end is off)
             triggerAsyncUpdate();
         }
     }
@@ -1432,6 +1563,7 @@ public:
     void mouseExit (const MouseEvent&) override { repaint(); }
 
     void setSelected (bool s) { selected = s; repaint(); }
+    bool isSelected() const { return selected; }
 
 private:
     Project& project;
@@ -1455,8 +1587,9 @@ public:
     static inline std::function<bool()> isStreaming;
 private:
 
-    struct Slot { Rectangle<int> area; te::Plugin::Ptr plugin; int slot = 0; bool isAdd = false, isInstrument = false; };
-    struct Send { Rectangle<int> area; ReferenceCountedObjectPtr<te::AuxSendPlugin> plugin;      /* (review A3) */ int index = 0; String name, level; };
+    // (2026-12-26, mixer-39) more: the last row of a list that does not fit - what it and the rows after it would show
+    struct Slot { Rectangle<int> area; te::Plugin::Ptr plugin; int slot = 0; bool isAdd = false, isInstrument = false; std::vector<te::Plugin::Ptr> more = {}; };
+    struct Send { Rectangle<int> area; ReferenceCountedObjectPtr<te::AuxSendPlugin> plugin;      /* (review A3) */ int index = 0; String name, level; std::vector<te::Plugin::Ptr> more = {}; };
     Array<Slot> slotRects;
     Array<Send> sendRects;
     Rectangle<int> labelInst, labelFx, labelSends, lufsArea, gapArea;
@@ -1507,7 +1640,7 @@ private:
         abB.setToggleState (rp.isB(), dontSendNotification);
         abCol.setToggleState (rp.isB(), dontSendNotification);
         matchB.setToggleState (rp.levelMatch, dontSendNotification);
-        refB.setButtonText (rp.hasFile() ? rp.getFile().getFileNameWithoutExtension() : String (juce::CharPointer_UTF8 ("Choose reference\xe2\x80\xa6")));
+        refB.setButtonText (rp.getError().isNotEmpty() ? rp.getError() : rp.hasFile() ? rp.getFile().getFileNameWithoutExtension() : String (juce::CharPointer_UTF8 ("Choose reference\xe2\x80\xa6")));
         repaint();
     }
 
@@ -1535,8 +1668,21 @@ private:
 
     float targetLufs() const
     {
-        switch (targetBox.getSelectedId()) { case 2: return -16.0f; case 3: return -9.0f; case 4: return -8.0f; case 5: return -23.0f; }
-        return -14.0f;
+        return loudTarget ? loudTarget() : targetOf (Prefs::choice ("loud.target"));
+    }
+    static float targetOf (int i) { const float t[] = { -14.0f, -16.0f, -9.0f, -8.0f, -23.0f }; return t[jlimit (0, 4, i)]; }
+    float shownTarget = 1.0f;
+    // the box shows the target in use, also one that only the big meter window has ("-12 LUFS")
+    void syncTarget()
+    {
+        const float t = targetLufs();
+        if (t == shownTarget) return;
+        shownTarget = t;
+        int id = 0;
+        for (int i = 0; i < 5; ++i) if (targetOf (i) == t) id = i + 1;
+        targetBox.setSelectedId (id, dontSendNotification);
+        if (id == 0) targetBox.setText (String (roundToInt (t)) + " LUFS", dontSendNotification);
+        repaint();
     }
 
     static String lufsText (float v) { return v <= -70.0f ? String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")) : String (v, 1); }
@@ -1583,6 +1729,7 @@ private:
             slotRects.add (sl);
             la.removeFromTop (1);
         }
+        foldSlots (slots);
         r.removeFromTop (4);
         {
             auto fxRow = r.removeFromTop (18);
@@ -1986,8 +2133,7 @@ private:
     TextEditor commentEd;
     String cLblInsText;
     int lcdKey = 0x7fffffff;
-    Rectangle<int> cColTop, cIconRow, cColBot, cLblIns, cLblSends, cLblIO, cLblAuto, cPanLcd, cLevelLcd, cTypeRow, cNameRow, cDlyBox, cFaderScale, cMeterScale, cMeterBox;
-    int latencySamples = 0, compSamples = 0;
+    Rectangle<int> cColTop, cIconRow, cColBot, cLblIns, cLblSends, cLblIO, cLblAuto, cPanLcd, cLevelLcd, cTypeRow, cNameRow, cFaderScale, cMeterScale, cMeterBox;      // (2026-12-26, mixer-44: the delay box had no place, yet it was worked out every second)
 
     void refreshConsole()
     {
@@ -2035,21 +2181,6 @@ private:
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&outB));
     }
 
-    void updateLatency()
-    {
-        auto t = track(); if (t == nullptr) return;
-        auto sr = project.engine.getDeviceManager().getSampleRate();
-        auto latOf = [sr] (te::Track& tr)
-        {
-            double sec = 0;
-            for (auto p : tr.pluginList.getPlugins()) if (p->isEnabled()) sec += p->getLatencySeconds();
-            return roundToInt (sec * (sr > 0 ? sr : 44100.0));
-        };
-        int mine = latOf (*t), most = 0;
-        for (auto o : te::getAllTracks (project.getEdit())) if (o->isAudioTrack() || o->isFolderTrack()) most = jmax (most, latOf (*o));
-        if (mine != latencySamples || most - mine != compSamples) { latencySamples = mine; compSamples = most - mine; repaint (cDlyBox); }
-    }
-
     // rows every console strip shows (the same on all strips, so they line up): enough for the strip with the most
     // plugins / sends, plus one free row for the "+"
     static std::pair<int, int> consoleRows (te::Edit& e)
@@ -2092,7 +2223,7 @@ private:
 
         // ---- from the bottom up: name, comments (tall windows), M S, R I, fader, dB boxes, pan, group, auto, out, in
         cColTop = r.removeFromTop (3); r.removeFromTop (6);
-        cColBot = {}; cDlyBox = {}; cTypeRow = {}; cLblIns = cLblSends = cLblIO = cLblAuto = cPanLcd = {};
+        cColBot = {}; cTypeRow = {}; cLblIns = cLblSends = cLblIO = cLblAuto = cPanLcd = {};
         dbLabel.setVisible (false);
         cNameRow = r.removeFromBottom (22).expanded (4, 0).withBottom (getHeight()); r.removeFromBottom (5);
         bool roomy = r.getHeight() > 900;
@@ -2117,11 +2248,12 @@ private:
         // (2026-12-22) the slots take only the rows in use (one count for all strips), the fader stays short
         // (user 20:49: "aren't the faders too long?"); the height that is left goes to the slots
         const auto wanted = consoleRows (project.getEdit());
-        const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 4) * wanted.second, between = 6 + 16 + 5 + 42 + 6 + 4 * (ctl + 2) + 6;
+        const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 4) * wanted.second, between = 6 + 16 + 5 + 42 + 12 + 6 + 4 * (ctl + 2) + 6;
         auto faderZone = r.removeFromBottom (jlimit (150, 210, r.getHeight() - between - topNeeds));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
+        cPanLcd = r.removeFromBottom (12);          // (2026-12-26, mixer-25) the pan's value under its knob: click = type it
         pan.setBounds (r.removeFromBottom (42).withSizeKeepingCentre (40, 40)); r.removeFromBottom (6);
         cIconRow = {};
         if (inspectorStrip)
@@ -2151,14 +2283,11 @@ private:
             laidRows = consoleRows (project.getEdit());
             int fxRows = laidRows.first + moreRows, sendRows = laidRows.second;
             {
-                const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
-                if (inspectorStrip && rowsFit < fxRows + sendRows)
-                {
-                    // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box -
-                    // fewer send rows first (down to one), then fewer insert rows; the rest scrolls / shows in the mixer
-                    sendRows = jlimit (1, sendRows, rowsFit - fxRows);
-                    fxRows = jmax (1, jmin (fxRows, rowsFit - sendRows));
-                }
+                // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box - fewer send
+                // rows first (down to one), then fewer insert rows. (2026-12-26, mixer-39: in a low mixer window too, there the
+                // rows got no height; what does not fit is in the last row's "more")
+                const int avail = r.getHeight() - 11 - 11 - 4 - (rowH + 2);
+                while (fxRows * (rowH + 2) + sendRows * (rowH + 4) > avail && fxRows + sendRows > 2) { if (sendRows > 1) --sendRows; else --fxRows; }
             }
             cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
             cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Inst / FX" : "Audio FX";
@@ -2177,13 +2306,21 @@ private:
                 for (auto& x : slots) if (x.first == i) sl.plugin = x.second;
                 slotRects.add (sl); r.removeFromTop (2);
             }
+            foldSlots (slots);
             r.removeFromTop (4);
             cLblSends = r.removeFromTop (11);
             {
-                int idx = 0;
+                int idx = 0, total = 0;
+                for (auto p : currentTrack->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p) != nullptr) ++total;
                 for (auto p : currentTrack->pluginList.getPlugins())
                     if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                     {
+                        if (total > sendRows && idx >= sendRows - 1)        // (2026-12-26, mixer-39)
+                        {
+                            if (idx == sendRows - 1) { Send last; last.area = r.removeFromTop (rowH + 2); last.index = idx++; sendRects.add (last); r.removeFromTop (2); }
+                            sendRects.getReference (sendRects.size() - 1).more.push_back (p);
+                            continue;
+                        }
                         Send sd; sd.area = r.removeFromTop (rowH + 2); sd.plugin = send; sd.index = idx++;
                         sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
                         sd.level = UI::dbToString (send->getGainDb());
@@ -2206,6 +2343,56 @@ private:
         meter.setBounds (cMeterBox);
         cMeterScale = scale.withY (cMeterBox.getY()).withHeight (cMeterBox.getHeight());
         repaint();
+    }
+
+    // (2026-12-26, mixer-39) plug-ins after the last row that fits: that row becomes "+3 more" and a click lists them
+    void foldSlots (const Array<std::pair<int, te::Plugin::Ptr>>& slots)
+    {
+        if (slotRects.isEmpty()) return;
+        auto& last = slotRects.getReference (slotRects.size() - 1);
+        if (last.isInstrument) return;
+        std::vector<te::Plugin::Ptr> hidden;
+        for (auto& x : slots) if (x.first > last.slot) hidden.push_back (x.second);
+        if (hidden.empty()) return;
+        if (last.plugin != nullptr) hidden.insert (hidden.begin(), last.plugin);
+        last.more = std::move (hidden); last.plugin = nullptr;
+    }
+    static void paintMoreRow (Graphics& g, Rectangle<int> area, int n)
+    {
+        g.setColour (P().bg3); g.fillRoundedRectangle (area.toFloat(), 3.5f);
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (10.0f)));
+        g.drawText ("+" + String (n) + " more", area, Justification::centred, false);
+    }
+    void showMorePlugins (const std::vector<te::Plugin::Ptr>& list)
+    {
+        PopupMenu m;
+        for (auto& p : list)
+        {
+            PopupMenu s;
+            s.addItem ("Open", [p] { TrackHelpers::openWhenReady (p, 0); });
+            s.addItem (p->isEnabled() ? "Bypass" : "Enable", [p] { p->edit.getUndoManager().beginNewTransaction (p->isEnabled() ? "Bypass plugin" : "Plugin on"); p->setEnabled (! p->isEnabled()); });
+            s.addItem ("Remove", [p] { p->edit.getUndoManager().beginNewTransaction ("Delete plugin " + p->getName()); p->deleteFromParent(); });
+            m.addSubMenu (p->getName() + (p->isEnabled() ? "" : "  (off)"), s);
+        }
+        m.addSeparator();
+        m.addItem (String (CharPointer_UTF8 ("Add a plugin\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)]
+        {
+            if (sp == nullptr || ! sp->onEmptySlotClicked || sp->project.getEditPtr() == nullptr) return;
+            auto* t = sp->isMaster ? nullptr : sp->currentTrack.get();
+            if (t != nullptr || sp->isMaster) sp->onEmptySlotClicked (t, TrackHelpers::nextSlot (sp->project.getEdit(), t), sp.getComponent());
+        });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+    void showMoreSends (const std::vector<te::Plugin::Ptr>& list)
+    {
+        PopupMenu m;
+        for (auto& p : list)
+            if (auto* s = dynamic_cast<te::AuxSendPlugin*> (p.get()))
+                m.addItem (sendTargetName (s->edit, s->getBusNumber()) + "   " + UI::dbToString (s->getGainDb()) + " dB", [p, sp = SafePointer<ChannelStrip> (this)]
+                { if (auto* s2 = dynamic_cast<te::AuxSendPlugin*> (p.get()); s2 != nullptr && sp != nullptr) sp->showSendMenu (s2); });
+        m.addSeparator();
+        m.addItem (String (CharPointer_UTF8 ("Add a send\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->showAddSendMenu(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     void paintConsole (Graphics& g)
@@ -2255,6 +2442,13 @@ private:
             auto pk = meter.getPeakDb();
             g.setColour (pk > 0.0f ? Colour (0xffff5a4e) : pk > -3.0f ? Colour (0xffff8a3d) : Colour (0xff3fc470));
             if (pk > -99.0f) g.drawText (String (pk, 1), lr, Justification::centred);      // (silent: an empty box)
+        }
+
+        // (2026-12-26, mixer-25) the pan's value, small under the knob
+        if (inClip (cPanLcd))
+        {
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
+            g.drawText (panText(), cPanLcd, Justification::centred, false);
         }
 
         // the fader's scale: short lines only, 0 dB longer (the level itself stands in the box above)
@@ -2564,6 +2758,8 @@ private:
             move.addItem ("Slot " + String (i), i != slot, i == slot, [this, plugin, i]
             {
                 auto* t = isMaster ? nullptr : (te::Track*) currentTrack.get();
+                if (plugin->getOwnerTrack() != t && ! isMaster) return;        // (another track is shown here by now)
+                project.getEdit().getUndoManager().beginNewTransaction ("Move plugin");
                 plugin->removeFromParent();
                 TrackHelpers::insertAtSlot (project.getEdit(), t, plugin, i);
             });
@@ -2604,76 +2800,38 @@ private:
 
     static int sendTap (te::AuxSendPlugin& send)
     {
-        auto* list = send.getOwnerList();
         auto* t = send.getOwnerTrack();
-        auto* vp = t != nullptr ? volumeOf (*t) : nullptr;
-        if (list == nullptr || vp == nullptr) return tapPostFader;
-        const int me = list->indexOf (&send);
-        if (me > list->indexOf (vp)) return tapPostFader;
-        for (int i = 0; i < me; ++i)        // only returns / other sends before it: it sees the dry signal
-        {
-            auto* p = (*list)[i];
-            if (dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && p->isEnabled())
-                return tapPreFader;
-        }
-        return tapPreFX;
+        return t != nullptr ? TrackHelpers::sendTapOf (*t, send) : (int) tapPostFader;      // (2026-12-26, mixer-19 / 37: one rule, in Session.h)
     }
 
-    // the index a send goes to for a tap
-    static int indexForTap (te::Track& t, int tap)
-    {
-        auto& list = t.pluginList;
-        auto volIdx = list.indexOf (volumeOf (t));
-        if (tap == tapPostFader) return volIdx < 0 ? -1 : volIdx + 1;
-        if (tap == tapPreFader) return volIdx;
-        int i = 0;                                         // pre-FX: after the returns at the top
-        while (i < list.size() && dynamic_cast<te::AuxReturnPlugin*> (list[i]) != nullptr) ++i;
-        return i;
-    }
-
+    // (2026-12-26, mixer-28 / 33) the send's menu and its level box: the same ones in the Routing window (Routing.h)
+    std::function<void()> layoutAgain() { return [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->triggerAsyncUpdate(); }; }
     void showSendMenu (te::AuxSendPlugin* send)
     {
-        te::Plugin::Ptr keep (send);
-        PopupMenu m;
-        const int tap = sendTap (*send);
-        m.addItem ("Post-fader", true, tap == tapPostFader, [this, keep] { moveSend (keep, tapPostFader); });
-        m.addItem ("Pre-fader", true, tap == tapPreFader, [this, keep] { moveSend (keep, tapPreFader); });
-        m.addItem ("Pre-FX (dry)", true, tap == tapPreFX, [this, keep] { moveSend (keep, tapPreFX); });
-        m.addSeparator();
-        m.addItem ("Remove send", [keep] { keep->deleteFromParent(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+        auto area = Rectangle<int> (getMouseXYRelative(), getMouseXYRelative()).expanded (30, 8);
+        for (auto& sr : sendRects) if (sr.plugin == send) area = sr.area;
+        Buses::showSendMenu (project, *send, *this, localAreaToGlobal (area), layoutAgain());
     }
-
-    void moveSend (te::Plugin::Ptr send, int tap)
-    {
-        auto t = track();
-        if (t == nullptr || volumeOf (*t) == nullptr) return;
-        send->removeFromParent();
-        t->pluginList.insertPlugin (send, indexForTap (*t, tap), nullptr);
-        triggerAsyncUpdate();
-    }
+    void askSendLevel (te::AuxSendPlugin& send, Rectangle<int> area) { Buses::askLevel (send, localAreaToGlobal (area), layoutAgain()); }
 
     void showAddSendMenu()
     {
         auto& edit = project.getEdit();
         PopupMenu m;
         m.addSectionHeader ("Send to bus");
-        // every bus: named ones, and every track that already receives (a return in its chain, e.g. an imported
-        // PARALLEL / REV / DELAY track) - under the track's own name
-        std::map<int, String> buses;
-        for (int bus = 0; bus < 32; ++bus)
-            if (auto name = edit.getAuxBusName (bus); name.isNotEmpty()) buses[bus] = name;
-        for (auto t : te::getAudioTracks (edit))
-            for (auto* p : t->pluginList)
-                if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p))
-                    if (buses.find (r->busNumber.get()) == buses.end() || buses[r->busNumber.get()].startsWith ("Bus ")) buses[r->busNumber.get()] = t->getName();
+        // every bus in use, under the name of the track that receives it (2026-12-26, mixer-18: not the names left by deleted buses)
         auto me0 = track();
-        for (auto& [bus, name] : buses)
+        for (auto& [bus, hasReturn] : Buses::inUse (edit))
         {
             bool already = false;
             if (me0 != nullptr) for (auto* p : me0->pluginList) if (auto sp = dynamic_cast<te::AuxSendPlugin*> (p)) if (sp->getBusNumber() == bus) already = true;
-            m.addItem (String::charToString ((juce_wchar) ('A' + bus)) + "  " + name, ! already, already, [this, b = bus] { addSend (b); });
+            m.addItem (Buses::label (edit, bus, hasReturn), ! already, already, [this, b = bus]
+            {
+                project.getEdit().getUndoManager().beginNewTransaction ("Add send");
+                addSend (b);
+            });
         }
+        const bool room = Buses::freeBus (edit) >= 0;
         // any other track can receive: it becomes a bus (a return is put at the top of its chain)
         PopupMenu toTrack;
         auto me = track();
@@ -2683,8 +2841,9 @@ private:
             te::AudioTrack::Ptr target (t);
             toTrack.addItem (t->getName(), [this, target] { makeTrackABus (*target); });
         }
-        if (toTrack.getNumItems() > 0) m.addSubMenu ("Send to track", toTrack);
+        if (toTrack.getNumItems() > 0) m.addSubMenu ("Send to track", toTrack, room);
         m.addSeparator();
+        if (! room) { m.addItem ("All 32 buses are in use", false, false, [] {}); m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition()); return; }
         m.addItem ("New reverb bus", [this] { newBus ("Reverb", te::ReverbPlugin::xmlTypeName); });
         m.addItem ("New delay bus",  [this] { newBus ("Delay",  te::DelayPlugin::xmlTypeName); });
         m.addItem ("New empty bus",  [this] { newBus ("Bus", {}); });
@@ -2694,8 +2853,9 @@ private:
     void newBus (const String& kind, const String& fx)
     {
         auto& edit = project.getEdit();
-        int bus = 0;
-        while (bus < 32 && edit.getAuxBusName (bus).isNotEmpty()) ++bus;
+        const int bus = Buses::freeBus (edit);      // (2026-12-26, mixer-5)
+        if (bus < 0 || track() == nullptr) return;
+        edit.getUndoManager().beginNewTransaction ("New " + kind.toLowerCase() + (kind == "Bus" ? "" : " bus"));
         project.makeBus (kind + " Bus " + String (bus + 1), bus, fx, TrackPalette::named ("Slate"));
         addSend (bus);
     }
@@ -2703,9 +2863,9 @@ private:
     void makeTrackABus (te::AudioTrack& t)
     {
         auto& edit = project.getEdit();
-        int bus = 0;
-        while (bus < 32 && edit.getAuxBusName (bus).isNotEmpty()) ++bus;
-        if (bus >= 32) return;
+        const int bus = Buses::freeBus (edit);      // (2026-12-26, mixer-5)
+        if (bus < 0) return;
+        edit.getUndoManager().beginNewTransaction ("Send to track");
         edit.setAuxBusName (bus, t.getName());
         if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (edit.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
         {
@@ -2719,19 +2879,7 @@ private:
 
     void addSend (int bus)
     {
-        if (auto t = track())
-        {
-            auto& edit = project.getEdit();
-            if (auto s = dynamic_cast<te::AuxSendPlugin*> (edit.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
-            {
-                s->busNumber = bus;
-                // Settings > Mixing > Sends: where a new send taps and its level (0 dB: the bus gets the track as it is)
-                const int tap = jlimit (0, 2, Prefs::choice ("mix.sendTap"));
-                t->pluginList.insertPlugin (*s, volumeOf (*t) != nullptr ? indexForTap (*t, tap) : -1, nullptr);
-                const float levels[] = { 0.0f, -6.0f, -12.0f, -100.0f };
-                s->setGainDb (levels[jlimit (0, 3, Prefs::choice ("mix.sendLevel"))]);
-            }
-        }
+        if (auto t = track()) Buses::addSend (*t, bus);      // (Settings > Mixing > Sends: tap and level)
     }
 
     void handleAsyncUpdate() override
@@ -2781,7 +2929,7 @@ private:
                 const int key = (int) std::round (vdb * 10.0f) * 7919 + (int) std::round (pk * 10.0f) * 31 + (int) std::round (pn * 100.0f);
                 if (key != lcdKey) { lcdKey = key; repaint (cLevelLcd); repaint (cPanLcd); }
             }
-            if (++consoleTick % 8 == 0) { updateLatency(); refreshConsole(); refreshBypassAll(); bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList)); }
+            if (++consoleTick % 8 == 0) { refreshConsole(); refreshBypassAll(); bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList)); }
             // another strip got a plugin / send in a new row: line up with it
             if (consoleTick % 4 == 0 && consoleRows (project.getEdit()) != laidRows) layoutConsole();
         }
@@ -2799,6 +2947,9 @@ private:
                     if (auto mp = project.getEdit().getPluginCache().createNewPlugin (MonitorPlugin::xmlTypeName, {}))
                         list.insertPlugin (mp, -1, nullptr);
             }
+            if (followPlay) followPlay();            // (2026-12-26, mixer-21) Play starts a new measurement, Stop holds it
+            syncTarget();                            // (mixer-41)
+            if (volume != nullptr && muteB.getToggleState() != masterMuted (*volume)) muteB.setToggleState (masterMuted (*volume), dontSendNotification);      // (mixer-10)
             LoudnessMeter::get().update();
             SpectrumAnalyzer::get().update();
             PhaseScope::get().update();

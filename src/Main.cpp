@@ -368,6 +368,12 @@ public:
         ChannelStrip::isStreaming = [] { return StreamNet::Server::get().isRunning(); };
         ChannelStrip::onBigAnalyzer = [] { HQSpectrumWindow::show(); };
         MasterDash::get().isPlaying = [this] { return project.getEditPtr() != nullptr && project.getEdit().getTransport().isPlaying(); };
+        // (2026-12-26, mixer) the strips' links to the window: the loudness target and measurement, status lines, the arrange's
+        // click rule and its track menu
+        MasterDash::linkTargets();
+        ChannelStrip::say = [sp = SafePointer<MainComponent> (this)] (const String& t) { if (sp != nullptr) sp->setStatus (t); };
+        ChannelStrip::onNameMenu = [this] (te::Track& t, std::function<void()> rename) { return arrange.showTrackMenu (t, *this, std::move (rename)); };
+        mixer.onTrackClick = [this] (te::Track& t, const ModifierKeys& m) { FinderSel::clickTrack (project, arrange.view, t, m); };
         ActionList::onNewCustomAction = [this]
         {
             DialogWindow::LaunchOptions o;
@@ -4071,8 +4077,9 @@ public:
                     }
                     if (busKeep != nullptr) { busKeep->setMute (false); project.selectTrack (busKeep.get()); }
                     rebindStrips();
-                    std::cout << "FLEVEL side strip for the selected bus folder: " << (sideFolder != nullptr && sideFolder->isVisible() ? "shown" : "MISSING") << std::endl;
-                    if (sideFolder == nullptr || ! sideFolder->isVisible()) ++failed;
+                    const bool busStrip = busKeep != nullptr && sideStrip.isVisible() && sideStrip.getTrack() == busKeep.get();      // (2026-12-26: the full strip)
+                    std::cout << "FLEVEL side strip for the selected bus folder: " << (busStrip ? "shown" : "MISSING") << std::endl;
+                    if (! busStrip) ++failed;
                     std::cout << "FLEVEL done failed=" << failed << std::endl;
                 }); });
                 // (2026-11-09) Komplete Kontrol: what goes to the keyboard and what its buttons / knobs do (messages fed in)
@@ -7071,6 +7078,7 @@ public:
         BridgeSupport::SparePool::get().shutdown();
         ClipView::itemMenu = nullptr;
         MasterDash::get().isPlaying = nullptr;
+        ChannelStrip::onNameMenu = nullptr;
         ThemeManager::get().removeChangeListener (this);
         project.removeChangeListener (this);
         project.selectionChanged.removeChangeListener (this);
@@ -9886,14 +9894,15 @@ public:
                                    + "; S-curve 1/4 " + String (s25, 3) + " 1/2 " + String (s50, 3) + " 3/4 " + String (s75, 3));
                         cv.clear (nullptr);
                     }
-                // Performance window: one row per audio track, the state of each, loads read
+                // Performance window: one row per audio track and folder bus and one for the master, the state of each, loads read
                 {
                     PerformanceView pv (project);
                     pv.refresh();
                     int named = 0; for (auto& r : pv.rows) if (r.state.isNotEmpty()) ++named;
-                    const int n = te::getAudioTracks (e).size();
+                    int n = te::getAudioTracks (e).size() + 1;
+                    for (auto* f : te::getTracksOfType<te::FolderTrack> (e, true)) if (f->isSubmixFolder()) ++n;
                     check ((int) pv.rows.size() == n && named == n && pv.load >= 0.0,
-                           "Performance window: " + String ((int) pv.rows.size()) + " rows for " + String (n) + " tracks, load " + String (pv.load * 100.0, 1)
+                           "Performance window: " + String ((int) pv.rows.size()) + " rows for " + String (n) + " tracks, buses and the master, load " + String (pv.load * 100.0, 1)
                            + " %, " + String (pv.running) + " running, " + String (pv.resting) + " resting");
                 }
                 // stereo track width / stereo pan (a volume plugin of its own, not in any track): L = 1, R = 0 in
@@ -12125,7 +12134,8 @@ public:
                 auto nm = name.isEmpty() ? String() : (count > 1 ? name + " " + String (i + 1) : name);
                 if (type == 2)
                 {
-                    int bus = 0; while (bus < 32 && e.getAuxBusName (bus).isNotEmpty()) ++bus;
+                    const int bus = Buses::freeBus (e);      // (2026-12-26, mixer-5: also not one used without a name)
+                    if (bus < 0) { e.restartPlayback(); setStatus ("All 32 buses are in use: " + String (i) + " of " + String (count) + " made"); return; }
                     project.makeBus (nm.isNotEmpty() ? nm : "Bus " + String (bus + 1), bus, {}, TrackPalette::named ("Slate"));
                 }
                 else if (type == 3)
@@ -14153,23 +14163,21 @@ public:
             const auto toName = st.getProperty ("to", var()).toString().trim();
             if (toName.isEmpty()) return "send to which return?";
             te::AudioTrack* ret = nullptr; int bus = -1;
-            std::set<int> used;
             for (auto x : te::getAudioTracks (e))
                 for (auto pl : x->pluginList)
                     if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl))
                     {
-                        used.insert (r->busNumber.get());
                         if (x->getName().equalsIgnoreCase (toName) || (ret == nullptr && toName.length() >= 3 && x->getName().containsIgnoreCase (toName))) { ret = x; bus = r->busNumber.get(); }
                     }
-            for (auto x : te::getAudioTracks (e)) for (auto pl : x->pluginList) if (auto s2 = dynamic_cast<te::AuxSendPlugin*> (pl)) used.insert (s2->busNumber.get());
             String made;
             if (ret == nullptr)
             {
-                bus = 0; while (used.count (bus) > 0) ++bus;
-                if (bus > 31) return "no free bus for a new return";
+                bus = Buses::freeBus (e);
+                if (bus < 0) return "no free bus for a new return";
                 ret = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr).get();
                 if (ret == nullptr) return "could not make the return track";
                 ret->setName (toName);
+                e.setAuxBusName (bus, toName);           // (2026-12-26, mixer-5: a bus without a name was given away again)
                 if (auto r = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
                 { r->busNumber = bus; ret->pluginList.insertPlugin (*r, 0, nullptr); }
                 auto fxName = st.getProperty ("plugin", var()).toString();
@@ -15512,7 +15520,7 @@ public:
                 break;
             case Cmd::actionList:       showInWindow ("Action List", new ActionList (commands, importTable()), this, true); break;
             case Cmd::mouseActions:     showToolWindow ("Mouse Actions", new MouseActions::View(), this, true, commands.getKeyMappings()); break;
-            case Cmd::showRouting:      showToolWindow ("Routing", new RoutingMatrix (project), this, true, commands.getKeyMappings()); break;
+            case Cmd::showRouting:      showToolWindow ("Routing", new RoutingWindow (project), this, true, commands.getKeyMappings()); break;
             case Cmd::toggleTempoTrack: arrange.setShowTempo (! (arrange.showTempo && GlobalLanes::isOpen())); break;
             case Cmd::trackColour:      arrange.showColourPaletteForSelected(); break;
             case Cmd::closePluginWindows: closeTopPluginWindow(); break;
@@ -15632,8 +15640,8 @@ public:
                 if (auto* t = FinderSel::stepTracks (project, arrange.view, dir, extend)) arrange.scrollToTrack (t);
                 break;
             }
-            case Cmd::muteTrack:        if (auto t = project.selectedTrack) t->setMute (! t->isMuted (false)); break;
-            case Cmd::soloTrack:        if (auto t = project.selectedTrack) t->setSolo (! t->isSolo (false)); break;
+            case Cmd::muteTrack:        if (auto t = project.selectedTrack) project.toggleMute (*t); break;       // (2026-12-26, mixer-26: every selected track)
+            case Cmd::soloTrack:        if (auto t = project.selectedTrack) project.toggleSolo (*t); break;
             case Cmd::split:
             {
                 auto pos = tr.getPosition();
@@ -15731,8 +15739,9 @@ public:
                 int n = 0;
                 for (auto t : te::getAllTracks (e))               // (folders too)
                 {
-                    if (info.commandID == Cmd::unsoloAll && t->isSolo (false)) { t->setSolo (false); ++n; }
-                    if (info.commandID == Cmd::unmuteAll && t->isMuted (false)) { t->setMute (false); ++n; }
+                    // (2026-12-26, mixer-17) through the undo manager: setMute / setSolo write past it, so Undo took back something else
+                    if (info.commandID == Cmd::unsoloAll && t->isSolo (false)) { t->state.setProperty (te::IDs::solo, false, &e.getUndoManager()); ++n; }
+                    if (info.commandID == Cmd::unmuteAll && t->isMuted (false)) { t->state.setProperty (te::IDs::mute, false, &e.getUndoManager()); ++n; }
                 }
                 setStatus (String (n) + (info.commandID == Cmd::unsoloAll ? " track(s) unsoloed" : " track(s) unmuted"));
                 break;
@@ -16596,7 +16605,7 @@ private:
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;
     ChannelStrip sideStrip, masterStrip;
-    std::unique_ptr<FolderStrip> sideFolder;      // instead of sideStrip while a folder bus is selected
+    std::unique_ptr<FolderStrip> sideFolder;      // instead of sideStrip while a plain (VCA) folder is selected
     bool mixerVisible = false, browserVisible = false, rackVisible = false, pianoVisible = false, audioEdVisible = false;
     AudioEditor audioEd { project };
     int pianoH = Settings::get().getIntValue ("pianoH", 360);
@@ -16647,10 +16656,14 @@ private:
     {
         if (project.getEditPtr() == nullptr) return;
         lastTouched.attach (project.getEdit());
-        sideStrip.setTrack (project.selectedAudioTrack(), false);
         // (user, 22:36) a selected folder bus gets its own strip under the inspector: level, pan, mute / solo, inserts
         auto* selFolder = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get());
         if (selFolder == nullptr || ! TrackHelpers::hasFolderLevel (*selFolder)) selFolder = nullptr;
+        // (2026-12-26, mixer-38) a folder bus: the same full strip as in the mixer (all its plug-ins, its sends); a plain (VCA)
+        // folder keeps the small one
+        te::Track* inStrip = project.selectedAudioTrack();
+        if (selFolder != nullptr && selFolder->isSubmixFolder()) { inStrip = selFolder; selFolder = nullptr; }
+        sideStrip.setTrack (inStrip, false);
         if (selFolder == nullptr ? sideFolder != nullptr : (sideFolder == nullptr || sideFolder->getTrack() != selFolder))
         {
             sideFolder.reset();

@@ -135,6 +135,45 @@ public:
         selectionChanged.sendChangeMessage();
     }
 
+    // (2026-12-26, mixer-26) M / S on one of several selected tracks: all of them (and the groups they are in) take its new
+    // state, one undo step. One track alone: as before
+    std::vector<te::Track::Ptr> clickedWith (te::Track& t)
+    {
+        std::vector<te::Track::Ptr> v { &t };
+        auto& sel = getSelection();
+        if (! sel.isSelected (&t)) return v;
+        for (auto* x : sel.getItemsOfType<te::Track>()) if (x != &t && (x->isAudioTrack() || x->isFolderTrack())) v.push_back (x);
+        if (v.size() < 2) return v;
+        std::set<int> groups;
+        for (auto& x : v) if (const int g = (int) x->state.getProperty ("maxGroup", 0); g != 0) groups.insert (g);
+        for (auto* x : te::getAllTracks (*edit))
+            if (groups.count ((int) x->state.getProperty ("maxGroup", 0)) > 0 && std::find (v.begin(), v.end(), te::Track::Ptr (x)) == v.end()) v.push_back (x);
+        return v;
+    }
+    void toggleMute (te::Track& t)
+    {
+        const bool on = ! t.isMuted (false);
+        const auto all = clickedWith (t);
+        if (all.size() < 2) { t.setMute (on); return; }
+        auto& um = edit->getUndoManager();
+        um.beginNewTransaction (on ? "Mute tracks" : "Unmute tracks");
+        for (auto& x : all) x->state.setProperty (te::IDs::mute, on, &um);
+    }
+    void toggleSolo (te::Track& t)
+    {
+        const bool on = ! t.isSolo (false);
+        const auto all = clickedWith (t);
+        if (all.size() < 2) { t.setSolo (on); return; }
+        auto& um = edit->getUndoManager();
+        um.beginNewTransaction (on ? "Solo tracks" : "Unsolo tracks");
+        t.state.setProperty (te::IDs::solo, on, &um);
+        const ScopedValueSetter<bool> keep (SoloSends::adding, true);
+        for (auto& x : all) x->state.setProperty (te::IDs::solo, on, &um);
+    }
+    static bool& addingSolo() { return SoloSends::adding; }      // (Track Manager's S column)
+    // a solo button was clicked (Option = solo safe, of this track)
+    void clickSolo (te::Track& t) { if (ModifierKeys::getCurrentModifiers().isAltDown()) SoloSafe::toggle (t); else toggleSolo (t); }
+
     te::AudioTrack* selectedAudioTrack() { return dynamic_cast<te::AudioTrack*> (selectedTrack.get()); }
 
     // clicking the master strip: Quick FX, Alt+number etc. then work on the master

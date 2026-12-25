@@ -928,8 +928,8 @@ public:
             update();
         };
         if ((bool) track->state.getProperty ("maxTrackOff", false)) track->setProcessing (false);
-        muteB.onClick = [this] { track->setMute (! track->isMuted (false)); update(); };
-        soloB.onClick = [this] { SoloSafe::click (*track); update(); repaint(); };
+        muteB.onClick = [this] { project.toggleMute (*track); update(); };             // (2026-12-26, mixer-26: every selected track)
+        soloB.onClick = [this] { project.clickSolo (*track); update(); repaint(); };
         recB.onClick  = [this] { if (! RecSafe::intercept (*track)) toggleArm(); update(); repaint(); };
         addAndMakeVisible (autoB);
         autoB.setClickingTogglesState (false);
@@ -1519,7 +1519,7 @@ public:
         StringArray keys;
     };
 
-    void showMenu()
+    void showMenu (std::function<void()> renameThere = {}, Component* from = nullptr)      // (2026-12-26, mixer-27: also from a mixer strip's name)
     {
         PopupMenu m;
         auto ink = P().text2;
@@ -1546,7 +1546,7 @@ public:
         m.addCustomItem (-1, std::make_unique<MenuSwatches> (*this, true), nullptr, "Icon");
         m.addSeparator();
 
-        item ("Rename", "pen", {}, [this] { rename(); });
+        item ("Rename", "pen", {}, renameThere ? renameThere : [this] { rename(); });
         item ("Duplicate track", "dup", {}, [this]
         {
             auto& edit = project.getEdit();
@@ -1605,6 +1605,7 @@ public:
             auto setG = [this] (int g)
             {
                 bool inSel = project.getSelection().isSelected (track.get());
+                project.getEdit().getUndoManager().beginNewTransaction ("Group");
                 if (inSel) for (auto t : project.getSelection().getItemsOfType<te::Track>()) Groups::setGroup (*t, g);
                 else Groups::setGroup (*track, g);
                 if (auto* p = getParentComponent()) p->repaint();
@@ -1676,10 +1677,11 @@ public:
             auto* pr = &project;
             MessageManager::callAsync ([t, pr] { pr->selectTrack (nullptr); if (pr->getEditPtr() != nullptr && t->state.getParent().isValid()) pr->getEdit().deleteTrack (t.get()); });
         }, true);
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (from != nullptr ? from : this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
     }
 
 public:
+    void showMenuFrom (Component& from, std::function<void()> renameThere) { showMenu (std::move (renameThere), &from); }
     void debugMenu() { showMenu(); }     // (UI tests)
     // the palette next to this header; the colour goes to every selected track if this one is selected
     void showPalette()
@@ -5141,6 +5143,12 @@ public:
         view.changed();
     }
 
+    // (2026-12-26, mixer-27) the menu of a track's header, opened from the mixer; false when it has no header (hidden here)
+    bool showTrackMenu (te::Track& t, Component& from, std::function<void()> renameThere)
+    {
+        for (auto* h : headers) if (h->getTrack() == &t) { h->showMenuFrom (from, std::move (renameThere)); return true; }
+        return false;
+    }
     void scrollToTrack (te::Track* t)
     {
         for (auto* l : lanes)

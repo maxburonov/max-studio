@@ -109,7 +109,7 @@ public:
                     return;
                 case Item::ctl:
                 {
-                    if (! it.enabled || ! it.set) return;
+                    if (! it.enabled || ! it.set || e.mods.isPopupMenu()) return;       // (2026-12-26, mixer-2: a right-click changed the value)
                     const int idx = (int) (&it - items.data());
                     if (it.kind == RegionInspector::Kind::toggle) { model.beginEdit (it.text); it.set (it.get() > 0.5 ? 0.0 : 1.0); repaint(); return; }
                     if (it.kind == RegionInspector::Kind::choice)
@@ -130,9 +130,11 @@ public:
                         it.set (jlimit (it.min, it.max, it.get() + (it.plusR.contains (pos) ? it.step : -it.step)));
                         repaint(); return;
                     }
-                    model.beginEdit (it.text);
-                    dragCtl = idx; dragCtlStart = it.get();
-                    if (it.slider) { setFromSlider (it, pos.x); repaint(); }
+                    // (2026-12-26, mixer-2 / 24) a click on the number: typed (on the release - a double-click still gives the
+                    // default). A slider moves only from its own bar and from the value it has; a click on the word does nothing
+                    if (e.getNumberOfClicks() == 1 && (it.slider ? pos.x > it.valueR.getRight() + 6 : it.valueR.contains (pos))) askLabel = it.text;
+                    if (it.slider && ! it.valueR.expanded (6, 6).contains (pos)) return;
+                    dragCtl = idx; dragCtlStart = jlimit (it.min, it.max, it.get()); dragCtlBegun = false;
                     return;
                 }
                 default: return;
@@ -144,7 +146,21 @@ public:
         if (isPositiveAndBelow (dragCtl, (int) items.size()))
         {
             auto& it = items[(size_t) dragCtl];
-            if (it.slider) setFromSlider (it, e.x);
+            if (! dragCtlBegun)
+            {
+                if (! e.mouseWasDraggedSinceMouseDown()) return;
+                dragCtlBegun = true; askLabel = {};
+                model.beginEdit (it.text);
+            }
+            if (it.slider)
+            {
+                // half a step a pixel at most (the bar is short: 56 px were 124 dB); Shift = fine
+                const double px = jmin ((it.max - it.min) / (double) jmax (1, it.valueR.getWidth()), it.step > 0 ? it.step * 0.5 : 1.0e9);
+                const double unit = e.mods.isShiftDown() ? it.step / 5.0 : it.step;
+                double v = dragCtlStart + e.getDistanceFromDragStartX() * (e.mods.isShiftDown() ? px / 5.0 : px);
+                if (unit > 0) v = std::round (v / unit) * unit;
+                it.set (jlimit (it.min, it.max, v));
+            }
             else
             {
                 // up / right = more; Shift = fine
@@ -175,6 +191,12 @@ public:
     {
         if (dragParam != nullptr) dragParam->parameterChangeGestureEnd();
         dragParam = nullptr; dragParamOwner = nullptr; dragCtl = -1; dragSend = nullptr;
+        if (askLabel.isNotEmpty())
+        {
+            const auto label = askLabel; askLabel = {};
+            Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout(), [sp = SafePointer<SmartInspector> (this), label, n = ++askToken]
+            { if (sp != nullptr && sp->askToken == n) sp->askRow (label); });
+        }
         if (dragPlugin != nullptr)
         {
             auto pl = dragPlugin; dragPlugin = nullptr;
@@ -334,13 +356,46 @@ private:
     int dragFromY = 0, dropY = 0;
     bool dragMoved = false;
 
-    void setFromSlider (Item& it, int x)
+    // (2026-12-26, mixer-24) a value typed: the row is looked up again by its name when the box is closed, and only while the same
+    // clips / track are selected
+    bool dragCtlBegun = false;
+    String askLabel; int askToken = 0;
+    String selectionKey() const
     {
-        const auto& b = it.valueR;
-        const double t = jlimit (0.0, 1.0, (double) (x - b.getX()) / (double) jmax (1, b.getWidth()));
-        double v = it.min + t * (it.max - it.min);
-        if (it.step > 0) v = std::round (v / it.step) * it.step;
-        it.set (jlimit (it.min, it.max, v));
+        String k; k << String::toHexString ((pointer_sized_int) project.getEditPtr()) << (project.masterSelected ? "M" : "");
+        if (project.selectedTrack != nullptr) k << project.selectedTrack->itemID.toString();
+        if (project.getEditPtr() != nullptr) for (auto c : project.getSelection().getItemsOfType<te::Clip>()) k << "," << c->itemID.toString();
+        return k;
+    }
+    Item* numberRow (const String& label)
+    {
+        layout();
+        for (auto& it : items) if (it.type == Item::ctl && it.kind == RegionInspector::Kind::number && it.enabled && it.set && it.text == label) return &it;
+        return nullptr;
+    }
+    void askRow (const String& label)
+    {
+        auto* it = numberRow (label);
+        if (it == nullptr || ! isShowing()) return;
+        const double v = it->get();
+        const String now = label == "Pan" ? String (roundToInt (v)) : v == std::round (v) ? String (roundToInt (v)) : String (v, 2);
+        UI::askValue (localAreaToGlobal (it->r.translated (0, -scroll)), label, now, label == "Pan" ? "L30 / R30 or -30 / 30   0 = centre" : "-6 = set   +3 / --3 = up / down by 3",
+                      [sp = SafePointer<SmartInspector> (this), label, key = selectionKey()] (const String& typed)
+        {
+            if (sp == nullptr || sp->selectionKey() != key) return;
+            auto* row = sp->numberRow (label);
+            if (row == nullptr) return;
+            auto text = typed.trim();
+            if (label == "Pan" && text.containsAnyOf ("0123456789"))       // "30 L", "L30"
+                if (const bool left = text.containsIgnoreCase ("l"); left || text.containsIgnoreCase ("r"))
+                    text = (left ? "=-" : "=") + text.retainCharacters ("0123456789.,");
+            if (auto x = UI::parseValueEdit (text, row->get(), row->min, row->max))
+            {
+                sp->model.beginEdit (label);
+                row->set (*x);
+                sp->repaint();
+            }
+        });
     }
     static bool armed (te::Edit& e, te::AudioTrack& t)
     {
@@ -730,7 +785,7 @@ private:
                 {
                     te::Track::Ptr keep (at);
                     cl.push_back ({ "R", [this, keep] { auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); return a != nullptr && armed (project.getEdit(), *a); },
-                                    [this, keep] { if (auto* a = dynamic_cast<te::AudioTrack*> (keep.get())) FaderPortDriver::toggleArm (project.getEdit(), *a); }, P().rec });
+                                    [this, keep] { if (auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); a != nullptr && ! RecSafe::intercept (*a)) FaderPortDriver::toggleArm (project.getEdit(), *a); }, P().rec });
                 }
                 if (auto c = chipFor ("Phase", u8 ("\xc3\x98"), P().accent)) cl.push_back (*c);
                 if (auto c = chipFor ("Automation", "Auto", P().accent)) cl.push_back (*c);

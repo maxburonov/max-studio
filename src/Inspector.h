@@ -588,14 +588,15 @@ private:
 
         if (t != nullptr)
         {
-            rows.push_back ({ "Mute", Kind::toggle, 0, 1, 1, [t] { return t->isMuted (false) ? 1.0 : 0.0; }, [t] (double v) { t->setMute (v > 0.5); }, {} });
-            rows.push_back ({ "Solo", Kind::toggle, 0, 1, 1, [t] { return t->isSolo (false) ? 1.0 : 0.0; }, [t] (double v) { t->setSolo (v > 0.5); }, {} });
+            rows.push_back ({ "Mute", Kind::toggle, 0, 1, 1, [t] { return t->isMuted (false) ? 1.0 : 0.0; }, [t, &p = project] (double v) { if (t->isMuted (false) != (v > 0.5)) p.toggleMute (*t); }, {} });
+            rows.push_back ({ "Solo", Kind::toggle, 0, 1, 1, [t] { return t->isSolo (false) ? 1.0 : 0.0; }, [t, &p = project] (double v) { if (t->isSolo (false) != (v > 0.5)) p.toggleSolo (*t); }, {} });      // (mixer-26: every selected track)
         }
         if (vp != nullptr)
         {
-            Row vol { "Volume", Kind::number, -60, 12, 0.5, {}, {}, {} };
-            vol.get = [vp] { return (double) vp->getVolumeDb(); };
-            vol.set = [vp] (double v) { vp->setVolumeDb ((float) v); };
+            // (2026-12-26, mixer-2: up to +6, as the fader; mixer-31: the lower end, "-inf", is really off)
+            Row vol { "Volume", Kind::number, -60, 6, 0.5, {}, {}, {} };
+            vol.get = [vp] { return jmax (-60.0, (double) vp->getVolumeDb()); };
+            vol.set = [vp] (double v) { vp->setVolumeDb (v <= -60.0 ? -100.0f : (float) v); };
             vol.text = [vol] { return vol.get() <= -59.9 ? String ("-inf dB") : signedText (vol.get(), 1, " dB"); };
             rows.push_back (vol);
             Row pn { "Pan", Kind::number, -100, 100, 2, {}, {}, {} };

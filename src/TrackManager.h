@@ -113,8 +113,8 @@ public:
                 t.setProcessing (v);
                 edit.restartPlayback();
                 break;
-            case cMute: t.setMute (v); break;
-            case cSolo: t.setSolo (v); break;
+            case cMute: t.state.setProperty (te::IDs::mute, v, um); break;      // (2026-12-26, mixer-17: setMute / setSolo write past Undo)
+            case cSolo: t.state.setProperty (te::IDs::solo, v, um); break;
             case cRec:  if (at != nullptr && armed (*at) != v && ! (v && RecSafe::is (*at))) setArmed (*at, v); break;   // (a record-safe track stays off)
             case cFreeze:
                 if (at != nullptr && at->isFrozen (te::Track::individualFreeze) != v)
@@ -124,13 +124,34 @@ public:
         }
     }
 
+    // (2026-12-26, mixer-17) with Exclusive solo the later rows do not un-solo the first
+    void setAll (const Array<te::Track::Ptr>& targets, int col, bool v)
+    {
+        for (int i = 0; i < targets.size(); ++i)
+        {
+            const ScopedValueSetter<bool> keep (Project::addingSolo(), i > 0);
+            set (*targets[i], col, v);
+        }
+    }
+
     // a cell clicked: this row, or every selected row when it is one of them
     void clickCell (int row, int col)
     {
         if (listedStale()) { refresh(); return; }
         if (! isPositiveAndBelow (row, listed.size())) return;
+        lastError = {};                       // (2026-12-26, mixer-35: one failed freeze hid the help line for good)
         auto* t = listed[row].get();
-        if (col == cOutput) { if (auto* at = dynamic_cast<te::AudioTrack*> (t)) showOutputMenu (*at); return; }
+        if (col == cOutput)
+        {
+            // (mixer-35) every selected row, as the help line says
+            Array<te::AudioTrack::Ptr> targets;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (t)) targets.add (at);
+            if (selected.count (t->itemID) > 0)
+                for (auto& o : listed) if (auto* at = dynamic_cast<te::AudioTrack*> (o.get()); at != nullptr && at != t && selected.count (at->itemID) > 0) targets.add (at);
+            if (dynamic_cast<te::AudioTrack*> (t) != nullptr) showOutputMenu (targets);
+            repaint();
+            return;
+        }
         if (col < cArrange || col > cFreeze) return;
         const bool v = ! get (*t, col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
@@ -138,7 +159,7 @@ public:
         {
             Array<te::Track::Ptr> targets;       // (2026-12-24) a copy: freezing runs the message loop and the list is made again meanwhile
             for (auto& o : listed) if (selected.count (o->itemID) > 0) targets.add (o);
-            for (auto& o : targets) set (*o, col, v);
+            setAll (targets, col, v);
         }
         else { te::Track::Ptr keep (t); set (*keep, col, v); }
         refresh();
@@ -154,7 +175,8 @@ public:
         if (targets.isEmpty()) return;
         const bool v = ! get (*targets.getFirst(), col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
-        for (auto& t : targets) set (*t, col, v);
+        lastError = {};
+        setAll (targets, col, v);
         refresh();
     }
 
@@ -276,18 +298,28 @@ private:
         return "Master";
     }
 
-    void showOutputMenu (te::AudioTrack& t)
+    void showOutputMenu (const Array<te::AudioTrack::Ptr>& targets)      // (the first one is the row that was clicked)
     {
         PopupMenu m;
-        te::AudioTrack::Ptr keep (&t);
+        auto& t = *targets.getFirst();
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); refresh(); });
+        m.addItem ("Master", true, cur == nullptr, [this, targets]
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Track output");
+            for (auto& k : targets) k->getOutput().setOutputToDefaultDevice (false);
+            refresh();
+        });
         m.addSeparator();
         for (auto* o : te::getAudioTracks (project.getEdit()))
             if (o != &t && ! o->getOutput().feedsInto (&t))
             {
                 te::AudioTrack::Ptr dst (o);
-                m.addItem (String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst] { keep->getOutput().setOutputToTrack (dst.get()); refresh(); });
+                m.addItem (String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, targets, dst]
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction ("Track output");
+                    for (auto& k : targets) if (k != dst && ! dst->getOutput().feedsInto (k.get())) k->getOutput().setOutputToTrack (dst.get());      // (no circles)
+                    refresh();
+                });
             }
         m.showMenuAsync ({});
     }

@@ -27,6 +27,7 @@ public:
     {
         String name; Colour colour; String state; int plugins = 0; double cpu = 0; double latency = 0, waits = 0; bool hasLatency = true;
         String latencyFrom; double latencyMost = 0;          // the plug-in that adds the most of it
+        te::Track* track = nullptr;                          // (used only while the rows are made)
     };
     std::vector<Row> rows;                                   // (tests read it)
     double load = 0, loadPeak = 0, procPct = 0;
@@ -51,15 +52,13 @@ public:
         auto& edit = project.getEdit();
         const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();
         const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 48000.0;
-        double most = 0;
-        for (auto* t : te::getAudioTracks (edit))
+        // what a chain costs: its plug-ins, their load and their delay
+        auto readChain = [] (Row& r, te::PluginList& list, int& restable, int& restingNow)
         {
-            Row r;
-            r.name = t->getName(); r.colour = t->getColour().isTransparent() ? Colour (0xff6f6f6f) : t->getColour();
-            int restable = 0, restingNow = 0;
-            for (auto* pl : t->pluginList)
+            for (auto* pl : list)
             {
-                const bool helper = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr;
+                const bool helper = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr
+                                    || dynamic_cast<MonitorPlugin*> (pl) != nullptr;
                 if (! helper && pl->isEnabled()) ++r.plugins;
                 if (! pl->isEnabled()) continue;
                 r.cpu += pl->getCpuUsage();
@@ -67,6 +66,16 @@ public:
                 if (pl->getLatencySeconds() > r.latencyMost) { r.latencyMost = pl->getLatencySeconds(); r.latencyFrom = pl->getName(); }
                 if (const int st = pl->restState.load(); st >= 0) { ++restable; if (st == 1) ++restingNow; }
             }
+        };
+        // (2026-12-26, mixer-29) the folder buses too, and the master
+        for (auto* t : te::getAllTracks (edit))
+        {
+            auto* folder = dynamic_cast<te::FolderTrack*> (t);
+            if (folder != nullptr ? ! folder->isSubmixFolder() : dynamic_cast<te::AudioTrack*> (t) == nullptr) continue;
+            Row r; r.track = t;
+            r.name = t->getName(); r.colour = t->getColour().isTransparent() ? Colour (0xff6f6f6f) : t->getColour();
+            int restable = 0, restingNow = 0;
+            readChain (r, t->pluginList, restable, restingNow);
             const bool off = (bool) t->state.getProperty ("maxTrackOff", false);
             const bool asleep = (bool) t->state.getProperty ("maxIdleSleep", false);
             if (off)                                   r.state = "Off";
@@ -75,10 +84,39 @@ public:
             else                                       { r.state = "Running"; ++running; }
             r.hasLatency = ! off;
             if (r.state == "Resting" || r.state == "Sleeping" || r.state == "Off") r.cpu = 0;
-            most = jmax (most, r.latency);
             rows.push_back (r);
         }
-        for (auto& r : rows) r.waits = most - r.latency;
+        // "waits for": signals are lined up where they meet - in the folder bus or the track they play into, or in the master.
+        // What arrives there is late by the track's own plug-ins and by what plays into it
+        std::map<te::Track*, te::Track*> into;
+        std::map<te::Track*, double> own, late;
+        for (auto& r : rows)
+        {
+            te::Track* dst = nullptr;
+            for (auto* f = r.track->getParentFolderTrack(); f != nullptr && dst == nullptr; f = f->getParentFolderTrack()) if (f->isSubmixFolder()) dst = f;
+            if (dst == nullptr) if (auto* at = dynamic_cast<te::AudioTrack*> (r.track)) dst = at->getOutput().getDestinationTrack();
+            into[r.track] = dst; own[r.track] = late[r.track] = r.latency;
+        }
+        for (int pass = 0; pass < 32; ++pass)          // (as deep as buses are nested)
+        {
+            bool changed = false;
+            std::map<te::Track*, double> in;
+            for (auto& [t, dst] : into) if (dst != nullptr) in[dst] = jmax (in[dst], late[t]);
+            for (auto& [t, x] : in) if (const double v = own[t] + x; v > late[t] + 1.0e-9) { late[t] = v; changed = true; }
+            if (! changed) break;
+        }
+        std::map<te::Track*, double> most;             // (nullptr: the master)
+        for (auto& [t, dst] : into) most[dst] = jmax (most[dst], late[t]);
+        for (auto& r : rows) { r.waits = jmax (0.0, most[into[r.track]] - late[r.track]); r.track = nullptr; }
+        {
+            Row r;
+            r.name = "Master"; r.colour = Colour (0xff6f6f6f);
+            int restable = 0, restingNow = 0;
+            readChain (r, edit.getMasterPluginList(), restable, restingNow);
+            r.state = stopped && restable > 0 && restingNow == restable ? "Resting" : "Running";
+            if (r.state == "Resting") r.cpu = 0;
+            rows.push_back (r);
+        }
         std::stable_sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.cpu > b.cpu; });
         ignoreUnused (sr);
         setSize (getWidth(), jmax (560, 190 + (int) rows.size() * 31 + 50));
@@ -107,7 +145,7 @@ public:
             { "BUFFER", dev != nullptr ? String (buf) + " @ " + String (sr / 1000.0, sr == std::floor (sr / 1000.0) * 1000.0 ? 0 : 1) + " kHz" : String ("no device"),
               dev != nullptr ? ms (dev->getInputLatencyInSamples() + buf) + " in  ·  " + ms (dev->getOutputLatencyInSamples() + buf) + " out" : String(), -1.0, txt },
             { "DROPOUTS", String (dropouts), "since this window opened", -1.0, dropouts > 0 ? red : green },
-            { "TRACKS", String ((int) rows.size()), String (running) + " running  ·  " + String (resting) + " resting", -1.0, txt } };
+            { "TRACKS", String (jmax (0, (int) rows.size() - 1)),String (running) + " running  ·  " + String (resting) + " resting", -1.0, txt } };
         const float tw = (getWidth() - 32.0f - 4 * 10.0f) / 5.0f;
         float x = 16.0f;
         for (auto& t : tiles)

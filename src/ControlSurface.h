@@ -304,6 +304,9 @@ private:
 public:
     static void toggleArm (te::Edit& edit, te::AudioTrack& at)
     {
+        if (RecSafe::is (at)) return;          // (2026-12-26, mixer-8) record safe holds from here and the inspector too
+
+
         bool armed = false, hasInput = false;
         for (auto in : edit.getAllInputDevices())
             if (te::isOnTargetTrack (*in, at, 0)) { hasInput = true; armed = armed || in->isRecordingEnabled (at.itemID); }

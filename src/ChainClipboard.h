@@ -104,24 +104,9 @@ namespace ChainClipboard
     }
 
     // ---- routing ----
-    // a send's tap, and the index for a tap (as the channel strip places them)
-    inline int sendTapOf (te::AudioTrack& t, te::Plugin& send)
-    {
-        auto& list = t.pluginList;
-        const int me = list.indexOf (&send), vol = list.indexOf (t.getVolumePlugin());
-        if (vol < 0 || me > vol) return 0;
-        for (int i = 0; i < me; ++i)
-            if (dynamic_cast<te::AuxReturnPlugin*> (list[i]) == nullptr && ! isSend (*list[i]) && list[i]->isEnabled()) return 1;
-        return 2;
-    }
-    inline int indexForTap (te::AudioTrack& t, int tap)
-    {
-        auto& list = t.pluginList;
-        const int vol = list.indexOf (t.getVolumePlugin());
-        if (tap == 1) return vol;
-        if (tap == 2) { int i = 0; while (i < list.size() && dynamic_cast<te::AuxReturnPlugin*> (list[i]) != nullptr) ++i; return i; }
-        return vol < 0 ? -1 : vol + 1;
-    }
+    // a send's tap, and the index for a tap: as the channel strip places them (TrackHelpers)
+    inline int sendTapOf (te::AudioTrack& t, te::Plugin& send)   { return TrackHelpers::sendTapOf (t, send); }
+    inline int indexForTap (te::AudioTrack& t, int tap)          { return TrackHelpers::indexForTap (t, tap); }
 
     inline void copyRouting (te::AudioTrack& t)
     {
@@ -173,10 +158,15 @@ namespace ChainClipboard
                 if (dst != nullptr && dst != t && ! dst->getOutput().feedsInto (t)) o.setOutputToTrack (dst);
             }
             for (auto p : t->pluginList.getPlugins()) if (isSend (*p)) p->deleteFromParent();
-            for (auto c : v)
+            // (2026-12-26, mixer-37) after the fader and dry: each goes in at the same place, so the last one first; before the
+            // fader each goes after the one before it. The order stays the copy's
+            std::vector<ValueTree> order;
+            for (auto c : v) if ((int) c.getProperty ("maxTap", 0) == 1) order.push_back (c);
+            for (int i = v.getNumChildren(); --i >= 0;) if ((int) v.getChild (i).getProperty ("maxTap", 0) != 1) order.push_back (v.getChild (i));
+            for (auto& c : order)
             {
                 auto s = c.createCopy(); s.removeProperty (te::IDs::id, nullptr);
-                const int tap = (int) s.getProperty ("maxTap", 0); s.removeProperty ("maxTap", nullptr);
+                const int tap = (int) s.getProperty ("maxTap", 0);        // (kept on the send: mixer-19)
                 prepareForPaste (edit, s);
                 if (auto p = edit.getPluginCache().createNewPlugin (s))
                     t->pluginList.insertPlugin (p, indexForTap (*t, tap), nullptr);
