@@ -267,7 +267,7 @@ class ChannelStrip : public Component,
 {
 public:
     UiPulse::Follower pulseFollower { *this };
-    enum class Style { side, master, mixer };
+    enum class Style { master, mixer };
 
     // (2026-11-14, review DS10) what the mixer header used to print, now where it applies: the insert slots
     String getTooltip() override
@@ -350,22 +350,6 @@ public:
             addAndMakeVisible (trkPhaseB);
             trkPhaseB.setTooltip ("Polarity (phase) invert");
             trkPhaseB.onClick = [this] { if (volume) { volume->polarity = ! volume->polarity.get(); trkPhaseB.setToggleState (volume->polarity.get(), dontSendNotification); } };
-        }
-        if (style == Style::side)
-        {
-            for (auto* b : { &trkPhaseB, &routeB, &inB, &envB }) addAndMakeVisible (b);
-            addAndMakeVisible (inputBox);
-            inputBox.setTooltip ("Input");
-            inputBox.onChange = [this] { applyInputChoice(); };
-            trkPhaseB.setTooltip ("Polarity (phase) invert");
-            trkPhaseB.onClick = [this] { if (volume) { volume->polarity = ! volume->polarity.get(); trkPhaseB.setToggleState (volume->polarity.get(), dontSendNotification); } };
-            routeB.setTooltip ("Routing: sends");
-            routeB.onClick = [this] { showAddSendMenu(); };
-            inB.setTooltip ("Input monitoring: on / auto");
-            inB.onClick = [this] { toggleMonitoring(); };
-            envB.setTooltip ("Automation lane for this track");
-            envB.onClick = [this] { if (auto t = track()) { t->state.setProperty ("maxAutoShown", ! (bool) t->state.getProperty ("maxAutoShown", false), nullptr); if (onAutomationToggled) onAutomationToggled(); updateEnvButton(); } };
-            recB.setButtonText (juce::CharPointer_UTF8 ("\xe2\x97\x8f"));
         }
         if (style == Style::mixer)
         {
@@ -608,7 +592,6 @@ public:
         }
 
         if (watched.isValid()) watched.addListener (this);
-        if (style == Style::side) { refreshInputs(); updateEnvButton(); }
         if (style != Style::master) trkPhaseB.setToggleState (volume && volume->polarity.get(), dontSendNotification);
         if (style == Style::mixer)
         {
@@ -631,11 +614,6 @@ public:
     // (mixer-27) right-click on the name: the track header's menu (set by the main window); its Rename is done here, on the strip
     static inline std::function<bool (te::Track&, std::function<void()> rename)> onNameMenu;
     std::function<void (te::Track*, int slot, Component*)> onEmptySlotClicked;
-    std::function<void()> onAutomationToggled;
-    // (the inspector's SENDS, 277) the "+ Add send" menu and a send's own menu, for this strip's track
-    void openAddSendMenu()                       { if (currentTrack != nullptr) showAddSendMenu(); }
-    void openSendOptions (te::AuxSendPlugin* s)  { if (s != nullptr && currentTrack != nullptr) showSendMenu (s); }
-    static bool sendIsPreFader (te::AuxSendPlugin& s) { return isPreFader (s); }
     static int  sendTapOf (te::AuxSendPlugin& s)       { return sendTap (s); }              // 0 post-fader, 1 pre-fader, 2 pre-FX
     static int  sendIndexForTap (te::Track& t, int tap) { return TrackHelpers::indexForTap (t, tap); }
 
@@ -647,61 +625,7 @@ public:
             fader.getProperties().set ("trackColour", tc); pan.getProperties().set ("trackColour", tc);
         }
         if (style != Style::mixer) { paintCompact (g); return; }
-        if (! isMaster) { paintConsole (g); return; }
-        auto& c = P();
-        auto r = getLocalBounds().toFloat();
-        if (style == Style::mixer)
-        {
-            g.setColour (selected ? c.headerSel : c.bg1);
-            g.fillRoundedRectangle (r.reduced (1.0f), 8.0f);
-            g.setColour (selected ? c.accent.withAlpha (0.6f) : c.line);
-            g.drawRoundedRectangle (UI::crisp (r.reduced (1.0f), 1.0f), 8.0f, 1.0f);
-        }
-        else
-        {
-            g.fillAll (c.sidePanel);
-        }
-
-        // name bar
-        auto nameR = nameArea();
-        auto col = isMaster ? c.accent : (currentTrack ? TrackHelpers::colourOf (*currentTrack) : c.bg4);
-        if (style == Style::mixer)
-        {
-            g.setColour (col); g.fillRoundedRectangle (nameR.toFloat(), 5.0f);
-            g.setColour (col.getPerceivedBrightness() > 0.55f ? Colour (0xff111111) : Colours::white);
-        }
-        else
-        {
-            g.setColour (c.bg2); g.fillRoundedRectangle (nameR.toFloat(), 5.0f);
-            g.setColour (col); g.fillRect (nameR.removeFromBottom (3));
-            g.setColour (c.text);
-        }
-        g.setFont (FontOptions (UI::fs (style == Style::master ? 12.5f : (style == Style::mixer ? 10.5f : 11.5f)), Font::bold));
-        g.drawText (getName(), nameArea().reduced (2, 0), Justification::centred, true);
-
-        // section labels
-        g.setColour (c.text3);
-        g.setFont (FontOptions (UI::fs (9.5f)));
-        g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-        if (! labelInst.isEmpty()) g.drawText ("INSTRUMENT", labelInst, Justification::centredLeft);
-        g.drawText (isMaster ? "MASTER FX" : "AUDIO FX", labelFx, Justification::centredLeft);
-        if (! labelSends.isEmpty()) g.drawText ("SENDS", labelSends, Justification::centredLeft);
-
-        paintSlotsAndSends (g);
-
-        if (isMaster)
-        {
-            auto lr = lufsArea.toFloat();
-            g.setColour (c.bg0); g.fillRoundedRectangle (lr, 4.0f);
-            auto pk = meter.getPeakDb();
-            auto rr = lr.reduced (6, 0);
-            g.setFont (FontOptions (UI::fs (9.5f))); g.setColour (c.text3);
-            g.drawText ("Peak", rr, Justification::centredLeft);
-            g.setFont (FontOptions (UI::fs (11.0f), Font::bold)); g.setColour (pk > -1.0f ? c.yellow : c.text);
-            g.drawText (pk > -99 ? String (pk, 1) : "-inf", rr.withTrimmedLeft (28).withTrimmedRight (22), Justification::centredLeft);
-            g.setFont (FontOptions (UI::fs (9.5f))); g.setColour (c.text2);
-            g.drawText ("1-2", rr, Justification::centredRight);
-        }
+        paintConsole (g);
     }
 
     // the colour of a plugin's kind (the chip in its slot), from its Quick FX group
@@ -803,15 +727,7 @@ public:
             else if (! s.isInstrument)    // tracks and the master alike: dark rows, "+" on the next free one
                 paintQuietSlot (g, s.area, s.slot == firstFreeSlot(), s.area.contains (getMouseXYRelative()) && isMouseOver (true));   // Logic: the next free slot shows
             else
-                paintEmptySlot (g, s.area, s.isInstrument ? String()
-                                                         : (style == Style::side ? String() : String (s.slot)),
-                                s.area.contains (getMouseXYRelative()) && isMouseOver (true));
-        }
-
-        if (! gapArea.isEmpty())
-        {
-            g.setColour (c.line);
-            g.fillRect (gapArea.getX(), gapArea.getBottom() + 2, gapArea.getWidth(), 1);
+                paintEmptySlot (g, s.area, s.area.contains (getMouseXYRelative()) && isMouseOver (true));
         }
 
         // sends
@@ -819,14 +735,13 @@ public:
         {
             if (! g.clipRegionIntersects (sr.area.expanded (3))) continue;
             if (! sr.more.empty()) { paintMoreRow (g, sr.area, (int) sr.more.size()); continue; }
-            if (sr.plugin == nullptr && (style == Style::mixer || style == Style::side) && ! isMaster)
+            if (sr.plugin == nullptr)
             {
                 bool firstFree = true;
                 for (auto& o : sendRects) if (o.plugin == nullptr) { firstFree = &o == &sr; break; }
                 paintQuietSlot (g, sr.area, firstFree, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
                 continue;
             }
-            if (sr.plugin == nullptr) { paintEmptySlot (g, sr.area, style == Style::side ? String ("+ send") : String::charToString ((juce_wchar) ('A' + sr.index)), sr.area.contains (getMouseXYRelative()) && isMouseOver (true)); continue; }
             // the row (bus letter + name) and, apart from it, the send knob. The level shows in the row while the
             // knob is turned or under the mouse (Logic shows it the same way); a pre-fader send has a yellow letter
             Graphics::ScopedSaveState keepClip (g);
@@ -861,257 +776,20 @@ public:
 
 
     //==============================================================================
-    // Compact strip (left track strip / right master strip), laid out like the
-    // reference DAW: plugin list on top, FX bar, pan box, input row, meter + fader
-    // with a button column, name box at the very bottom.
+    // The master strip (and, while no project is open, an empty one)
     void layoutCompact()
     {
         if (isMaster) { layoutMaster(); return; }
         slotRects.clear(); sendRects.clear();
-        labelInst = labelFx = labelSends = lufsArea = gapArea = {};
-        auto r = getLocalBounds().reduced (4, 4);
         if (project.getEditPtr() == nullptr) return;
-        auto* list = TrackHelpers::pluginListFor (project.getEdit(), isMaster ? nullptr : currentTrack.get());
-        if (list == nullptr || (! isMaster && currentTrack == nullptr))
-        {
-            for (auto* c : getChildren()) c->setVisible (false);
-            repaint();
-            return;
-        }
-        for (auto* c : std::initializer_list<Component*> { &fader, &pan, &meter, &dbLabel, &fxBarB }) c->setVisible (true);
-
-        bottomBox = r.removeFromBottom (isMaster ? 18 : 22);
-        r.removeFromBottom (4);
-
-        // ---- meter / fader / button column
-        auto main = r.removeFromBottom (isMaster ? 300 : 262);
-        auto col = main.removeFromRight (isMaster ? 24 : 22);
-        auto colTop = col.removeFromTop (4);
-        juce::ignoreUnused (colTop);
-        auto placeCol = [&] (Component& b) { b.setBounds (col.removeFromTop (20)); col.removeFromTop (3); };
-        if (style == Style::mixer) trkPhaseB.setVisible (! isMaster);
-        if (isMaster)
-        {
-            placeCol (muteB); placeCol (phaseB); placeCol (dimB);
-            soloB.setVisible (false); recB.setVisible (false);
-            dbArea = main.removeFromTop (14);
-            peakArea = main.removeFromTop (12);
-            dbLabel.setBounds (dbArea);
-            peakArea = peakArea.withWidth (main.getWidth() - 26);
-            main.removeFromBottom (18);         // room for the peak readout row
-            lufsArea = Rectangle<int> (main.getX(), main.getBottom(), main.getWidth() + 24, 16);
-            fader.setBounds (main.removeFromRight (26));
-            meter.setBounds (main.withTrimmedRight (2));
-        }
-        else
-        {
-            placeCol (trkPhaseB); placeCol (muteB); placeCol (soloB); placeCol (routeB);
-            envB.setBounds (col.removeFromBottom (18));
-            dbArea = main.removeFromTop (14);
-            dbLabel.setBounds (dbArea);
-            peakArea = {};
-            // meter (with its scale) on the left, fader over the right part
-            auto meterR = main.removeFromLeft (30);
-            meter.setBounds (meterR);
-            fader.setBounds (main.withTrimmedLeft (1));
-        }
-        r.removeFromBottom (4);
-
-        // ---- input row (track): IN monitor + round record arm
-        if (! isMaster)
-        {
-            auto inRow = r.removeFromBottom (20);
-            recB.setVisible (true);
-            recB.setBounds (inRow.removeFromRight (20));
-            inRow.removeFromRight (4);
-            inB.setBounds (inRow.removeFromLeft (30));
-            r.removeFromBottom (4);
-        }
-
-        // ---- grey box: pan (+ MONO on master) and input selector
-        greyBox = r.removeFromBottom (isMaster ? 46 : 62);
-        {
-            auto gb = greyBox.reduced (3);
-            if (isMaster)
-            {
-                auto knob = gb.removeFromLeft (gb.getWidth() / 2);
-                panLabelArea = knob.removeFromBottom (11);
-                pan.setBounds (knob.withSizeKeepingCentre (28, 28));
-                monoB.setBounds (gb.withSizeKeepingCentre (jmin (gb.getWidth() - 4, 46), 20));
-            }
-            else
-            {
-                inputBox.setBounds (gb.removeFromBottom (18));
-                gb.removeFromBottom (2);
-                panLabelArea = gb.removeFromBottom (11);
-                pan.setBounds (gb.withSizeKeepingCentre (28, 28));
-            }
-        }
-        r.removeFromBottom (4);
-        fxBarB.setBounds (r.removeFromBottom (17));
-        r.removeFromBottom (3);
-
-        // ---- plugin / send list fills the rest
-        listArea = r;
-        auto la = r.reduced (2);
-        if (isMaster) { outputRow = la.removeFromBottom (16); la.removeFromBottom (2); }
-        else outputRow = {};
-
-        const int rowH = 16, gap = 1;
-        auto slots = TrackHelpers::fxSlots (*list);
-        int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
-        int numSends = 0;
-        if (! isMaster)
-            for (auto pl : currentTrack->pluginList.getPlugins())
-                if (dynamic_cast<te::AuxSendPlugin*> (pl)) ++numSends;
-
-        // the track icon + "double-click to add a plug-in" stay as a small header; right
-        // under it the list starts: instrument, numbered plugin slots filling the space,
-        // then the sends (used ones + free rows)
-        int sendRows = isMaster ? 0 : jmax (numSends + 1, 3);
-        int fxRows = lastSlot + 1;
-        if (! isMaster)
-        {
-            topSpace = {};
-            if (r.getHeight() > 260) { topSpace = r.removeFromTop (70); r.removeFromTop (3); }
-            listArea = r;
-            la = listArea.reduced (2);
-            auto avail = la.getHeight() - (rowH + gap + 1) - 13;
-            auto rowsFit = avail / (rowH + gap);
-            if (rowsFit < fxRows + sendRows) sendRows = jmax (numSends + 1, rowsFit - fxRows);
-            fxRows = jmax (fxRows, rowsFit - sendRows);
-        }
-
-        // the instrument row only on instrument tracks (the type is chosen when the track is made)
-        if (! isMaster && TrackHelpers::isInstrumentTrack (*currentTrack))
-        {
-            Slot sl; sl.area = la.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get());
-            sl.isInstrument = true; sl.slot = 0;
-            slotRects.add (sl);
-            la.removeFromTop (gap + 1);
-        }
-        for (int i = 1; i <= fxRows && la.getHeight() >= rowH; ++i)
-        {
-            Slot sl; sl.slot = i; sl.area = la.removeFromTop (rowH);
-            for (auto& x : slots) if (x.first == i) sl.plugin = x.second;
-            slotRects.add (sl);
-            la.removeFromTop (gap);
-        }
-        if (! isMaster)
-        {
-            la.removeFromTop (3);
-            labelSends = la.removeFromTop (10);
-            int idx = 0;
-            for (auto pl : currentTrack->pluginList.getPlugins())
-                if (auto send = dynamic_cast<te::AuxSendPlugin*> (pl))
-                {
-                    if (la.getHeight() < rowH + 4) break;
-                    Send sd; sd.area = la.removeFromTop (rowH + 4); sd.plugin = send; sd.index = idx++;
-                    sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
-                    sd.level = UI::dbToString (send->getGainDb());
-                    sendRects.add (sd);
-                    la.removeFromTop (gap);
-                }
-            while (idx < sendRows && la.getHeight() >= rowH)
-            {
-                Send sd; sd.area = la.removeFromTop (rowH); sd.index = idx++;
-                sendRects.add (sd);
-                la.removeFromTop (gap);
-            }
-        }
+        for (auto* c : getChildren()) c->setVisible (false);
         repaint();
     }
 
     void paintCompact (Graphics& g)
     {
         if (isMaster) { paintMaster (g); return; }
-        auto& c = P();
-        g.fillAll (c.sidePanel);
-        if (project.getEditPtr() == nullptr || (! isMaster && currentTrack == nullptr))
-        {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawFittedText ("No track selected", getLocalBounds().reduced (6), Justification::centred, 3);
-            return;
-        }
-        auto light = ThemeManager::get().isLogicTheme();
-        if (currentTrack != nullptr)
-        {
-            auto tc = (int64) TrackHelpers::colourOf (*currentTrack).getARGB();
-            fader.getProperties().set ("trackColour", tc); pan.getProperties().set ("trackColour", tc);
-        }
-
-        // free space above the list: track colour wash + hint (double-click adds a plugin)
-        if (! topSpace.isEmpty() && topSpace.getHeight() > 40)
-        {
-            auto tc = TrackHelpers::colourOf (*currentTrack);
-            g.setGradientFill (ColourGradient (tc.withAlpha (0.16f), 0.0f, (float) topSpace.getY(), tc.withAlpha (0.0f), 0.0f, (float) topSpace.getBottom(), false));
-            g.fillRoundedRectangle (topSpace.toFloat().reduced (1.0f), 5.0f);
-            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), topSpace.toFloat().withSizeKeepingCentre (28.0f, 28.0f).withY ((float) topSpace.getY() + 8.0f), tc);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
-            g.drawFittedText ("double-click\nto add a plug-in", topSpace.withTrimmedTop (40).withHeight (26), Justification::centred, 2);
-        }
-
-        // plugin list well
-        g.setColour (light ? c.bg0.withAlpha (0.55f) : c.bg0.darker (0.2f));
-        g.fillRoundedRectangle (listArea.toFloat(), 4.0f);
-        paintSlotsAndSends (g);
-        if (! labelSends.isEmpty())
-        {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-            g.drawText ("SENDS", labelSends, Justification::centredLeft);
-        }
-        if (! outputRow.isEmpty())
-        {
-            g.setColour (c.bg3); g.fillRoundedRectangle (outputRow.toFloat(), 4.0f);
-            g.setColour (c.text); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-            g.drawText ("1 / 2", outputRow.reduced (5, 0), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
-            g.drawText ("Out", outputRow.reduced (5, 0), Justification::centredRight);
-        }
-
-        // pan box
-        g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
-        g.fillRoundedRectangle (greyBox.toFloat(), 4.0f);
-        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
-        g.drawText (panText(), panLabelArea, Justification::centred);
-
-        // db readout(s)
-        if (isMaster)
-        {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
-            auto pr = peakArea;
-            g.drawText (peakText (0), pr.removeFromLeft (pr.getWidth() / 2), Justification::centred);
-            g.drawText (peakText (1), pr, Justification::centred);
-
-            auto lr = lufsArea;
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-            g.drawText ("PEAK", lr.removeFromLeft (30), Justification::centredLeft);
-            auto pk = meter.getPeakDb();
-            g.setColour (pk > -1.0f ? c.yellow : c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-            g.drawText (pk > -99 ? String (pk, 1) : "-inf", lr, Justification::centredLeft);
-        }
-
-        // name box at the bottom
-        auto nb = bottomBox.toFloat();
-        auto col = isMaster ? c.accent : TrackHelpers::colourOf (*currentTrack);
-        g.setColour (c.bg2); g.fillRoundedRectangle (nb, 3.0f);
-        g.setColour (col); g.fillRect (nb.removeFromTop (2.0f));
-        g.setColour (c.text);
-        if (isMaster)
-        {
-            g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-            g.drawText ("Master", bottomBox, Justification::centred);
-        }
-        else
-        {
-            auto idx = te::getAudioTracks (project.getEdit()).indexOf (audioTrack()) + 1;     // (a folder bus: 0, no number)
-            auto rr = bottomBox.reduced (4, 0);
-            g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-            g.setColour (c.text2);
-            if (idx > 0) g.drawText (String (idx), rr.removeFromLeft (16), Justification::centredLeft);
-            g.setColour (c.text);
-            g.drawText (currentTrack->getName(), rr, Justification::centredLeft, true);
-        }
+        g.fillAll (P().sidePanel);
     }
 
     String panText() const
@@ -1214,18 +892,6 @@ public:
         refreshInputs();
     }
 
-    void updateEnvButton()
-    {
-        if (auto t = track())
-        {
-            bool shown = (bool) t->state.getProperty ("maxAutoShown", false);
-            bool hasPoints = false;
-            for (auto p : t->getAllAutomatableParams()) if (p->hasAutomationPoints()) hasPoints = true;
-            envB.setButtonText (hasPoints ? "read" : "none");
-            envB.setToggleState (shown, dontSendNotification);
-        }
-    }
-
     void resized() override
     {
         layout();
@@ -1235,11 +901,6 @@ public:
     {
         if (style == Style::mixer && cLevelLcd.contains (e.getPosition())) { meter.resetPeak(); repaint (cLevelLcd); return; }
         if (style == Style::mixer && cNameRow.contains (e.getPosition()) && ! e.mods.isPopupMenu()) { startRename(); return; }     // (2026-12-26, mixer-27)
-        if (style == Style::side && topSpace.contains (e.getPosition()))
-        {
-            fxBarB.triggerClick();
-            return;
-        }
         if (isMaster && style == Style::master && (specArea.contains (e.getPosition()) || lufsBox.contains (e.getPosition())))
         {
             if (onBigAnalyzer) onBigAnalyzer(); else SpectrumWindow::show();
@@ -1591,7 +1252,6 @@ private:
     struct Send { Rectangle<int> area; ReferenceCountedObjectPtr<te::AuxSendPlugin> plugin;      /* (review A3) */ int index = 0; String name, level; std::vector<te::Plugin::Ptr> more = {}; };
     Array<Slot> slotRects;
     Array<Send> sendRects;
-    Rectangle<int> labelInst, labelFx, labelSends, lufsArea, gapArea;
     // compact (side / master) strip
     // the power switch for all of a strip's effects (Session.h toggleAllFx)
     struct BypassAllButton : public Button
@@ -1622,10 +1282,10 @@ private:
     }
     Rectangle<int> readoutsArea;      // master: measurements beside the fader
 
-    UI::FlatButton fxBarB { "FX" }, trkPhaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, routeB { "I/O" }, inB { "IN" }, envB { "none" };
+    UI::FlatButton fxBarB { "FX" }, trkPhaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, inB { "IN" };
     ComboBox inputBox;
     Array<te::InputDeviceInstance*> inputChoices;
-    Rectangle<int> listArea, greyBox, panLabelArea, dbArea, peakArea, bottomBox, outputRow, topSpace;
+    Rectangle<int> listArea, greyBox, panLabelArea, dbArea, peakArea, bottomBox, outputRow;
     // master: loudness + reference
     UI::FlatButton abA { juce::CharPointer_UTF8 ("Mix") }, abB { juce::CharPointer_UTF8 ("Reference") }, matchB { "Level match" }, refB { "Ref" }, abCol { "AB" };
     ComboBox targetBox;
@@ -2083,16 +1743,13 @@ private:
     te::FolderTrack* folderBus() const { return dynamic_cast<te::FolderTrack*> (currentTrack.get()); }
 
     // classic empty slot: recessed, clearly clickable, number on the left, "+" on hover
-    void paintEmptySlot (Graphics& g, Rectangle<int> area, const String& label, bool hover)
+    void paintEmptySlot (Graphics& g, Rectangle<int> area, bool hover)
     {
         auto& c = P();
         auto sr = area.toFloat();
         auto light = ThemeManager::get().isLogicTheme();
         g.setColour (hover ? c.accent.withAlpha (0.18f) : (light ? c.bg0.withAlpha (0.55f) : c.bg0.darker (0.25f)));
         g.fillRoundedRectangle (sr, 4.0f);
-        g.setFont (FontOptions (UI::fs (9.5f)));
-        g.setColour (c.text3.withAlpha (0.8f));
-        if (label.isNotEmpty()) g.drawText (label, area.withTrimmedLeft (5), Justification::centredLeft);
         if (hover) { g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold)); g.drawText ("+", area, Justification::centred); }
     }
 
@@ -2116,11 +1773,6 @@ private:
             g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.45f)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText ("+", area, Justification::centred);
         }
-    }
-
-    Rectangle<int> nameArea() const
-    {
-        return getLocalBounds().reduced (style == Style::mixer ? 4 : 5).removeFromTop (style == Style::master ? 26 : (style == Style::mixer ? 18 : 22));
     }
 
     //==============================================================================
@@ -2593,128 +2245,7 @@ private:
     void layout()
     {
         if (style != Style::mixer) { layoutCompact(); return; }
-        if (! isMaster) { layoutConsole(); return; }
-        auto r = getLocalBounds().reduced (style == Style::mixer ? 4 : 5);
-        r.removeFromTop (style == Style::master ? 30 : (style == Style::mixer ? 21 : 26));
-        slotRects.clear();
-        sendRects.clear();
-        if (project.getEditPtr() == nullptr) return;
-
-        const bool mixer = style == Style::mixer;
-        const int slotH = style == Style::master ? 20 : (mixer ? 16 : 18), gap = mixer ? 1 : 2;
-        const int lblH = mixer ? 12 : 14;
-        // side / master strips: the pan + fader block has a fixed, compact height (like the
-        // reference DAW at 2K) and sits at the bottom; the mixer keeps full-height faders
-        // the F3 mixer: a compact, fixed fader block at the bottom (pan, fader + meter, dB, M S R)
-        const int faderBlock = style == Style::master ? 360 : (mixer ? 250 : 330);
-        const int faderMin = faderBlock;
-        labelInst = {}; labelSends = {};
-
-        auto* list = TrackHelpers::pluginListFor (project.getEdit(), isMaster ? nullptr : currentTrack.get());
-        bool hasStrip = list != nullptr && (isMaster || currentTrack != nullptr);
-        if (! hasStrip) return;
-
-        // how many rows fit: inserts get ~2/3, sends ~1/3 of the space above the fader
-        auto slots = TrackHelpers::fxSlots (*list);
-        int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
-        int numSends = 0;
-        if (! isMaster)
-            for (auto p : currentTrack->pluginList.getPlugins())
-                if (dynamic_cast<te::AuxSendPlugin*> (p)) ++numSends;
-
-        auto inst = isMaster ? nullptr : TrackHelpers::findInstrument (currentTrack.get());
-        int headerRows = isMaster ? 1 : 3;                         // labels
-        int spare = r.getHeight() - faderMin - headerRows * (lblH + 2) - (isMaster ? 0 : (slotH + gap));
-        int rows = jmax (4, spare / (slotH + gap));
-        int sendRows = isMaster ? 0 : (mixer ? jlimit (2, 8, numSends + 1) : jlimit (2, 8, jmax (numSends + 1, rows / 3)));
-        int fxRows = jmax (isMaster ? 8 : 4, lastSlot + (isMaster ? 0 : 1));
-        fxRows = jmin (fxRows, jmax (lastSlot + (isMaster ? 0 : 1), rows - sendRows));
-        if (! isMaster && ! mixer) fxRows = jmax (fxRows, jmin (6, rows - sendRows));
-
-        // instrument (MIDI/instrument tracks) — empty slot for audio tracks so an instrument can be added
-        if (! isMaster)
-        {
-            labelInst = r.removeFromTop (lblH);
-            Slot s; s.area = r.removeFromTop (slotH); s.plugin = inst; s.isInstrument = true; s.slot = 0;
-            slotRects.add (s);
-            r.removeFromTop (4);
-        }
-
-        labelFx = r.removeFromTop (lblH);
-        for (int i = 1; i <= fxRows; ++i)
-        {
-            Slot s; s.slot = i; s.area = r.removeFromTop (slotH);
-            for (auto& x : slots) if (x.first == i) s.plugin = x.second;
-            slotRects.add (s);
-            r.removeFromTop (gap);
-        }
-
-        if (! isMaster)
-        {
-            r.removeFromTop (4);
-            labelSends = r.removeFromTop (lblH);
-            int idx = 0;
-            for (auto p : currentTrack->pluginList.getPlugins())
-                if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
-                {
-                    Send s; s.area = r.removeFromTop (slotH + 3); s.plugin = send; s.index = idx++;
-                    s.name = sendTargetName (project.getEdit(), send->getBusNumber());
-                    s.level = UI::dbToString (send->getGainDb());
-                    sendRects.add (s);
-                    r.removeFromTop (gap);
-                }
-            while (idx < sendRows)
-            {
-                Send s; s.area = r.removeFromTop (slotH); s.index = idx++;
-                sendRects.add (s);
-                r.removeFromTop (gap);
-            }
-        }
-
-        r.removeFromTop (6);
-        if (r.getHeight() > faderBlock)
-        {
-            gapArea = r.withTrimmedBottom (faderBlock);
-            r = r.removeFromBottom (faderBlock);
-        }
-        else gapArea = {};
-        if (isMaster)
-        {
-            // pan with the monitoring buttons right next to it, peak readout underneath
-            auto row = r.removeFromTop (36);
-            pan.setBounds (row.removeFromLeft (36).withSizeKeepingCentre (34, 34));
-            row.removeFromLeft (3);
-            auto btns = row.withSizeKeepingCentre (row.getWidth(), 22);
-            auto w = btns.getWidth() / 10;
-            monoB.setBounds (btns.removeFromLeft (w * 3).reduced (1, 0));
-            phaseB.setBounds (btns.removeFromLeft (w * 2).reduced (1, 0));
-            dimB.setBounds (btns.removeFromLeft (w * 2).reduced (1, 0));
-            streamB.setBounds (btns.reduced (1, 0));
-            r.removeFromTop (3);
-            lufsArea = r.removeFromTop (18);
-            r.removeFromTop (4);
-            r.removeFromBottom (4);
-            dbLabel.setBounds (r.removeFromBottom (18));
-        }
-        else
-        {
-            auto bottom = r.removeFromBottom (mixer ? 18 : 20);
-            auto w = bottom.getWidth() / 3;
-            muteB.setBounds (bottom.removeFromLeft (w).reduced (1));
-            soloB.setBounds (bottom.removeFromLeft (w).reduced (1));
-            recB.setBounds (bottom.reduced (1));
-            r.removeFromBottom (mixer ? 3 : 4);
-            dbLabel.setBounds (r.removeFromBottom (mixer ? 15 : 18));
-            auto ps = mixer ? 28 : 34;
-            pan.setBounds (r.removeFromTop (ps).withSizeKeepingCentre (ps, ps));
-            r.removeFromTop (mixer ? 2 : 4);
-        }
-        auto meterW = isMaster ? 42 : (mixer ? 9 : 16);
-        if (mixer) r = r.withSizeKeepingCentre (jmin (r.getWidth(), 44), r.getHeight());   // fader + meter side by side, centred
-        meter.setBounds (r.removeFromRight (meterW));
-        r.removeFromRight (mixer ? 2 : 4);
-        fader.setBounds (r);
-        repaint();
+        layoutConsole();
     }
 
     void showPluginMenu (te::Plugin::Ptr plugin, int slot)

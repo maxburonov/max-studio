@@ -3,19 +3,15 @@
 // included from Arrange.h (needs ArrangeView)
 
 //==============================================================================
-// Global "Tempo" track under the ruler: time-signature markers on top,
-// tempo curve below. Tempo changes are fully editable with the mouse.
+// Global "Tempo" track under the ruler. Tempo changes are fully editable with the mouse.
 //  click empty        = new tempo point (snapped to the beat)
 //  drag point         = change BPM (up/down) and move it (left/right)
-//  ⌥-click / dbl-click = remove point      right-click = time-signature menu
+//  ⌥-click / dbl-click = remove point      right-click = its menu / add a tempo here
 class TempoTrack : public Component, private Timer
 {
 public:
     UiPulse::Follower pulseFollower { *this };
     TempoTrack (Project& p, ArrangeView& v) : project (p), view (v) { startTimerHz (10); }
-
-    // the time signatures have their own lane in the global tracks now (GlobalTracks.h): no strip here
-    int sigH = 0;
 
     std::pair<double, double> shownRange() { updateRange(); return { lo, hi }; }        // the scale beside the lane's name
 
@@ -25,20 +21,6 @@ public:
         auto& ts = project.getEdit().tempoSequence;
         const Colour col = Colour (0xffa6a6a6);
         GlobalLook::lane (g, *this, project, view);
-        if (sigH > 0) { g.setColour (c.line); g.fillRect (0, sigH, getWidth(), 1); }
-
-        // time signatures
-        g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-        for (auto sig : ts.getTimeSigs())
-        {
-            if (sigH <= 0) break;
-            auto x = (float) view.secToX (ts.toTime (sig->getStartBeat()).inSeconds());
-            if (x > getWidth()) continue;
-            g.setColour (c.text2);
-            g.fillRect (x, 2.0f, 1.5f, (float) sigH - 4.0f);
-            g.drawText (String (sig->numerator.get()) + "/" + String (sig->denominator.get()),
-                        Rectangle<float> (x + 4.0f, 0.0f, 50.0f, (float) sigH), Justification::centredLeft);
-        }
 
         // tempo curve
         updateRange();
@@ -85,11 +67,6 @@ public:
 
         auto hit = pointAt (e.position);
         if (hit >= 0 && e.mods.isPopupMenu()) { showPointMenu (hit); return; }
-        if (e.y < sigH)
-        {
-            showSigMenu (e);
-            return;
-        }
         if (e.mods.isPopupMenu())
         {
             PopupMenu m;
@@ -162,7 +139,7 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
-        auto h = e.y < sigH ? -1 : pointAt (e.position);
+        auto h = pointAt (e.position);
         if (h != hoverIndex) { hoverIndex = h; repaint(); }
         setMouseCursor (h >= 0 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
     }
@@ -183,7 +160,7 @@ private:
         return -1;
     }
 
-    Rectangle<int> tempoArea() const { return getLocalBounds().withTrimmedTop (sigH + 6).withTrimmedBottom (6); }
+    Rectangle<int> tempoArea() const { return getLocalBounds().withTrimmedTop (6).withTrimmedBottom (6); }
 
     void updateRange()
     {
@@ -254,52 +231,6 @@ private:
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Remove tempo");
                 TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTempo (index, false); });
-                repaint();
-            });
-        }
-        m.showMenuAsync (PopupMenu::Options().withMousePosition());
-    }
-
-    void showSigMenu (const MouseEvent& e)
-    {
-        auto& ts = project.getEdit().tempoSequence;
-        auto beat = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
-        // snap to the start of the bar under the mouse
-        auto bars = ts.toBarsAndBeats (ts.toTime (beat));
-        auto barStart = ts.toBeats (te::tempo::BarsAndBeats { bars.bars, {} });
-
-        // marker under the mouse?
-        int sigIndex = -1;
-        for (int i = 0; i < ts.getNumTimeSigs(); ++i)
-        {
-            auto x = view.secToX (ts.toTime (ts.getTimeSig (i)->getStartBeat()).inSeconds());
-            if (std::abs (x - e.x) < 30 && e.x >= x - 4) sigIndex = i;
-        }
-
-        PopupMenu m;
-        m.addSectionHeader (sigIndex >= 0 ? "Change time signature" : "Time signature from bar " + String (bars.bars + 1));
-        for (auto s : { "4/4", "3/4", "2/4", "6/8", "12/8", "5/8", "7/8", "9/8", "5/4", "7/4" })
-            m.addItem (s, [this, s, sigIndex, barStart]
-            {
-                auto& seq = project.getEdit().tempoSequence;
-                project.getEdit().getUndoManager().beginNewTransaction ("Time signature");
-                TempoEdit::change (project.getEdit(), [&]
-                {
-                    te::TimeSigSetting* sig = nullptr;
-                    if (sigIndex >= 0) sig = seq.getTimeSig (sigIndex);
-                    else if (auto added = seq.insertTimeSig (barStart)) sig = added.get();
-                    if (sig != nullptr) sig->setStringTimeSig (s);
-                });
-                repaint();
-                if (auto* p = getParentComponent()) p->repaint();
-            });
-        if (sigIndex > 0)
-        {
-            m.addSeparator();
-            m.addItem ("Remove This Time Signature", [this, sigIndex]
-            {
-                project.getEdit().getUndoManager().beginNewTransaction ("Remove time signature");
-                TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); });
                 repaint();
             });
         }

@@ -1964,19 +1964,6 @@ public:
     }
 private:
 
-    void applyColour (Colour col)
-    {
-        track->setColour (col);
-        if (auto ct = dynamic_cast<te::ClipTrack*> (track.get()))
-            for (auto c : ct->getClips())
-                c->setColour (col);
-        if (auto f = dynamic_cast<te::FolderTrack*> (track.get()))
-            for (auto sub : f->getAllSubTracks (true))
-                if (auto ct = dynamic_cast<te::ClipTrack*> (sub))
-                    for (auto c : ct->getClips())
-                        c->setColour (col);
-    }
-
     void update()
     {
         const bool nameChanged = nameLabel.getText() != track->getName();
@@ -2254,36 +2241,6 @@ inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<flo
         }
     }
     g.drawImageAt (mask, x0, y0, true);
-}
-
-// the same with the system's path fill (before 2026-12-22): kept for the timing test only (seltest)
-inline void fillWaveOutlinePath (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom)
-{
-    const int cols = (int) lo.size();
-    if (cols <= 0) return;
-    const float mid = area.getCentreY(), half = area.getHeight() * 0.5f;
-    auto yOf = [&] (float v) { return mid - jlimit (-1.0f, 1.0f, v * zoom) * half; };
-    Path p;
-    p.preallocateSpace (cols * 6 + 8);
-    for (int c = 0; c < cols; ++c)
-    {
-        float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
-        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
-        const float x = (float) (x0 + c) + 0.5f;
-        if (c == 0) p.startNewSubPath ((float) x0, top);
-        p.lineTo (x, top);
-        if (c == cols - 1) p.lineTo ((float) x1, top);
-        hi[(size_t) c] = bot;                                   // (kept for the way back)
-    }
-    for (int c = cols; --c >= 0;)
-    {
-        const float x = (float) (x0 + c) + 0.5f;
-        if (c == cols - 1) p.lineTo ((float) x1, hi[(size_t) c]);
-        p.lineTo (x, hi[(size_t) c]);
-        if (c == 0) p.lineTo ((float) x0, hi[(size_t) c]);
-    }
-    p.closeSubPath();
-    g.fillPath (p);
 }
 
 // gainAt (optional): the level at an x of the caller's coordinates (fades): the waveform shows what is heard

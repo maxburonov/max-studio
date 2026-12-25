@@ -22,7 +22,7 @@ class SmartInspector : public Component, private Timer
 public:
     explicit SmartInspector (Project& p) : project (p) { startTimerHz (15); setRepaintsOnMouseActivity (true); }
 
-    // an action button: "autofx", "stems", "chords", "tempo", "bounce", "comp", "piano", "props", "addfx", "openautofx";
+    // an action button: "autofx", "stems", "chords", "tempo", "bounce", "comp", "piano", "props", "openautofx";
     // the clip it is about (or nullptr: the track)
     std::function<void (const String& action, te::Clip* clip, Component* origin)> onAction;
     std::function<void()> onHeightChanged;           // what it shows grew or shrank: the column is laid out again
@@ -59,19 +59,6 @@ public:
             ch.startNewSubPath (ax - 4.0f, ay - 2.0f); ch.lineTo (ax, ay + 2.0f); ch.lineTo (ax + 4.0f, ay - 2.0f);
             g.setColour (c.text2); g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
         }
-        if (dragPlugin != nullptr && dragMoved)
-        {
-            // where it lands: a line between the rows
-            int ly = -1, lastBottom = -1;
-            for (auto& it : items)
-                if (it.type == Item::pluginRow)
-                {
-                    if (ly < 0 && dropY < it.r.getCentreY()) ly = it.r.getY() - 1;
-                    lastBottom = it.r.getBottom() + 1;
-                }
-            if (ly < 0) ly = lastBottom;
-            g.setColour (c.accent); g.fillRoundedRectangle (8.0f, (float) ly - 1.0f, (float) getWidth() - 16.0f, 2.5f, 1.2f);
-        }
         g.restoreState();
     }
 
@@ -84,35 +71,6 @@ public:
             if (! it.r.contains (pos)) continue;
             switch (it.type)
             {
-                case Item::pluginRow:
-                {
-                    te::Plugin::Ptr pl = it.plugin;
-                    if (pl == nullptr) return;
-                    if (e.mods.isPopupMenu())
-                    {
-                        PopupMenu m;
-                        m.addItem ("Open", [pl] { pl->showWindowExplicitly(); });
-                        m.addItem (pl->isEnabled() ? "Bypass" : "Turn on", [this, pl] { toggle (*pl); });
-                        m.addItem (u8 ("Replace\xe2\x80\xa6"), [this, pl] { if (onAction) onAction ("replacefx:" + pl->itemID.toString(), nullptr, this); });
-                        m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove " + pl->getName()); pl->deleteFromParent(); repaint(); });
-                        m.showMenuAsync (PopupMenu::Options().withMousePosition());
-                        return;
-                    }
-                    if (it.toggle.contains (pos)) { toggle (*pl); return; }
-                    // press: open on release, or drag it up / down the chain
-                    dragPlugin = pl; dragFromY = pos.y; dragMoved = false;
-                    return;
-                }
-                case Item::sendRow:
-                {
-                    auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin);
-                    if (sp == nullptr) return;
-                    if (e.mods.isPopupMenu()) { if (onAction) onAction ("sendmenu:" + sp->itemID.toString(), nullptr, this); return; }
-                    if (it.toggle.contains (pos)) { toggle (*sp); return; }
-                    project.getEdit().getUndoManager().beginNewTransaction ("Send level");
-                    dragSend = sp; dragSendStart = sp->getGainDb();
-                    return;
-                }
                 case Item::button:
                 case Item::link:
                     if (onAction) onAction (it.action, shownClip.get(), this);
@@ -184,65 +142,18 @@ public:
             repaint();
             return;
         }
-        if (dragSend != nullptr)
-        {
-            const float db = jlimit (-60.0f, 6.0f, dragSendStart + (float) e.getDistanceFromDragStartX() * (e.mods.isShiftDown() ? 0.05f : 0.25f));
-            dragSend->setGainDb (db);
-            repaint();
-            return;
-        }
-        if (dragPlugin != nullptr)
-        {
-            if (std::abs (e.getPosition().y + scroll - dragFromY) > 5) dragMoved = true;
-            if (dragMoved) { setMouseCursor (MouseCursor::DraggingHandCursor); dropY = e.getPosition().y + scroll; repaint(); }
-            return;
-        }
-        if (dragParam == nullptr) return;
-        dragParam->setNormalisedParameter (jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / 150.0f), sendNotification);
-        repaint();
     }
-    void mouseUp (const MouseEvent& e) override
+    void mouseUp (const MouseEvent&) override
     {
-        if (dragParam != nullptr) dragParam->parameterChangeGestureEnd();
-        dragParam = nullptr; dragParamOwner = nullptr; dragCtl = -1; dragSend = nullptr;
+        dragCtl = -1;
         if (askLabel.isNotEmpty())
         {
             const auto label = askLabel; askLabel = {};
             Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout(), [sp = SafePointer<SmartInspector> (this), label, n = ++askToken]
             { if (sp != nullptr && sp->askToken == n) sp->askRow (label); });
         }
-        if (dragPlugin != nullptr)
-        {
-            auto pl = dragPlugin; dragPlugin = nullptr;
-            setMouseCursor (MouseCursor::NormalCursor);
-            if (! dragMoved) { pl->showWindowExplicitly(); return; }
-            movePluginTo (*pl, e.getPosition().y + scroll);
-            repaint();
-        }
     }
 public:
-    // (tests) the centre of the i-th chain row (content y)
-    int chainRowY (int i) { layout(); for (auto& it : items) if (it.type == Item::pluginRow && i-- == 0) return it.r.getCentreY(); return -1; }
-    // a plug-in dropped at y: it goes before the row there (after the last one below the list)
-    void movePluginTo (te::Plugin& pl, int y)
-    {
-        auto* list = pl.getOwnerList();
-        if (list == nullptr) return;
-        te::Plugin* before = nullptr; te::Plugin* last = nullptr;
-        for (auto& it : items)
-            if (it.type == Item::pluginRow && it.plugin != nullptr)
-            {
-                if (y < it.r.getCentreY()) { before = it.plugin; break; }
-                last = it.plugin;
-            }
-        if (before == &pl || (before == nullptr && last == &pl)) return;
-        te::Plugin::Ptr keep (&pl);
-        project.getEdit().getUndoManager().beginNewTransaction ("Move " + pl.getName());
-        pl.removeFromParent();
-        // before the row it was dropped on, or right after the last row (where that plug-in sits in the list)
-        int index = before != nullptr ? list->indexOf (before) : (last != nullptr ? list->indexOf (last) + 1 : -1);
-        list->insertPlugin (keep, index, nullptr);
-    }
     void mouseDoubleClick (const MouseEvent& e) override
     {
         const auto pos = e.getPosition().translated (0, scroll);
@@ -256,20 +167,6 @@ public:
                 repaint();
                 return;
             }
-        for (auto& it : items)
-            if (it.type == Item::sendRow && it.r.contains (pos) && ! it.toggle.contains (pos))
-                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin))
-                {
-                    project.getEdit().getUndoManager().beginNewTransaction ("Send level");
-                    sp->setGainDb (0.0f); repaint(); return;
-                }
-        for (auto& it : items)
-            if (it.type == Item::pluginRow && it.knob.contains (pos) && it.param != nullptr)
-            {
-                project.getEdit().getUndoManager().beginNewTransaction ("Reset " + it.param->getParameterName());
-                it.param->setParameter (it.param->getDefaultValue().value_or (it.param->getCurrentValue()), sendNotification);
-                repaint();
-            }
     }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
     {
@@ -278,7 +175,7 @@ public:
     }
 
     // the project is about to close: nothing of it may stay held here (the controls hold its tracks and clips)
-    void releaseEdit() { items.clear(); shownClip = nullptr; dragPlugin = nullptr; dragParam = nullptr; dragParamOwner = nullptr; dragSend = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
+    void releaseEdit() { items.clear(); shownClip = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
 
     // how tall its content is now (the channel strip goes under it)
     int idealHeight() { layout(); return contentH; }
@@ -332,7 +229,7 @@ private:
 
     struct Item
     {
-        enum Type { header, section, row, meter, pluginRow, addfx, button, link, note, sub, chips, ctl, sendRow } type;
+        enum Type { header, section, row, meter, button, link, note, sub, chips, ctl } type;
         // (ctl / chips) a control on a row of the region model: get / set / text, its range or choices
         RegionInspector::Kind kind = RegionInspector::Kind::number;
         double min = 0, max = 1, step = 1;
@@ -349,9 +246,6 @@ private:
         Rectangle<int> r;
         String text, value;
         Colour colour;
-        te::Plugin* plugin = nullptr;
-        te::AutomatableParameter* param = nullptr;
-        Rectangle<int> knob, toggle;
         String action;
         float amount = 0;      // meter
     };
@@ -359,17 +253,7 @@ private:
     int contentH = 0, scroll = 0;
     RegionInspector model { project };          // the clip / track rows (not shown itself)
     int dragCtl = -1; double dragCtlStart = 0;  // a value being dragged (index into items)
-    // (review A3) what the mouse holds is kept alive with its plug-in: Undo by key or a remote surface can delete it meanwhile
-    te::Plugin::Ptr dragParamOwner;
-    te::AutomatableParameter::Ptr dragParam;
-    float dragStart = 0;
     te::Clip::Ptr shownClip;
-    te::Plugin::Ptr dragPlugin;                 // a chain row being dragged (or pressed: opens on release)
-    ReferenceCountedObjectPtr<te::AuxSendPlugin> dragSend;      // a send's level being dragged
-    float dragSendStart = 0.0f;
-    int dragFromY = 0, dropY = 0;
-    bool dragMoved = false;
-
     // (2026-12-26, mixer-24) a value typed: the row is looked up again by its name when the box is closed, and only while the same
     // clips / track are selected
     bool dragCtlBegun = false;
@@ -550,45 +434,6 @@ private:
         });
     }
 
-    void toggle (te::Plugin& pl)
-    {
-        project.getEdit().getUndoManager().beginNewTransaction ((pl.isEnabled() ? "Bypass " : "Turn on ") + pl.getName());
-        pl.setEnabled (! pl.isEnabled());
-        repaint();
-    }
-
-    // what shows in the chain: effects (not the fader / meter / instrument)
-    static bool inChain (te::Plugin& p)
-    {
-        return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr && ! p.isSynth()
-            && dynamic_cast<te::AuxSendPlugin*> (&p) == nullptr;      // the sends have their own section (277)
-    }
-    // the colour stripe: what the plug-in does, read from its name / type (cyan clean-up, violet pitch, blue EQ / tone,
-    // red dynamics, teal space, pink colour)
-    static Colour categoryColour (te::Plugin& p)
-    {
-        const auto n = (p.getName() + " " + p.getPluginType()).toLowerCase();
-        auto has = [&] (std::initializer_list<const char*> w) { for (auto* x : w) if (n.contains (x)) return true; return false; };
-        if (has ({ "ess", "sibil", "soothe", "breath", "denois", "clean", "gate", "rx " })) return Colour (0xff00b8d4);
-        if (has ({ "pitch", "tune", "melodyne", "harmon", "doubler" })) return Colour (0xff7c3aed);
-        if (has ({ "verb", "delay", "echo", "space", "room", "hall", "plate", "aux send", "send" })) return Colour (0xff00bfa5);
-        if (has ({ "comp", "la-2a", "1176", "limit", "l1", "l2", "level", "leveler", "supercharger", "dyn", "vca", "opto", "maxcomp" })) return Colour (0xffff3d2e);
-        if (has ({ "eq", "pultec", "curves", "air", "bodylift", "tone", "filter", "shelf" })) return Colour (0xff1f6bff);
-        return Colour (0xffe0249f);
-    }
-
-    static te::AutomatableParameter* mainParam (te::Plugin& p)
-    {
-        for (auto* id : { "maxCut", "wet", "amount", "mix", "threshold", "outputGain" })
-            if (auto ap = p.getAutomatableParameterByID (id)) return ap.get();
-        return nullptr;
-    }
-    // the heading says "vocal" only for a track named as one (a Kick with Max Breath on it was a "VOCAL CHAIN")
-    static bool isVocalName (te::Track& t)
-    {
-        const auto n = t.getName().toLowerCase();
-        return n.contains ("vox") || n.contains ("vocal") || n.contains ("vokal") || n.contains ("voc ") || n.startsWith ("vc") || n.contains (" vc");
-    }
     static bool isVocal (te::Track& t)
     {
         const auto n = t.getName().toLowerCase();
@@ -822,56 +667,7 @@ private:
             add (h, 26);
         }
 
-        // the chain (the track's or the master's) - design/inspector_chain_A.png (user 2026-11-09 19:32): one thin row
-        // per plug-in, a colour stripe for what it does, drag to reorder, the power button; it stays when a clip of the
-        // track is selected (19:38: only the top part changes), placed after the clip's own settings
-        auto chainOf = [&] (te::Track* t) -> te::PluginList* { return t != nullptr ? &t->pluginList : project.masterSelected ? &e.getMasterPluginList() : nullptr; };
-        auto addChain = [&]
-        {
-            te::PluginList* list = chainOf (tr);
-            if (list == nullptr) return;
-            int total = 0, off = 0;
-            for (auto p : *list) if (inChain (*p)) { ++total; if (! p->isEnabled()) ++off; }
-            section ((tr != nullptr && isVocalName (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN")
-                     + String (total > 0 ? "|" + String (total) + (off > 0 ? u8 (" \xc2\xb7 ") + String (off) + " off" : String()) : String()));
-            for (auto p : *list)
-            {
-                if (! inChain (*p)) continue;
-                Item it; it.type = Item::pluginRow; it.plugin = p; it.text = p->getName(); it.colour = categoryColour (*p);
-                add (it, 24);
-                auto& b = items.back();
-                b.toggle = { b.r.getRight() - 24, b.r.getY() + 3, 18, 18 };
-                y += 2;
-            }
-            Item a; a.type = Item::link; a.text = "+  Add plug-in"; a.action = "addfx"; add (a, 22);
-        };
-        // (user 2026-11-12 23:54) the plug-ins and sends live in the strip's slots under the inspector (as on the mixer);
-        // the inspector's own chain / sends cards showed them a second time -> not shown here any more
-        constexpr bool chainCards = false;
-        if (chainCards && clip == nullptr) addChain();
-
-        // the sends (277, the user: "where are the track's sends?" - design/inspector_chain_A.png): one row per send -
-        // stripe, bus letter and name, a level bar, the level, power; drag sideways = level (Shift: fine), double-click
-        // = 0 dB, right-click = pre / post-fader, remove; "+ Add send": a bus, another track, or a new reverb / delay bus
-        if (chainCards && clip == nullptr && tr != nullptr && ! tr->isFolderTrack() && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
-        {
-            int n = 0;
-            for (auto p : tr->pluginList) if (dynamic_cast<te::AuxSendPlugin*> (p) != nullptr) ++n;
-            section ("SENDS" + String (n > 0 ? "|" + String (n) : String()));
-            for (auto p : tr->pluginList)
-                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p))
-                {
-                    Item it; it.type = Item::sendRow; it.plugin = sp;
-                    it.text = String::charToString ((juce_wchar) ('A' + jlimit (0, 25, sp->getBusNumber()))) + "  " + sendTargetName (e, sp->getBusNumber());
-                    it.value = ChannelStrip::sendIsPreFader (*sp) ? "PRE" : String();
-                    it.colour = Colour (0xff14b8a6);
-                    add (it, 24);
-                    auto& b = items.back();
-                    b.toggle = { b.r.getRight() - 24, b.r.getY() + 3, 18, 18 };
-                    y += 2;
-                }
-            Item a; a.type = Item::link; a.text = "+  Add send"; a.action = "addsend"; add (a, 22);
-        }
+        // (user 2026-11-12 23:54) the plug-ins and sends live in the strip's slots under the inspector (as on the mixer), not here
 
         // the track's own settings
         if (clip == nullptr && (tr != nullptr || project.masterSelected))
@@ -921,8 +717,6 @@ private:
                 row ("Tracks", String (n));
             }
         }
-
-        if (chainCards && clip != nullptr) addChain();
 
         // what to do with it
         if (tr != nullptr || clip != nullptr)
@@ -1075,81 +869,6 @@ private:
                 g.setGradientFill (gr); g.fillRoundedRectangle (m.withWidth (m.getWidth() * it.amount), 3.0f);
                 break;
             }
-            case Item::pluginRow:
-            {
-                // design/inspector_chain_A.png: stripe | grip | name | power
-                const bool on = it.plugin != nullptr && it.plugin->isEnabled();
-                const bool hot = isMouseOver() && r.contains (getMouseXYRelative().translated (0, scroll));
-                const bool dragged = dragPlugin != nullptr && it.plugin == dragPlugin.get();
-                auto rf = r.toFloat();
-                g.setColour (dragged ? c.bg3 : hot ? c.bg2.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (rf, 5.0f);
-                {
-                    Graphics::ScopedSaveState s (g);
-                    Path clip; clip.addRoundedRectangle (rf, 5.0f); g.reduceClipRegion (clip);
-                    g.setColour (on ? it.colour : it.colour.withAlpha (0.35f)); g.fillRect (rf.withWidth (4.0f));
-                }
-                // the grip (two dotted columns)
-                g.setColour (c.text3.withAlpha (0.6f));
-                for (int col = 0; col < 2; ++col) for (int k = 0; k < 3; ++k) g.fillEllipse ((float) r.getX() + 10.0f + col * 4.0f, (float) r.getCentreY() - 5.0f + k * 4.0f, 1.8f, 1.8f);
-                g.setColour (on ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-                auto nr = r.withTrimmedLeft (24).withTrimmedRight (30);
-                g.drawText (it.text, nr, Justification::centredLeft, true);
-                if (! on)
-                {
-                    const float tw = jmin ((float) nr.getWidth(), GlyphArrangement::getStringWidth (g.getCurrentFont(), it.text));
-                    g.fillRect ((float) nr.getX(), (float) r.getCentreY(), tw, 1.0f);
-                }
-                // the power button
-                auto pb = it.toggle.toFloat().reduced (2.0f);
-                const auto pc = on ? Colour (0xff00c853) : c.text3;
-                Path arc; arc.addCentredArc (pb.getCentreX(), pb.getCentreY(), pb.getWidth() * 0.42f, pb.getHeight() * 0.42f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
-                g.setColour (pc); g.strokePath (arc, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
-                g.drawLine (pb.getCentreX(), pb.getY() + 1.0f, pb.getCentreX(), pb.getCentreY() - 0.5f, 1.8f);
-                break;
-            }
-            case Item::sendRow:
-            {
-                // stripe | letter · bus | (PRE) | level bar + dB | power
-                auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin);
-                const bool on = sp != nullptr && sp->isEnabled();
-                const bool hot = isMouseOver() && r.contains (getMouseXYRelative().translated (0, scroll));
-                auto rf = r.toFloat();
-                g.setColour (hot || dragSend == sp ? c.bg2.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (rf, 5.0f);
-                {
-                    Graphics::ScopedSaveState ss (g);
-                    Path clip; clip.addRoundedRectangle (rf, 5.0f); g.reduceClipRegion (clip);
-                    g.setColour (on ? it.colour : it.colour.withAlpha (0.35f)); g.fillRect (rf.withWidth (4.0f));
-                }
-                const float db = sp != nullptr ? sp->getGainDb() : -60.0f;
-                auto inner = r.withTrimmedLeft (12).withTrimmedRight (30);
-                auto valR = inner.removeFromRight (48);
-                const int bw = jmin (40, inner.getWidth() / 4);
-                auto barR = inner.removeFromRight (bw).withSizeKeepingCentre (bw, 4).toFloat();
-                inner.removeFromRight (6);
-                if (it.value.isNotEmpty())
-                {
-                    auto pr = inner.removeFromRight (30).withSizeKeepingCentre (28, 14).toFloat();
-                    g.setColour (c.accent.withAlpha (0.22f)); g.fillRoundedRectangle (pr, 3.0f);
-                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-                    g.drawText (it.value, pr, Justification::centred, false);
-                    inner.removeFromRight (4);
-                }
-                g.setColour (on ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-                g.drawText (it.text, inner, Justification::centredLeft, true);
-                // the level bar: -60 .. +6 dB, the 0 dB mark
-                g.setColour (Colour (0xff111111)); g.fillRoundedRectangle (barR, 2.0f);
-                const float t = jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
-                g.setColour (on ? it.colour : c.text3); g.fillRoundedRectangle (barR.withWidth (barR.getWidth() * t), 2.0f);
-                g.setColour (c.text3.withAlpha (0.8f)); g.fillRect (barR.getX() + barR.getWidth() * (60.0f / 66.0f), barR.getY() - 2.0f, 1.0f, barR.getHeight() + 4.0f);
-                g.setColour (on ? c.text2 : c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-                g.drawText (db <= -59.9f ? String (u8 ("-\xe2\x88\x9e")) : String (db, 1) + " dB", valR, Justification::centredRight, false);
-                auto pb = it.toggle.toFloat().reduced (2.0f);
-                const auto pc = on ? Colour (0xff00c853) : c.text3;
-                Path arc; arc.addCentredArc (pb.getCentreX(), pb.getCentreY(), pb.getWidth() * 0.42f, pb.getHeight() * 0.42f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
-                g.setColour (pc); g.strokePath (arc, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
-                g.drawLine (pb.getCentreX(), pb.getY() + 1.0f, pb.getCentreX(), pb.getCentreY() - 0.5f, 1.8f);
-                break;
-            }
             case Item::link:
             {
                 const bool hot = isMouseOver() && r.contains (getMouseXYRelative().translated (0, scroll));
@@ -1186,13 +905,6 @@ private:
             if (it.get) g.add (it.get());
             if (it.textOf) g.add (it.textOf());
             for (auto& c : it.chipList) g.add (c.label).add (c.on && c.on());
-            if (it.plugin != nullptr)
-            {
-                g.add (it.plugin->isEnabled());
-                if (auto* m = mainParam (*it.plugin)) g.add ((double) m->getCurrentValue());
-                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin)) g.add ((double) sp->getGainDb());
-            }
-            if (it.param != nullptr) g.add ((double) it.param->getCurrentValue());
         }
         return g.peekKey();
     }
@@ -1216,10 +928,7 @@ private:
         for (auto c : sel.getItemsOfType<te::Clip>()) k << c->itemID.toString();
         if (auto* t = project.selectedTrack.get())
             for (auto p : t->pluginList)
-            {
-                k << p->getName() << (int) p->isEnabled(); if (auto* m = mainParam (*p)) k << m->getCurrentValue();
-                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p)) k << sp->getGainDb() << sp->getBusNumber() << (int) ChannelStrip::sendIsPreFader (*sp);
-            }
+                k << p->getName() << (int) p->isEnabled();
         if (auto* t = project.selectedTrack.get()) if (auto* c = clipFor (*t)) k << c->itemID.toString() << c->getName();
         // (291) a clip shown: its rows (gain, fades, loudness ...) may change without a key change - laid out here and
         // drawn again only when what would be drawn changed (it was drawn 5 times a second while a clip was shown:
@@ -1227,7 +936,7 @@ private:
         if (k != lastKey) { lastKey = k; if (dragCtl < 0) repaint(); }
         // (2026-12-23, found by tools/screencheck) with a track shown too: Mute, Solo, the fader ... moved in the track header or the mixer stayed
         // old here until something else redrew the panel
-        else if (dragCtl < 0 && dragPlugin == nullptr)
+        else if (dragCtl < 0)
         {
             if (shownClip != nullptr) layout();
             if (const auto sig = shownSignature(); sig != lastSig) { lastSig = sig; repaint(); }
