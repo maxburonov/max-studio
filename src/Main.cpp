@@ -11647,11 +11647,28 @@ public:
             rr->read (&b, 0, b.getNumSamples(), 0, true, true);
             return b;
         };
-        te::Clip::Ptr keep (c);
-        panel->onRender = [safe, keep, v] (const AudioBuffer<float>& region, bool live)
+        // (2026-12-26, tools-32) the clip by its id: a take may land after the window was closed
+        auto clipNow = [safe, id = c->itemID, serial = project.editSerial]() -> te::Clip::Ptr
         {
-            if (safe != nullptr) safe->addMatchedTake (keep, *v, region, live);
+            if (safe == nullptr || safe->project.editSerial != serial) return {};
+            return te::findClipForID (safe->project.getEdit(), id);
         };
+        panel->onRender = [safe, clipNow, v, serial = project.editSerial] (const AudioBuffer<float>& region, bool live)
+        {
+            if (safe != nullptr && safe->project.editSerial == serial) safe->addMatchedTake (clipNow(), *v, region, live);
+        };
+        // (tools-66) "With the song": as Auto FX is heard - the project plays, the vocal's own track (and its AUTO FX) quiet
+        panel->onSongPlay = [safe, clipNow, v] (std::shared_ptr<AudioBuffer<float>> b, double rate, double from)
+        {
+            auto clip = clipNow(); auto* t = clip != nullptr ? clip->getTrack() : nullptr;
+            if (t == nullptr) return;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (t); at != nullptr && at->getVolumePlugin() != nullptr) b->applyGain (Decibels::decibelsToGain (at->getVolumePlugin()->getVolumeDb()));
+            safe->autoFxStopListening();
+            if (! t->isMuted (false)) { t->state.setProperty (te::IDs::mute, true, nullptr); safe->autoFxMutedFolder = t; }
+            safe->autoFxListen ({ nullptr, t, v->editStart, v->editStart + v->length }, std::move (b), rate, from);
+        };
+        panel->onSongStop = [safe] { if (safe != nullptr) safe->autoFxStopListening(); };
+        panel->songPos = [safe] { return safe != nullptr ? safe->autoFxPlayer.seconds() : -1.0; };
         panel->melodyneAvailable = [safe]() -> bool
         {
            #if TRACKTION_ENABLE_ARA
@@ -11660,9 +11677,9 @@ public:
             (void) safe; return false;
            #endif
         };
-        panel->onMelodyne = [safe, keep, v] (const std::vector<maxdsp::vocal::CheckMark>& marks)
+        panel->onMelodyne = [safe, clipNow, v] (const std::vector<maxdsp::vocal::CheckMark>& marks)
         {
-            if (safe != nullptr) safe->matchToMelodyne (keep, *v, marks);
+            if (safe != nullptr) safe->matchToMelodyne (clipNow(), *v, marks);
         };
         matchPanel = panel;
         showInWindow ("Match to Reference", panel, this);
