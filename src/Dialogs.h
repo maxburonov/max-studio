@@ -486,12 +486,8 @@ private:
     {
         auto file = r.clip->getOriginalFile();
         // 1. filename (e.g. Loop_Cm_92.wav, 140bpm)
-        auto name = file.getFileNameWithoutExtension().toLowerCase().replace ("bpm", " ").replace ("_", " ").replace ("-", " ");
-        for (auto tok : StringArray::fromTokens (name, " ", {}))
-        {
-            auto v = tok.getDoubleValue();
-            if (tok.containsOnly ("0123456789.") && v >= 60 && v <= 200) { r.bpm = v; r.from = "filename"; r.sure = true; }
-        }
+        bool says;                       // (2026-12-26, dsp-24: a bare number is a tempo only for a loop)
+        if (const double v = Tools::tempoInName (file.getFileNameWithoutExtension(), te::AudioFile (r.clip->edit.engine, file).getLength(), says); v > 0) { r.bpm = v; r.from = "filename"; r.sure = true; }
         // 2. length = whole bars at a sensible tempo
         te::AudioFile af (r.clip->edit.engine, file);
         auto len = af.getLength();
