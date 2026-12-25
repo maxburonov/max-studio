@@ -344,6 +344,7 @@ public:
         addChildComponent (piano);
         addChildComponent (smart);
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
+        piano.onStatus = [this] (const String& m) { setStatus (m); };
         addChildComponent (audioEd);
         audioEd.onClose = [this] { closeAudioEditor(); };
         audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
@@ -7775,10 +7776,12 @@ public:
         {
             if (auto* mc = dynamic_cast<te::MidiClip*> (c))
             {
-                const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats();
+                // (2026-12-26, midi-3 / 6 / 7) from the loop's own start, and the grid in the bars of the time signature
+                const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats() - (mc->isLooping() ? mc->getLoopStartBeats().inBeats() : 0.0);
+                const double step = gb >= 4.0 - 1.0e-6 ? 0.0 : gb * Tools::beatsPerQuarter (e.tempoSequence, mc->getPosition().getStart());
                 for (auto* n : mc->getSequence().getNotes())
                 {
-                    const double start = std::round ((n->getStartBeat().inBeats() + off) / gb) * gb - off;
+                    const double start = Tools::snapInBar (e.tempoSequence, n->getStartBeat().inBeats() + off, step, false) - off;
                     if (std::abs (start - n->getStartBeat().inBeats()) > 1.0e-6) { n->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um); ++notes; }
                 }
             }
@@ -12412,7 +12415,7 @@ public:
         if (clips.isEmpty()) { setStatus ("Select one or more clips first (Cmd+A: all)"); return; }
         auto& e = project.getEdit(); auto& ts = e.tempoSequence;
         e.getUndoManager().beginNewTransaction ("Slip contents");
-        const double stepBeats = jmax (1.0 / 64.0, arrange.view.gridBeats) * (ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0);
+        const double stepBeats = jmax (1.0 / 64.0, Tools::gridInBeats (ts, clips.getFirst()->getPosition().getStart(), arrange.view.gridBeats)) * (ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0);
         int moved = 0, atStart = 0;
         for (auto c : clips)
         {
@@ -14870,8 +14873,8 @@ public:
         add ("Warp Transients to Grid", "Item", audio ("Warp to grid", [this] (te::WaveAudioClip& c) { Warp::warpToGrid (c, arrange.view.gridBeats, 1.0f); }));
         // (308) a straight 4/4 played in 6/8 / 12/8 feel: the hits onto 1/8 triplets (stretched between, or cut)
         add ("Warp to 6/8 Feel (by the beat)", "Item", audio ("Warp to 6/8 feel", [] (te::WaveAudioClip& c) { Warp::toSixEightFeel (c); }));
-        add ("Warp Transients to 1/8 Triplets", "Item", audio ("Warp to triplets", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Warp::warpToGrid (c, q); }));
-        add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Tools::quantizeAudio (c, q); }));
+        add ("Warp Transients to 1/8 Triplets", "Item", audio ("Warp to triplets", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5 * Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); q.triplet = true; Warp::warpToGrid (c, q); }));
+        add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5 * Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); q.triplet = true; Tools::quantizeAudio (c, q); }));
         add ("Follow Project Tempo", "Item", audio ("Follow tempo", [] (te::WaveAudioClip& c) { Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Project Key", "Item", audio ("Follow key", [] (te::WaveAudioClip& c) { Warp::followKey (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Chord Track", "Item", audio ("Follow chords", [] (te::WaveAudioClip& c) { Warp::followChords (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));

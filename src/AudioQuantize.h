@@ -45,9 +45,11 @@ namespace AudioQuantize
         maxdsp::QuantizeGrid gridFor (te::Edit& e, double atSec) const
         {
             maxdsp::QuantizeGrid q;
-            q.gridBeats = gridBeats(); q.triplet = triplet; q.strength = strength; q.swing = swing;
+            // (2026-12-26, midi-7) a 1/8 is an eighth note in 6/8 too, where the engine's beat is an eighth
+            const double per = Tools::beatsPerQuarter (e.tempoSequence, te::TimePosition::fromSeconds (atSec));
+            q.gridBeats = gridBeats() * per; q.triplet = triplet; q.strength = strength; q.swing = swing;
             const double bpm = e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (atSec));
-            q.rangeBeats = rangeMs / 1000.0 * bpm / 60.0;
+            q.rangeBeats = rangeMs / 1000.0 * bpm / 60.0 * per;
             return q;
         }
     };
@@ -314,9 +316,10 @@ namespace AudioQuantize
             // two bars from the first hit in range (or the clip start)
             double from = cs;
             for (auto h : firstHits) if (! s.onlyRange || sel.contains (cs + h)) { from = cs + h; break; }
-            const double b0 = std::floor (ts.toBeats (te::TimePosition::fromSeconds (from)).inBeats() / 4.0) * 4.0;
-            const double t0 = jmax (cs, ts.toTime (te::BeatPosition::fromBeats (b0)).inSeconds());
-            const double t1 = jmin (pos.getEnd().inSeconds(), ts.toTime (te::BeatPosition::fromBeats (b0 + 8.0)).inSeconds());
+            const auto bar1 = Tools::barAt (ts, te::TimePosition::fromSeconds (from));       // (2026-12-26, midi-6: the bars of the time signature)
+            const auto bar2 = Tools::barAtBeat (ts, bar1.end);
+            const double t0 = jmax (cs, ts.toTime (te::BeatPosition::fromBeats (bar1.start)).inSeconds());
+            const double t1 = jmin (pos.getEnd().inSeconds(), ts.toTime (te::BeatPosition::fromBeats (bar2.end)).inSeconds());
             if (t1 <= t0) return;
             auto inner = r.reduced (8.0f, 8.0f);
             auto xOf = [&] (double t) { return inner.getX() + (float) ((t - t0) / (t1 - t0)) * inner.getWidth(); };

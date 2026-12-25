@@ -140,6 +140,67 @@ namespace Tools
         const double b = ts.toBeats (ts.toTime (te::tempo::BarsAndBeats { bb.bars + 1, te::BeatDuration() })).inBeats();
         return { bb.bars + 1, std::round (a * 1.0e6) / 1.0e6, std::round (b * 1.0e6) / 1.0e6 };
     }
+    inline BarAt barAtBeat (te::TempoSequence& ts, double beat) { return barAt (ts, ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, beat) + 1.0e-6))); }
+
+    // (2026-12-26, midi-6) every bar that touches the beats a .. b, in any time signature
+    inline std::vector<BarAt> barsBetween (te::TempoSequence& ts, double a, double b)
+    {
+        std::vector<BarAt> out;
+        for (auto bar = barAtBeat (ts, a); out.size() < 20000; bar = barAtBeat (ts, bar.end))
+        {
+            if (! out.empty() && bar.start <= out.back().start) break;
+            out.push_back (bar);
+            if (bar.end >= b || bar.end <= bar.start) break;
+        }
+        return out;
+    }
+
+    // (2026-12-26, midi-7) the engine's beat is the time signature's note (an eighth in 6/8): how many of them are a quarter note
+    inline double beatsPerQuarter (te::TempoSequence& ts, te::TimePosition t) { return jmax (1, (int) ts.getTimeSigAt (t).denominator.get()) / 4.0; }
+
+    // a grid value as the arrange has it (in quarter notes, 4 = a bar) -> the engine's beats at a place
+    inline double gridInBeats (te::TempoSequence& ts, te::TimePosition t, double grid)
+    {
+        if (grid < 4.0 - 1.0e-6) return grid * beatsPerQuarter (ts, t);
+        const auto bar = barAt (ts, t);
+        return jmax (0.25, bar.end - bar.start);
+    }
+
+    // a beat onto the grid, counted from its own bar line; step <= 0: the bar lines themselves
+    inline double snapInBar (te::TempoSequence& ts, double beat, double step, bool floorIt)
+    {
+        const auto bar = barAtBeat (ts, beat);
+        const double d = jmax (0.0, beat - bar.start);
+        double lo = bar.start, hi = bar.end;
+        if (step > 0.0) { lo = bar.start + std::floor (d / step + 1.0e-6) * step; hi = jmin (bar.end, lo + step); }
+        return floorIt || beat - lo <= hi - beat ? lo : hi;
+    }
+
+    // a clip's Quantize: note names -> the engine's fractions of its beat, by the time signature
+    inline const StringArray& clipQuantNames() { static const StringArray s { "Off", "1/4", "1/8", "1/16", "1/32", "1/8 T", "1/16 T", "1/32 T" }; return s; }
+    inline double clipQuantBeats (int i, double perQuarter) { const double q[] = { 0, 1, 0.5, 0.25, 0.125, 1.0 / 3, 1.0 / 6, 1.0 / 12 }; return q[jlimit (0, 7, i)] * perQuarter; }
+    inline const std::vector<std::pair<const char*, double>>& clipQuantTypes()
+    {
+        static const std::vector<std::pair<const char*, double>> t {
+            { "(none)", 0.0 }, { "4 beats", 4.0 }, { "2 beats", 2.0 }, { "4/3 beat", 4.0 / 3 }, { "1 beat", 1.0 }, { "2/3 beat", 2.0 / 3 }, { "1/2 beat", 0.5 }, { "1/3 beat", 1.0 / 3 },
+            { "1/4 beat", 0.25 }, { "1/6 beat", 1.0 / 6 }, { "1/8 beat", 0.125 }, { "1/12 beat", 1.0 / 12 }, { "1/16 beat", 1.0 / 16 }, { "1/24 beat", 1.0 / 24 }, { "1/32 beat", 1.0 / 32 } };
+        return t;
+    }
+    inline String clipQuantType (int i, double perQuarter)
+    {
+        const double want = clipQuantBeats (i, perQuarter);
+        for (auto& [n, b] : clipQuantTypes()) if (std::abs (b - want) < 1.0e-6) return n;
+        return "(none)";
+    }
+    // which name a clip's setting has here (0 = off, -1 = a value without a name in the list)
+    inline int clipQuantIndex (te::MidiClip& c)
+    {
+        const auto type = c.getQuantisation().getType (false);
+        if (type == "(none)") return 0;
+        const double per = beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart());
+        for (int i = 1; i < 8; ++i) if (clipQuantType (i, per) == type) return i;
+        return -1;
+    }
 
     // Reads the part of the source file a clip plays (mono-summed peak envelope)
     inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
@@ -380,7 +441,8 @@ namespace Tools
     inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, QuantizeRange range = {}, bool newUndoStep = true);
     inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)
     {
-        maxdsp::QuantizeGrid q; q.gridBeats = gridBeats; q.strength = strength;
+        // (2026-12-26, midi-7: the value is a note value, 4 = a bar)
+        maxdsp::QuantizeGrid q; q.gridBeats = gridInBeats (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
         return quantizeAudio (c, q, sensitivity);
     }
     inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, QuantizeRange range, bool newUndoStep)

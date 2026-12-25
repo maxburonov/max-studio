@@ -430,7 +430,8 @@ namespace Warp
     inline int warpToGrid (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, Tools::QuantizeRange range = {});
     inline int warpToGrid (te::WaveAudioClip& c, double gridBeats, float strength)
     {
-        maxdsp::QuantizeGrid q; q.gridBeats = gridBeats; q.strength = strength;
+        // (2026-12-26, midi-7: the value is a note value, 4 = a bar)
+        maxdsp::QuantizeGrid q; q.gridBeats = Tools::gridInBeats (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
         return warpToGrid (c, q);
     }
     // (308) with the full grid settings and an optional time range (markers outside it are kept)

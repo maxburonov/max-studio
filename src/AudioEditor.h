@@ -96,17 +96,19 @@ public:
             auto b0 = (int) std::floor (ts.toBeats (te::TimePosition::fromSeconds (viewStart)).inBeats());
             auto b1 = (int) std::ceil (ts.toBeats (te::TimePosition::fromSeconds (viewEnd)).inBeats());
             auto pxPerBeat = (double) view.getWidth() / jmax (1, b1 - b0);
-            for (int b = b0; b <= b1; ++b)
+            for (auto& at : Tools::barsBetween (ts, b0, b1))         // (2026-12-26, midi-6: the bars of the time signature)
+            for (int k = 0; at.start + k < at.end - 1.0e-6; ++k)
             {
-                auto x = timeToX (ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds());
-                bool bar = b % 4 == 0;
+                auto x = timeToX (ts.toTime (te::BeatPosition::fromBeats (at.start + k)).inSeconds());
+                if (x < view.getX() - 40 || x > view.getRight()) continue;
+                const bool bar = k == 0;
                 if (! bar && pxPerBeat < 12) continue;
                 g.setColour (bar ? c.line2 : c.line.withAlpha (0.6f));
                 g.fillRect ((float) x, (float) view.getY(), 1.0f, (float) view.getHeight());
                 if (bar)
                 {
                     g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.0f)));
-                    g.drawText (String (b / 4 + 1), (int) x + 3, ruler.getY() + 2, 40, ruler.getHeight() - 4, Justification::centredLeft);
+                    g.drawText (String (at.number), (int) x + 3, ruler.getY() + 2, 40, ruler.getHeight() - 4, Justification::centredLeft);
                 }
             }
         }
@@ -153,7 +155,7 @@ public:
                 }
                 else drawWaveSmooth (g, *thumb, waveReader.get(), r, range, 0, zoom, wavePeaks.get());
             };
-            auto off = pos.getOffset().inSeconds();
+            const double off = contentAtStart();
             auto speed = Tools::fileRate (*clip);
             auto drawPart = [&] (double srcA, double srcB, double tA, double tB)
             {
@@ -169,14 +171,24 @@ public:
                 }
                 else drawWave (r, srcA, srcB);
             };
-            if (clip->getWarpTime() && clip->getWarpTimeManager().getMarkers().size() >= 2)
+            // (2026-12-26, midi-18) a looped clip: round by round, each the loop's part of the file
+            for (auto& r : rounds())
             {
-                auto& ms = clip->getWarpTimeManager().getMarkers();
-                for (int i = 0; i + 1 < ms.size(); ++i)
-                    drawPart (ms[i]->sourceTime.inSeconds(), ms[i + 1]->sourceTime.inSeconds(),
-                              cs + ms[i]->warpTime.inSeconds() - off, cs + ms[i + 1]->warpTime.inSeconds() - off);
+                const double a = cs + r.from, b = cs + r.to;             // where this round plays
+                if (timeToX (b) < view.getX() || timeToX (a) > view.getRight()) continue;
+                Graphics::ScopedSaveState round (g);
+                if (clip->isLooping()) g.reduceClipRegion (Rectangle<float> ((float) timeToX (a), clipRect.getY(), (float) (timeToX (b) - timeToX (a)), clipRect.getHeight()).getSmallestIntegerContainer());
+                if (clip->getWarpTime() && clip->getWarpTimeManager().getMarkers().size() >= 2)
+                {
+                    // (midi-17) the markers' times are the file's: / speed, or the wave of a stretched clip stands beside its markers
+                    auto& ms = clip->getWarpTimeManager().getMarkers();
+                    for (int i = 0; i + 1 < ms.size(); ++i)
+                        drawPart (ms[i]->sourceTime.inSeconds(), ms[i + 1]->sourceTime.inSeconds(),
+                                  cs + ms[i]->warpTime.inSeconds() / speed - off + r.later, cs + ms[i + 1]->warpTime.inSeconds() / speed - off + r.later);
+                }
+                else drawPart ((r.from - r.later + off) * speed, (r.to - r.later + off) * speed, a, b);
+                if (r.later > 0.0) { g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect ((float) timeToX (a), clipRect.getY(), 1.0f, clipRect.getHeight()); g.setColour (ClipLook::ink (col, muted)); }
             }
-            else drawPart (off * speed, (off + (ce - cs)) * speed, cs, ce);
         }
         else
         {
@@ -293,7 +305,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (clip == nullptr || dragMarker < 0) return;
-        auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
+        const double cs = clip->getPosition().getStart().inSeconds(), off = contentAtStart();
         auto t = snap (xToTime (e.x), MouseActions::resolve ("marker", e.mods).mods.isShiftDown());
         clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds ((t - cs + off) * Tools::fileRate (*clip)));
         repaint();
@@ -307,14 +319,15 @@ public:
         auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
         auto t = xToTime (e.x);
         if (t <= cs || t >= clip->getPosition().getEnd().inSeconds()) return;
+        if (auto rs = rounds(); rs.empty() || t >= cs + rs.front().to) return;       // (midi-18: no markers in a loop's repeats)
         // stick to a transient within 30 ms
         double best = 0.03;
         for (auto h : transients) if (std::abs (cs + h - t) < best) { best = std::abs (cs + h - t); t = cs + h; }
         project.getEdit().getUndoManager().beginNewTransaction ("Add warp marker");
-        juce::ignoreUnused (off);
+        const double loopShift = contentAtStart() - off;      // (a looped clip starts at its loop, not at its offset)
         // the marker sits on the audio that plays there now, and that audio is pulled at once to the
         // nearest grid line (a late / early word lands on the beat); Shift = stays where it is
-        StretchMarkers::placeAndPull (*clip, t - cs, snap (t, e.mods.isShiftDown()) - cs);
+        StretchMarkers::placeAndPull (*clip, t - cs + loopShift, snap (t, e.mods.isShiftDown()) - cs + loopShift);
         repaint();
     }
 
@@ -361,16 +374,38 @@ private:
         if (clip == nullptr) return;
         auto& src = Tools::transientsWhenReady (*clip, [safe = Component::SafePointer<Component> (this)] { if (safe != nullptr) safe->repaint(); });
         const auto pos = clip->getPosition();
-        const double off = pos.getOffset().inSeconds(), len = pos.getLength().inSeconds(), rate = Tools::fileRate (*clip);
+        const double off = contentAtStart(), len = pos.getLength().inSeconds(), rate = Tools::fileRate (*clip);
+        const auto rs = rounds();
         transients.clear();
         if (clip->getIsReversed()) return;
         const bool warp = clip->getWarpTime();
         for (auto t : src)
         {
             const double h = (warp ? clip->getWarpTimeManager().sourceTimeToWarpTime (te::TimePosition::fromSeconds (t)).inSeconds() : t) / rate - off;
-            if (h >= 0.0 && h <= len) transients.push_back (h);
+            for (auto& r : rs)
+                if (h + r.later >= r.from && h + r.later <= jmin (len, r.to)) transients.push_back (h + r.later);
         }
     }
+
+    // (2026-12-26, midi-18) the parts of the clip that play the file in one go, in seconds from the clip's start: one, or a round
+    // of the loop each (later: how much later than the first round)
+    struct Round { double from, to, later; };
+    std::vector<Round> rounds() const
+    {
+        const double len = clip->getPosition().getLength().inSeconds(), ll = clip->isLooping() ? clip->getLoopRange().getLength().inSeconds() : 0.0;
+        if (ll < 0.02) return { { 0.0, len, 0.0 } };
+        std::vector<Round> out;
+        const double f = std::fmod (jmax (0.0, clip->getPosition().getOffset().inSeconds()), ll);
+        for (int k = 0; k * ll - f < len && k < 20000; ++k) out.push_back ({ jmax (0.0, k * ll - f), jmin (len, (k + 1) * ll - f), k * ll });
+        return out;
+    }
+    // what plays at the clip's start, in seconds of its content
+    double contentAtStart() const
+    {
+        const double off = clip->getPosition().getOffset().inSeconds(), ll = clip->isLooping() ? clip->getLoopRange().getLength().inSeconds() : 0.0;
+        return ll < 0.02 ? off : clip->getLoopRange().getStart().inSeconds() + std::fmod (jmax (0.0, off), ll);
+    }
+    int64 lastSeen = 0;                          // (midi-19 / 41) the state the window was last drawn from
     double viewStart = 0, viewEnd = 10;
     int dragMarker = -1, hoverMarker = -1;
     UI::FlatButton warpB { "Warp" }, gridB { "Warp to grid" }, quantB { "Quantize" }, tempoB { "Follow tempo" },
@@ -391,7 +426,7 @@ private:
     float markerX (int i) const
     {
         auto& ms = clip->getWarpTimeManager().getMarkers();
-        return (float) timeToX (clip->getPosition().getStart().inSeconds() + ms[i]->warpTime.inSeconds() / Tools::fileRate (*clip) - clip->getPosition().getOffset().inSeconds());
+        return (float) timeToX (clip->getPosition().getStart().inSeconds() + ms[i]->warpTime.inSeconds() / Tools::fileRate (*clip) - contentAtStart());
     }
 
     int markerAt (Point<float> p) const
@@ -407,9 +442,10 @@ private:
     {
         if (free) return t;
         auto& ts = project.getEdit().tempoSequence;
-        auto g = gridBeats();
-        auto b = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, t))).inBeats();
-        return ts.toTime (te::BeatPosition::fromBeats (std::round (b / g) * g)).inSeconds();
+        // (2026-12-26, midi-6 / 7: the note value and the bars of the time signature)
+        const auto at = te::TimePosition::fromSeconds (jmax (0.0, t));
+        const double g = gridBeats(), step = g >= 4.0 - 1.0e-6 ? 0.0 : g * Tools::beatsPerQuarter (ts, at);
+        return ts.toTime (te::BeatPosition::fromBeats (Tools::snapInBar (ts, ts.toBeats (at).inBeats(), step, false))).inSeconds();
     }
 
     void withClip (const String& what, std::function<void (te::WaveAudioClip&)> fn)
@@ -454,8 +490,12 @@ private:
         if (isShowing() && clip != nullptr)
         {
             refreshButtons();
-            // redraw for the playhead while playing (cheap otherwise: changes repaint themselves)
-            if (project.getEdit().getTransport().isPlaying()) repaint();
+            // redraw for the playhead while playing, and (2026-12-26, midi-19 / 41) when the clip, its place, the playhead or the
+            // loaded picture is not what was drawn: Undo, a change in the arrange, "Reading the audio..."
+            const auto pos = clip->getPosition();
+            const int64 now = UI::treeHash (clip->state) * 31 + (int64) (pos.getStart().inSeconds() * 1.0e6) * 7 + (int64) (project.getEdit().getTransport().getPosition().inSeconds() * 1.0e4) * 131
+                            + (int64) (Tools::fileRate (*clip) * 1.0e6) * 17 + (thumb != nullptr && thumb->isFullyLoaded() ? 1 : 0);
+            if (now != lastSeen || project.getEdit().getTransport().isPlaying()) { lastSeen = now; repaint(); }
         }
     }
 };
