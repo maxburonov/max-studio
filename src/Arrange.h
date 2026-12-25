@@ -4731,6 +4731,7 @@ public:
 
     void layoutClips()
     {
+        if (track->isFolderTrack()) repaint();       // (2026-12-26, control-30: the folder's small picture of its clips stayed as it was after a move or Undo in it)
         auto baseH = getHeight() - ArrangeView::automationHeight (*track);
         std::map<const te::Clip*, ClipRows::Row> rows;
         if (ClipRows::layer()) { Array<te::Clip*> cs; for (auto* cv : clips) cs.add (&cv->getClip()); rows = ClipRows::assign (cs); }
@@ -5887,7 +5888,7 @@ private:
         }
         void mouseMove (const MouseEvent& e) override
         {
-            setTooltip (e.position.x < getWidth() / 2.0f ? "Horizontal zoom (Cmd + Left / Right, Cmd + wheel). Double-click: reset"
+            setTooltip (e.position.x < getWidth() / 2.0f ? "Horizontal zoom (Cmd + Left / Right, Cmd + wheel, two fingers apart / together). Double-click: reset"
                                                           : "Vertical zoom: track height (Cmd + Up / Down, Option + wheel). Double-click: reset");
         }
         void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }

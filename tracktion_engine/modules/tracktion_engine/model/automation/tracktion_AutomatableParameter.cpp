@@ -1251,6 +1251,12 @@ void AutomatableParameter::valueTreePropertyChanged (juce::ValueTree& v, const j
         // N.B. we shouldn't call attachedValue->updateParameterFromValue here as this
         // will set the base value of the parameter. The change in property could be due
         // to a Modifier or automation change so we don't want to force that to be the base value
+
+        // Max Studio (2026-12-26, control-28): Undo / Redo is the user's own change. It only went into the project's data: the fader stood where it was,
+        // the sound too, and after saving and opening the song the old level was back
+        if (getEdit().getUndoManager().isPerformingUndoRedo())
+            attachedValue->updateParameterFromValue();
+
         listeners.call (&Listener::currentValueChanged, *this);
     }
 }

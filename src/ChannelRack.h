@@ -390,7 +390,7 @@ public:
             auto* t = chans[row];
             auto nameR = Rectangle<int> (rackArea.getX() + 56, rowY (row) + 6, 160, rowH - 12);
             auto ledR = Rectangle<int> (rackArea.getX() + 30, rowY (row), 18, rowH);
-            if (ledR.contains (e.getPosition())) { t->edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); repaint(); return; }
+            if (ledR.contains (e.getPosition())) { TrackSwitch::mute (*t, ! t->isMuted (false)); repaint(); return; }
             if (nameR.contains (e.getPosition()))
             {
                 setSelected (t);

@@ -125,6 +125,15 @@ struct ControllerStep
     }
 };
 
+// (control-29) mute and solo as an undo step: the engine's own setMute / setSolo write past the undo manager, so Cmd+Z after M left the mute and took
+// back whatever was done before it
+struct TrackSwitch
+{
+    static void set (te::Track& t, const Identifier& what, bool on) { t.state.setProperty (what, on, &t.edit.getUndoManager()); }
+    static void mute (te::Track& t, bool on) { t.edit.getUndoManager().beginNewTransaction (on ? "Mute" : "Unmute"); set (t, te::IDs::mute, on); }
+    static void solo (te::Track& t, bool on) { t.edit.getUndoManager().beginNewTransaction (on ? "Solo" : "Unsolo"); set (t, te::IDs::solo, on); }
+};
+
 // Where the keyboard goes after a click. A button or a menu box that was clicked kept it: Return pressed it again (a click in an empty lane gave it to
 // the first M in the window - Return muted that track instead of going to the start), the arrows turned the box or scrolled a panel. In the main
 // window and the mixer's the keyboard goes back to the window (or the editor) the thing sits in; lists and text fields keep it

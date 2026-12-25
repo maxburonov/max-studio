@@ -175,10 +175,10 @@ public:
             case FP::click:   run ("toggleClick"); break;
             case FP::prev:    run (shiftHeld ? "undo" : "prevTrack"); break;
             case FP::next:    run (shiftHeld ? "redo" : "nextTrack"); break;
-            case FP::mute:    if (t != nullptr) { edit->getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;      // (2026-12-26, session-33)
-            case FP::solo:    if (t != nullptr) { edit->getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
-            case FP::muteClear: edit->getUndoManager().beginNewTransaction ("Unmute All"); for (auto x : te::getAllTracks (*edit)) x->setMute (false); break;
-            case FP::soloClear: edit->getUndoManager().beginNewTransaction ("Unsolo All"); for (auto x : te::getAllTracks (*edit)) x->setSolo (false); break;
+            case FP::mute:    if (t != nullptr) TrackSwitch::mute (*t, ! t->isMuted (false)); break;      // (2026-12-26, session-33)
+            case FP::solo:    if (t != nullptr) TrackSwitch::solo (*t, ! t->isSolo (false)); break;
+            case FP::muteClear: edit->getUndoManager().beginNewTransaction ("Unmute All"); for (auto x : te::getAllTracks (*edit)) if (x->isMuted (false)) TrackSwitch::set (*x, te::IDs::mute, false); break;
+            case FP::soloClear: edit->getUndoManager().beginNewTransaction ("Unsolo All"); for (auto x : te::getAllTracks (*edit)) if (x->isSolo (false)) TrackSwitch::set (*x, te::IDs::solo, false); break;
             case FP::arm:     if (at != nullptr) toggleArm (*edit, *at); break;
             // (commands-19) as the strip's power button: back on come only the plug-ins it switched off, one undo step
             case FP::bypass:  if (auto* list = fxList()) TrackHelpers::toggleAllFx (*list, *edit); break;

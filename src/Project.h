@@ -156,7 +156,7 @@ public:
     {
         const bool on = ! t.isMuted (false);
         const auto all = clickedWith (t);
-        if (all.size() < 2) { edit->getUndoManager().beginNewTransaction (on ? "Mute" : "Unmute"); t.setMute (on); return; }
+        if (all.size() < 2) { TrackSwitch::mute (t, on); return; }
         auto& um = edit->getUndoManager();
         um.beginNewTransaction (on ? "Mute tracks" : "Unmute tracks");
         for (auto& x : all) x->state.setProperty (te::IDs::mute, on, &um);
@@ -165,7 +165,7 @@ public:
     {
         const bool on = ! t.isSolo (false);
         const auto all = clickedWith (t);
-        if (all.size() < 2) { edit->getUndoManager().beginNewTransaction (on ? "Solo" : "Unsolo"); t.setSolo (on); return; }
+        if (all.size() < 2) { TrackSwitch::solo (t, on); return; }
         auto& um = edit->getUndoManager();
         um.beginNewTransaction (on ? "Solo tracks" : "Unsolo tracks");
         t.state.setProperty (te::IDs::solo, on, &um);

@@ -742,6 +742,7 @@ public:
         {
             auto* window = c.getTopLevelComponent();
             if (window == nullptr || (window != getTopLevelComponent() && window != mixerOwnWindow.get())) return nullptr;
+            if (browser.isParentOf (&c)) return &browser.keyTarget();
             for (auto* p = c.getParentComponent(); p != nullptr; p = p->getParentComponent())
                 if (p->getWantsKeyboardFocus() && p->isEnabled() && dynamic_cast<Button*> (p) == nullptr && dynamic_cast<ComboBox*> (p) == nullptr && dynamic_cast<Viewport*> (p) == nullptr) return p;
             return nullptr;
@@ -14455,8 +14456,8 @@ public:
             vp->setPan (p / 100.0f);
             done.to = panText (p); return {};
         }
-        if (d == "mute") { t->setMute (onOff()); done.to = onOff() ? "on" : "off"; return {}; }
-        if (d == "solo") { t->setSolo (onOff()); done.to = onOff() ? "on" : "off"; return {}; }
+        if (d == "mute") { TrackSwitch::set (*t, te::IDs::mute, onOff()); done.to = onOff() ? "on" : "off"; return {}; }
+        if (d == "solo") { TrackSwitch::set (*t, te::IDs::solo, onOff()); done.to = onOff() ? "on" : "off"; return {}; }
         if (d == "select") { project.selectTrack (t); done.to = name; return {}; }
         if (d == "rename")
         {

@@ -26,8 +26,8 @@ public:
         for (auto* b : { &muteB, &soloB }) { b->setClickingTogglesState (false); addAndMakeVisible (*b); }
         muteB.onColour = P().mute; soloB.onColour = P().solo; soloB.blinkWhenOn = true;
         muteB.setTooltip ("Mute the folder bus"); soloB.setTooltip ("Solo the folder bus");
-        muteB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Mute"); folder->setMute (! folder->isMuted (false)); } };
-        soloB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Solo"); folder->setSolo (! folder->isSolo (false)); } };
+        muteB.onClick = [this] { if (folder != nullptr) TrackSwitch::mute (*folder, ! folder->isMuted (false)); };
+        soloB.onClick = [this] { if (folder != nullptr) TrackSwitch::solo (*folder, ! folder->isSolo (false)); };
         addAndMakeVisible (fader); addAndMakeVisible (pan);
         fader.mousePlace = "fader"; pan.mousePlace = "pan";
         fader.setScrollWheelEnabled (false); pan.setScrollWheelEnabled (false);        // (2026-12-26, mixer-1)

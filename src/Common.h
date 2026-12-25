@@ -1913,7 +1913,7 @@ namespace SoloSafe
     inline void click (te::Track& t)
     {
         if (ModifierKeys::getCurrentModifiers().isAltDown()) toggle (t);
-        else { t.edit.getUndoManager().beginNewTransaction ("Solo"); t.setSolo (! t.isSolo (false)); }     // (2026-12-26, session-33)
+        else { TrackSwitch::solo (t, ! t.isSolo (false)); }     // (2026-12-26, session-33)
     }
 }
 

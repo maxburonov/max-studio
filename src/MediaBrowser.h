@@ -204,6 +204,7 @@ public:
         }
     }
 
+    Component& keyTarget() { return list; }         // (2026-12-26, control-1) after a click on one of the browser's buttons the list has the keyboard
     bool keyPressed (const KeyPress& k) override
     {
         if (k == KeyPress::returnKey) { insertSelected(); return true; }

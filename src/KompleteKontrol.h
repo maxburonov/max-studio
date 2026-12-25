@@ -177,13 +177,13 @@ public:
             case KK::moveTransport: nudgeBeats (step > 0 ? 1.0 : -1.0); break;
             case KK::moveLoop:  shiftLoop (step > 0 ? 1 : -1); break;
             case KK::trackSelected: if (auto* t = slotTrack (v)) select (t); break;
-            case KK::trackMuted:    if (auto* t = slotTrack (v)) { edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;
-            case KK::trackSoloed:   if (auto* t = slotTrack (v)) { edit.getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case KK::trackMuted:    if (auto* t = slotTrack (v)) TrackSwitch::mute (*t, ! t->isMuted (false)); break;
+            case KK::trackSoloed:   if (auto* t = slotTrack (v)) TrackSwitch::solo (*t, ! t->isSolo (false)); break;
             case KK::playClip:      focusBankOnSelection(); break;
             case KK::selVolume:     if (auto* t = selected()) changeVolume (*t, step); break;
             case KK::selPan:        if (auto* t = selected()) changePan (*t, step); break;
-            case KK::selMute:       if (auto* t = selected()) { edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;
-            case KK::selSolo:       if (auto* t = selected()) { edit.getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case KK::selMute:       if (auto* t = selected()) TrackSwitch::mute (*t, ! t->isMuted (false)); break;
+            case KK::selSolo:       if (auto* t = selected()) TrackSwitch::solo (*t, ! t->isSolo (false)); break;
             default:
                 if (cmd >= KK::knobVolume0 && cmd < KK::knobVolume0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobVolume0))) changeVolume (*t, step); }
                 else if (cmd >= KK::knobPan0 && cmd < KK::knobPan0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobPan0))) changePan (*t, step); }
