@@ -392,6 +392,13 @@ public:
         TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
         Tools::background() = [sp = Component::SafePointer<MainComponent> (this)] (const String& what, std::function<void()> work, std::function<void()> done)
         { if (sp != nullptr) sp->runInBackground (what, std::move (work), std::move (done)); };
+        // (2026-12-26, midi-46) Max Sampler's slices at the hits
+        MaxSamp::hitFinder() = [sp = Component::SafePointer<MainComponent> (this)] (const File& f, std::function<void (const std::vector<double>&)> done)
+        {
+            if (sp == nullptr) { done ({}); return; }
+            auto hits = std::make_shared<std::vector<double>>();
+            sp->runInBackground ("Finding the hits of " + f.getFileName(), [hits, f] { *hits = Tools::findTransients (f); }, [hits, done] { done (*hits); });
+        };
         // (2026-12-26, midi-27) Max Sampler's "Sync to tempo" for a loop without a tempo in its name
         MaxSamp::tempoFinder() = [sp = Component::SafePointer<MainComponent> (this)] (const File& f, std::function<void (double)> done)
         {

@@ -54,10 +54,12 @@ public:
     std::function<void (te::WaveAudioClip&)> onMelodyne;
 
 
-    void setClip (te::WaveAudioClip* c)
+    void setClip (te::WaveAudioClip* c) { setClip (c, false); }
+    void setClip (te::WaveAudioClip* c, bool keepView)
     {
         clip = c;
-        transients.clear();
+        transients.clear(); dragMarker = hoverMarker = -1;
+        if (! keepView) { rangeA = rangeB = 0; followHeld = false; }
         thumb = nullptr;
         if (clip != nullptr)
         {
@@ -66,7 +68,7 @@ public:
             // show the whole clip with a little room around it
             auto s = clip->getPosition().getStart().inSeconds(), e = clip->getPosition().getEnd().inSeconds();
             auto pad = (e - s) * 0.06;
-            viewStart = jmax (0.0, s - pad); viewEnd = e + pad;
+            if (! keepView) { viewStart = jmax (0.0, s - pad); viewEnd = e + pad; }
         }
         refreshButtons();
         repaint();
@@ -112,6 +114,9 @@ public:
                 }
             }
         }
+
+        // (2026-12-26, midi-46) the other clips of the track around it, dimmed: after a cut the rest is still seen, a click goes to it
+        for (auto* o : neighbours()) paintNeighbour (g, *o, view);
 
         // the clip
         auto pos = clip->getPosition();
@@ -221,14 +226,23 @@ public:
             }
         }
 
+        // the selected range
+        if (hasRange())
+        {
+            const auto rr = Rectangle<float> ((float) timeToX (rangeA), (float) view.getY(), (float) (timeToX (rangeB) - timeToX (rangeA)), (float) view.getHeight());
+            g.setColour (Colours::white.withAlpha (0.16f)); g.fillRect (rr);
+            g.setColour (Colours::white.withAlpha (0.7f)); g.fillRect (rr.withWidth (1.0f)); g.fillRect (rr.withLeft (rr.getRight() - 1.0f));
+        }
+
         // playhead
         auto ph = timeToX (project.getEdit().getTransport().getPosition().inSeconds());
         g.setColour (c.text); g.fillRect ((float) ph, (float) view.getY(), 1.0f, (float) view.getHeight());
 
         // hint
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
-        g.drawText (clip->getWarpTime() ? "double-click: add a warp marker   drag a marker: move it (Shift: free)   Option-click: remove   Cmd+wheel: zoom"
-                                        : "Warp is off: switch it on to stretch with markers   Cmd+wheel: zoom",
+        g.drawText (hasRange() ? String ((rangeB - rangeA) * 1000.0, 0) + " ms selected:  Delete = cut it out   right-click = gain, fades, zoom   Esc = no selection"
+                  : clip->getWarpTime() ? "drag: select a part   double-click: add a warp marker   drag a marker: move it (Shift: free)   Option-click: remove   Cmd+wheel: zoom"
+                                        : "drag: select a part (cut, gain, fades)   Warp is off: switch it on to stretch with markers   Cmd+wheel: zoom",
                     getLocalBounds().removeFromBottom (16).reduced (10, 0), Justification::centredLeft);
     }
 
@@ -299,11 +313,32 @@ public:
         dragMarker = m;
         if (m >= 0) project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
         else if (viewArea().contains (e.getPosition()) && e.y > viewArea().getY() + rulerH)
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, xToTime (e.x))));
+        {
+            grabKeyboardFocus();
+            const double t = jmax (0.0, xToTime (e.x));
+            // a click on another clip of the track: that one is edited now, the view stays
+            if (t < clip->getPosition().getStart().inSeconds() || t >= clip->getPosition().getEnd().inSeconds())
+                for (auto* o : neighbours())
+                    if (t >= o->getPosition().getStart().inSeconds() && t < o->getPosition().getEnd().inSeconds()) { setClip (o, true); break; }
+            if (e.mods.isPopupMenu()) { rangeMenu(); return; }
+            rangeFrom = t; ranging = true;
+            rangeA = rangeB = 0;
+            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (t));
+            repaint();
+        }
     }
 
     void mouseDrag (const MouseEvent& e) override
     {
+        if (clip != nullptr && ranging)
+        {
+            // (2026-12-26, midi-46) a part of the audio is selected (not on the grid: it is for a click, a breath, a word)
+            if (! hasRange() && e.getDistanceFromDragStart() < 4) return;
+            const double t = jmax (0.0, xToTime (jlimit (viewArea().getX(), viewArea().getRight(), e.x)));
+            rangeA = jmin (rangeFrom, t); rangeB = jmax (rangeFrom, t);
+            repaint();
+            return;
+        }
         if (clip == nullptr || dragMarker < 0) return;
         const double cs = clip->getPosition().getStart().inSeconds(), off = contentAtStart();
         auto t = snap (xToTime (e.x), MouseActions::resolve ("marker", e.mods).mods.isShiftDown());
@@ -311,7 +346,13 @@ public:
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragMarker = -1; repaint(); }
+    void mouseUp (const MouseEvent&) override { dragMarker = -1; ranging = false; repaint(); }
+    void mouseMagnify (const MouseEvent& e, float scale) override
+    {
+        const double span = viewEnd - viewStart, at = xToTime (e.x), ns = jlimit (0.05, 3600.0, span / jmax (0.1, (double) scale));
+        viewStart = jmax (0.0, at - (at - viewStart) * ns / span); viewEnd = viewStart + ns;
+        repaint();
+    }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -346,17 +387,152 @@ public:
         {
             auto d = -(w.deltaX != 0 ? w.deltaX : w.deltaY) * span * 0.3;
             viewStart = jmax (0.0, viewStart + d); viewEnd = viewStart + span;
+            followHeld = true;                   // (he looks elsewhere: the view stays until the next start)
         }
         repaint();
     }
 
     bool keyPressed (const KeyPress& k) override
     {
-        if (k == KeyPress::escapeKey) { if (onClose) onClose(); return true; }
+        if (k == KeyPress::escapeKey)
+        {
+            if (hasRange()) { rangeA = rangeB = 0; repaint(); return true; }
+            if (onClose) onClose();
+            return true;
+        }
+        if (hasRange() && (k.getKeyCode() == KeyPress::deleteKey || k.getKeyCode() == KeyPress::backspaceKey)) { cutRange(); return true; }
         return false;
     }
 
 private:
+    //==============================================================================
+    // (2026-12-26, midi-46) a part of the audio: cut out, gain, fades - without leaving the window
+    double rangeA = 0, rangeB = 0, rangeFrom = 0;            // seconds in the song
+    bool ranging = false, followHeld = false;
+    bool hasRange() const { return rangeB - rangeA > 0.0005; }
+
+    Array<te::WaveAudioClip*> neighbours() const
+    {
+        Array<te::WaveAudioClip*> out;
+        if (clip != nullptr)
+            if (auto* t = dynamic_cast<te::ClipTrack*> (clip->getTrack()))
+                for (auto* c : t->getClips())
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w != clip.get()
+                         && w->getPosition().getStart().inSeconds() < viewEnd && w->getPosition().getEnd().inSeconds() > viewStart) out.add (w);
+        return out;
+    }
+    struct NoThumb { void getApproximateMinMax (double, double, int, float& a, float& b) const { a = b = 0.0f; } };
+    void paintNeighbour (Graphics& g, te::WaveAudioClip& c, Rectangle<int> view)
+    {
+        const auto pos = c.getPosition();
+        const double a = jmax (viewStart, pos.getStart().inSeconds()), b = jmin (viewEnd, pos.getEnd().inSeconds());
+        if (b <= a) return;
+        auto col = TrackHelpers::clipColour (c);
+        if (col.isTransparent()) if (auto t = c.getTrack()) col = TrackHelpers::colourOf (*t);
+        const auto r = Rectangle<float> ((float) timeToX (a), (float) view.getY() + 2.0f, (float) (timeToX (b) - timeToX (a)), (float) view.getHeight() - 4.0f);
+        Graphics::ScopedSaveState s (g);
+        g.setOpacity (1.0f);
+        g.setColour (ClipLook::body (col, c.isMuted(), false).withMultipliedAlpha (0.45f)); g.fillRoundedRectangle (r, 5.0f);
+        if (c.getIsReversed() || c.getWarpTime() || c.isLooping()) return;       // (their wave is drawn when they are the one that is edited)
+        auto peaks = Peaks::Cache::get().find (c.getOriginalFile(), project.engine.getAudioFileFormatManager().readFormatManager);
+        const double off = pos.getOffset().inSeconds() - pos.getStart().inSeconds(), speed = Tools::fileRate (c);
+        g.reduceClipRegion (r.toNearestInt());
+        g.setColour (ClipLook::ink (col, c.isMuted()).withMultipliedAlpha (0.5f));
+        NoThumb nt;
+        drawWaveSmooth (g, nt, nullptr, r.reduced (0.0f, 3.0f), te::TimeRange (te::TimePosition::fromSeconds ((a + off) * speed), te::TimePosition::fromSeconds ((b + off) * speed)), 0,
+                        jlimit (0.0f, 32.0f, Decibels::decibelsToGain (c.getGainDB(), -100.0f)), peaks.get());
+    }
+
+    // the selected part as clips of its own (the track's audio is split at both edges); the undo step is begun here
+    Array<te::WaveAudioClip::Ptr> isolateRange (const String& what)
+    {
+        Array<te::WaveAudioClip::Ptr> out;
+        auto* t = clip != nullptr ? dynamic_cast<te::ClipTrack*> (clip->getTrack()) : nullptr;
+        if (t == nullptr || ! hasRange()) return out;
+        project.getEdit().getUndoManager().beginNewTransaction (what);
+        // (this clip and the ones beside it; a clip that lies over it as a layer is not touched)
+        Array<te::Clip::Ptr> mine; mine.add (clip.get());
+        const auto own = clip->getPosition().time;
+        for (auto* c : t->getClips())
+            if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr && c != clip.get())
+                if (jmin (own.getEnd(), c->getPosition().getEnd()).inSeconds() - jmax (own.getStart(), c->getPosition().getStart()).inSeconds() < 0.001) mine.add (c);
+        for (double edge : { rangeA, rangeB })
+        {
+            Array<te::Clip::Ptr> made;
+            for (auto& c : mine)
+                if (c->getPosition().getStart().inSeconds() < edge - 0.0005 && c->getPosition().getEnd().inSeconds() > edge + 0.0005)
+                    if (te::Clip::Ptr right = t->splitClip (*c, te::TimePosition::fromSeconds (edge))) made.add (right);
+            mine.addArray (made);
+        }
+        for (auto& c : mine)
+            if (auto* w = dynamic_cast<te::WaveAudioClip*> (c.get()))
+                if (w->getPosition().getStart().inSeconds() >= rangeA - 0.001 && w->getPosition().getEnd().inSeconds() <= rangeB + 0.001) out.add (w);
+        std::sort (out.begin(), out.end(), [] (const te::WaveAudioClip::Ptr& a, const te::WaveAudioClip::Ptr& b) { return a->getPosition().getStart() < b->getPosition().getStart(); });
+        return out;
+    }
+    // the window goes on with a clip that is still there
+    void goOn (te::WaveAudioClip* with)
+    {
+        if (with != nullptr && with->getTrack() != nullptr) setClip (with, true);
+        transients.clear(); refreshButtons(); repaint();
+    }
+    void cutRange()
+    {
+        auto* t = clip != nullptr ? dynamic_cast<te::ClipTrack*> (clip->getTrack()) : nullptr;
+        if (t == nullptr) return;
+        auto parts = isolateRange ("Cut out a part");
+        if (parts.isEmpty()) return;
+        for (auto& p : parts) p->removeFromParent();
+        // a few ms of fade on both sides of the hole, so it does not click
+        te::WaveAudioClip* rest = nullptr; te::WaveAudioClip* any = nullptr;
+        for (auto* c : t->getClips())
+            if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+            {
+                const double s = w->getPosition().getStart().inSeconds(), e = w->getPosition().getEnd().inSeconds();
+                const auto fade = te::TimeDuration::fromSeconds (jmin (0.004, (e - s) * 0.25));
+                if (std::abs (e - rangeA) < 0.001) { if (w->getFadeOut() < fade) w->setFadeOut (fade); rest = w; }
+                if (std::abs (s - rangeB) < 0.001) { if (w->getFadeIn() < fade) w->setFadeIn (fade); if (rest == nullptr) rest = w; }
+                if (any == nullptr && e > viewStart && s < viewEnd) any = w;
+            }
+        rangeA = rangeB = 0;
+        goOn (rest != nullptr ? rest : any);
+    }
+    void rangeGain (float db)
+    {
+        auto parts = isolateRange ("Gain of a part");
+        for (auto& p : parts) p->setGainDB (jlimit (-100.0f, 24.0f, p->getGainDB() + db));
+        if (! parts.isEmpty()) goOn (parts.getFirst().get());
+    }
+    void rangeFade (bool in)
+    {
+        auto parts = isolateRange (in ? "Fade in" : "Fade out");
+        if (parts.isEmpty()) return;
+        auto p = in ? parts.getFirst() : parts.getLast();
+        if (in) p->setFadeIn (p->getPosition().getLength()); else p->setFadeOut (p->getPosition().getLength());
+        goOn (p.get());
+    }
+    void rangeMenu()
+    {
+        PopupMenu m;
+        auto sp = Component::SafePointer<AudioEditor> (this);
+        const bool r = hasRange();
+        m.addSectionHeader (r ? String ((rangeB - rangeA) * 1000.0, 0) + " ms selected" : String ("Drag over the audio to select a part"));
+        m.addItem ("Cut it out", r, false, [sp] { if (sp != nullptr) sp->cutRange(); });
+        for (float db : { -6.0f, -3.0f, -1.0f, 1.0f, 3.0f })
+            m.addItem ("Gain " + String (db > 0 ? "+" : "") + String ((int) db) + " dB", r, false, [sp, db] { if (sp != nullptr) sp->rangeGain (db); });
+        m.addItem ("Fade in over it", r, false, [sp] { if (sp != nullptr) sp->rangeFade (true); });
+        m.addItem ("Fade out over it", r, false, [sp] { if (sp != nullptr) sp->rangeFade (false); });
+        m.addSeparator();
+        m.addItem ("Zoom to it", r, false, [sp]
+        {
+            if (sp == nullptr) return;
+            const double pad = jmax (0.01, (sp->rangeB - sp->rangeA) * 0.1);
+            sp->viewStart = jmax (0.0, sp->rangeA - pad); sp->viewEnd = sp->rangeB + pad; sp->repaint();
+        });
+        m.addItem ("Show the whole clip", [sp] { if (sp != nullptr && sp->clip != nullptr) sp->setClip (sp->clip.get(), false); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+
     static constexpr int toolH = 38, rulerH = 18;
     Project& project;
     te::WaveAudioClip::Ptr clip;
@@ -495,6 +671,14 @@ private:
             const auto pos = clip->getPosition();
             const int64 now = UI::treeHash (clip->state) * 31 + (int64) (pos.getStart().inSeconds() * 1.0e6) * 7 + (int64) (project.getEdit().getTransport().getPosition().inSeconds() * 1.0e4) * 131
                             + (int64) (Tools::fileRate (*clip) * 1.0e6) * 17 + (thumb != nullptr && thumb->isFullyLoaded() ? 1 : 0);
+            // (midi-46) the view follows the playhead, page by page, as the arrange does
+            if (auto& tr = project.getEdit().getTransport(); tr.isPlaying())
+            {
+                const double ph = tr.getPosition().inSeconds(), span = viewEnd - viewStart;
+                if (Prefs::flag ("view.follow") && ! followHeld && ! ranging && dragMarker < 0 && ph >= pos.getStart().inSeconds() && ph < pos.getEnd().inSeconds()
+                     && (ph < viewStart || ph > viewEnd - span * 0.02)) { viewStart = jmax (0.0, ph - span * 0.05); viewEnd = viewStart + span; }
+            }
+            else followHeld = false;
             if (now != lastSeen || project.getEdit().getTransport().isPlaying()) { lastSeen = now; repaint(); }
         }
     }

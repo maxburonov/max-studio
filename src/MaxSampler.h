@@ -23,6 +23,27 @@ namespace MaxSamp
         float attack = 2, decay = 300, sustainDb = 0, release = 200, cutoff = 1, gainDb = 0, fadeIn = 0, fadeOut = 0;
         int root = 60; bool loop = false, reverse = false, sync = false, on = true;
         double fileBpm = 0;
+        int cuts = 0; std::array<float, 64> cut {};      // (2026-12-26, midi-46) Slice at the hits: where they are (0..1 of the file); 0 = sixteen equal parts
+        // slice k between start and end, false = there is none
+        bool sliceAt (int k, double& a, double& b) const
+        {
+            if (k < 0) return false;
+            if (cuts <= 0)
+            {
+                if (k >= 16) return false;
+                const double w = (end - start) / 16.0; a = start + k * w; b = a + w;
+                return true;
+            }
+            int n = 0;
+            for (int i = 0; i < cuts; ++i)
+            {
+                if (cut[(size_t) i] < start - 1.0e-5f || cut[(size_t) i] >= end) continue;
+                if (n++ != k) continue;
+                a = cut[(size_t) i]; b = i + 1 < cuts && cut[(size_t) i + 1] < end ? cut[(size_t) i + 1] : end;
+                return b > a;
+            }
+            return false;
+        }
     };
     struct Settings
     {
@@ -36,6 +57,9 @@ namespace MaxSamp
     // (2026-12-26, midi-27) a loop's tempo from its audio, found in the background (set by the main window); 0 = none
     using TempoFinder = std::function<void (const File&, std::function<void (double)>)>;
     inline TempoFinder& tempoFinder() { static TempoFinder f; return f; }
+    // (midi-46) the hits of a file, in seconds, found in the background (set by the main window)
+    using HitFinder = std::function<void (const File&, std::function<void (const std::vector<double>&)>)>;
+    inline HitFinder& hitFinder() { static HitFinder f; return f; }
 
     // a loaded sound (shared with the audio thread)
     struct Sound
@@ -122,9 +146,18 @@ namespace MaxSamp
                 double a = L.start * len, b = jmax (a + 32.0, (double) L.end * len);
                 if (st.mode == slice)
                 {
-                    const int k = note - 36;
-                    if (k < 0 || k >= 16) continue;
-                    const double w = (b - a) / 16.0; a += k * w; b = a + w;
+                    if (L.cuts <= 0)
+                    {
+                        const int k = note - 36;
+                        if (k < 0 || k >= 16) continue;
+                        const double w = (b - a) / 16.0; a += k * w; b = a + w;
+                    }
+                    else
+                    {
+                        double sa = 0, sb = 0;
+                        if (! L.sliceAt (note - 36, sa, sb)) continue;
+                        a = sa * len; b = jmax (a + 32.0, jmin ((double) len, sb * len));
+                    }
                 }
                 // one voice (mono): a held note glides to the new one instead of starting again
                 if (st.voices == 1)
@@ -415,7 +448,7 @@ public:
     }
 
     // a layer's settings live in the state as "l0_start", "l2_tune" ...
-    static StringArray layerProps() { return { "file", "start", "end", "speed", "tune", "fine", "pan", "attack", "decay", "sustain", "release", "cutoff", "gain", "fadeIn", "fadeOut", "root", "loop", "reverse", "sync", "on", "bpm" }; }
+    static StringArray layerProps() { return { "file", "start", "end", "speed", "tune", "fine", "pan", "attack", "decay", "sustain", "release", "cutoff", "gain", "fadeIn", "fadeOut", "root", "loop", "reverse", "sync", "on", "bpm", "cuts" }; }
     static Identifier key (int layer, const String& prop) { return Identifier ("l" + String (layer) + "_" + prop); }
     var get (int layer, const String& prop, var def) const { return state.getProperty (key (layer, prop), def); }
     void setValue (int layer, const String& prop, var v) { state.setProperty (key (layer, prop), v, getUndoManager()); }
@@ -441,6 +474,9 @@ public:
             L.sync = (bool) get (i, "sync", false); L.on = (bool) get (i, "on", true);
             L.fileBpm = MaxSamp::bpmFromName (File (get (i, "file", String()).toString()).getFileNameWithoutExtension());
             if (L.fileBpm <= 0) L.fileBpm = (double) get (i, "bpm", 0.0);          // (midi-27: found in the audio)
+            if (const auto c = get (i, "cuts", String()).toString(); c.isNotEmpty())
+                for (auto& t : StringArray::fromTokens (c, " ", {}))
+                    if (L.cuts < (int) L.cut.size()) L.cut[(size_t) L.cuts++] = jlimit (0.0f, 1.0f, t.getFloatValue());
         }
         return s;
     }
@@ -452,7 +488,7 @@ public:
         if (snd == nullptr) return false;
         keep.push_back (snd);
         engine.setSound (layer, snd);                                 // (before the property: its listener then sees it loaded)
-        state.removeProperty (key (layer, "bpm"), getUndoManager());  // (the other sound's)
+        for (auto* p : { "bpm", "cuts" }) state.removeProperty (key (layer, p), getUndoManager());  // (the other sound's)
         setValue (layer, "file", f.getFullPathName());
         setValue (layer, "root", MaxSamp::rootFromName (f.getFileNameWithoutExtension()));
         setValue (layer, "start", 0.0f); setValue (layer, "end", 1.0f); setValue (layer, "on", true);
@@ -566,7 +602,8 @@ public:
         auto r = getLocalBounds().toFloat();
         top = r.removeFromTop (52.0f);
         auto t = top.reduced (18.0f, 11.0f);
-        loadB = t.removeFromLeft (120.0f);
+        loadB = t.removeFromLeft (120.0f); t.removeFromLeft (8.0f);
+        playB = t.removeFromLeft (64.0f);
         powerB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
         redoB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
         undoB = t.removeFromRight (28.0f);
@@ -586,7 +623,7 @@ public:
         wave = body;
         chips.clear();
         auto b = bottom.reduced (12.0f, 8.0f);
-        for (float w : { 170.0f, 80.0f, 100.0f, 140.0f, 120.0f, 100.0f }) { chips.push_back (b.removeFromLeft (w)); b.removeFromLeft (10.0f); }
+        for (float w : { 150.0f, 64.0f, 80.0f, 136.0f, 106.0f, 90.0f, 128.0f }) { chips.push_back (b.removeFromLeft (w)); b.removeFromLeft (10.0f); }
     }
 
     void paint (Graphics& g) override
@@ -598,6 +635,9 @@ public:
         cardFill (g, loadB, 8.0f, card2);
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
         g.drawText (String (CharPointer_UTF8 ("Load sound\xe2\x80\xa6")), loadB, Justification::centred);
+        // (2026-12-26, midi-46) hear it without a keyboard: its root (Slice: the slices one after the other), as long as it is held
+        cardFill (g, playB, 8.0f, playNote >= 0 ? ac.withAlpha (0.35f) : card2);
+        g.setColour (text); g.drawText (String (CharPointer_UTF8 ("\xe2\x96\xb6 Play")), playB, Justification::centred);
         g.setFont (caps (14.0f, 0.12f)); g.drawText ("MAX SAMPLER", top, Justification::centred);
         iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
         iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
@@ -642,6 +682,14 @@ public:
                 const float h = jmax (1.0f, pk * inner.getHeight() * 0.48f);
                 g.setColour (x >= xs && x <= xe ? ac : Colour (0xff3a3d44));
                 g.fillRect (x - 1.0f, inner.getCentreY() - h, 2.0f, h * 2.0f);
+            }
+            // (midi-46) Slice: where the keys from C1 upwards begin
+            if (plugin.modeV.get() == MaxSamp::slice)
+            {
+                const auto s = plugin.settings().layers[(size_t) layer];
+                g.setColour (Colours::white.withAlpha (0.45f));
+                double sa = 0, sb = 0;
+                for (int k = 0; s.sliceAt (k, sa, sb); ++k) g.fillRect (inner.getX() + inner.getWidth() * (float) sa, inner.getY(), 1.0f, inner.getHeight());
             }
             // the amp envelope over the trimmed part
             {
@@ -710,26 +758,29 @@ public:
         static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         const bool detected = snd != nullptr && MaxSamp::rootInName (snd->file.getFileNameWithoutExtension()) == L.root;
         const String chipText[] = { "Root " + String (nm[L.root % 12]) + String (L.root / 12 - 5 + Prefs::middleC()) + (detected ? " (from name)" : ""),
-                                    "Loop", "Reverse", findingTempo ? String (CharPointer_UTF8 ("Finding tempo\xe2\x80\xa6")) : ! L.sync ? String ("Sync to tempo") : L.fileBpm > 0 ? "Sync " + String (L.fileBpm, 1) + " BPM" : String ("Sync: no tempo"), "Glide " + String (roundToInt (plugin.glideV.get())) + " ms", "Voices " + String (plugin.voicesV.get()) };
+                                    "Loop", "Reverse", findingTempo ? String (CharPointer_UTF8 ("Finding tempo\xe2\x80\xa6")) : ! L.sync ? String ("Sync to tempo") : L.fileBpm > 0 ? "Sync " + String (L.fileBpm, 1) + " BPM" : String ("Sync: no tempo"), "Glide " + String (roundToInt (plugin.glideV.get())) + " ms", "Voices " + String (plugin.voicesV.get()),
+                                    findingHits ? String (CharPointer_UTF8 ("Finding hits\xe2\x80\xa6")) : L.cuts > 0 ? "Slices: " + String (L.cuts) + " hits" : String ("Slices: 16 equal") };
         const bool canLoop = plugin.modeV.get() != MaxSamp::oneShot && plugin.modeV.get() != MaxSamp::slice;       // (midi-26: these play to their end)
-        const bool lit[] = { false, L.loop && canLoop, L.reverse, L.sync && L.fileBpm > 0, plugin.glideV.get() > 0, false };
+        const bool lit[] = { false, L.loop && canLoop, L.reverse, L.sync && L.fileBpm > 0, plugin.glideV.get() > 0, false, L.cuts > 0 && plugin.modeV.get() == MaxSamp::slice };
         cardFill (g, chips.front().getUnion (chips.back()).expanded (12.0f, 8.0f), 14.0f, card);
         for (size_t i = 0; i < chips.size(); ++i)
         {
             cardFill (g, chips[i], 10.0f, lit[i] ? ac.withAlpha (0.22f) : card2);
-            g.setColour (lit[i] ? text : i == 1 && ! canLoop ? faint : dim); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.setColour (lit[i] ? text : (i == 1 && ! canLoop) || (i == 6 && plugin.modeV.get() != MaxSamp::slice) ? faint : dim); g.setFont (FontOptions (UI::fs (12.5f)));
             g.drawText (chipText[i], chips[i], Justification::centred, true);
         }
     }
 
     void mouseDown (const MouseEvent& e) override
     {
+        if (typing != nullptr) { if (typing->onReturnKey) typing->onReturnKey(); return; }       // (a click beside the number: taken)
         auto p = e.position;
         auto& um = plugin.edit.getUndoManager();
         if (undoB.contains (p)) { um.undo(); repaint(); return; }
         if (redoB.contains (p)) { um.redo(); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (loadB.contains (p)) { chooseFile(); return; }
+        if (playB.contains (p)) { startPlay(); return; }
         for (int i = 0; i < 3; ++i) if (tabR[(size_t) i].contains (p)) { tab = i; repaint(); return; }
         for (int i = 0; i < MaxSamp::numLayers; ++i)
             if (layerR[(size_t) i].contains (p))
@@ -744,6 +795,7 @@ public:
             {
                 if (i == 0) { rootMenu(); return; }
                 if (i == 3 && syncNeedsTempo()) return;
+                if (i == 6) { sliceMode(); return; }
                 um.beginNewTransaction ("Max Sampler: option");
                 if (i == 1) plugin.setValue (layer, "loop", ! (bool) plugin.get (layer, "loop", false));
                 if (i == 2) plugin.setValue (layer, "reverse", ! (bool) plugin.get (layer, "reverse", false));
@@ -757,6 +809,8 @@ public:
         for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
             if (knobR[i].contains (p))
             {
+                // (2026-12-26, midi-46) a double-click on the number under a knob (or a right-click): type it; on the knob: its default
+                if (e.mods.isPopupMenu() || (e.getNumberOfClicks() > 1 && p.y > knobR[i].getY() + knobR[i].getWidth())) { typeValue (ks[i], knobR[i]); return; }
                 if (e.getNumberOfClicks() > 1) { um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase()); setKnob (ks[i], ks[i].def); repaint(); return; }
                 dragKnob = (int) i; dragStart = valueOf (ks[i]); um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase());
                 return;
@@ -792,7 +846,8 @@ public:
             repaint();
         }
     }
-    void mouseUp (const MouseEvent&) override { dragKnob = -1; dragTrim = 0; }
+    void mouseUp (const MouseEvent&) override { dragKnob = -1; dragTrim = 0; stopPlay(); }
+    ~MaxSamplerEditor() override { stopPlay(); }
 
     // drops: files from the Finder, or sounds from the Browser
     bool isInterestedInFileDrag (const StringArray&) override { return true; }
@@ -888,8 +943,118 @@ private:
         if (const auto now = UI::treeHash (plugin.state) * 2 + (plugin.isEnabled() ? 1 : 0); now != lastSeen) { lastSeen = now; repaint(); }
         if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); }
     }
+    // ---- (2026-12-26, midi-46)
+    Rectangle<float> playB;
+    int playNote = -1, nextSlice = 0;
+    bool findingHits = false;
+    std::unique_ptr<TextEditor> typing;
+    void sendNote (const MidiMessage& m)
+    {
+        if (auto* t = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack()))
+        {
+            plugin.edit.getTransport().ensureContextAllocated();
+            t->injectLiveMidiMessage (m, te::MidiMessageArray::notMPE);
+        }
+    }
+    void startPlay()
+    {
+        stopPlay();
+        const auto L = plugin.settings().layers[(size_t) layer];
+        playNote = L.root;
+        if (plugin.modeV.get() == MaxSamp::slice)
+        {
+            double a = 0, b = 0;
+            if (! L.sliceAt (nextSlice, a, b)) nextSlice = 0;
+            playNote = jmin (127, 36 + nextSlice++);
+        }
+        sendNote (MidiMessage::noteOn (1, playNote, (uint8) 100));
+        repaint();
+    }
+    void stopPlay()
+    {
+        if (playNote < 0) return;
+        sendNote (MidiMessage::noteOff (1, playNote));
+        playNote = -1; repaint();
+    }
+    // the slices: sixteen equal parts, or from hit to hit
+    void sliceMode()
+    {
+        if (findingHits || plugin.sound (layer) == nullptr) return;
+        auto& um = plugin.edit.getUndoManager();
+        if (plugin.get (layer, "cuts", String()).toString().isNotEmpty())
+        {
+            um.beginNewTransaction ("Max Sampler: equal slices");
+            plugin.state.removeProperty (MaxSamplerPlugin::key (layer, "cuts"), &um);
+            repaint(); return;
+        }
+        if (! MaxSamp::hitFinder()) return;
+        findingHits = true; note = {}; repaint();
+        const auto path = plugin.get (layer, "file", String()).toString();
+        MaxSamp::hitFinder() (File (path), [sp = Component::SafePointer<MaxSamplerEditor> (this), path, l = layer] (const std::vector<double>& hits)
+        {
+            if (sp == nullptr) return;
+            sp->findingHits = false;
+            auto snd = sp->plugin.sound (l);
+            if (snd != nullptr && sp->plugin.get (l, "file", String()).toString() == path)
+            {
+                const double secs = snd->data.getNumSamples() / snd->sampleRate;
+                StringArray c;
+                for (auto h : hits) if (h < secs && c.size() < 64) c.add (String (h / secs, 6));
+                if (c.size() < 2) sp->note = "No hits found in " + File (path).getFileName() + ": sixteen equal slices";
+                else
+                {
+                    sp->plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: slices at the hits");
+                    sp->plugin.setValue (l, "cuts", c.joinIntoString (" "));
+                    sp->plugin.modeV = (int) MaxSamp::slice;
+                }
+            }
+            sp->repaint();
+        });
+    }
+    // a value typed under a knob ("-3.5", "1.2 s", "800 Hz", "2 kHz", "30L")
+    void typeValue (const Knob& k, Rectangle<float> area)
+    {
+        typing = std::make_unique<TextEditor>();
+        addAndMakeVisible (*typing);
+        typing->setBounds (area.withTop (area.getY() + area.getWidth()).withHeight (24.0f).toNearestInt());
+        typing->setJustification (Justification::centred);
+        typing->setText (k.text (valueOf (k)), false); typing->selectAll();
+        auto done = [this, k] (bool take)
+        {
+            if (typing == nullptr) return;
+            const auto t = typing->getText().trim();
+            if (take && t.containsAnyOf ("0123456789"))
+            {
+                plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: " + k.label.toLowerCase());
+                setKnob (k, fromText (k, t));
+            }
+            MessageManager::callAsync ([sp = Component::SafePointer<MaxSamplerEditor> (this)] { if (sp != nullptr) { sp->typing.reset(); sp->repaint(); } });
+        };
+        typing->onReturnKey = [done] { done (true); };
+        typing->onEscapeKey = [done] { done (false); };
+        typing->onFocusLost = [done] { done (false); };
+        typing->grabKeyboardFocus();
+    }
+    float fromText (const Knob& k, const String& t) const
+    {
+        const auto low = t.toLowerCase().replaceCharacter (',', '.');
+        const float v = low.retainCharacters ("0123456789.-").getFloatValue();
+        if (k.prop == "motionRate") { const float d = low.contains ("/") ? low.fromFirstOccurrenceOf ("/", false, false).getFloatValue() : v; return std::log2 (jmax (1.0f, d)); }
+        if (k.prop == "cutoff") return std::log (jlimit (30.0f, 18000.0f, low.contains ("k") ? v * 1000.0f : v) / 30.0f) / std::log (600.0f);
+        if (k.prop == "pan") return (low.contains ("l") ? -std::abs (v) : v) / 100.0f;
+        if (k.prop == "motionCut" || k.prop == "motionPan") return v / 100.0f;
+        if (k.prop == "start" || k.prop == "end")
+        {
+            auto s = plugin.sound (layer);
+            return s == nullptr ? v / 100.0f : v / (float) (s->data.getNumSamples() / s->sampleRate);
+        }
+        if (k.prop == "attack" || k.prop == "decay" || k.prop == "release" || k.prop == "fadeIn" || k.prop == "fadeOut")
+            return low.endsWith ("s") && ! low.endsWith ("ms") ? v * 1000.0f : v;
+        return v;
+    }
+
     int64 lastSeen = 0;
-    String note;                      // (what the last load or search said)
+    String note;                     // (what the last load or search said)
     bool findingTempo = false;
 
     MaxSamplerPlugin& plugin;
