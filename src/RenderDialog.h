@@ -771,6 +771,7 @@ public:
         for (auto* b : { &rangeBox, &formatBox, &bitsBox, &chanBox, &levelBox, &qualityBox }) b->setVisible (false);
         for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
         updateSummary();
+        setWantsKeyboardFocus (true);
         setSize (780, 642);
     }
 
@@ -897,6 +898,9 @@ public:
         pick (sourceBox, "MAXSTUDIO_RENDER_SRC"); pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH"); pick (levelBox, "MAXSTUDIO_RENDER_LEVEL");
         nameEd.setText (name, true); renderB.triggerClick();
     }
+
+    // (2026-12-26, render-settings-42) Return renders
+    bool keyPressed (const KeyPress& k) override { if (k != KeyPress::returnKey || busy) return false; renderB.triggerClick(); return true; }
 
     // opened from a clip's menu: the range is "each selected clip" for this time only (not remembered as the default)
     void showEachSelectedClip()

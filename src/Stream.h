@@ -183,7 +183,8 @@ function fullOff(){if(document.fullscreenElement||document.webkitFullscreenEleme
 $('fs').onclick=()=>document.body.classList.contains('focus')?fullOff():fullOn();$('exitF').onclick=fullOff;
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('focus');});
 const smooths=[0,1/12,1/6,1/3],smoothNames=['Smooth off','Smooth 1/12','Smooth 1/6','Smooth 1/3'];
-let ws,ctx,node,ring,rW=0,playing=false,gain,levelPeak=0;
+let ws,ctx,node,ring,rW=0,playing=false,gain,levelPeak=0,pos=0;
+function newRing(){const N=info.rate*4;ring=[new Float32Array(N),new Float32Array(N)];rW=0;pos=0;}
 function fillPresets(){if(presetsFilled||!info.presets)return;presetsFilled=true;info.presets.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.n;$('pre').appendChild(o);});}
 function setMode(m){mode=m;$('listen').style.display=m==='listen'?'flex':'none';$('spec').style.display=m==='spec'?'grid':'none';$('views').style.display=m==='spec'?'flex':'none';
  $('tL').className=m==='listen'?'on':'';$('tS').className=m==='spec'?'on':'';history.replaceState(null,'','?m='+m);connect();}
@@ -192,7 +193,7 @@ function connect(){ if(ws){ws.onclose=null;ws.close();}
  ws=new WebSocket('ws://'+location.host+'/ws?'+(mode==='listen'?'audio=1&spec=0':'audio=0&spec=1'));ws.binaryType='arraybuffer';
  ws.onopen=()=>$('state').textContent='connected';
  ws.onclose=()=>{$('state').textContent='reconnecting…';setTimeout(connect,1500);};
- ws.onmessage=e=>{ if(typeof e.data==='string'){const o=JSON.parse(e.data);if(o.t==='d'){if(!frozen){dash=o;if(o.h)hist=o.h;}}else{info=o;fillPresets();}return;}
+ ws.onmessage=e=>{ if(typeof e.data==='string'){const o=JSON.parse(e.data);if(o.t==='d'){if(!frozen){dash=o;if(o.h)hist=o.h;}}else{const nr=ring&&info.rate!==o.rate;info=o;fillPresets();if(nr)newRing();}return;}
   const t=new Uint16Array(e.data,0,1)[0];
   if(t===2&&!frozen){const n=info.points,a=new Int16Array(e.data,2,n*2);db=new Float32Array(n);hold=new Float32Array(n);
    for(let i=0;i<n;i++){db[i]=a[i]/100;hold[i]=a[n+i]/100;}
@@ -204,8 +205,8 @@ function connect(){ if(ws){ws.onclose=null;ws.close();}
 $('play').onclick=()=>{ if(playing){playing=false;ctx&&ctx.suspend();$('play').textContent='Tap to listen';$('play').className='';return;}
  if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();gain=ctx.createGain();gain.connect(ctx.destination);
   node=ctx.createScriptProcessor(2048,0,2);node.connect(gain);
-  const N=info.rate*4;ring=[new Float32Array(N),new Float32Array(N)];
-  let pos=0;node.onaudioprocess=ev=>{const L=ev.outputBuffer.getChannelData(0),R=ev.outputBuffer.getChannelData(1),N=ring[0].length;
+  newRing();
+  node.onaudioprocess=ev=>{const L=ev.outputBuffer.getChannelData(0),R=ev.outputBuffer.getChannelData(1),N=ring[0].length;
    const step=info.rate/ctx.sampleRate;let avail=(rW-Math.floor(pos)+N)%N;const target=info.rate*0.25;
    if(avail>info.rate*1.0){pos=(rW-target+N)%N;avail=target;}
    let pk=0;for(let i=0;i<L.length;i++){ if(avail<4){L[i]=R[i]=0;continue;}
@@ -364,7 +365,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
     private:
         Server() : Thread ("Max Studio stream") {}
 
-        struct Client { std::unique_ptr<StreamingSocket> s; bool audio = false, spec = false, dead = false; uint32 stuckSince = 0; };
+        struct Client { std::unique_ptr<StreamingSocket> s; bool audio = false, spec = false, dead = false, newRate = false; uint32 stuckSince = 0; };
         std::unique_ptr<StreamingSocket> listener;
         int port = 0;
         std::mutex clientsLock;
@@ -412,6 +413,20 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
             return sendAll (s, h, hl) && sendAll (s, data, (int) len);
         }
 
+        // what a phone must know first: the rate, the spectrum's axis, the presets
+        static String infoJson()
+        {
+            auto json = "{\"rate\":" + String ((int) AudioTap::get().sampleRate.load()) + ",\"points\":" + String (HQSpectrum::points)
+                      + ",\"fmin\":" + String (HQSpectrum::fMin) + ",\"fmax\":" + String (HQSpectrum::fMax) + ",\"presets\":[";
+            for (size_t k = 0; k < MasterDash::presets().size(); ++k)
+            {
+                auto& pr = MasterDash::presets()[k];
+                json << (k ? "," : "") << "{\"n\":\"" << pr.name << "\",\"t\":" << pr.target << ",\"tp\":" << pr.tpLimit << ",\"ms\":" << pr.maxShort << "}";
+            }
+            json << "]}";
+            return json;
+        }
+
         // accepts connections; plain HTTP gets the page, /ws becomes a stream client
         void run() override
         {
@@ -441,14 +456,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                     String resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                                 + wsAccept (key) + "\r\n\r\n";
                     if (! sendAll (*s, resp.toRawUTF8(), (int) resp.getNumBytesAsUTF8())) continue;
-                    auto json = "{\"rate\":" + String ((int) AudioTap::get().sampleRate.load()) + ",\"points\":" + String (HQSpectrum::points)
-                              + ",\"fmin\":" + String (HQSpectrum::fMin) + ",\"fmax\":" + String (HQSpectrum::fMax) + ",\"presets\":[";
-                    for (size_t k = 0; k < MasterDash::presets().size(); ++k)
-                    {
-                        auto& pr = MasterDash::presets()[k];
-                        json << (k ? "," : "") << "{\"n\":\"" << pr.name << "\",\"t\":" << pr.target << ",\"tp\":" << pr.tpLimit << ",\"ms\":" << pr.maxShort << "}";
-                    }
-                    json << "]}";
+                    const auto json = infoJson();
                     sendFrame (*s, json.toRawUTF8(), json.getNumBytesAsUTF8(), false);
                     auto c = std::make_unique<Client>();
                     c->audio = path.contains ("audio=1");
@@ -490,8 +498,12 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                 double lastSpec = 0;
                 int lastFrame = -1, dashTick = 0;
                 std::string dashMsg;
+                int lastRate = (int) AudioTap::get().sampleRate.load();
                 while (! threadShouldExit())
                 {
+                    // (2026-12-26, render-settings-37) the device plays at another rate now: the phones are told (they went on at the old one, at a wrong pitch)
+                    bool newRate = false;
+                    if (const int r = (int) AudioTap::get().sampleRate.load(); r != lastRate) { lastRate = r; newRate = true; }
                     wait (owner.nAudio.load() > 0 || owner.nSpec.load() > 0 ? 10 : 250);   // (nobody listening: a slow tick)
                     bool anyAudio = owner.nAudio.load() > 0, anySpec = owner.nSpec.load() > 0;
                     int frames = anyAudio ? AudioTap::get().read (pcm, 4096) : 0;
@@ -562,6 +574,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                         for (auto& c : owner.clients)
                         {
                             if (c->dead) continue;
+                            if (newRate) c->newRate = true;
                             // anything from the device (a close, a ping): read it; nothing = still there
                             if (c->s->waitUntilReady (true, 0) > 0)
                             {
@@ -594,7 +607,8 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                             }
                             c->stuckSince = 0;
                             bool ok = true;
-                            if (c->audio && frames > 0) ok = sendFrame (*c->s, audioMsg.data(), audioMsg.size(), true);
+                            if (c->newRate) { const auto info = infoJson(); ok = sendFrame (*c->s, info.toRawUTF8(), info.getNumBytesAsUTF8(), false); c->newRate = false; }
+                            if (ok && c->audio && frames > 0) ok = sendFrame (*c->s, audioMsg.data(), audioMsg.size(), true);
                             if (ok && c->spec && sendSpec) ok = sendFrame (*c->s, specMsg.data(), specMsg.size() * 2, true);
                             if (ok && c->spec && sendSpec && ! dashMsg.empty()) ok = sendFrame (*c->s, dashMsg.data(), dashMsg.size(), false);
                             if (! ok) { c->dead = true; changed = true; }

@@ -835,6 +835,8 @@ public:
     StringArray getRecent() const
     {
         StringArray a; a.addTokens (Settings::get().getValue ("recent"), "\n", {}); a.removeEmptyStrings();
+        const int most = jmax (0, Prefs::choice ("recent.count"));      // (2026-12-26, render-settings-33: a smaller number acts at once)
+        if (a.size() > most) a.removeRange (most, a.size() - most);
         return a;
     }
 

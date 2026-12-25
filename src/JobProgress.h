@@ -16,6 +16,8 @@ namespace Jobs
         double started = 0;
         bool cancellable = false;
         std::shared_ptr<std::atomic<bool>> cancelled = std::make_shared<std::atomic<bool>> (false);
+        bool corner = false;                    // the user goes on working: the panel stands in the corner, not in the middle
+        std::shared_ptr<Component::SafePointer<Component>> window;      // the job's own window: no panel while it is open
     };
 
     struct Registry
@@ -39,6 +41,16 @@ namespace Jobs
         r.jobs.push_back (j);
         ++r.version;
         return j.id;
+    }
+
+    // (2026-12-26, render-settings-39) a job that does not hold the screen; `window` = its own progress window (message thread)
+    inline void inBackground (int id, Component* window = nullptr)
+    {
+        auto& r = Registry::get();
+        std::lock_guard<std::mutex> g (r.lock);
+        for (auto& j : r.jobs)
+            if (j.id == id) { j.corner = true; if (window != nullptr) j.window = std::make_shared<Component::SafePointer<Component>> (window); }
+        ++r.version;
     }
 
     // progress < 0 keeps the moving stripe; an empty detail keeps the old one
@@ -157,8 +169,8 @@ namespace Jobs
             for (auto& b : boxes)
                 if (b.job.cancellable && b.cancel.contains (e.getPosition())) { *b.job.cancelled = true; repaint(); }
         }
-        void mouseMove (const MouseEvent&) override { repaint(); }
-        void mouseExit (const MouseEvent&) override { repaint(); }
+        void mouseMove (const MouseEvent&) override { repaintBoxes(); }
+        void mouseExit (const MouseEvent&) override { repaintBoxes(); }
 
         int count() const { return (int) boxes.size(); }
         int topInset = 64;            // under the control bar
@@ -175,6 +187,8 @@ namespace Jobs
         struct Box { Job job; Rectangle<int> area, cancel; };
         std::vector<Box> boxes;
         int seenVersion = -1;
+        // (2026-12-26, render-settings-23) only the panels: it is see-through, so everything under it was drawn again 30 times a second
+        void repaintBoxes() { for (auto& b : boxes) repaint (b.area.expanded (8).withTrimmedBottom (-4)); }
 
         static String timeText (const Job& j)
         {
@@ -193,22 +207,27 @@ namespace Jobs
             if (v == seenVersion && ! animating) return;
             seenVersion = v;
             auto jobs = snapshot();
+            repaintBoxes();                       // (where they were)
             boxes.clear();
             const int w = jmin (460, getWidth() - 40), h = 78, gap = 8;
             // in the middle of the window (several jobs: the stack is centred), never over the control bar
-            const int stackH = (int) jobs.size() * (h + gap) - gap;
-            int y = jmax (topInset, (getHeight() - stackH) / 2);
+            // (2026-12-26, render-settings-39) ... those that hold the screen; the others stack up from the bottom right corner
+            jobs.erase (std::remove_if (jobs.begin(), jobs.end(), [] (const Job& j) { return j.window != nullptr && *j.window != nullptr && (*j.window)->isShowing(); }), jobs.end());
+            const int holding = (int) std::count_if (jobs.begin(), jobs.end(), [] (const Job& j) { return ! j.corner; });
+            const int stackH = holding * (h + gap) - gap;
+            int y = jmax (topInset, (getHeight() - stackH) / 2), low = getHeight() - 16 - h;
             for (auto& j : jobs)
             {
                 Box b; b.job = j;
                 b.area = Rectangle<int> ((getWidth() - w) / 2, y, w, h);
+                if (j.corner) { b.area.setPosition (getWidth() - 16 - w, jmax (topInset, low)); low -= h + gap; }
                 b.cancel = Rectangle<int> (b.area.getRight() - 16 - 78, b.area.getY() + 32, 78, 24);
                 boxes.push_back (b);
-                y += h + gap;
+                if (! j.corner) y += h + gap;
             }
             setVisible (! boxes.empty());
             if (! boxes.empty()) toFront (false);
-            repaint();
+            repaintBoxes();
         }
     };
 }

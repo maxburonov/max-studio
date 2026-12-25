@@ -298,7 +298,7 @@ public:
             streamB.onClick = [] { if (onStream) onStream(); };
             monoB.setTooltip ("Listen in mono (the master output only; the render is not changed)");
             phaseB.setTooltip ("Listen with the right channel polarity-inverted (the side signal only)");
-            dimB.setTooltip ("Dim: listen 20 dB quieter");
+            dimB.setTooltip ("Dim: listen quieter (by how much: Settings > Audio & Performance)");
             monoB.onClick = [this] { setMonitorMode (monoB, 1); };
             phaseB.onClick = [this] { setMonitorMode (phaseB, 2); };
             dimB.onClick = [this] { setMonitorMode (dimB, 3); };

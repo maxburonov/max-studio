@@ -60,6 +60,119 @@ namespace MaxClipboard
     inline bool hasTracks() { auto v = get(); return v.isValid() && v[kindID].toString() == "tracks"; }
 
     //==============================================================================
+    // (2026-12-26, render-settings-2 / 22) tracks that go into ANOTHER project: buses, "track 5" outputs and side-chain keys are numbers of
+    // the project they come from. What they stand for travels along (sourceID = that project; names, ids and tempo of it)
+    inline const Identifier sourceID ("maxSource"), outToID ("maxOutTo"), keyFromID ("maxKeyFrom");
+    inline String projectToken (Project& p)
+    {
+        static const String session = String::toHexString (Random::getSystemRandom().nextInt64());
+        return p.hasFile() ? p.getFile().getFullPathName() : session + ":" + String (p.editSerial);
+    }
+    inline void walk (ValueTree v, const std::function<void (ValueTree)>& f)
+    {
+        f (v);
+        for (int i = v.getNumChildren(); --i >= 0;) walk (v.getChild (i), f);
+    }
+    inline bool isPluginOf (const ValueTree& v, const char* type) { return v.hasType (te::IDs::PLUGIN) && v[te::IDs::type].toString() == type; }
+    inline Identifier numbered (const char* what, int n) { return Identifier (String (what) + String (n)); }
+    inline void describeSource (ValueTree root, const ValueTree& editState, const String& token)
+    {
+        root.setProperty (sourceID, token, nullptr);
+        int num = 0;
+        std::function<void (const ValueTree&)> tracks = [&] (const ValueTree& parent)
+        {
+            for (auto c : parent)
+            {
+                if (! te::TrackList::isTrack (c)) continue;
+                if (c.hasType (te::IDs::TRACK)) root.setProperty (numbered ("maxTrack", ++num), c[te::IDs::id].toString(), nullptr);
+                for (auto x : c) if (isPluginOf (x, te::AuxReturnPlugin::xmlTypeName)) root.setProperty (numbered ("maxBus", (int) x[te::IDs::busNum]), c[te::IDs::name].toString().substring (0, 20), nullptr);
+                tracks (c);
+            }
+        };
+        tracks (editState);
+        for (auto b : editState.getChildWithName ("AUXBUSNAMES"))
+            if (b[te::IDs::name].toString().isNotEmpty()) root.setProperty (numbered ("maxBus", (int) b[te::IDs::bus]), b[te::IDs::name].toString(), nullptr);
+        if (auto t = editState.getChildWithName (te::IDs::TEMPOSEQUENCE); t.isValid()) root.appendChild (t.createCopy(), nullptr);
+    }
+
+    // buses: one that comes with its return gets a free number here (and its name); a send to one that stayed behind goes to the
+    // bus of the same name here, or is taken out. Returns how many sends were taken out
+    inline int mapBuses (te::Edit& edit, const ValueTree& root, Array<ValueTree>& trees)
+    {
+        std::set<int> taken, returned;
+        for (int b = 0; b < 32; ++b) if (edit.getAuxBusName (b).isNotEmpty()) taken.insert (b);
+        for (auto* pl : te::getAllPlugins (edit, false))
+        {
+            if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (pl)) taken.insert (r->busNumber.get());
+            if (auto* s = dynamic_cast<te::AuxSendPlugin*> (pl)) taken.insert (s->getBusNumber());
+        }
+        for (auto& t : trees) walk (t, [&] (ValueTree v) { if (isPluginOf (v, te::AuxReturnPlugin::xmlTypeName)) returned.insert ((int) v[te::IDs::busNum]); });
+        std::map<int, int> to;
+        for (int b : returned)
+        {
+            int n = 0; while (n < 32 && taken.count (n)) ++n;
+            if (n >= 32) continue;
+            to[b] = n; taken.insert (n);
+            edit.setAuxBusName (n, root[numbered ("maxBus", b)].toString().isNotEmpty() ? root[numbered ("maxBus", b)].toString() : "Bus " + String (n + 1));
+        }
+        int gone = 0;
+        for (auto& t : trees)
+            walk (t, [&] (ValueTree v)
+            {
+                const bool send = isPluginOf (v, te::AuxSendPlugin::xmlTypeName);
+                if (! send && ! isPluginOf (v, te::AuxReturnPlugin::xmlTypeName)) return;
+                const int b = v[te::IDs::busNum];
+                int n = to.count (b) ? to[b] : -1;
+                if (const auto name = root[numbered ("maxBus", b)].toString(); n < 0 && send && ! returned.count (b) && name.isNotEmpty())
+                    for (int k = 0; k < 32 && n < 0; ++k) if (edit.getAuxBusName (k).equalsIgnoreCase (name)) n = k;
+                if (n >= 0) v.setProperty (te::IDs::busNum, n, nullptr);
+                else if (auto parent = v.getParent(); parent.isValid()) { parent.removeChild (v, nullptr); if (send) ++gone; }
+            });
+        return gone;
+    }
+
+    // MIDI and clips that follow the tempo keep their beats at this project's tempo; the automation of a track goes with them when
+    // nothing on that track stays in seconds
+    inline void mapTempo (te::Edit& edit, const ValueTree& tempoState, Array<ValueTree>& trees)
+    {
+        std::vector<te::tempo::TempoChange> tempos; std::vector<te::tempo::TimeSigChange> sigs;
+        for (auto c : tempoState)
+        {
+            const auto at = te::BeatPosition::fromBeats ((double) c[te::IDs::startBeat]);
+            if (c.hasType (te::IDs::TEMPO)) tempos.push_back ({ at, jmax (1.0, (double) c.getProperty (te::IDs::bpm, 120.0)), (float) c[te::IDs::curve] });
+            if (c.hasType (te::IDs::TIMESIG)) sigs.push_back ({ at, jmax (1, (int) c.getProperty (te::IDs::numerator, 4)), jmax (1, (int) c.getProperty (te::IDs::denominator, 4)), (bool) c[te::IDs::triplets] });
+        }
+        if (tempos.empty() || sigs.empty()) return;
+        const te::tempo::Sequence from (tempos, sigs, edit.engine.getEngineBehaviour().lengthOfOneBeatDependsOnTimeSignature()
+                                                       ? te::tempo::LengthOfOneBeat::dependsOnTimeSignature : te::tempo::LengthOfOneBeat::isAlwaysACrotchet);
+        auto& ts = edit.tempoSequence;
+        auto beat = [&from] (double s) { return from.toBeats (te::TimePosition::fromSeconds (s)).inBeats(); };
+        auto time = [&ts] (double b) { return ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds(); };
+        for (auto& t : trees)
+            walk (t, [&] (ValueTree track)
+            {
+                if (! te::TrackList::isTrack (track)) return;
+                bool musical = false, seconds = false;
+                for (auto c : track)
+                {
+                    if (! te::Clip::isClipState (c)) continue;
+                    if (c.hasType (te::IDs::AUDIOCLIP) && ! (bool) c[te::IDs::autoTempo]) { seconds = true; continue; }
+                    musical = true;
+                    const double s = c[te::IDs::start], len = c[te::IDs::length], off = c[te::IDs::offset];
+                    const double b = beat (s), at = time (b);
+                    c.setProperty (te::IDs::start, at, nullptr);
+                    c.setProperty (te::IDs::length, time (beat (s + len)) - at, nullptr);
+                    c.setProperty (te::IDs::offset, off * (beat (s + 0.01) - b) / jmax (1.0e-6, ts.toBeats (te::TimePosition::fromSeconds (at + 0.01)).inBeats() - b), nullptr);
+                }
+                if (! musical || seconds) return;
+                for (auto p : track)
+                    if (p.hasType (te::IDs::PLUGIN))
+                        for (auto curve : p)
+                            if (curve.hasType (te::IDs::AUTOMATIONCURVE))
+                                for (auto pt : curve) if (pt.hasProperty (te::IDs::t)) pt.setProperty (te::IDs::t, time (beat ((double) pt[te::IDs::t])), nullptr);
+            });
+    }
+
     inline int copyTracks (Project& project, const Array<te::Track*>& selected)
     {
         auto& edit = project.getEdit();
@@ -87,6 +200,7 @@ namespace MaxClipboard
         }
         if (hasRole (root, "rackChannel") || hasRole (root, "drumFolder"))
             root.appendChild (project.getPatterns().getPatternsTree().createCopy(), nullptr);
+        describeSource (root, edit.state, projectToken (project));
         put (root);
         return tops.size();
     }
@@ -198,7 +312,8 @@ namespace MaxClipboard
     }
 
     // takeSettings: -1 = only when the project is still empty, 0 = never, 1 = always
-    inline int pasteTracks (Project& project, ValueTree root, PluginMode mode, int takeSettings = -1)
+    // sendsGone: how many sends had no bus to go to in this project and were left out
+    inline int pasteTracks (Project& project, ValueTree root, PluginMode mode, int takeSettings = -1, int* sendsGone = nullptr)
     {
         auto& edit = project.getEdit();
         auto& um = edit.getUndoManager();
@@ -213,6 +328,17 @@ namespace MaxClipboard
             {
                 TempoEdit::rawBpm (*edit.tempoSequence.getTempo (0), (double) root[tempoID]);
                 if (root[sigID].toString().isNotEmpty()) edit.tempoSequence.getTimeSig (0)->setStringTimeSig (root[sigID].toString());
+                // (2026-12-26, render-settings-22) an empty project takes every tempo and signature change of the song, not only the first
+                auto& ts = edit.tempoSequence;
+                if (! empty || ts.getNumTempos() != 1 || ts.getNumTimeSigs() != 1) return;
+                const auto map = root.getChildWithName (te::IDs::TEMPOSEQUENCE);
+                for (auto c : map)
+                    if (const double b = c[te::IDs::startBeat]; b > 0.0 && c.hasType (te::IDs::TEMPO))
+                        ts.insertTempo (te::BeatPosition::fromBeats (b), (double) c.getProperty (te::IDs::bpm, 120.0), (float) c[te::IDs::curve]);
+                for (auto c : map)
+                    if (const double b = c[te::IDs::startBeat]; b > 0.0 && c.hasType (te::IDs::TIMESIG))
+                        if (auto sig = ts.insertTimeSig (te::BeatPosition::fromBeats (b)))
+                        { sig->numerator = (int) c.getProperty (te::IDs::numerator, 4); sig->denominator = (int) c.getProperty (te::IDs::denominator, 4); }
             });
             if (root[keyID].toString().isNotEmpty()) edit.state.setProperty ("maxKey", root[keyID], nullptr);
         }
@@ -224,12 +350,50 @@ namespace MaxClipboard
         for (auto c : root)
         {
             if (c.hasType (IDs::PATTERNS)) { patterns = c.createCopy(); continue; }
+            if (! te::TrackList::isTrack (c)) continue;                 // (the source's tempo)
             auto t = c.createCopy();
             stripPlugins (t, mode);
             if (targetHasDrums) stripRoles (t);
-            te::EditItemID::remapIDs (t, nullptr, edit, &ids);
             trackTrees.add (t);
         }
+        // (2026-12-26, render-settings-2 / 22) from another project: its bus and track numbers are not ours
+        const bool foreign = root.hasProperty (sourceID) && root[sourceID].toString() != projectToken (project);
+        for (auto& t : trackTrees)
+            walk (t, [&] (ValueTree v)
+            {
+                if (v.hasProperty (te::IDs::sidechainSourceID)) { v.setProperty (keyFromID, v[te::IDs::sidechainSourceID].toString(), nullptr); v.removeProperty (te::IDs::sidechainSourceID, nullptr); }
+                if (foreign && v.hasType (te::IDs::DEVICE) && v[te::IDs::name].toString().startsWith ("track "))
+                {
+                    const int n = v[te::IDs::name].toString().upToFirstOccurrenceOf ("(", false, false).trim().getTrailingIntValue();
+                    v.setProperty (outToID, root[numbered ("maxTrack", n)].toString(), nullptr);
+                    v.setProperty (te::IDs::name, te::DeviceManager::getDefaultAudioOutDeviceName (false), nullptr);
+                }
+            });
+        if (foreign)
+        {
+            const int gone = mapBuses (edit, root, trackTrees);
+            if (sendsGone != nullptr) *sendsGone = gone;
+            mapTempo (edit, root.getChildWithName (te::IDs::TEMPOSEQUENCE), trackTrees);
+        }
+        for (auto& t : trackTrees) te::EditItemID::remapIDs (t, nullptr, edit, &ids);
+        std::vector<std::pair<te::EditItemID, te::EditItemID>> outputs;        // (a track, the track it plays into)
+        for (auto& t : trackTrees)
+            walk (t, [&] (ValueTree v)
+            {
+                if (v.hasProperty (keyFromID))
+                {
+                    const auto old = v[keyFromID].toString();
+                    if (auto it = ids.find (te::EditItemID::fromString (old)); it != ids.end()) v.setProperty (te::IDs::sidechainSourceID, it->second, nullptr);
+                    else if (! foreign) v.setProperty (te::IDs::sidechainSourceID, old, nullptr);
+                    v.removeProperty (keyFromID, nullptr);
+                }
+                if (v.hasProperty (outToID))
+                {
+                    if (auto it = ids.find (te::EditItemID::fromString (v[outToID].toString())); it != ids.end())
+                        outputs.push_back ({ te::EditItemID::fromVar (v.getParent().getParent()[te::IDs::id]), it->second });
+                    v.removeProperty (outToID, nullptr);
+                }
+            });
         auto after = project.selectedTrack != nullptr && project.selectedTrack->getParentFolderTrack() == nullptr
                    ? te::TrackInsertPoint (*project.selectedTrack, false) : te::TrackInsertPoint::getEndOfTracks (edit);
         int n = 0;
@@ -239,6 +403,9 @@ namespace MaxClipboard
             {
                 last = nt; ++n;
             }
+        for (auto& o : outputs)
+            if (auto* t = te::findAudioTrackForID (edit, o.first))
+                if (auto* dst = te::findAudioTrackForID (edit, o.second)) t->getOutput().setOutputToTrack (dst);
         // Step Rack patterns follow their channels (new track ids)
         if (patterns.isValid() && ! targetHasDrums)
         {

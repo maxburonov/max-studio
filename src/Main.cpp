@@ -5965,7 +5965,7 @@ public:
                 String (r.unused.size()) + " audio files (" + File::descriptionOfSizeInBytes (r.unusedBytes) + ") are used by no project file in this folder "
                 "(this project, its versions, its backups, the recovery copy). They go to the Trash - nothing is deleted - and a list of them "
                 "is written next to the project.\n\nKept: " + String (r.used) + " used files"
-                + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed in the last 24 hours" : String()) + ".\n"
+                + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed in the last 24 hours" : String()) + ". The Renders folder is never touched.\n"
                 "A sample loaded into another maker's sampler from this folder cannot be seen here: check the list.",
                 MessageBoxIconType::QuestionIcon);
             aw->addTextBlock (list);
@@ -7066,6 +7066,20 @@ public:
         st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
         st.listen ("rec.bits", [this] { applyRecordingBits(); });
         applyRecordingBits();
+        // (2026-12-26, render-settings-35) an interface connected later records at it too
+        inputsChanged.f = [this] { applyRecordingBits(); };
+        project.engine.getDeviceManager().addChangeListener (&inputsChanged);
+        // (render-settings-31) after Import settings: the shortcuts of the file
+        st.listen ("keyMappings", [this] { if (auto xml = Settings::get().getXmlValue ("keyMappings")) commands.getKeyMappings()->restoreFromXml (*xml); ContextKeys::load(); });
+        // (render-settings-34) both act at once while DIM / Low Latency is on
+        st.listen ("mix.dimDb", [] { if (MonitorPlugin::dimGain.load() < 0.999f) MonitorPlugin::dimGain = Decibels::decibelsToGain (-(float) Prefs::number ("mix.dimDb")); });
+        st.listen ("lowLatencyMs", [this]
+        {
+            auto& e = project.getEdit();
+            if (! TrackHelpers::lowLatencyOn (e)) return;
+            TrackHelpers::setLowLatency (e, false, 0.0);
+            TrackHelpers::setLowLatency (e, true, lowLatencyLimit());
+        });
         st.listen ("plugins.prefer", [this] { BrowserIndex::Index::get().rebuild(); });
         for (auto k : { "prGhost", "prScaleLock" }) st.listen (k, [this] { piano.syncOptions(); });
         for (auto k : { "browserAuto", "browserLoop" }) st.listen (k, [this] { browser.syncOptions(); });
@@ -7080,6 +7094,7 @@ public:
         PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
         ClipMenuExtras::add = nullptr;
         GlobalDrop::dropped = nullptr;
+        project.engine.getDeviceManager().removeChangeListener (&inputsChanged);
         if (autoFxPlayerOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&autoFxPlayer);
         if (testToneOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&testTone);
         QuickFXPalette::newInstrumentTrack = nullptr;
@@ -7663,6 +7678,9 @@ public:
         instRaw->onClose = [&cb] { cb.dismiss(); };
     }
 
+    static double lowLatencyLimit() { const double limits[] = { 1.0, 3.0, 5.0, 10.0, 20.0 }; return limits[jlimit (0, 4, Prefs::choice ("lowLatencyMs"))]; }
+    struct InputsChanged : public ChangeListener { std::function<void()> f; void changeListenerCallback (ChangeBroadcaster*) override { if (f) f(); } } inputsChanged;
+
     // Settings > Recording > Bit depth: every audio input records at it (when its file format has that depth)
     void applyRecordingBits()
     {
@@ -8089,13 +8107,15 @@ public:
     // done: only if the same project is still open; always: in any case (clearing "busy" flags, panels)
     // every background job shows in the progress panel (Jobs::Overlay); inside work, Jobs::updateCurrent (p, step)
     // moves its bar and Jobs::currentCancelled() says Cancel was pressed (cancellable jobs)
+    // ownWindow: a job that shows its progress in a window of its own has no panel beside it (2026-12-26, render-settings-39)
     void runInBackground (const String& what, std::function<void()> work, std::function<void()> done, std::function<void()> always = {},
-                          bool cancellable = false, const String& firstStep = {})
+                          bool cancellable = false, const String& firstStep = {}, Component* ownWindow = nullptr)
     {
         setStatus (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6 (in the background)")));
         const auto editAtStart = project.editSerial;
         Component::SafePointer<MainComponent> safe (this);
         const int job = Jobs::start (what, firstStep.isNotEmpty() ? firstStep : String ("Working") + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), cancellable);
+        Jobs::inBackground (job, ownWindow);
         std::thread ([work, done, always, safe, editAtStart, job]
         {
             Jobs::currentJob = job;
@@ -11947,7 +11967,7 @@ public:
                            + StringArray { "Fast", "Balanced", "Best" }[quality] + ", " + NeuralModels::demucsDevice() + "), the original clip is muted"
                            + (*sumDb < 0.0 ? String::formatted ("; the four parts add up to the source within %.1f dB", *sumDb) : String()));
             },
-            [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio");
+            [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio", pwin.getComponent());
     }
 
     // Comping: the takes of the selected (or given) clip in lanes
@@ -12579,7 +12599,7 @@ public:
             if (v.hasType (te::IDs::PLUGIN) && v[te::IDs::type].toString() == te::ExternalPlugin::xmlTypeName) ++numExternal;
             for (auto c : v) count (c);
         };
-        for (auto c : root) if (! c.hasType (IDs::PATTERNS)) { ++numTracks; count (c); }
+        for (auto c : root) if (te::TrackList::isTrack (c)) { ++numTracks; count (c); }
         auto* w = new AlertWindow ("Paste " + String (numTracks) + " track(s)",
                                    "From a " + String ((double) root[MaxClipboard::tempoID], 0) + " BPM project with " + String (numExternal)
                                    + " third-party plugin(s) (VST/AU).\nWhat should come along?", MessageBoxIconType::QuestionIcon);
@@ -12647,6 +12667,7 @@ public:
         Component::SafePointer<MainComponent> safe (this);
         const bool stems = NeuralModels::available() && NeuralModels::haveVocalSplit();
         const int pj = Jobs::start ("Reading chords", stems ? "Splitting off the vocals, then listening to the harmony" : String ("Listening to the harmony, beat by beat"));
+        Jobs::inBackground (pj);
         std::thread ([job, safe, editAtStart, pj]
         {
             auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));

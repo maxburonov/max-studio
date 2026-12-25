@@ -213,6 +213,7 @@ namespace PrefsUI
                 {
                     auto* t = new TextEditor();
                     t->setFont (font (12.5f));
+                    if (def.secret) t->setPasswordCharacter ((juce_wchar) 0x2022);
                     t->onReturnKey = [this, t] { setValue (t->getText()); };
                     t->onFocusLost = [this, t] { if (t->getText() != Prefs::S().getString (def.key)) setValue (t->getText()); };
                     control.reset (t);
@@ -540,7 +541,7 @@ namespace PrefsUI
             // the bottom line: what the setting under the mouse does
             auto foot = getLocalBounds().removeFromBottom (footH);
             g.setColour (c.text2); g.setFont (font (12.0f));
-            g.drawFittedText (help.isNotEmpty() ? help : String ("Changes apply at once. A blue dot marks what differs from the default; the arrow puts it back."),
+            g.drawFittedText (help.isNotEmpty() ? help : String ("Changes apply at once, unless \"after a restart\" is beside them. A blue dot marks what differs from the default; the arrow puts it back."),
                               foot.withTrimmedLeft (20).withTrimmedRight (376), Justification::centredLeft, 2, 0.85f);
             // a lens in the search field
             { const auto sr = search.getBounds().toFloat(); const float lx = sr.getX() + 12.0f, ly = sr.getCentreY() - 1.0f;
@@ -656,7 +657,7 @@ namespace PrefsUI
         void resetPage()
         {
             AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Reset " + shortName (current) + "?",
-                                          "Every setting on this page (all its tabs) goes back to its default.", "Reset", "Cancel", nullptr,
+                                          String ("Every setting on this page (all its tabs) goes back to its default.") + (current == "Max AI" ? " The API key stays." : ""), "Reset", "Cancel", nullptr,
                                           ModalCallbackFunction::create ([sp = SafePointer<SettingsWindow> (this)] (int r)
                                           {
                                               if (r == 0 || sp == nullptr) return;
@@ -692,7 +693,10 @@ namespace PrefsUI
             }
             if (q.isEmpty())
                 std::stable_sort (cards.begin(), cards.end(), [this] (Card* x, Card* y) { return placeOf (x->groupName) < placeOf (y->groupName); });
-            resetB.setVisible (q.isEmpty());
+            // (2026-12-26, render-settings-32) nothing to reset on a page that is one panel (the shortcuts have their own reset)
+            bool resettable = false;
+            for (auto& d : Prefs::S().all()) if (d.section == current && d.type != Prefs::Type::embed && d.type != Prefs::Type::action) resettable = true;
+            resetB.setVisible (q.isEmpty() && resettable);
             resized();
             if (q.isEmpty()) fit();
             viewport.setViewPosition (0, 0);
