@@ -181,3 +181,28 @@ TEST_CASE ("Max Voice pages: the knobs act (dynamics mix 0 = no compression, del
     double ed = 0; for (size_t i = 0; i < x.size(); ++i) ed += (double) dl[i] * dl[i];
     CHECK (ed > 0.0);   // tame is off here, so delta does not apply: the input passes
 }
+
+TEST_CASE ("Max Voice: SPACE, the doubler and the listen line start clean when they are switched on again (dsp-26)", "[maxvoice]")
+{
+    for (int what = 0; what < 3; ++what)
+    {
+        MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setColorOn (false); mv.setTameOn (what == 2);
+        mv.setAirOn (what == 1); mv.setSpaceOn (what == 0);
+        if (what == 0) mv.setSpace (VoiceSpace::Note::eighth, true, 40, -6, VoiceSpace::Room::hall, 2.0, 24, -6, 0);
+        long t = 0; double pk = 0;
+        auto run = [&] (int blocks, double a) { pk = 0; for (int b = 0; b < blocks; ++b) { std::vector<float> l (512), r; for (auto& v : l) v = (float) (a * std::sin (0.05 * (double) t++)); r = l; float* ch[2] = { l.data(), r.data() }; mv.process (ch, 2, 512); for (int i = 0; i < 512; ++i) pk = std::max (pk, (double) std::max (std::abs (l[(size_t) i]), std::abs (r[(size_t) i]))); } };
+        auto on = [&] (bool x) { if (what == 0) mv.setSpaceOn (x); else if (what == 1) mv.setAirOn (x); else mv.setTameUser (std::nan (""), std::nan (""), 75, 12, 1, 0, 4500, false, x); };
+        on (true); run (20, 0.5); on (false); run (200, 0.0); on (true); run (100, 0.0);
+        INFO (what << ": " << pk); CHECK (pk < 1e-6);
+    }
+}
+
+TEST_CASE ("Max Voice: the learnt cuts are drawn by TAME's switch, the mud band by TONE's (dsp-27)", "[maxvoice]")
+{
+    MaxVoice mv; mv.prepare (48000.0, 512);
+    MaxVoice::Learnt l; l.valid = true; l.numCuts = 1; l.cuts[0].hz = 3000; l.cuts[0].db = -6; l.cuts[0].q = 4; l.mudNormDb = 100;
+    mv.setLearnt (l); mv.setTameMode (MaxVoice::TameMode::staticEq); mv.setIntensity (100);
+    mv.setTameOn (true); mv.setToneOn (false); const double tame = mv.tameCutDb (3000);
+    mv.setTameOn (false); mv.setToneOn (true); const double tone = mv.tameCutDb (3000);
+    INFO (tame << " " << tone); CHECK (tame < -1.0); CHECK (tone > -0.5);
+}

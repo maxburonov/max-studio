@@ -66,7 +66,7 @@ public:
 
     MaxRackPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
-        for (int i = 0; i < numSlots; ++i) slotTree (i);   // the eight slots exist from the start
+        makeSlots();   // the eight slots exist from the start
         for (int i = 0; i < numSlots; ++i) makeParams (i);
         state.addListener (&slotListener);
         built = true;
@@ -94,9 +94,19 @@ public:
     // ---- the state (one child per slot) ----
     ValueTree slotTree (int i)
     {
-        auto t = state.getChildWithProperty ("index", i);
-        if (! t.isValid()) { t = ValueTree ("SLOT"); t.setProperty ("index", i, nullptr); state.appendChild (t, nullptr); }
-        return t;
+        for (auto c : state) if (c.hasType ("SLOT") && (int) c.getProperty ("index", -1) == i) return c;
+        return {};                      // (2026-12-26, dsp-2: while slots change places one is missing for a moment - it is never made here)
+    }
+    // the eight slots, each once (2026-12-26, dsp-2: a move used to leave an empty second slot in the state, behind the real one)
+    void makeSlots()
+    {
+        bool seen[numSlots] {};
+        for (int k = 0; k < state.getNumChildren();)
+        {
+            auto c = state.getChild (k); const int i = (int) c.getProperty ("index", -1);
+            if (c.hasType ("SLOT") && (i < 0 || i >= numSlots || std::exchange (seen[i], true))) state.removeChild (k, nullptr); else ++k;
+        }
+        for (int i = 0; i < numSlots; ++i) if (! seen[i]) { ValueTree t ("SLOT"); t.setProperty ("index", i, nullptr); state.appendChild (t, nullptr); }
     }
     String moduleOf (int i)   { return slotTree (i).getProperty ("module", "").toString(); }
     bool powerOf (int i)      { return (bool) slotTree (i).getProperty ("power", true); }
@@ -125,7 +135,7 @@ public:
     // ---- automation: a slot's own number stays with it when it is moved (so its automation goes along) ----
     int uidOf (int i)
     {
-        auto t = slotTree (i);
+        auto t = slotTree (i); if (! t.isValid()) return -1;
         if (! t.hasProperty ("uid"))
         {
             StringArray used; for (auto c : state) if (c.hasType ("SLOT") && c.hasProperty ("uid")) used.add (c.getProperty ("uid").toString());
@@ -333,6 +343,7 @@ public:
     // (the window preview hook: the same path without a host)
     void preview (AudioBuffer<float>& b, double rate)
     {
+        handleUpdateNowIfNeeded();
         if (std::abs (rate - sr) > 0.5) { sr = rate; for (int i = 0; i < numSlots; ++i) rebuild (i); clearDry(); }
 
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i), true);
@@ -341,7 +352,7 @@ public:
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
         state.copyPropertiesAndChildrenFrom (v, nullptr);
-        for (int i = 0; i < numSlots; ++i) slotTree (i);
+        makeSlots();
         for (int i = 0; i < numSlots; ++i) { rebuild (i); makeParams (i); }
     }
 
@@ -401,7 +412,7 @@ private:
         if (id.isNotEmpty())
         {
             m = std::make_unique<maxdsp::RackModule>();
-            if (! m->create (id.toStdString(), sr, MaxState::fixed (state) ? 1 : 0)) m.reset();
+            if (! m->create (id.toStdString(), sr, MaxState::version (state))) m.reset();
             else
             {
                 m->hold (true);
@@ -426,6 +437,7 @@ private:
             { const ScopedLock sl (paramLock); for (auto& a : slotParams) a.clear(); }
             for (int i = 0; i < numSlots; ++i)
             {
+                rebuild (i);
                 const String pre = "s" + String (uidOf (i)) + "."; const ScopedLock sl (paramLock);
                 for (auto* p : getAutomatableParameters()) if (p->paramID.startsWith (pre)) slotParams[(size_t) i].add (p);
             }
@@ -449,7 +461,7 @@ private:
         const String n = p.toString();
         // (independent test 2026-11-12) only the slot that changed is built again; the others keep their state
         if (n == "module") { rebuild (i); makeParams (i); return; }
-        if (n == "index") { moving = true; for (int k = 0; k < numSlots; ++k) rebuild (k); triggerAsyncUpdate(); return; }   // a move swaps two slots' indices one after the other
+        if (n == "index") { moving = true; triggerAsyncUpdate(); return; }   // (dsp-2: built again once, when all have their places) a move swaps two slots' indices one after the other
         if (n == "power") { powerFlag[i] = powerOf (i); return; }
         if (n == "solo") { soloFlag[i] = soloOf (i); return; }
         if (n == "outDb") { outDb[i] = outDbOf (i); return; }

@@ -14,6 +14,7 @@
 // (2026-12-26, plugins-6) several controls of a curve module moved together: the measured difference of each from its
 // default is multiplied in (curve and FIR), one combined chain. Sound 0 = the module of a project saved before that date
 // (only the control moved farthest is heard; at 44.1 / 96 kHz the FIRs cut as they were).
+// (2026-12-26, dsp-21) sound 2: the compressors' Mix is a dry / wet blend (sounds 0 and 1: one more set of fitted parameters).
 // (2026-12-26, plugins-25) setKnob / setChoice (one thread) work everything out and leave plain numbers for the audio
 // thread, which takes them at the start of process() without waiting or allocating.
 // Standard C++ only; process() does not allocate.
@@ -41,7 +42,7 @@ namespace maxdsp
         struct Control { std::string name; bool isSwitch = false; double lo = 0, hi = 1, def = 0; std::vector<std::string> words; std::string defWord; };
         static std::vector<Control> controlsOf (const std::string& name);
 
-        bool create (const std::string& name, double sampleRate, int sound = 1);   // false: unknown module; sound 0: @see above
+        bool create (const std::string& name, double sampleRate, int sound = 2);   // false: unknown module; sound 0: @see above
         const std::string& name() const { return modName; }
         Engine engine() const { return eng; }
         void setKnob (const std::string& control, double value);    // Lab control name with spaces or underscores
@@ -72,7 +73,7 @@ namespace maxdsp
         void publish(); void take(); void apply (const Settings& s);
         RackVariants variantsWanted; std::unique_ptr<RackCut> cutWanted;     // the controls' side of the two
         std::array<Settings::Band, 32> bandNow {}; bool first = true;        // what each band has now
-        int sound = 1, firLate = 0;                                           // firLate: the FIRs' own delay (samples)
+        int sound = 2, firLate = 0;                                           // firLate: the FIRs' own delay (samples)
 
         std::string modName; Engine eng = Engine::none; double sr = 48000.0;
         std::map<std::string, double> knobs; std::map<std::string, std::string> choices;

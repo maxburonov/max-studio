@@ -209,8 +209,9 @@ namespace MaxLook
 
 //==============================================================================
 // (2026-12-26) the sound version of one of our plug-ins: a new instance has "maxVersion" (PluginManager writes it); a
-// project, chain or preset saved before has none and keeps its old sound
-namespace MaxState { inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; } }
+// project, chain or preset saved before has none and keeps its old sound. 2 (dsp-21): the rack compressors' Mix is a real blend
+namespace MaxState { inline int version (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0); }
+                     inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; } }
 
 // (2026-12-26, plugins-12) whose an undo step is: the arrows in a plug-in's window take back only that plug-in's steps.
 // begin() opens the step and remembers the plug-in; the step on top is found again by its name and time.
@@ -401,7 +402,7 @@ namespace MaxPresets
         for (int i = 0; i < p.state.getNumProperties(); ++i) if (const auto n = p.state.getPropertyName (i).toString(); kept (n)) ids.add (n);
         ids.sort (false);
         for (auto& n : ids) v.setProperty (n, p.state.getProperty (n), nullptr);
-        for (auto c : p.state) if (c.hasType ("SLOT")) v.appendChild (c.createCopy(), nullptr);         // (the rack's slots)
+        for (auto c : p.state) if (c.hasType ("SLOT") && ! v.getChildWithProperty ("index", c.getProperty ("index")).isValid()) v.appendChild (c.createCopy(), nullptr);         // (the rack's slots)
         return v;
     }
     inline String sum (te::Plugin& p) { return String::toHexString (snapshot (p).toXmlString().hashCode64()); }
@@ -442,8 +443,8 @@ namespace MaxPresets
         for (int i = 0; i < p.state.getNumProperties(); ++i) if (const auto n = p.state.getPropertyName (i).toString(); kept (n) && ! v.hasProperty (n)) gone.add (n);
         for (auto& n : gone) p.state.removeProperty (Identifier (n), um);
         for (int i = 0; i < v.getNumProperties(); ++i) if (const auto n = v.getPropertyName (i); kept (n.toString())) p.state.setProperty (n, v.getProperty (n), um);
-        for (auto c : v) if (auto s = p.state.getChildWithProperty ("index", c.getProperty ("index")); s.isValid())
-        {
+        for (auto c : v) if (auto s = p.state.getChildWithProperty ("index", c.getProperty ("index")); s.isValid() && v.getChildWithProperty ("index", c.getProperty ("index")) == c)
+        {                                                    // (2026-12-26, dsp-2: a chain saved with an empty second slot of the same place - the first one is the real one)
             auto from = c.createCopy(); if (s.hasProperty ("uid")) from.setProperty ("uid", s.getProperty ("uid"), nullptr);   // (the slot's own number: its automation)
             s.copyPropertiesFrom (from, um);
         }

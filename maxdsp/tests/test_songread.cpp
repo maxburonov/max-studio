@@ -60,6 +60,8 @@ TEST_CASE ("SongRead: the drums in two stems read like the drums in one", "[song
     const auto a = read (one.st, 100, net), b = read (two.st, 100, net); REQUIRE (a.ok); REQUIRE (b.ok); CHECK (b.bpm == Catch::Approx (a.bpm).margin (0.01));
     auto drums = [] (const Song& s) -> const Part& { for (auto& p : s.parts) if (p.kind == Kind::drums) return p; return s.parts.front(); };
     CHECK (drums (a).notes.size() > 60); CHECK (drums (b).notes.size() == drums (a).notes.size()); CHECK (drums (b).stems.size() == 2);
+    // (dsp-34) and when both stems have one name: neither one's silence counts for the other
+    two.st.back().name = two.st[0].name = "Drums"; const auto c = read (two.st, 100, net); REQUIRE (c.ok); CHECK (drums (c).notes.size() == drums (b).notes.size()); CHECK (c.on.at ("Drums") == a.on.at (one.st[0].name));
 }
 
 TEST_CASE ("SongRead: a shot's pitch, the nearest sound, the layered kick", "[songread]")
