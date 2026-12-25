@@ -21,11 +21,13 @@ public:
     MaxGlowPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, float def, std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, { 0.0f, 1.0f }, toS, num);
+            // (2026-12-26, plugins-14) typed as shown: "+3 dB", "50 %"
+            const bool dB = toS (0.5f).contains ("dB");
+            p = addParam (id, name, { 0.0f, 1.0f }, toS, [dB] (const String& s) { return dB ? MaxType::number (s) / 30.0f + 0.5f : MaxType::percent (s); });
             p->attachToCurrentValue (v);
         };
         auto pct = [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; };
@@ -61,7 +63,7 @@ public:
         lastKey = {};
         wetBuf.setSize (2, jmax (512, info.blockSizeSamples), false, false, true);
         newBuf.setSize (2, jmax (512, info.blockSizeSamples), false, false, true);
-        inPow = outPow = 0; clearDelay();
+        inPow = outPow = 0; clearDelay(); fresh = true;
     }
     void deinitialise() override {}
     void reset() override { effect.reset(); d361.reset(); inPow = outPow = 0; clearDelay(); }
@@ -86,45 +88,63 @@ public:
         if (std::abs (rate - sr) > 0.5 || wetBuf.getNumSamples() == 0) { sr = rate; effect.prepare (sr); d361.prepare (sr, maxdsp::Dop361::fitDefault()); lastKey = {}; wetBuf.setSize (2, 512); newBuf.setSize (2, 512); inPow = outPow = 0; clearDelay(); }
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i));
     }
+    // (2026-12-26, plugins-39) Compression glides (20 ms) in short pieces while it moves; it stepped per block
     void processRange (AudioBuffer<float>& buf, int start, int n)
+    {
+        const float to = compression->getCurrentValue();
+        if (fresh) compNow = to;
+        while (n > 0 && std::abs (to - compNow) > 1.0e-4f)
+        {
+            const int k = jmin (32, n);
+            compNow += (to - compNow) * (float) (1.0 - std::exp (-k / (0.02 * sr)));
+            processPiece (buf, start, k); start += k; n -= k;
+        }
+        if (n > 0) { compNow = to; processPiece (buf, start, n); }
+    }
+    void processPiece (AudioBuffer<float>& buf, int start, int n)
     {
         struct { int bufferStartSample; } rc { start };
         const int nch = jmin (2, buf.getNumChannels());
         if (nch <= 0 || n <= 0) return;
         // the effect's inner settings follow Model / Vocal / Compression (recomputed when one moves)
-        const Key k { modelV.get(), vocalV.get(), compression->getCurrentValue() };
+        const Key k { modelV.get(), vocalV.get(), compNow };
         if (! (k == lastKey)) { effect.set (maxdsp::Enhancer::referenceProfile (k.model, k.vocal, k.comp)); lastKey = k; }
         // model 361: the new four-band model (fitted 2026-11-08) where it was fitted - Compression 0.4 - faded into the
         // older fit within +-0.15 of it, so the knob stays smooth until the other settings are fitted too. Each engine
         // runs only while it is heard.
         const bool m361 = k.model == 0 && ! k.vocal;
+        const float wWas = fresh ? -1.0f : newWas;
         const float wNew = m361 ? jmax (0.0f, 1.0f - std::abs ((float) k.comp - 0.4f) / 0.15f) : 0.0f;
         if (wetBuf.getNumSamples() < n) wetBuf.setSize (2, n, false, false, true);
         if (newBuf.getNumSamples() < n) newBuf.setSize (2, n, false, false, true);
         for (int c = 0; c < nch; ++c) wetBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
-        if (wNew < 1.0f)
+        const float from = wWas < 0.0f ? wNew : wWas; newWas = wNew;
+        if (wNew < 1.0f || from < 1.0f)
         {
             float* ch[2] = { wetBuf.getWritePointer (0), nch > 1 ? wetBuf.getWritePointer (1) : nullptr };
             effect.process (ch, nch, n);
         }
-        if (wNew > 0.0f)
+        if (wNew > 0.0f || from > 0.0f)
         {
             for (int c = 0; c < nch; ++c) newBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
             float* nc[2] = { newBuf.getWritePointer (0), nch > 1 ? newBuf.getWritePointer (1) : nullptr };
             d361.process (nc, nch, n);
             for (int c = 0; c < nch; ++c)
             {
-                wetBuf.applyGain (c, 0, n, 1.0f - wNew);
-                wetBuf.addFrom (c, 0, newBuf, c, 0, n, wNew);
+                wetBuf.applyGainRamp (c, 0, n, 1.0f - from, 1.0f - wNew);
+                wetBuf.addFromWithRamp (c, 0, newBuf.getReadPointer (c), n, from, wNew);
             }
         }
         const float d = dry->getCurrentValue(), w = wet->getCurrentValue();
-        const float dg = d * d, wg = w * w * Decibels::decibelsToGain (30.0f * (level->getCurrentValue() - 0.5f));
+        const float dgTo = d * d, wgTo = w * w * Decibels::decibelsToGain (30.0f * (level->getCurrentValue() - 0.5f));
+        if (std::exchange (fresh, false)) { dg = dgTo; wg = wgTo; }
+        const float glide = (float) (1.0 - std::exp (-1.0 / (0.02 * sr)));
         const bool match = matchV.get();
         const double agK = std::exp (-1.0 / (3.0 * sr)), vuK = std::exp (-1.0 / (0.05 * sr));
         float pkIn = 0, pkOut = 0, g = 1.0f;
         for (int i = 0; i < n; ++i)
         {
+            dg += (dgTo - dg) * glide; wg += (wgTo - wg) * glide;
             double pi = 0, po = 0;
             float outS[2] {}, in0 = 0;
             for (int c = 0; c < nch; ++c)
@@ -181,12 +201,13 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Glow Preset: ") + p.name);
-        modelV = p.model; vocalV = p.vocal;
+        MaxUndo::begin (*this, String ("Max Glow Preset: ") + p.name);
+        modelV = p.model; vocalV = p.vocal; matchV = false;           // (2026-12-26, plugins-21: a preset is the whole sound)
         compression->setParameter (p.comp, sendNotification); level->setParameter (p.level, sendNotification);
         dry->setParameter (p.dry, sendNotification); wet->setParameter (p.wet, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
         state.setProperty ("presetIndex", i, nullptr);
+        MaxPresets::mark (*this);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -217,6 +238,7 @@ private:
     void clearDelay() { for (auto& d : dline) d.fill (0.0f); dpos = {}; }
     float delayed (int c, float v) { auto& d = dline[(size_t) c]; int& p = dpos[(size_t) c]; const float o = d[(size_t) p]; d[(size_t) p] = v; p = (p + 1) % refDelay; return o; }
     AudioBuffer<float> wetBuf;
+    float compNow = 0.4f, newWas = 1.0f, dg = 1.0f, wg = 0.25f; bool fresh = true;
     Key lastKey;
     double sr = 44100.0, inPow = 0, outPow = 0, vuPow = 0, vuMs = 0;
     void pushScope (float in, float fx)
@@ -259,14 +281,14 @@ public:
 
         // the top bar (the same keys as on our other plug-ins)
         const Colour barText (0xffe8e8ec), barDim (0xff8a8b93);
-        lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 3.6f);
+        lamp (g, powerC, col, plugin.isEnabled(), 3.6f);           // (2026-12-26, design-37: top right, not red)
         g.setFont (FontOptions (12.0f)); g.setColour (prevR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x80\xb9"), prevR, Justification::centred, false);
         g.setColour (nextR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x80\xba"), nextR, Justification::centred, false);
         g.setColour (Colour (0xff202127).brighter (presetR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (presetR, 4);
         g.setFont (FontOptions (11.0f)); g.setColour (barText);
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetR.reduced (10, 0), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetR.reduced (10, 0), Justification::centredLeft, true);
         g.setColour (barDim); g.drawText (u8 ("\xe2\x96\xbe"), presetR.reduced (8, 0), Justification::centredRight, false);
         const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
         for (auto [r, t, on] : { std::tuple<Rectangle<float>, const char*, bool> { aR, "A", ! slotB }, { bR, "B", slotB } })
@@ -275,9 +297,9 @@ public:
             g.setFont (FontOptions (11.0f, Font::bold)); g.setColour (on ? Colours::white : barDim);
             g.drawText (t, r, Justification::centred, false);
         }
-        g.setFont (FontOptions (12.0f)); g.setColour (undoR.contains (mousePos) ? barText : barDim);
+        g.setFont (FontOptions (12.0f)); g.setColour (MaxUndo::ink (plugin, false, undoR.contains (mousePos)));
         g.drawText (u8 ("\xe2\x86\xb6"), undoR, Justification::centred, false);
-        g.setColour (redoR.contains (mousePos) ? barText : barDim);
+        g.setColour (MaxUndo::ink (plugin, true, redoR.contains (mousePos)));
         g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
 
         // the display's halo, in the model's colour
@@ -333,7 +355,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = (int) MaxGlowPlugin::presets().size();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -344,6 +365,7 @@ public:
         {
             PopupMenu m;
             for (int i = 0; i < n; ++i) m.addItem (MaxGlowPlugin::presets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
+            MaxPresets::addTo (m, plugin, *this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
@@ -352,19 +374,20 @@ public:
             if (bR.contains (pos) != ((int) plugin.state.getProperty ("abSlot", 0) == 1)) switchAB();
             repaint(); return;
         }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (pos.getDistanceFrom (powerC) < 12 || pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (pos.getDistanceFrom (autoKey) < keyR + 4)
         {
-            um.beginNewTransaction ("Max Glow Auto Gain");
+            MaxUndo::begin (plugin, "Max Glow Auto Gain");
             plugin.matchV = ! plugin.matchV.get(); repaint(); return;
         }
-        if (key361.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 0; repaint(); return; }
-        if (key180.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 1; repaint(); return; }
+        if (key361.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Glow Model"); plugin.modelV = 0; repaint(); return; }
+        if (key180.expanded (4).contains (pos)) { MaxUndo::begin (plugin, "Max Glow Model"); plugin.modelV = 1; repaint(); return; }
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Glow");
+            if (e.mods.isCommandDown()) { MaxType::open (*this, plugin, p, pos, "Max Glow " + p->getParameterName()); return; }
+            MaxUndo::begin (plugin, "Max Glow");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -381,14 +404,14 @@ public:
     {
         if (auto* p = paramAt (e.position))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Default");
+            MaxUndo::begin (plugin, "Max Glow Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
         }
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position); p != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
-            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Glow " + p->getParameterName()),
+            MaxWheel::step (plugin, p, "Max Glow " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
@@ -398,7 +421,7 @@ private:
     Point<float> mousePos { -100, -100 };
     MaxLook::Smooth liftS, autoS;
     float rmsDb = -120.0f, peakDb = -120.0f; double peakAt = 0;
-    const Point<float> powerC { 20, 15 };
+    const Point<float> powerC { 700, 15 };
     const Rectangle<float> prevR { 40, 5, 16, 20 }, nextR { 56, 5, 16, 20 }, presetR { 74, 5, 210, 20 }, aR { 294, 5, 22, 20 }, bR { 320, 5, 22, 20 },
                            undoR { 354, 5, 20, 20 }, redoR { 376, 5, 20, 20 };
     const Rectangle<float> display { 0, 30, 720, 196 }, deck { 0, 226, 720, 230 };
@@ -407,7 +430,7 @@ private:
     static constexpr float meterR = 140.0f, meterA = 55.0f;
     const Point<float> powerKey { 54, 404 }, autoKey { 666, 404 };
     static constexpr float keyR = 19.0f;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag; MaxUndo::Watch undoWatch;
     struct K { Point<float> c; float r; te::AutomatableParameter* p; const char* name; String lo, hi; };
 
     // Dry, Wet, Comp, Level in 361; Dry, Wet, Level in 180 (as on the reference)
@@ -530,8 +553,8 @@ private:
     {
         PopupMenu m;
         m.addSectionHeader ("Max Glow");
-        m.addItem ("Vocal mode", true, plugin.vocalV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); });
-        m.addItem ("Auto gain (output as loud as the input)", true, plugin.matchV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Auto Gain"); plugin.matchV = ! plugin.matchV.get(); repaint(); });
+        m.addItem ("Vocal mode", true, plugin.vocalV.get(), [this] { MaxUndo::begin (plugin, "Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); });
+        m.addItem ("Auto gain (output as loud as the input)", true, plugin.matchV.get(), [this] { MaxUndo::begin (plugin, "Max Glow Auto Gain"); plugin.matchV = ! plugin.matchV.get(); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
@@ -652,7 +675,8 @@ private:
         const float sig = (float) plugin.modelV.get() * 1000.0f + plugin.dry->getCurrentNormalisedValue() + plugin.wet->getCurrentNormalisedValue() * 3.0f
                         + plugin.compression->getCurrentNormalisedValue() * 7.0f + plugin.level->getCurrentNormalisedValue() * 13.0f
                         + (plugin.vocalV.get() ? 100.0f : 0.0f) + (plugin.matchV.get() ? 200.0f : 0.0f) + (plugin.isEnabled() ? 400.0f : 0.0f);
-        if (sig != lastSig) { lastSig = sig; repaint(); }
+        const float mark = MaxPresets::changed (plugin) ? 0.5f : 0.0f;
+        if (undoWatch.moved (plugin) || sig + mark * 1.0e4f != lastSig) { lastSig = sig + mark * 1.0e4f; repaint(); }
     }
     float lastSig = -1;
 };

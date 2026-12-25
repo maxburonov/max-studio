@@ -363,6 +363,7 @@ private:
                                              buffer.getArrayOfReadPointers(), n);
                 for (auto m : midi)
                 {
+                    if (m.numBytes > 3) continue;               // (2026-12-26: sysex is not carried; it went out cut to 3 bytes)
                     MaxBridge::MidiItem o {};
                     o.pos = readPos + m.samplePosition;
                     o.size = jmin (3, m.numBytes);
@@ -531,6 +532,9 @@ private:
                 MemoryBlock state;
                 pauseAudio();
                 if (auto* shm = channel.get()) applyParams (*shm);      // changes still in the ring belong in the state
+                // (2026-12-26, plugins-27) VST3 / AU: the sound goes on while the state is read, as when the plug-in runs in the app
+                // itself (the recovery copy during a long playback stopped it for as long as the plug-in took: a hole in the sound)
+                if (vst2 == nullptr) paused = false;
                 if (proc != nullptr) proc->getStateInformation (state);
                 paused = false;
                 reply (type, id, [&] (MemoryOutputStream& o) { MaxBridge::writeBlob (o, state); });
@@ -565,6 +569,22 @@ private:
                 break;
             }
 
+            // (2026-12-26, plugins-43) the text of any value (automation, generic controls), and a typed text as a value
+            case MaxBridge::paramText:
+            {
+                const auto idx = in.readInt(); const auto v = in.readFloat(); String text;
+                if (proc != nullptr) if (auto* p = proc->getParameters()[idx]) { text = p->getText (v, 64); if (const auto l = p->getLabel(); l.isNotEmpty() && ! text.endsWithIgnoreCase (l)) text << " " << l; }
+                sendMessageToCoordinator (MaxBridge::make (MaxBridge::paramText, 0, [&] (MemoryOutputStream& o) { o.writeInt (idx); o.writeFloat (v); o.writeString (text.trim()); }));
+                break;
+            }
+            case MaxBridge::paramFromText:
+            {
+                const auto idx = in.readInt(); const auto text = in.readString(); float v = -1.0f;
+                if (proc != nullptr) if (auto* p = proc->getParameters()[idx]) v = p->getValueForText (text);
+                reply (type, id, [&] (MemoryOutputStream& o) { o.writeFloat (v); });
+                break;
+            }
+
             case MaxBridge::showEditor:
                 if (proc != nullptr && window == nullptr && proc->hasEditor())
                     if (auto* ed = proc->createEditorIfNeeded())
@@ -587,6 +607,16 @@ private:
                                     // (not while the plugin has a text field in use)
                                     if ([[[ev window] firstResponder] isKindOfClass: [NSTextView class]]) return ev;
                                     sendMessageToCoordinator (MaxBridge::make (MaxBridge::hostKey, 0, [t = (double) [ev timestamp]] (MemoryOutputStream& o) { o.writeInt (49); o.writeDouble (t); }));
+                                    return nil;
+                                }
+                                // (2026-12-26, plugins-43) Esc, Undo, Redo and Save are Max Studio's too
+                                const auto code = (int) [ev keyCode];
+                                const bool cmd = f == NSEventModifierFlagCommand, cmdShift = f == (NSEventModifierFlagCommand | NSEventModifierFlagShift);
+                                if ((code == 53 && f == 0) || (code == 6 && (cmd || cmdShift)) || (code == 1 && cmd))
+                                {
+                                    if ([[[ev window] firstResponder] isKindOfClass: [NSTextView class]]) return ev;
+                                    const int k = code + (f != 0 ? 0x10000 : 0) + (cmdShift ? 0x20000 : 0);
+                                    if (! [ev isARepeat]) sendMessageToCoordinator (MaxBridge::make (MaxBridge::hostKey, 0, [k, t = (double) [ev timestamp]] (MemoryOutputStream& o) { o.writeInt (k); o.writeDouble (t); }));
                                     return nil;
                                 }
                                 return ev;

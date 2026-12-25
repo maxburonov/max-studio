@@ -141,7 +141,9 @@ namespace SoundCatalogue
                 if (! allButSound) continue;
                 if (e.f.ok) continue;
             }
-            out.push_back ({ &e, sound + (all ? 0.5f : 0.0f) });
+            // (2026-12-26, tools-56) a sound word in the name or the category counts too: "pad" is a preset called or filed under Pad, not any long sound
+            float named = 0; for (auto& w : words) if (! left.contains (w) && hay.contains (w)) named += 0.6f;
+            out.push_back ({ &e, sound + named + (all ? 0.5f : 0.0f) });
         }
         std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.score > b.score; });
         if ((int) out.size() > max) out.resize ((size_t) max);

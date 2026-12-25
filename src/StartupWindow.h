@@ -93,7 +93,7 @@ public:
     {
         setSize (1100, 660);
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty ("Search projects", P().text3);
+        search.setTextToShowWhenEmpty ("Search projects", P().text3); UI::styleField (search);
         search.addListener (this);
         // (2026-12-26, session-25) the field kept both keys for itself
         search.onReturnKey = [this] { if (! cards.empty()) openCard (0); };
@@ -106,7 +106,7 @@ public:
         // drag up / down to change it, no fill bar
         tempo.setColour (Slider::trackColourId, Colours::transparentBlack);
         tempo.setColour (Slider::backgroundColourId, sig.findColour (ComboBox::backgroundColourId));
-        tempo.setColour (Slider::textBoxOutlineColourId, sig.findColour (ComboBox::outlineColourId));
+        tempo.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);      // (2026-12-26, design-38: paint() draws the round field, as the lists beside it)
         tempo.setValue (Prefs::number ("new.tempo"), dontSendNotification);
         tempo.onValueChange = [this] { Prefs::S().set ("new.tempo", tempo.getValue()); };
         sig.addItemList ({ "4/4", "3/4", "6/8", "2/4", "5/4", "7/8", "12/8" }, 1);
@@ -116,7 +116,7 @@ public:
         key.setSelectedItemIndex (Prefs::choice ("new.key"), dontSendNotification);
         key.onChange = [this] { Prefs::S().set ("new.key", key.getSelectedItemIndex()); };
         startWith.addItem ("Empty", 1);
-        startWith.addItem ("Beat starter", 2);
+        startWith.addItem ("Beat Starter", 2);
         int id = 3;
         for (auto& f : Settings::templatesDir().findChildFiles (File::findFiles, false, "*.maxs")) { startWith.addItem (f.getFileNameWithoutExtension(), id++); templateFiles.add (f); }
         startWith.setSelectedId (1, dontSendNotification);
@@ -147,7 +147,7 @@ public:
         rebuild();
         startTimerHz (20);
     }
-    ~StartupWindow() override { stopPreview(); stopTimer(); }
+    ~StartupWindow() override { ++*readGen; stopPreview(); stopTimer(); }
 
     // tests
     int numCards() const { return (int) cards.size(); }
@@ -186,12 +186,14 @@ public:
         {
             g.setColour (c.bg2); g.fillRoundedRectangle (settingsR.toFloat(), 10.0f);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-            g.drawText ("New project", settingsR.getX() + 12, settingsR.getY() + 8, 200, 14, Justification::centredLeft);
+            g.drawText ("New project", settingsR.getX() + 12, settingsR.getY() + 4, 200, 14, Justification::centredLeft);
+            g.setColour (sig.findColour (ComboBox::backgroundColourId)); g.fillRoundedRectangle (tempo.getBounds().toFloat().reduced (0.5f), jmin (7.0f, tempo.getHeight() * 0.3f));
+            g.setColour (c.text3);
             for (auto [comp, label] : { std::pair<Component*, const char*> { &tempo, "Tempo" }, { &sig, "Signature" }, { &key, "Key" }, { &startWith, "Start with" }, { &rate, "Sample rate" } })
                 g.drawText (label, comp->getX(), comp->getY() - 14, comp->getWidth(), 12, Justification::centredLeft);
         }
-        paintBig (g, openR, String (CharPointer_UTF8 ("\xe2\x86\x97")), String (CharPointer_UTF8 ("Open\xe2\x80\xa6")), "A project from disk", String (CharPointer_UTF8 ("\xe2\x8c\x98O")), false);
-        paintBig (g, templR, String (CharPointer_UTF8 ("\xe2\x96\xa4")), "From Template", templateFiles.isEmpty() ? String ("Beat starter, your templates") : String (templateFiles.size()) + " templates + beat starter", {}, false);
+        paintBig (g, openR, "folder", String (CharPointer_UTF8 ("Open\xe2\x80\xa6")), "A project from disk", String (CharPointer_UTF8 ("\xe2\x8c\x98O")), false);
+        paintBig (g, templR, "page", "From Template", templateFiles.isEmpty() ? String ("Beat starter, your templates") : String (templateFiles.size()) + " templates + beat starter", {}, false);
         // the drop place
         {
             auto d = dropR.toFloat();
@@ -226,7 +228,7 @@ public:
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
             g.drawText ("Max Studio closed unexpectedly last time.", crashR.withTrimmedLeft (28).withTrimmedTop (8).withHeight (16), Justification::centredLeft, true);
             g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText ("Open the automatic backup, the project as it was saved, or in safe mode (its third-party plugins taken out)",
+            g.drawText ("Open the automatic backup, the project as it was saved, or in safe mode (its third-party plug-ins taken out)",
                         crashR.withTrimmedLeft (28).withTrimmedTop (26).withHeight (16).withTrimmedRight (330), Justification::centredLeft, true);
             for (int i = 0; i < 3; ++i)
             {
@@ -270,7 +272,7 @@ public:
         const int tw = GlyphArrangement::getStringWidthInt (g.getCurrentFont(), devText);
         g.drawText (devText, 32, foot.getY(), tw + 4, foot.getHeight(), Justification::centredLeft);
         changeR = { 32 + tw + 14, foot.getY(), 70, foot.getHeight() };
-        g.setColour (c.accent); g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), changeR, Justification::centredLeft);
+        g.setColour (c.accent2); g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), changeR, Justification::centredLeft);
     }
 
     void resized() override
@@ -440,7 +442,10 @@ private:
         g.setColour (accent ? (hot ? c.accent.brighter (0.1f) : c.accent) : (hot ? c.bg3 : c.bg2)); g.fillRoundedRectangle (r.toFloat(), 10.0f);
         auto ic = Rectangle<int> (r.getX() + 12, r.getCentreY() - 15, 30, 30);
         g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (ic.toFloat(), 8.0f);
-        g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (15.0f), Font::bold)); g.drawText (icon, ic, Justification::centred);
+        g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (15.0f), Font::bold));
+        if (const auto sign = UI::menuGlyph (icon); ! sign.isEmpty())        // (design-38: the drawn folder and page, as in the menus)
+            g.strokePath (sign, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation ((float) ic.getCentreX() - 8.0f, (float) ic.getCentreY() - 8.0f));
+        else g.drawText (icon, ic, Justification::centred);
         g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (title, r.getX() + 54, r.getY() + 8, r.getWidth() - 110, 22, Justification::centredLeft, true);
         g.setColour (Colours::white.withAlpha (accent ? 0.85f : 0.6f)); g.setFont (FontOptions (UI::fs (10.5f)));
@@ -532,24 +537,25 @@ private:
         // the pictures and facts, read in the background (a project file can be large)
         std::vector<File> toRead; for (auto& c : cards) toRead.push_back (c.file);
         SafePointer<StartupWindow> sp (this);
-        const int gen = ++readGen;
-        Thread::launch ([toRead, sp, gen]
+        const int gen = ++*readGen;
+        Thread::launch ([toRead, sp, gen, now = readGen]
         {
             for (auto& f : toRead)
             {
+                if (*now != gen) return;                      // (2026-12-26, main-33: another letter was typed, or the window is gone)
                 auto info = StartupData::read (f, true);
                 const bool hasAudio = info.audio.getSize() > 0;
                 info.audio.reset();
                 MessageManager::callAsync ([sp, gen, f, info, hasAudio]
                 {
-                    if (sp == nullptr || sp->readGen != gen) return;
+                    if (sp == nullptr || *sp->readGen != gen) return;
                     for (auto& c : sp->cards) if (c.file == f) { c.info = info; c.hasAudio = hasAudio; }
                     sp->repaint();
                 });
             }
         });
     }
-    std::atomic<int> readGen { 0 };
+    std::shared_ptr<std::atomic<int>> readGen = std::make_shared<std::atomic<int>> (0);
 
     void openCard (int i)
     {
@@ -577,11 +583,11 @@ private:
     void templateMenu()
     {
         PopupMenu m;
-        m.addItem ("Beat starter (drums, 808, synth, vocals)", [this] { if (act.fromTemplate) act.fromTemplate (File()); });
+        m.addItem ("Beat Starter (drums, 808, synth, vocals)", [this] { if (act.fromTemplate) act.fromTemplate (File()); });
         if (! templateFiles.isEmpty()) m.addSeparator();
         for (auto& f : templateFiles) m.addItem (f.getFileNameWithoutExtension(), [this, f] { if (act.fromTemplate) act.fromTemplate (f); });
         m.addSeparator();
-        m.addItem ("Show the templates", [this] { tab = 1; rebuild(); repaint(); });
+        m.addItem ("Show the Templates", [this] { tab = 1; rebuild(); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (templR)));
     }
 

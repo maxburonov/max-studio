@@ -1340,3 +1340,4 @@
 - [ ] (2026-12-26 01:23) User: no hurry, but everything must be fixed. AFTER that a second test: ten more independent testers, stronger, everything again from the start; and idea testers who check our own ideas and propose new ones. Brief ready: docs/review/2026-12-26-round2/BRIEF.md. Start only when round one is merged, built and tested
 - [ ] (2026-12-26 01:28) User: two more testers: one studies the whole code again from zero, one finds and fixes every fault of handling (control)
 - [ ] (2026-12-26 01:30) User: then one more tester checks the app against all standards; what does not keep them is to be told to him
+- [ ] (2026-12-26 02:07) User: after all this, the CODE too to 10 testers, studied from the start, faults fixed: "Mukammal ishlashi, mukammal boshqaruv, mukammal dizayn kerak. Xatolarga to'la dastur emas."

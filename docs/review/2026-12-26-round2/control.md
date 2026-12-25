@@ -51,3 +51,9 @@ of JUCE's Mac window (juce_NSViewComponentPeer_mac.mm, redirectMouseWheel) and s
 - Fix: during Undo / Redo the parameter takes the value from the data.
 ### control-29 [MEDIUM] [seen] Project.h:159, 168, Common.h:1916, ControlSurface.h, KompleteKontrol.h, Panels.h, ChannelRack.h - Cmd+Z after a mute or solo of one track left it on and took back what was done before it (setMute / setSolo write past the undo manager; only the case of several tracks went through it). Fix: TrackSwitch, one named step everywhere.
 ### control-30 [LOW] [seen] Arrange.h:4662 - a folder's small picture of its clips stayed as it was after a move, an Esc or Undo inside it. Fixed.
+
+## After the merge with main (26 December, 03:30)
+- One fine-drag rule everywhere (FineDrag); the "Shift changed" lines of the plug-in fixer are gone, his MaxUndo / MaxWheel, knob rules and windows stay. Knobs added since then (A-Type, Max Voice wheel) do not turn by momentum either.
+- The audio editor's new range: Esc in the drag gives it up, it scrolls at the edge; its ruler moves the playhead and follows the drag.
+- Mute and solo: Project::toggleMute / toggleSolo is the one way (buttons, M / S, step rack, folder strip, FaderPort, Komplete Kontrol); inside them TrackSwitch. Exclusive solo and Recall Mix Snapshot go into the same undo step.
+- Undo of a parameter: the version of plugins-1 is kept (it leaves a parameter alone while its automation moves it).

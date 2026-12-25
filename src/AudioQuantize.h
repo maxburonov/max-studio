@@ -45,9 +45,11 @@ namespace AudioQuantize
         maxdsp::QuantizeGrid gridFor (te::Edit& e, double atSec) const
         {
             maxdsp::QuantizeGrid q;
-            q.gridBeats = gridBeats(); q.triplet = triplet; q.strength = strength; q.swing = swing;
+            // (2026-12-26, midi-7) a 1/8 is an eighth note in 6/8 too, where the engine's beat is an eighth
+            const double per = Tools::beatsPerQuarter (e.tempoSequence, te::TimePosition::fromSeconds (atSec));
+            q.gridBeats = gridBeats() * per; q.triplet = triplet; q.strength = strength; q.swing = swing;
             const double bpm = e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (atSec));
-            q.rangeBeats = rangeMs / 1000.0 * bpm / 60.0;
+            q.rangeBeats = rangeMs / 1000.0 * bpm / 60.0 * per;
             return q;
         }
     };
@@ -76,8 +78,8 @@ namespace AudioQuantize
         {
             for (auto* x : c) clips.add (x);
             auto st = Settings::fromString (::Settings::get().getValue ("audioQuantize.last"));
-            const auto acc = UI::vivid (Colour (0xff1f6bff));
-            auto toggleLook = [acc] (TextButton& b) { b.setClickingTogglesState (true); b.setColour (TextButton::buttonOnColourId, acc); };
+            const auto acc = P().accent;                          // (2026-12-26, design-16 / 17: blue only for Apply, the one blue of the app)
+            auto toggleLook = [] (TextButton& b) { b.setClickingTogglesState (true); };
             for (auto* t : { "Stretch (markers)", "Cut (slices)" })
             {
                 auto* b = methodB.add (new TextButton (t)); toggleLook (*b); b->setRadioGroupId (3081);
@@ -115,7 +117,7 @@ namespace AudioQuantize
             rangeHint.setColour (Label::textColourId, P().text3); rangeHint.setFont (FontOptions (UI::fs (11.0f)));
             addAndMakeVisible (rangeHint);
             onlyRangeT.setButtonText ("Only inside the selected time range (fills stay as played)");
-            onlyRangeT.onClick = [this] { refresh(); };
+            onlyRangeT.onClick = [this] { wantRange = onlyRangeT.getToggleState(); refresh(); };
             onlyRangeT.setEnabled (sel.to > sel.from);
             addAndMakeVisible (onlyRangeT);
             hintL.setText (String (CharPointer_UTF8 ("click: use  \xc2\xb7  Option-click: keep these")), dontSendNotification);
@@ -126,7 +128,7 @@ namespace AudioQuantize
                 b->onClick = [this, i]
                 {
                     const String key = "audioQuantize.preset." + String (i + 1);
-                    if (ModifierKeys::getCurrentModifiers().isAltDown()) { ::Settings::get().setValue (key, current().toString()); hintL.setText ("Preset " + String (i + 1) + " kept", dontSendNotification); }
+                    if (ModifierKeys::getCurrentModifiers().isAltDown()) { ::Settings::get().setValue (key, toKeep().toString()); hintL.setText ("Preset " + String (i + 1) + " kept", dontSendNotification); }
                     else if (auto v = ::Settings::get().getValue (key); v.isNotEmpty()) show (Settings::fromString (v));
                     else hintL.setText ("Preset " + String (i + 1) + " is empty: Option-click to keep these settings in it", dontSendNotification);
                 };
@@ -135,11 +137,11 @@ namespace AudioQuantize
             undoL.setText ("Undo takes the whole quantize back in one step", dontSendNotification);
             undoL.setColour (Label::textColourId, P().text3); addAndMakeVisible (undoL);
             cancelB.onClick = [this] { close(); };
-            applyB.setColour (TextButton::buttonColourId, acc);
+            applyB.setColour (TextButton::buttonColourId, acc); applyB.setColour (TextButton::textColourOffId, Colours::white);
             applyB.onClick = [this]
             {
                 auto s = current();
-                ::Settings::get().setValue ("audioQuantize.last", s.toString());
+                ::Settings::get().setValue ("audioQuantize.last", toKeep().toString());
                 project.getEdit().getUndoManager().beginNewTransaction ("Audio quantize");
                 Array<te::WaveAudioClip*> live;
                 for (auto& c : clips) if (c != nullptr) live.add (c.get());
@@ -152,8 +154,13 @@ namespace AudioQuantize
             findHits();
             setSize (760, 600);
         }
+        ~Dialog() override { ++*generation; }
 
         std::function<void (int)> onDone;
+
+        // (2026-12-26, midi-38) "only inside the time range" as he wants it, also when no range is selected now (it was stored as off)
+        bool wantRange = true;
+        Settings toKeep() const { auto s = current(); s.onlyRange = wantRange; return s; }
 
         Settings current() const
         {
@@ -175,7 +182,7 @@ namespace AudioQuantize
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (16.0f), Font::bold));
             g.drawText ("Audio Quantize", 20, 12, 300, 24, Justification::centredLeft);
             g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText (String (clips.size()) + " selected clip" + (clips.size() == 1 ? "" : "s") + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + String (totalHits) + " hits found",
+            g.drawText (String (clips.size()) + " selected clip" + (clips.size() == 1 ? "" : "s") + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + (listening ? String (CharPointer_UTF8 ("listening\xe2\x80\xa6")) : String (totalHits) + " hits found"),
                         20, 36, 400, 18, Justification::centredLeft);
             paintPreview (g, previewArea().toFloat());
         }
@@ -203,8 +210,8 @@ namespace AudioQuantize
             for (int i = 0; i < presetB.size(); ++i) presetB[i]->setBounds (cx + i * 44, y, 38, 26);
             hintL.setBounds (cx + 140, y, 300, 26);
             undoL.setBounds (lx, getHeight() - 44, 330, 26);
-            cancelB.setBounds (getWidth() - 220, getHeight() - 48, 94, 32);
-            applyB.setBounds (getWidth() - 116, getHeight() - 48, 96, 32);
+            cancelB.setBounds (getWidth() - 220, getHeight() - 46, 96, 30);
+            applyB.setBounds (getWidth() - 116, getHeight() - 46, 96, 30);
         }
 
         // (for the self-test) the hits the preview shows for the first clip, and where they go (seconds, edit time)
@@ -251,7 +258,6 @@ namespace AudioQuantize
         {
             s.setSliderStyle (Slider::LinearHorizontal); s.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
             s.setRange (lo, hi, step);
-            s.setColour (Slider::trackColourId, UI::vivid (Colour (0xff1f6bff)));
             s.onValueChange = [this] { refresh(); };
             addAndMakeVisible (s);
             v.setJustificationType (Justification::centred);
@@ -267,6 +273,7 @@ namespace AudioQuantize
             feelB.setToggleState (s.feel68, dontSendNotification);
             strengthS.setValue (s.strength * 100.0, dontSendNotification); swingS.setValue (s.swing * 100.0, dontSendNotification);
             rangeS.setValue (s.rangeMs, dontSendNotification); hitsS.setValue (s.sensitivity, dontSendNotification);
+            wantRange = s.onlyRange;
             onlyRangeT.setToggleState (s.onlyRange && sel.to > sel.from, dontSendNotification);
             refresh();
         }
@@ -287,18 +294,49 @@ namespace AudioQuantize
 
         void timerCallback() override { stopTimer(); findHits(); }
 
+    public:
+        // (for the self-test: found now, on this thread)
+        void findHitsNow() { take (search (parts(), (float) hitsS.getValue(), {})); }
+
+    private:
+        struct Hits { std::vector<double> first; int total = 0; };
+        bool listening = false;
+        std::shared_ptr<std::atomic<int>> generation = std::make_shared<std::atomic<int>> (0);       // (shared with the worker: the window may be closed before it ends)
+
+        std::vector<Tools::ClipPart> parts() const
+        {
+            std::vector<Tools::ClipPart> v;
+            for (auto& c : clips) if (c != nullptr) v.push_back (Tools::partOf (*c));
+            return v;
+        }
+        static Hits search (const std::vector<Tools::ClipPart>& ps, float sens, const std::function<bool()>& stop)
+        {
+            Hits r;
+            for (size_t i = 0; i < ps.size(); ++i)
+            {
+                if (stop && stop()) break;
+                auto h = Tools::clipTransients (ps[i], sens);
+                r.total += (int) h.size();
+                if (i == 0) r.first = std::move (h);
+            }
+            return r;
+        }
+        void take (Hits h)
+        {
+            firstHits = std::move (h.first); totalHits = h.total; listening = false;
+            applyB.setEnabled (true); repaint();
+        }
+        // (2026-12-26, midi-29) on a thread of its own: 20 vocals were read again on the window's thread at every pause of the slider.
+        // Apply waits for it (what was found is kept, so Apply itself does not read the files again)
         void findHits()
         {
-            const float sens = (float) hitsS.getValue();
-            totalHits = 0; firstHits.clear();
-            for (int i = 0; i < clips.size(); ++i)
-                if (auto* c = clips[i].get())
-                {
-                    auto h = Tools::clipTransients (*c, sens);
-                    totalHits += (int) h.size();
-                    if (i == 0) firstHits = std::move (h);
-                }
-            repaint();
+            listening = true; applyB.setEnabled (false); repaint();
+            const int gen = ++*generation;
+            Thread::launch ([ps = parts(), sens = (float) hitsS.getValue(), gen, now = generation, sp = Component::SafePointer<Dialog> (this)]
+            {
+                auto r = std::make_shared<Hits> (search (ps, sens, [&] { return now->load() != gen; }));
+                MessageManager::callAsync ([r, gen, now, sp] { if (sp != nullptr && now->load() == gen) sp->take (*r); });
+            });
         }
 
         void paintPreview (Graphics& g, Rectangle<float> r)
@@ -314,9 +352,10 @@ namespace AudioQuantize
             // two bars from the first hit in range (or the clip start)
             double from = cs;
             for (auto h : firstHits) if (! s.onlyRange || sel.contains (cs + h)) { from = cs + h; break; }
-            const double b0 = std::floor (ts.toBeats (te::TimePosition::fromSeconds (from)).inBeats() / 4.0) * 4.0;
-            const double t0 = jmax (cs, ts.toTime (te::BeatPosition::fromBeats (b0)).inSeconds());
-            const double t1 = jmin (pos.getEnd().inSeconds(), ts.toTime (te::BeatPosition::fromBeats (b0 + 8.0)).inSeconds());
+            const auto bar1 = Tools::barAt (ts, te::TimePosition::fromSeconds (from));       // (2026-12-26, midi-6: the bars of the time signature)
+            const auto bar2 = Tools::barAtBeat (ts, bar1.end);
+            const double t0 = jmax (cs, ts.toTime (te::BeatPosition::fromBeats (bar1.start)).inSeconds());
+            const double t1 = jmin (pos.getEnd().inSeconds(), ts.toTime (te::BeatPosition::fromBeats (bar2.end)).inSeconds());
             if (t1 <= t0) return;
             auto inner = r.reduced (8.0f, 8.0f);
             auto xOf = [&] (double t) { return inner.getX() + (float) ((t - t0) / (t1 - t0)) * inner.getWidth(); };

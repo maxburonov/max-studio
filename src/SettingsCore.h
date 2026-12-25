@@ -191,7 +191,7 @@ namespace Prefs
             changed (key);
         }
         void resetSection (const String& section) { for (auto& d : defs) if (d.section == section && d.key != "ai.apiKey" && ! hasProjectValue (d.key)) reset (d.key); }      // (the open project's own values stay)
-        void resetAll() { for (auto& d : defs) if (! hasProjectValue (d.key)) reset (d.key); }
+        void resetAll() { for (auto& d : defs) if (d.key != "ai.apiKey" && ! hasProjectValue (d.key)) reset (d.key); }      // (2026-12-26, code-19: the key is no setting, as in resetSection)
 
         // the current project's values become the defaults for new projects, or the other way round
         void saveProjectAsDefaults()

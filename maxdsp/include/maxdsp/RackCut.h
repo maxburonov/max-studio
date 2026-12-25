@@ -20,6 +20,10 @@ namespace maxdsp
         // a control of this cut: "<prefix>_On / _Frequency (Hz) / _Q / _Slope (6 .. 36)"; true when it was one
         bool setKnob (const std::string& control, double value);
         bool setChoice (const std::string& control, const std::string& choice);
+        // (2026-12-26, plugins-25) what the controls ask for, as plain numbers: read on one side, taken on the audio side
+        struct Targets { bool on = false; double fc = 1000.0, q = 0.71; int order = 1; };
+        Targets targets() const { return { on, fc, q, order }; }
+        void take (const Targets& t) { on = t.on; fc = t.fc; q = t.q; order = t.order; }
         void reset();
         float process (float x, int ch);
         // the sections' magnitude in dB at hz (the tests)

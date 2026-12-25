@@ -109,6 +109,24 @@ namespace ChainClipboard
     inline int sendTapOf (te::AudioTrack& t, te::Plugin& send)   { return TrackHelpers::sendTapOf (t, send); }
     inline int indexForTap (te::AudioTrack& t, int tap)          { return TrackHelpers::indexForTap (t, tap); }
 
+    // (2026-12-26, code-6) bus numbers are a project's own: a bus is told by its name (its track's, as the strip shows it, else its own),
+    // and found by it here
+    inline String busName (te::Edit& edit, int bus)
+    {
+        for (auto* p : te::getAllPlugins (edit, false))
+            if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && r->busNumber.get() == bus)
+                if (auto* t = r->getOwnerTrack()) return t->getName().substring (0, 20);
+        return edit.getAuxBusName (bus);
+    }
+    inline int busNamed (te::Edit& edit, const String& name)      // -1: none. One that plays into a track first
+    {
+        if (name.isEmpty()) return -1;
+        for (auto* p : te::getAllPlugins (edit, false))
+            if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (p)) if (busName (edit, r->busNumber.get()).equalsIgnoreCase (name)) return r->busNumber.get();
+        for (int k = 0; k < 32; ++k) if (edit.getAuxBusName (k).equalsIgnoreCase (name)) return k;
+        return -1;
+    }
+
     inline void copyRouting (te::AudioTrack& t)
     {
         const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26)
@@ -125,6 +143,7 @@ namespace ChainClipboard
                 p->flushPluginStateToValueTree(); auto s = p->state.createCopy(); s.removeProperty (te::IDs::id, nullptr);
                 // where it taps the channel (0 after the fader, 1 before it, 2 before the inserts): kept on paste
                 s.setProperty ("maxTap", sendTapOf (t, *p), nullptr);
+                s.setProperty ("maxBusName", busName (t.edit, dynamic_cast<te::AuxSendPlugin*> (p)->getBusNumber()), nullptr);
                 v.appendChild (s, nullptr);
             }
         routing() = v;
@@ -140,9 +159,23 @@ namespace ChainClipboard
     inline bool hasRouting() { return routingToPaste().isValid(); }
 
     // the output and the sends of the copy replace the target's; a target that would feed itself keeps its output
-    inline int pasteRouting (te::Edit& edit, const Array<te::AudioTrack*>& targets)
+    // leftOut: what had no place in this project (a copy from another one), for the status line
+    inline int pasteRouting (te::Edit& edit, const Array<te::AudioTrack*>& targets, String* leftOut = nullptr)
     {
         auto v = routingToPaste(); if (! v.isValid()) return 0;
+        v = v.createCopy();
+        const bool foreign = v["project"].toString() != projectToken (edit);
+        // (2026-12-26, code-6) from another project: each send to the bus of the same name here, or not at all
+        StringArray gone;
+        if (foreign)
+            for (int i = v.getNumChildren(); --i >= 0;)
+            {
+                auto s = v.getChild (i);
+                const auto name = s["maxBusName"].toString();
+                if (const int b = busNamed (edit, name); b >= 0) { s.setProperty (te::IDs::busNum, b, nullptr); continue; }
+                gone.add (name.isNotEmpty() ? "the send to " + name : String ("a send"));
+                v.removeChild (i, nullptr);
+            }
         edit.getUndoManager().beginNewTransaction ("Paste routing");
         int n = 0;
         for (auto* t : targets)
@@ -154,10 +187,11 @@ namespace ChainClipboard
             else if (out == "track")
             {
                 te::AudioTrack* dst = nullptr;
-                if (v["project"].toString() == projectToken (edit))
+                if (! foreign)
                     for (auto at : te::getAudioTracks (edit)) if (at->itemID.toString() == v["dest"].toString()) dst = at;
                 if (dst == nullptr) for (auto at : te::getAudioTracks (edit)) if (at->getName() == v["destName"].toString()) dst = at;   // another project: by name
                 if (dst != nullptr && dst != t && ! dst->getOutput().feedsInto (t)) o.setOutputToTrack (dst);
+                else if (dst == nullptr) gone.addIfNotAlreadyThere ("the output to " + v["destName"].toString());
             }
             for (auto p : t->pluginList.getPlugins()) if (isSend (*p)) p->deleteFromParent();
             // (2026-12-26, mixer-37) after the fader and dry: each goes in at the same place, so the last one first; before the
@@ -168,6 +202,7 @@ namespace ChainClipboard
             for (auto& c : order)
             {
                 auto s = c.createCopy(); s.removeProperty (te::IDs::id, nullptr);
+                s.removeProperty ("maxBusName", nullptr);
                 const int tap = (int) s.getProperty ("maxTap", 0);        // (kept on the send: mixer-19)
                 prepareForPaste (edit, s);
                 if (auto p = edit.getPluginCache().createNewPlugin (s))
@@ -175,6 +210,7 @@ namespace ChainClipboard
             }
             ++n;
         }
+        if (leftOut != nullptr) *leftOut = gone.joinIntoString (", ");
         return n;
     }
 }

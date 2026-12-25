@@ -194,7 +194,8 @@ public:
         externalB2.setEnabled (externalB.isEnabled());
         okB.onClick = [this] { if (auto* dw = findParentComponentOfClass<DialogWindow>()) dw->exitModalState (0); };
 
-        setSize (640, 420);
+        UI::styleField (name);
+        setSize (640, 306);
     }
 
     void paint (Graphics& g) override
@@ -202,9 +203,10 @@ public:
         Glass::fillBackground (g, *this, P().bg2);
         g.setColour (P().text3);
         g.setFont (FontOptions (UI::fs (10.0f)));
-        g.drawText ("TIME STRETCH / PITCH SHIFT", 20, 196, 300, 14, Justification::centredLeft);
-        g.drawText ("EXTERNAL EDITOR", 20, 318, 300, 14, Justification::centredLeft);
+        g.drawText ("TIME STRETCH / PITCH SHIFT", stretchTitle, Justification::centredLeft);      // (2026-12-26, design-1: resized() gives the places)
+        g.drawText ("EXTERNAL EDITOR", editorTitle, Justification::centredLeft);
     }
+    Rectangle<int> stretchTitle, editorTitle;
 
     void resized() override
     {
@@ -213,11 +215,11 @@ public:
         row (nameL, name);
         row (gainL, gain);
         { auto rr = r.removeFromTop (28); fadeInL.setBounds (rr.removeFromLeft (110)); fadeIn.setBounds (rr.removeFromLeft (rr.getWidth() / 2 - 8)); rr.removeFromLeft (16); fadeOutL.setBounds (rr.removeFromLeft (70)); fadeOut.setBounds (rr); r.removeFromTop (6); }
-        r.removeFromTop (22);
+        stretchTitle = r.removeFromTop (22).withTrimmedTop (4).withHeight (14);
         row (modeL, mode);
         { auto rr = r.removeFromTop (28); pitchL.setBounds (rr.removeFromLeft (110)); pitch.setBounds (rr.removeFromLeft (rr.getWidth() / 2 - 8)); rr.removeFromLeft (16); rateL.setBounds (rr.removeFromLeft (50)); rate.setBounds (rr); r.removeFromTop (6); }
         { auto rr = r.removeFromTop (24); rr.removeFromLeft (110); keepPitch.setBounds (rr.removeFromLeft (260)); reverse.setBounds (rr); }
-        r.removeFromTop (26);
+        editorTitle = r.removeFromTop (26).withTrimmedTop (7).withHeight (14);
         { auto rr = r.removeFromTop (28); externalB.setBounds (rr.removeFromLeft (220)); rr.removeFromLeft (8); externalB2.setBounds (rr.removeFromLeft (220)); okB.setBounds (rr.removeFromRight (80)); }
     }
 
@@ -267,13 +269,16 @@ public:
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (src));
             if (reader == nullptr) return;
             auto rate = reader->sampleRate;
-            auto speed = jmax (0.001, c.getSpeedRatio());
+            // (2026-12-26, ui-2) reversed (counted from the file's end), warped, looped or following the tempo (its beats are the whole
+            // file's): the whole file is copied and the clip's place in it stays
+            const bool whole = c.getIsReversed() || c.getWarpTime() || c.isLooping() || c.getAutoTempo();
+            auto speed = Tools::fileRate (c);
             auto usedStart = c.getPosition().getOffset().inSeconds() * speed;
             auto usedLen = c.getPosition().getLength().inSeconds() * speed;
             auto handle = 1.0;
             auto from = jmax (0.0, usedStart - handle);
             auto to = jmin ((double) reader->lengthInSamples / rate, usedStart + usedLen + handle);
-            auto s0 = (int64) (from * rate), n = (int64) ((to - from) * rate);
+            auto s0 = whole ? (int64) 0 : (int64) (from * rate), n = whole ? reader->lengthInSamples : (int64) ((to - from) * rate);
             {
                 std::unique_ptr<FileOutputStream> os (copy.createOutputStream());
                 if (os == nullptr) return;
@@ -283,9 +288,10 @@ public:
                 (void) os.release();          // (the writer owns the stream now)
                 wr->writeFromAudioReader (*reader, s0, n);
             }
-            auto newOffset = (usedStart - from) / speed;
+            auto newOffset = whole ? c.getPosition().getOffset().inSeconds() : (usedStart - from) / speed;
+            c.edit.getUndoManager().beginNewTransaction ("Open in external editor");
             c.getSourceFileReference().setToFile (copy, te::SourceFileReference::PathStyle::alwaysAbsolute, false); c.sourceMediaChanged();
-            c.setOffset (te::TimeDuration::fromSeconds (newOffset));
+            if (! whole) c.setOffset (te::TimeDuration::fromSeconds (newOffset));
             auto* w = new ExternalEditWatcher (p, c, copy);
             juce::ignoreUnused (w);
            #if JUCE_MAC
@@ -293,6 +299,19 @@ public:
            #else
             app.startAsProcess (copy.getFullPathName().quoted());
            #endif
+        }
+
+        // (2026-12-26, tools-62) a project opened again: the clips that play a file of the "Edits" folder follow its saves too (looked at
+        // every 3 s; one watcher a file and clip)
+        static void resume (Project& p)
+        {
+            if (p.getEditPtr() == nullptr) return;
+            int n = 0;
+            for (auto* t : te::getClipTracks (p.getEdit()))
+                for (auto* c : t->getClips())
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && n < 100)
+                        if (const auto f = w->getSourceFileReference().getFile(); f.getParentDirectory().getFileName() == "Edits" && f.getFileNameWithoutExtension().contains ("_edit") && f.existsAsFile())
+                        { (new ExternalEditWatcher (p, *w, f))->startTimer (3000); ++n; }
         }
 
         ExternalEditWatcher (Project& p, te::WaveAudioClip& c, const File& f) : project (p), clip (&c), file (f)
@@ -380,7 +399,8 @@ public:
         half.onClick = [this] { scaleSelected (0.5); };
         dbl.onClick  = [this] { scaleSelected (2.0); };
         cancel.onClick = [this] { close(); };
-        apply.onClick = [this] { doApply(); close(); };
+        apply.onClick = [this] { if (std::exchange (applied, true)) return; doApply(); close(); };
+        apply.addShortcut (KeyPress (KeyPress::returnKey));           // (2026-12-26, tools-61: as its label says)
         setSize (760, 420);
     }
 
@@ -392,7 +412,7 @@ public:
         const char* cols[] = { "CLIP", "SOURCE BPM", "DETECTED FROM", "LENGTH", "\xe2\x86\x92 TARGET", "RATE" };
         int xs[] = { 0, 260, 360, 500, 590, 670 };
         for (int i = 0; i < 6; ++i) g.drawText (String (juce::CharPointer_UTF8 (cols[i])), h.getX() + xs[i], h.getY(), 120, 18, Justification::centredLeft);
-        g.drawText (String (juce::CharPointer_UTF8 ("Each clip is detected on its own: filename \xe2\x86\x92 whole-bar length \xe2\x86\x92 guess. \xe2\x9a\xa0 = check it, fix with \xc3\xb7" "2 / \xc3\x97" "2.")),
+        g.drawText (String (juce::CharPointer_UTF8 ("Each clip is detected on its own: filename \xe2\x86\x92 whole-bar length \xe2\x86\x92 guess. \xe2\x9a\xa0 = check it: \xc3\xb7" "2 / \xc3\x97" "2, or double-click to type the tempo.")),
                     16, list.getBottom() + 4, getWidth() - 32, 16, Justification::centredLeft);
     }
 
@@ -410,11 +430,25 @@ public:
         setProject.setBounds (r.removeFromTop (24));
         trimBars.setBounds (r.removeFromTop (24));
         auto bottom = r.removeFromBottom (30);
-        apply.setBounds (bottom.removeFromRight (110)); bottom.removeFromRight (8);
-        cancel.setBounds (bottom.removeFromRight (90));
+        apply.setBounds (bottom.removeFromRight (96)); bottom.removeFromRight (8);       // (2026-12-26, design-26)
+        cancel.setBounds (bottom.removeFromRight (96));
     }
 
     int getNumRows() override { return rows.size(); }
+
+    void returnKeyPressed (int) override { apply.triggerClick(); }
+    // (2026-12-26, tools-67) the tempo typed in: a detected 93 of a 92 loop could not be put right
+    void listBoxItemDoubleClicked (int i, const MouseEvent&) override
+    {
+        if (! isPositiveAndBelow (i, rows.size())) return;
+        auto area = list.localAreaToGlobal (list.getRowPosition (i, true).withTrimmedLeft (260).withWidth (80));
+        UI::askValue (area, "Source tempo (BPM)", String (rows[i].bpm, 2), "92 = set   +1 / --1 = up / down by 1", [sp = Component::SafePointer<TempoMatch> (this), i] (const String& t)
+        {
+            if (sp == nullptr || ! isPositiveAndBelow (i, sp->rows.size())) return;
+            auto& r = sp->rows.getReference (i);
+            if (auto v = UI::parseValueEdit (t, r.bpm, TempoEdit::minBpm, TempoEdit::maxBpm)) { r.bars *= *v / jmax (1.0, r.bpm); r.bpm = *v; r.from = "typed"; r.sure = true; sp->list.repaint(); }
+        });
+    }
 
     void paintListBoxItem (int i, Graphics& g, int w, int h, bool sel) override
     {
@@ -429,7 +463,8 @@ public:
         g.setColour (r.sure ? P().green : P().yellow);
         g.fillEllipse (360.0f, h * 0.5f - 4, 8, 8);
         g.setColour (P().text2);
-        g.drawText ((r.sure ? "" : juce::CharPointer_UTF8 ("\xe2\x9a\xa0 ")) + r.from, 374, 0, 120, h, Justification::centredLeft);
+        g.drawText ((r.sure ? String() : String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 "))) + r.from,      // (2026-12-26, design-7: one ?: made plain bytes of the sign)
+ 374, 0, 120, h, Justification::centredLeft);
         g.drawText (r.bars > 0 ? String (r.bars, r.bars == std::floor (r.bars) ? 0 : 1) + " bars" : "-", 500, 0, 80, h, Justification::centredLeft);
         auto target = project.getEdit().tempoSequence.getTempoAt (r.clip->getPosition().getStart()).getBpm();
         g.setColour (P().accent2); g.drawText (String (target, 1), 590, 0, 70, h, Justification::centredLeft);
@@ -438,6 +473,7 @@ public:
 
 private:
     Project& project;
+    bool applied = false;
     Array<Row> rows;
     ListBox list;
     UI::FlatButton half { juce::CharPointer_UTF8 ("\xc3\xb7" "2") }, dbl { juce::CharPointer_UTF8 ("\xc3\x97" "2") }, apply { juce::CharPointer_UTF8 ("Apply \xe2\x86\xb5") }, cancel { "Cancel" };
@@ -489,6 +525,9 @@ private:
             }
             if (r.bars == 0) r.bars = len * r.bpm / 60.0 / beatsPerBar;
             if (r.from == "filename" && std::abs (r.bars - std::round (r.bars)) < 0.02) r.from = "filename + length";
+            else if (r.from == "filename" && std::abs (r.bars - std::round (r.bars)) > 0.06) r.sure = false;        // (tools-67: a number in the name that the length does not bear out)
+            // what the clip shows of it (a trimmed loop, a piece of a recording)
+            if (const double used = r.clip->getPosition().getLength().inSeconds() * Tools::fileRate (*r.clip); used > 0 && used < len - 0.02) r.bars = used * r.bpm / 60.0 / beatsPerBar;
         }
     }
 
@@ -517,10 +556,12 @@ private:
             auto target = ts.getTempoAt (c->getPosition().getStart()).getBpm();
             auto ratio = target / r.bpm;
             te::AudioFile af (edit.engine, c->getOriginalFile());
-            auto srcLen = af.getLength() - c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
+            // (2026-12-26, tools-42) the part of the file the clip plays, not all that is left of the file: a trimmed clip grew over what follows it
+            const double speed = Tools::fileRate (*c), srcOff = c->getPosition().getOffset().inSeconds() * speed;
+            const double srcLen = jmin (c->getPosition().getLength().inSeconds() * speed, c->isLooping() ? 1.0e9 : jmax (0.01, af.getLength() - srcOff));
+            if (c->getAutoTempo()) c->setAutoTempo (false);
             if (resample.getToggleState()) c->setTimeStretchMode (te::TimeStretcher::disabled);
             else if (c->getTimeStretchMode() == te::TimeStretcher::disabled) c->setTimeStretchMode (StretchModes::preferredFor (*c));
-            const double srcOff = c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
             c->setSpeedRatio (ratio);
             c->setOffset (te::TimeDuration::fromSeconds (srcOff / ratio));
             if (resample.getToggleState()) c->setPitchChange (0.0f);      // (without the stretcher the pitch goes with the speed; a pitch change here brought the stretcher back)
@@ -622,7 +663,7 @@ public:
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText ("Last from the keyboard: " + (msgs.isEmpty() ? String ("nothing yet") : msgs.joinIntoString ("   ")), 16, 78, getWidth() - 32, 16, Justification::centredLeft, true);
             g.drawFittedText ("Transport, Loop, Metro, Undo / Redo, Quantize, Auto; 4D encoder = tracks / markers / bank; Mixer view = volume and pan of 8 tracks with names and meters; "
-                              "on a track with the Komplete Kontrol plugin the knobs, Light Guide and browser go to that plugin.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
+                              "on a track with the Komplete Kontrol plug-in the knobs, Light Guide and browser go to that plug-in.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
         }
         g.addTransform (AffineTransform::translation (0.0f, (float) kkH));
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
@@ -721,121 +762,9 @@ private:
     }
 };
 
-// a page of settings: on / off switches and choices, each stored in the settings file right away
-class OptionsPage : public Component
+// (Settings > Appearance > Theme)
+struct SettingsPanel
 {
-public:
-    struct Opt { String key, label, help; StringArray choices; int defaultValue; };   // no choices = on / off
-
-    OptionsPage (String title, std::vector<Opt> opts) : heading (std::move (title)), options (std::move (opts))
-    {
-        for (auto& o : options)
-        {
-            if (o.choices.isEmpty())
-            {
-                auto* t = toggles.add (new ToggleButton (o.label));
-                t->setToggleState (Settings::get().getBoolValue (o.key, o.defaultValue != 0), dontSendNotification);
-                t->setTooltip (o.help);
-                auto key = o.key;
-                t->onClick = [t, key] { Settings::get().setValue (key, t->getToggleState()); Settings::get().saveIfNeeded(); };
-                addAndMakeVisible (t);
-                boxes.add (nullptr);
-            }
-            else
-            {
-                toggles.add (nullptr);
-                auto* b = boxes.add (new ComboBox());
-                for (int i = 0; i < o.choices.size(); ++i) b->addItem (o.choices[i], i + 1);
-                b->setSelectedId (jlimit (0, o.choices.size() - 1, Settings::get().getIntValue (o.key, o.defaultValue)) + 1, dontSendNotification);
-                b->setTooltip (o.help);
-                auto key = o.key;
-                b->onChange = [b, key] { Settings::get().setValue (key, b->getSelectedId() - 1); Settings::get().saveIfNeeded(); };
-                addAndMakeVisible (b);
-            }
-        }
-    }
-    void paint (Graphics& g) override
-    {
-        g.fillAll (P().bg2);
-        g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
-        g.drawText (heading, 24, 14, getWidth() - 48, 22, Justification::centredLeft);
-        g.setFont (FontOptions (UI::fs (12.5f)));
-        int y = 48;
-        for (size_t i = 0; i < options.size(); ++i, y += rowH)
-        {
-            if (! options[i].choices.isEmpty())
-            {
-                g.setColour (P().text);
-                g.drawText (options[i].label, 24, y, 330, 24, Justification::centredLeft, true);
-            }
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            g.drawText (options[i].help, 48, y + 22, getWidth() - 72, 14, Justification::centredLeft, true);
-            g.setFont (FontOptions (UI::fs (12.5f)));
-        }
-    }
-    void resized() override
-    {
-        int y = 48;
-        for (int i = 0; i < (int) options.size(); ++i, y += rowH)
-        {
-            if (auto* t = toggles[i]) t->setBounds (20, y, getWidth() - 40, 24);
-            if (auto* b = boxes[i]) b->setBounds (360, y, jmin (300, getWidth() - 384), 24);
-        }
-    }
-private:
-    static constexpr int rowH = 44;
-    String heading;
-    std::vector<Opt> options;
-    OwnedArray<ToggleButton> toggles;
-    OwnedArray<ComboBox> boxes;
-};
-
-class SettingsPanel : public Component
-{
-public:
-    SettingsPanel (Project& p) : project (p)
-    {
-        addAndMakeVisible (tabs);
-        tabs.setTabBarDepth (34);
-        tabs.addTab ("General", P().bg2, new OptionsPage ("General", {
-            { "returnOnStop", "Return to Start Position on Stop", "On Stop (Space, the Stop button, FaderPort, a keyboard controller) the playhead goes back to where play started", {}, 1 },
-            { "clickRecordOnly", "Metronome only while recording", "The click stays silent during playback", {}, 0 },
-            { "masterVisible", "Show the master channel (F4)", "Hide it e.g. while its analyser is shown on another device", {}, 1 },
-            { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },
-        }), true);
-        tabs.addTab ("Editing", P().bg2, new OptionsPage ("Editing", {
-            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle...", {}, 1 },
-            { "rippleMode", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0 },
-            { "dropMulti", "Several files dropped at once", "The last choice of the Insert Multiple Media Items question", { "Separate tracks", "One after another on a track", "Takes (lanes) on one track" }, 0 },
-            { "defaultEqOnNewTracks", "Channel EQ on every new track", "Flat, so it costs nothing to the sound until you use it", {}, 1 },
-            { "lowLatencyMs", "Low Latency bypasses plugins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
-        }), true);
-        tabs.addTab ("Audio files", P().bg2, new OptionsPage ("Audio files & AI", {
-            { "followOnDrop", "Dropped loops follow the project tempo and key", "Loops with a tempo snap to the song; one-shots stay as they are", {}, 1 },
-            { "followChordsOnDrop", "...and the chord track, when there is one", "A loop is cut at the chord changes and follows them", {}, 1 },
-            { "ai.nameOnDrop", "AI names, icons and colours new tracks from their sound", "Kick, Snare, Vocals, Bass... when an audio file is dropped on empty space", {}, 1 },
-        }), true);
-        tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
-            { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "A media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
-            { "perf.dropBypassed", "Bypassed plugins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
-            { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 0 },
-        }), true);
-        tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
-        tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);
-        tabs.addTab ("Plugins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,
-                                                                   p.engine.getPluginManager().knownPluginList,
-                                                                   p.engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
-                                                                   std::addressof (p.engine.getPropertyStorage().getPropertiesFile())), true);
-        tabs.addTab ("Backups", P().bg2, new Backups (p), true);
-        tabs.addTab ("Controllers", P().bg2, new ControllersPanel (p), true);
-        setSize (760, 560);
-    }
-    void resized() override { tabs.setBounds (getLocalBounds()); }
-
-private:
-    Project& project;
-    TabbedComponent tabs { TabbedButtonBar::TabsAtTop };
-public:
     struct Appearance : public Component
     {
         Appearance (Project&)
@@ -868,35 +797,5 @@ public:
             logic.setBounds (24, 48, 400, 26); sys.setBounds (24, 78, 400, 26); dark.setBounds (24, 108, 400, 26);
         }
         ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 neutral charcoal")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
-    };
-
-    struct Backups : public Component
-    {
-        Backups (Project& p) : project (p)
-        {
-            addAndMakeVisible (minutes);
-            minutes.setRange (1, 60, 1);
-            minutes.setTextValueSuffix (" min");
-            minutes.setSliderStyle (Slider::LinearHorizontal);
-            minutes.setTextBoxStyle (Slider::TextBoxRight, false, 70, 22);
-            minutes.setValue (project.backupMinutes(), dontSendNotification);
-            minutes.onValueChange = [this] { project.setBackupMinutes ((int) minutes.getValue()); };
-            addAndMakeVisible (openFolder);
-            openFolder.onClick = [this] { project.backupDirForProject().revealToUser(); };
-        }
-        void paint (Graphics& g) override
-        {
-            g.fillAll (P().bg2);
-            g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
-            g.drawText ("Automatic backups", 24, 18, 300, 20, Justification::centredLeft);
-            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawMultiLineText ("Saved projects: a Backups folder next to the project file.\n"
-                                 "Unsaved projects: ~/Music/Max Studio/Unsaved Backups, named Title_dd.mm.yyyy_HH-MM-SS.maxs\n"
-                                 "A crash-recovery copy is kept and offered on the next launch.", 24, 120, getWidth() - 48);
-        }
-        void resized() override { minutes.setBounds (24, 50, 400, 28); openFolder.setBounds (24, 200, 220, 28); }
-        Project& project;
-        Slider minutes;
-        UI::FlatButton openFolder { "Open backups folder" };
     };
 };

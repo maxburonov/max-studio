@@ -175,8 +175,8 @@ public:
             case FP::click:   run ("toggleClick"); break;
             case FP::prev:    run (shiftHeld ? "undo" : "prevTrack"); break;
             case FP::next:    run (shiftHeld ? "redo" : "nextTrack"); break;
-            case FP::mute:    if (t != nullptr) TrackSwitch::mute (*t, ! t->isMuted (false)); break;      // (2026-12-26, session-33)
-            case FP::solo:    if (t != nullptr) TrackSwitch::solo (*t, ! t->isSolo (false)); break;
+            case FP::mute:    if (t != nullptr) project.toggleMute (*t); break;      // (2026-12-26, session-33)
+            case FP::solo:    if (t != nullptr) project.toggleSolo (*t); break;
             case FP::muteClear: edit->getUndoManager().beginNewTransaction ("Unmute All"); for (auto x : te::getAllTracks (*edit)) if (x->isMuted (false)) TrackSwitch::set (*x, te::IDs::mute, false); break;
             case FP::soloClear: edit->getUndoManager().beginNewTransaction ("Unsolo All"); for (auto x : te::getAllTracks (*edit)) if (x->isSolo (false)) TrackSwitch::set (*x, te::IDs::solo, false); break;
             case FP::arm:     if (at != nullptr) toggleArm (*edit, *at); break;

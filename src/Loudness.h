@@ -537,13 +537,13 @@ inline void drawSpectrumFrom (Graphics& g, Rectangle<int> area, bool large, Spec
             g.fillRoundedRectangle (x, toY (sa.peak[b]) - 1.0f, w, large ? 2.0f : 1.2f, 1.0f);
             if (large && w > 26.0f)
             {
-                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
-                g.drawText (String (sa.peak[b], 0), Rectangle<float> (x, toY (sa.peak[b]) - 14.0f, w, 11.0f), Justification::centred);
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
+                g.drawText (UI::whole (sa.peak[b]), Rectangle<float> (x, toY (sa.peak[b]) - 14.0f, w, 11.0f), Justification::centred);
             }
         }
     }
 
-    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 7.0f)));
+    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 9.5f)));
     for (int b = 0; b < n; b += (labelEvery > 0 ? labelEvery : (large ? 1 : 3)))
         g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 14.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 28.0f, large ? 14.0f : 10.0f), Justification::centred, false);
 }
@@ -588,9 +588,10 @@ private:
             g.drawText ("Master spectrum", head, Justification::centredLeft);
             auto& lm = LoudnessMeter::get();
             g.setColour (P().text2); g.setFont (FontOptions (UI::fs (13.0f)));
-            g.drawText ("Short-term " + (lm.shortTerm > -70 ? String (lm.shortTerm, 1) : String ("-inf")) + " LUFS     Integrated "
-                        + (lm.integrated > -70 ? String (lm.integrated, 1) : String ("-inf")) + " LUFS     True peak "
-                        + (lm.truePeakDb > -70 ? String (lm.truePeakDb, 1) : String ("-inf")) + " dBTP     (double-click or Esc to close)",
+            const String none (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e"));
+            g.drawText ("Short-term " + (lm.shortTerm > -70 ? String (lm.shortTerm, 1) : none) + " LUFS     Integrated "
+                        + (lm.integrated > -70 ? String (lm.integrated, 1) : none) + " LUFS     True peak "
+                        + (lm.truePeakDb > -70 ? String (lm.truePeakDb, 1) : none) + " dBTP     (double-click or Esc to close)",
                         head, Justification::centredRight);
             r.removeFromTop (10);
             drawSpectrum (g, r, true);

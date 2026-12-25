@@ -40,7 +40,7 @@ namespace Chords
         Array<int> out;
         int r, q, b;
         if (! ChordAI::parseChord (name.toStdString(), r, q, b)) return out;
-        for (auto iv : ChordAI::qualities()[(size_t) q].iv) out.add (r + iv);
+        for (auto iv : ChordAI::allQualities()[(size_t) q].iv) out.add (r + iv);
         return out;
     }
 
@@ -73,7 +73,8 @@ namespace Chords
             if (notes.isEmpty()) continue;
             auto start = te::BeatPosition::fromBeats ((double) ch[beatID] - first);
             auto len = te::BeatDuration::fromBeats ((double) ch[lenID]);
-            if (bass) { seq.addNote (36 + notes[0], start, len, 100, 0, nullptr); ++n; continue; }
+            // (2026-12-26, midi-35) C/E: the bass plays the E
+            if (bass) { seq.addNote (36 + bassOf (ch[nameID].toString()), start, len, 100, 0, nullptr); ++n; continue; }
             for (auto pcN : notes)
             {
                 auto pitch = 60 + ((pcN % 12) + 12) % 12;          // close voicing around middle C
@@ -94,6 +95,7 @@ namespace Chords
         std::vector<Source> sources;
         std::vector<double> beatTimes;   // time of beat 0, 1, 2 ... (s)
         int beatsPerBar = 4;
+        double fromBeat = 0, toBeat = 1.0e9;      // (2026-12-26, midi-20) what the clips cover: only the chords there are replaced
     };
 
     inline Job prepare (te::Edit& edit, const Array<te::WaveAudioClip*>& clips)
@@ -126,6 +128,13 @@ namespace Chords
         auto lastBeat = (int) std::ceil (ts.toBeats (te::TimePosition::fromSeconds (end)).inBeats()) + 1;
         for (int b = 0; b <= lastBeat; ++b) j.beatTimes.push_back (ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds());
         j.beatsPerBar = jmax (1, ts.getTimeSigAt (te::TimePosition()).numerator.get());
+        double start = 1.0e9;
+        for (auto& s : j.sources) start = jmin (start, s.start);
+        if (! j.sources.empty())
+        {
+            j.fromBeat = ts.toBeats (te::TimePosition::fromSeconds (start)).inBeats();
+            j.toBeat = ts.toBeats (te::TimePosition::fromSeconds (end)).inBeats();
+        }
         return j;
     }
 
@@ -228,28 +237,56 @@ namespace Chords
     }
 
     inline const Identifier confID ("conf");
+    inline String keyOf (const ChordAI::Analysis& a) { return a.keyRoot < 0 ? String() : String (ChordAI::pcNames[a.keyRoot]) + (a.keyMinor ? "m" : ""); }
 
-    // writes the result into the chord track (one undo step); returns the number of chords
-    inline int apply (te::Edit& edit, const ChordAI::Analysis& a)
+    // (2026-12-26, midi-20) room for new chords between two beats: what was there goes, a chord over the edge is cut there
+    inline void clearRange (te::Edit& e, double from, double to)
     {
+        auto l = list (e, false);
+        if (! l.isValid()) return;
+        auto* um = &e.getUndoManager();
+        for (int i = l.getNumChildren(); --i >= 0;)
+        {
+            auto ch = l.getChild (i);
+            const double b = ch[beatID], end = b + (double) ch[lenID];
+            if (end <= from + 1.0e-6 || b >= to - 1.0e-6) continue;
+            if (end > to + 0.24)
+            {
+                auto rest = ch.createCopy();
+                rest.setProperty (beatID, to, nullptr).setProperty (lenID, end - to, nullptr);
+                l.addChild (rest, -1, um);
+            }
+            if (b < from - 0.24) ch.setProperty (lenID, from - b, um);
+            else l.removeChild (i, um);
+        }
+    }
+
+    // writes the result into the chord track (one undo step); returns the number of chords. Nothing found: nothing is changed.
+    // Only the chords in from .. to are replaced (they were all deleted), and a key that is set stays
+    inline int apply (te::Edit& edit, const ChordAI::Analysis& a, double from = 0.0, double to = 1.0e9)
+    {
+        if (a.chords.empty()) return 0;
         auto& um = edit.getUndoManager();
         um.beginNewTransaction ("Detect chords");
-        clear (edit);
+        clearRange (edit, from, to);
         int n = 0;
-        for (auto& c : a.chords)
+        for (auto c : a.chords)
         {
+            const double end = jmin (to, c.startBeat + c.lengthBeats);
+            c.startBeat = jmax (from, c.startBeat); c.lengthBeats = end - c.startBeat;
+            if (c.lengthBeats < 0.24) continue;
             ValueTree v (chordID);
             v.setProperty (beatID, c.startBeat, nullptr).setProperty (lenID, c.lengthBeats, nullptr)
              .setProperty (nameID, String (c.name), nullptr).setProperty (confID, (double) c.confidence, nullptr);
             list (edit, true).addChild (v, -1, &um);
             ++n;
         }
-        if (a.keyRoot >= 0) edit.state.setProperty ("maxKey", String (ChordAI::pcNames[a.keyRoot]) + (a.keyMinor ? "m" : ""), &um);
+        if (a.keyRoot >= 0 && ! edit.state.hasProperty ("maxKey")) edit.state.setProperty ("maxKey", keyOf (a), &um);
         return n;
     }
 
     // synchronous version (tests)
-    inline int detect (te::Edit& edit, const Array<te::WaveAudioClip*>& clips) { return apply (edit, analyse (prepare (edit, clips))); }
+    inline int detect (te::Edit& edit, const Array<te::WaveAudioClip*>& clips) { const auto j = prepare (edit, clips); return apply (edit, analyse (j), j.fromBeat, j.toBeat); }
 
 }
 
@@ -329,33 +366,61 @@ namespace Players
         return list[(size_t) jlimit (0, (int) list.size() - 1, code % 100)];
     }
 
-    // (re)writes a player clip from the chord track: the clip spans all the chords
-    inline int write (te::MidiClip& c)
+    // (2026-12-26, midi-25) does the clip still cover all the chords it was written for? Then it follows when they grow; a clip that was
+    // split, trimmed or copied keeps its place. A clip from before that day has no note of it: the only one of its kind on its track does
+    inline const Identifier spanID ("maxPlayerSpan");
+    inline bool coversAll (te::MidiClip& c)
+    {
+        if (const auto s = c.state[spanID].toString(); s.isNotEmpty())
+            return std::abs (c.getStartBeat().inBeats() - s.upToFirstOccurrenceOf ("|", false, false).getDoubleValue()) < 0.01
+                && std::abs (c.getEndBeat().inBeats() - s.fromFirstOccurrenceOf ("|", false, false).getDoubleValue()) < 0.01 && ! c.isLooping();
+        if (auto* t = dynamic_cast<te::ClipTrack*> (c.getTrack()))
+            for (auto* o : t->getClips()) if (o != &c && o->state[playerID] == c.state[playerID] && o->state.hasProperty (playerID)) return false;
+        return ! c.isLooping();
+    }
+
+    // (re)writes a player clip from the chord track: the chords from the clip's start to its end (whole = all of them)
+    inline int write (te::MidiClip& c, bool whole)
     {
         auto& e = c.edit;
         auto ch = spans (e);
         if (ch.empty()) return 0;
         auto& ts = e.tempoSequence;
-        const double from = ch.front().start, to = ch.back().start + ch.back().length;
+        const double first = ch.front().start, last = ch.back().start + ch.back().length;
         auto* um = &e.getUndoManager();
-        c.setPosition ({ { ts.toTime (te::BeatPosition::fromBeats (from)), ts.toTime (te::BeatPosition::fromBeats (to)) }, {} });
+        if (whole)
+        {
+            c.setPosition ({ { ts.toTime (te::BeatPosition::fromBeats (first)), ts.toTime (te::BeatPosition::fromBeats (last)) }, {} });
+            c.state.setProperty (spanID, String (first, 6) + "|" + String (last, 6), um);
+        }
+        // where the clip's own beat 0 is in the song, and the part of it that is heard (of a looped clip: the loop)
+        const double ls = c.isLooping() ? c.getLoopStartBeats().inBeats() : 0.0;
+        const double content = c.getContentStartBeat().inBeats() - ls;
+        const double from = c.isLooping() ? content + ls : c.getStartBeat().inBeats(), to = c.isLooping() ? from + c.getLoopLengthBeats().inBeats() : c.getEndBeat().inBeats();
         auto& seq = c.getSequence();
         seq.clear (um);
         ChordPlay::Options o; o.humanise = 0.5f; o.seed = (unsigned) c.itemID.getRawID();
-        auto notes = ChordPlay::play (styleFor (c), ch, from, to, o);
-        for (auto& n : notes)
-            seq.addNote (n.pitch, te::BeatPosition::fromBeats (jmax (0.0, n.beat - from)), te::BeatDuration::fromBeats (jmax (0.05, n.length)), n.velocity, 0, um);
-        return (int) notes.size();
+        int written = 0;
+        // (played from the first chord on, so a part keeps the pattern's place in the bar)
+        for (auto& n : ChordPlay::play (styleFor (c), ch, first, jmin (last, to), o))
+        {
+            if (! whole && n.beat < from - 0.02) continue;
+            seq.addNote (n.pitch, te::BeatPosition::fromBeats (jmax (0.0, n.beat - content)), te::BeatDuration::fromBeats (jmax (0.05, n.length)), n.velocity, 0, um);
+            ++written;
+        }
+        return written;
     }
 
     // every player in the song follows the chord track again (call inside the chord edit's undo step)
     inline int refreshAll (te::Edit& e)
     {
-        int n = 0;
+        // (which ones follow the whole song is asked before the first is written: writing moves clips)
+        std::vector<std::pair<te::MidiClip*, bool>> all;
         for (auto t : te::getAudioTracks (e))
             for (auto clip : t->getClips())
-                if (auto mc = dynamic_cast<te::MidiClip*> (clip); mc != nullptr && mc->state.hasProperty (playerID)) { write (*mc); ++n; }
-        return n;
+                if (auto mc = dynamic_cast<te::MidiClip*> (clip); mc != nullptr && mc->state.hasProperty (playerID)) all.push_back ({ mc, coversAll (*mc) });
+        for (auto& p : all) write (*p.first, p.second);
+        return (int) all.size();
     }
 
     // a new track playing the chords: role + style (pattern = a user's notes written over `refChord`)
@@ -393,7 +458,7 @@ namespace Players
             }
             clip->state.addChild (pat, -1, &um);
         }
-        auto n = write (*clip);
+        auto n = write (*clip, true);
         return String (ChordPlay::roleName (role)) + " (" + styleName + "): " + String (n) + " notes following " + String ((int) spans (e).size()) + " chords";
     }
 
@@ -452,6 +517,11 @@ public:
             GlobalLook::hint (g, *this, String (CharPointer_UTF8 ("Right-click to detect chords \xc2\xb7 double-click to type one")));
             return;
         }
+        int keyRoot = -1;
+        {
+            int kq = 0, kb = -1, kr = -1;
+            if (ChordAI::parseChord (edit.state.getProperty ("maxKey").toString().toStdString(), kr, kq, kb)) keyRoot = kr;
+        }
         int i = 0;
         for (auto ch : l)
         {
@@ -463,8 +533,8 @@ public:
             auto name = ch[Chords::nameID].toString();
             int root = -1, q = 0, bass = -1;
             ChordAI::parseChord (name.toStdString(), root, q, bass);
-            // the chord lane's blue, a shade per sound: major blue, minor indigo, 7ths sky, dim / sus violet
-            auto col = q == 1 || q == 4 ? Colour (0xff6f6bff) : q == 2 || q == 3 ? Colour (0xff22b8ff) : q >= 5 ? Colour (0xffb06bff) : Colour (0xff4f8dff);
+            // (2026-12-26, design-20) one blue-grey, the key's own chord brighter: violet belongs to the transport
+            const auto col = root >= 0 && root == keyRoot ? Colour (0xffa9c0dc) : Colour (0xff6d86a6);
             const float conf = ch.hasProperty (Chords::confID) ? (float) (double) ch[Chords::confID] : 1.0f;
             const bool unsure = conf < 0.55f;
             g.setColour (col.withAlpha ((i == selected ? 0.55f : 0.32f) * (unsure ? 0.55f : 1.0f)));
@@ -519,14 +589,20 @@ public:
         double maxEnd = next.isValid() ? (double) next[Chords::beatID] + (double) next[Chords::lenID] - grid : 1.0e9;
         beat = jlimit (start + grid, maxEnd, beat);
         auto& um = edit.getUndoManager();
-        if (! dragStarted) { um.beginNewTransaction ("Move chord change"); dragStarted = true; }
-        const double oldEnd = start + (double) ch[Chords::lenID];
-        ch.setProperty (Chords::lenID, beat - start, &um);
-        if (next.isValid() && std::abs ((double) next[Chords::beatID] - oldEnd) < 1.0e-6)   // the neighbour follows the edge
+        if (! dragStarted)
         {
-            auto nextEnd = (double) next[Chords::beatID] + (double) next[Chords::lenID];
-            next.setProperty (Chords::beatID, beat, &um).setProperty (Chords::lenID, nextEnd - beat, &um);
+            um.beginNewTransaction ("Move chord change"); dragStarted = true;
+            nextStart = next.isValid() ? (double) next[Chords::beatID] : 0.0;
+            nextTouched = next.isValid() && std::abs (nextStart - start - (double) ch[Chords::lenID]) < 1.0e-6;
         }
+        ch.setProperty (Chords::lenID, beat - start, &um);
+        // the neighbour follows the edge when the two touched; else (2026-12-26, midi-34) it is pushed, never covered
+        if (next.isValid())
+            if (const double at = nextTouched ? beat : jmax (nextStart, beat); std::abs (at - (double) next[Chords::beatID]) > 1.0e-6)
+            {
+                auto nextEnd = (double) next[Chords::beatID] + (double) next[Chords::lenID];
+                next.setProperty (Chords::beatID, at, &um).setProperty (Chords::lenID, nextEnd - at, &um);
+            }
         dragX = (int) view.secToX (ts.toTime (te::BeatPosition::fromBeats (beat)).inSeconds());
         repaint();
     }
@@ -569,7 +645,7 @@ public:
         auto& ts = edit.tempoSequence;
         auto beat = std::floor (ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))).inBeats());
         auto current = idx >= 0 ? Chords::list (edit, false).getChild (idx)[Chords::nameID].toString() : String();
-        auto* w = new AlertWindow ("Chord", "Type a chord name (e.g. Am, F#m7, G7, Cmaj7, Bdim, Dsus4, C/E)", MessageBoxIconType::NoIcon);
+        auto* w = new AlertWindow ("Chord", "Type a chord name (e.g. Am, F#m7, G7, Cmaj7, Bdim7, Dsus4, Fadd9, C/E)", MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", current);
         w->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
@@ -580,16 +656,26 @@ public:
             int rt, q, b;
             if (r == 1 && name.isNotEmpty())
             {
-                if (! ChordAI::parseChord (name.toStdString(), rt, q, b))
+                bool known = true;
+                if (! ChordAI::parseChord (name.toStdString(), rt, q, b, &known) || ! known)      // (2026-12-26, midi-21: C13 became C without a word)
                 {
-                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Chord", "\"" + name + "\" is not a chord name. Examples: C, Am, F#m7, Bb, G7, Cmaj7, Bdim, Dsus4, C/E");
+                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Chord", "\"" + name + "\" is not a chord name. Examples: C, Am, F#m7, Bb, G7, Cmaj7, Bdim, Bm7b5, Caug, C6, Cadd9, C9, Dsus4, G7sus4, E5, C/E");
                     return;
                 }
                 name = ChordAI::chordName (rt, q, b);          // written the standard way
                 auto& um = ed.getUndoManager();
                 um.beginNewTransaction ("Chord " + name);
                 if (idx >= 0) Chords::list (ed, false).getChild (idx).setProperty (Chords::nameID, name, &um).setProperty (Chords::confID, 1.0, &um);
-                else Chords::add (ed, beat, 4.0 - std::fmod (beat, 4.0), name);   // to the end of the bar
+                else
+                {
+                    // to the end of the bar (2026-12-26, midi-6: of the time signature's), or to the next chord (midi-34)
+                    double end = Tools::barAtBeat (ed.tempoSequence, beat).end;
+                    for (auto other : Chords::list (ed, false)) if (const double o = other[Chords::beatID]; o > beat + 1.0e-6) end = jmin (end, o);
+                    // (a chord that ends inside this beat: from its end)
+                    double from = beat;
+                    for (auto other : Chords::list (ed, false)) if (const double o = (double) other[Chords::beatID] + (double) other[Chords::lenID]; (double) other[Chords::beatID] <= beat && o > from && o < beat + 1.0) from = o;
+                    Chords::add (ed, from, jmax (0.25, end - from), name);
+                }
                 Players::refreshAll (ed);
                 repaint();
             }
@@ -600,7 +686,8 @@ private:
     Project& project;
     ArrangeView& view;
     int selected = -1, dragIdx = -1, dragX = 0;
-    bool dragStarted = false;
+    bool dragStarted = false, nextTouched = false;
+    double nextStart = 0;           // (the chord after the dragged edge: where it began, and whether the two touched)
     String lastKey;
 
     ValueTree nextOf (int idx) const
@@ -630,7 +717,7 @@ private:
     void showMenu (int idx)
     {
         PopupMenu m;
-        m.addItem ("Detect chords from the selected audio clips (or the selected track)", [this] { if (onDetect) onDetect(); });
+        m.addItem ("Detect Chords from the Selected Audio Clips (or the selected track)", [this] { if (onDetect) onDetect(); });
         auto hasChords = Chords::list (project.getEdit(), false).getNumChildren() > 0;
         auto target = project.selectedAudioTrack();
         // players: a new track (4OSC sound) playing the chords in a style; rewritten whenever the chords change
@@ -643,7 +730,7 @@ private:
                 sub.addItem (list[(size_t) k].name, hasChords, false, [this, role, k] { status (Players::create (project.getEdit(), role, k)); });
             players.addSubMenu (ChordPlay::roleName (role), sub, hasChords);
         }
-        m.addSubMenu ("Add a player (follows the chords)", players, hasChords);
+        m.addSubMenu ("Add a Player (follows the chords)", players, hasChords);
         // the selected MIDI clip as the pattern: its rhythm and shape, played over every chord
         te::MidiClip* patClip = nullptr;
         for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { patClip = c; break; }
@@ -653,20 +740,21 @@ private:
             {
                 for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { status (Players::createFromClip (*c, role)); break; }
             });
-        m.addSubMenu ("Selected MIDI clip as a pattern for", pat, hasChords && patClip != nullptr);
-        m.addItem ("Update players to the chords", hasChords, false, [this]
+        m.addSubMenu ("Selected MIDI Clip as a Pattern for", pat, hasChords && patClip != nullptr);
+        m.addItem ("Update Players to the Chords", hasChords, false, [this]
         {
             auto& ed = project.getEdit();
             ed.getUndoManager().beginNewTransaction ("Update players");
             status (String (Players::refreshAll (ed)) + " player clip(s) rewritten");
         });
         m.addSeparator();
-        m.addItem ("Chords to MIDI clip on the selected track", hasChords && target != nullptr, false, [this] { if (auto t = project.selectedAudioTrack()) Chords::toMidi (*t, false); });
-        m.addItem ("Bass line to MIDI clip on the selected track", hasChords && target != nullptr, false, [this] { if (auto t = project.selectedAudioTrack()) Chords::toMidi (*t, true); });
+        if (target != nullptr && ! TrackHelpers::isInstrumentTrack (*target)) target = nullptr;       // (2026-12-26, midi-35: a MIDI clip on an audio track is silent)
+        m.addItem ("Chords to MIDI clip on the selected instrument track", hasChords && target != nullptr, false, [this] { if (auto t = project.selectedAudioTrack()) Chords::toMidi (*t, false); });
+        m.addItem ("Bass line to MIDI clip on the selected instrument track", hasChords && target != nullptr, false, [this] { if (auto t = project.selectedAudioTrack()) Chords::toMidi (*t, true); });
         m.addSeparator();
         if (idx >= 0)
         {
-            m.addItem ("Delete this chord", [this, idx]
+            m.addItem ("Delete This Chord", [this, idx]
             {
                 auto& ed = project.getEdit();
                 ed.getUndoManager().beginNewTransaction ("Delete chord");
@@ -677,9 +765,9 @@ private:
             PopupMenu tr;
             for (int st : { -2, -1, 1, 2 })
                 tr.addItem ((st > 0 ? "+" : "") + String (st) + " semitone" + (std::abs (st) > 1 ? "s" : ""), [this, st] { transposeAll (st); });
-            m.addSubMenu ("Transpose all chords", tr);
+            m.addSubMenu ("Transpose All Chords", tr);
         }
-        m.addItem ("Clear chord track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
+        m.addItem ("Clear Chord Track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

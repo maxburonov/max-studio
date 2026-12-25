@@ -32,7 +32,7 @@ public:
         addAndMakeVisible (list);
         list.setModel (this);
         list.setRowHeight (22);
-        list.setColour (ListBox::backgroundColourId, P().bg1);
+        list.setColour (ListBox::backgroundColourId, Colours::transparentBlack);      // (2026-12-26, design-39: the hint under it was never seen)
         addAndMakeVisible (allB); addAndMakeVisible (noneB);
         allB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = true; list.repaint(); updateAddButton(); };
         noneB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = false; list.repaint(); updateAddButton(); };
@@ -62,12 +62,13 @@ public:
         g.drawText ("NAME", col (2), Justification::centredLeft);
         g.drawText ("TYPE", col (3), Justification::centredLeft);
         g.drawText ("CONTENT", col (4), Justification::centred);
-        g.drawText ("PLUGINS", col (5), Justification::centred);
+        g.drawText ("PLUG-INS", col (5), Justification::centred);
         g.drawText ("SENDS", col (6), Justification::centred);
+        g.setColour (c.bg1); g.fillRect (list.getBounds());
         if (rows.isEmpty())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText ("Pick a project with Choose... or from Recent projects", list.getBounds(), Justification::centred);
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.drawText (String (CharPointer_UTF8 ("Pick a project with Choose\xe2\x80\xa6 or from Recent projects")), list.getBounds(), Justification::centred);
         }
     }
 
@@ -86,8 +87,8 @@ public:
         allB.setBounds (tabRow.removeFromRight (60));
         r.removeFromTop (6);
         auto bottom = r.removeFromBottom (30);
-        cancelB.setBounds (bottom.removeFromRight (90)); bottom.removeFromRight (6);
-        addB.setBounds (bottom.removeFromRight (150));
+        addB.setBounds (bottom.removeFromRight (150)); bottom.removeFromRight (8);      // (design-26: the main button at the right edge)
+        cancelB.setBounds (bottom.removeFromRight (96));
         settingsT.setBounds (bottom);
         r.removeFromBottom (8);
         headerRow = r.removeFromTop (20);
@@ -99,6 +100,7 @@ public:
         rows.clear(); shown.clear(); source = f; info = {};
         sourceState = te::loadEditFromFile (project.engine, f, te::ProjectItemID {});
         if (! sourceState.isValid()) { info = "Could not read this project"; list.updateContent(); repaint(); return; }
+        Project::dropLeftovers (sourceState);                 // (2026-12-26, main-3)
         int num = 0;
         std::function<void (ValueTree, int, int)> walk = [&] (ValueTree parent, int depth, int parentRow)
         {
@@ -212,7 +214,7 @@ private:
     {
         int n = 0; for (auto& r : rows) if (r.import) ++n;
         addB.setButtonText (n == 0 ? String ("Add") : "Add " + String (n) + " track" + (n == 1 ? "" : "s"));
-        addB.setEnabled (n > 0);
+        addB.setEnabled (n > 0); allB.setEnabled (! shown.isEmpty()); noneB.setEnabled (n > 0);
     }
 
     // checking a folder checks everything inside it
@@ -237,7 +239,7 @@ private:
             auto b = area.withSizeKeepingCentre (13, 13).toFloat();
             g.setColour (c.bg0); g.fillRoundedRectangle (b, 2.5f);
             g.setColour (enabled ? c.line2 : c.line); g.drawRoundedRectangle (UI::crisp (b, 1.0f), 2.5f, 1.0f);
-            if (on && enabled) { g.setColour (c.accent); g.fillRoundedRectangle (b.reduced (2.5f), 1.5f); }
+            if (on && enabled) { g.setColour (c.accent2); g.fillRoundedRectangle (b.reduced (2.5f), 1.5f); }
         };
         box (columnRect (0, full), r.import, true);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));

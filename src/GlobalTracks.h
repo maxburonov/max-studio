@@ -98,9 +98,9 @@ public:
         dragging = m; moved = false;
         if (m != nullptr)
         {
-            grab = view.secToX (m->getPosition().getStart().inSeconds()) - e.position.x;
             HeldDrag::begin (*this, [this] { if (moved) project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragging = nullptr; repaint(); });
             project.getEdit().getUndoManager().beginNewTransaction ("Move marker");
+            view.press (e.x); dragFrom = m->getPosition().getStart().inSeconds();
             project.getEdit().getTransport().setPosition (m->getPosition().getStart());
         }
         else project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
@@ -109,12 +109,13 @@ public:
     {
         if (dragging == nullptr || ! reallyDragged (e)) return;
         moved = true;
-        const auto t = snap (roundToInt (e.position.x + grab), e.mods.isCommandDown() || e.mods.isShiftDown());       // (2026-12-26, control-13: held where it was taken; Shift is free here too)
+        // (2026-12-26, ui-24 / control-13) from where it was, by the distance the mouse went (taken by its name it jumped to the mouse); Shift or Cmd: off the grid
+        const auto t = snapSec (jmax (0.0, dragFrom + view.xToSec (e.x) - view.pressSec), e.mods.isCommandDown() || e.mods.isShiftDown());
         dragging->setStart (te::TimePosition::fromSeconds (t), false, true);
         repaint();
     }
     void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragging = nullptr; repaint(); }
-    double grab = 0.0; bool moved = false;
+    bool moved = false;
     void mouseDoubleClick (const MouseEvent& e) override
     {
         if (auto* m = markerAt (e.x)) rename (m);
@@ -146,10 +147,11 @@ private:
         }
         return hit;
     }
-    double snap (int x, bool free) const
+    double dragFrom = 0.0;                     // where the dragged marker was
+    double snap (int x, bool free) const { return snapSec (jmax (0.0, view.xToSec (x)), free); }
+    double snapSec (double sec, bool free) const
     {
         auto& ts = project.getEdit().tempoSequence;
-        const auto sec = jmax (0.0, view.xToSec (x));
         if (free) return sec;
         const auto b = std::round (ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats());
         return ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, b))).inSeconds();
@@ -194,7 +196,7 @@ private:
     {
         PopupMenu menu;
         const auto at = snap (x, false);
-        menu.addItem ("Add marker here", [this, at] { add (at); });
+        menu.addItem ("Add Marker Here", [this, at] { add (at); });
         if (m != nullptr)
         {
             te::Clip::Ptr keep (m);
@@ -302,7 +304,7 @@ private:
         if (sigIndex > 0)
         {
             m.addSeparator();
-            m.addItem ("Remove this time signature", [this, sigIndex]
+            m.addItem ("Remove This Time Signature", [this, sigIndex]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Remove time signature");
                 TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); }); repaint();

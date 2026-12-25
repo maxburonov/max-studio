@@ -29,8 +29,9 @@ namespace PerfLog
     inline File file()
     {
         File drive ("/Volumes/T9/Max Studio/Logs");
-        return drive.isDirectory() ? drive.getChildFile ("perf.log")
-                                   : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("perf.log");
+        if (drive.isDirectory()) return drive.getChildFile ("perf.log");
+        static const File local = AppFolder::kept ("perf.log");         // (2026-12-26, main-38)
+        return local;
     }
 
     // (any thread) one line; the file is started again when a run begins and kept under 2 MB

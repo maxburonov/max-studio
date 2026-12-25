@@ -290,7 +290,20 @@ namespace GridToAudio
         {
             const double endBeat = b0 + step * (double) (lines.size() - 1);
             const double prevTime = fromZero ? 0.0 : ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
+            // (2026-12-26, main-13) the song's own tempo changes after the recording stay on their bars
+            struct Later { double beat, bpm; float curve; };
+            std::vector<Later> later;
+            int gone = 0;
+            const double endBpm = ts.getBpmAt (ts.toTime (te::BeatPosition::fromBeats (endBeat)));       // (the song's own tempo there)
+            for (int i = 1; i < ts.getNumTempos(); ++i)
+                if (auto* t = ts.getTempo (i); t != nullptr && t->getStartTime().inSeconds() > lines.back() + 1.0e-3)
+                {
+                    if (t->getStartBeat().inBeats() > endBeat + 1.0e-3 && pickup == 0) later.push_back ({ t->getStartBeat().inBeats(), t->getBpm(), t->getCurve() });
+                    else ++gone;
+                }
+            if (gone > 0) r.note << (r.note.isNotEmpty() ? "; " : "") << String (gone) << (gone == 1 ? " later tempo change was" : " later tempo changes were") << " removed";
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (prevTime + 1.0e-4), te::TimePosition::fromSeconds (1.0e7) }, false);
+            for (auto& t : later) ts.insertTempo (te::BeatPosition::fromBeats (t.beat), t.bpm, t.curve);
             if (pickup > 0)
             {
                 ts.getTimeSig (0)->setStringTimeSig (String (pickup) + "/" + String (den));
@@ -299,9 +312,9 @@ namespace GridToAudio
             if (b0 > prevBeat && lines.front() > prevTime + 0.01) tempoAt (ts, prevBeat, bpmFor (e, (lines.front() - prevTime) / (b0 - prevBeat)));
             for (size_t i = 0; i + 1 < lines.size(); ++i)
                 tempoAt (ts, b0 + step * (double) i, bpmFor (e, (lines[i + 1] - lines[i]) / step));
-            // after the recording: the average of its last bar
+            // after the recording: the average of its last bar (main-13: a song with a tempo map goes on with its own)
             const size_t k = (size_t) jmin ((double) lines.size() - 1, jmax (1.0, bpb / step));
-            tempoAt (ts, endBeat, bpmFor (e, (lines.back() - lines[lines.size() - 1 - k]) / (step * (double) k)));
+            tempoAt (ts, endBeat, ! later.empty() ? endBpm : bpmFor (e, (lines.back() - lines[lines.size() - 1 - k]) / (step * (double) k)));
         });
         r.lines = (int) lines.size();
         r.minBpm = 1.0e9;
@@ -355,7 +368,7 @@ namespace GridToAudio
     };
 
     //==========================================================================
-    // the picture: the clip's waveform, the hits (red ticks), the lines (bars brighter, moved by hand violet)
+    // the picture: the clip's waveform, the hits (red ticks), the lines (bars brighter, moved by hand orange)
     class Preview : public Component, private ScrollBar::Listener
     {
     public:
@@ -419,7 +432,7 @@ namespace GridToAudio
                 const float x = xAt (L->t[i]);
                 if (x < wave.getX() - 1 || x > wave.getRight() + 1) continue;
                 const bool moved = L->t[i] != L->found[i], isBar = L->bar[i] != 0, hot = (int) i == hover || (int) i == dragging;
-                const Colour c = moved ? Colour (0xffa855f7) : (isBar ? Colour (0xff3d9bff) : Colour (0xff3d9bff).withAlpha (0.55f));
+                const Colour c = moved ? Colour (0xffff7a45) : (isBar ? Colour (0xff3d9bff) : Colour (0xff3d9bff).withAlpha (0.55f));
                 g.setColour (hot ? c.withAlpha (1.0f).brighter (0.4f) : c);
                 g.fillRect (x - (moved || hot ? 1.2f : (isBar ? 0.9f : 0.5f)), 22.0f, moved || hot ? 2.4f : (isBar ? 1.8f : 1.0f), wave.getBottom() - 22.0f);
                 if (isBar && barNumber)
@@ -429,7 +442,7 @@ namespace GridToAudio
                 }
                 if (moved)
                 {
-                    Path p; p.addTriangle (x - 6, 28, x + 6, 28, x, 35); g.setColour (Colour (0xffa855f7)); g.fillPath (p);
+                    Path p; p.addTriangle (x - 6, 28, x + 6, 28, x, 35); g.setColour (Colour (0xffff7a45)); g.fillPath (p);
                 }
             }
             // the playhead
@@ -450,7 +463,7 @@ namespace GridToAudio
                 auto box = Rectangle<float> (x + 8, 40, 160, 40);
                 if (box.getRight() > wave.getRight()) box.setX (x - 168);
                 g.setColour (Colour (0xff2a1840)); g.fillRoundedRectangle (box, 6.0f);
-                g.setColour (Colour (0xffa855f7)); g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
+                g.setColour (Colour (0xffff7a45)); g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
                 const double ms = (L->t[(size_t) n] - L->found[(size_t) n]) * 1000.0;
                 g.setColour (Colour (0xffe9d5ff)); g.setFont (FontOptions (11.0f));
                 g.drawText ("moved by hand " + String (ms >= 0 ? "+" : "") + String (roundToInt (ms)) + " ms", box.reduced (8, 4).removeFromTop (16).toNearestInt(), Justification::centredLeft);
@@ -543,8 +556,7 @@ namespace GridToAudio
             if (w == nullptr || t1 <= t0) return;
             const float x0 = xAt (t0), x1 = xAt (t1);
             auto body = Rectangle<float> (x0, wave.getY(), x1 - x0, wave.getHeight());
-            auto col = w->getColour();
-            if (col.isTransparent()) if (auto* t = w->getTrack()) col = TrackHelpers::colourOf (*t);
+            const auto col = TrackHelpers::clipColour (*w);       // (2026-12-26, design-8: as the arrange; the engine's default is a pure red)
             g.setColour (ClipLook::body (col, w->isMuted(), false)); g.fillRoundedRectangle (body, 5.0f);
             auto file = w->getOriginalFile();
             if (file != waveFile)
@@ -670,9 +682,8 @@ namespace GridToAudio
             };
             follow.setRange (0, 100, 1); follow.setValue (100, dontSendNotification);
             follow.setSliderStyle (Slider::LinearHorizontal); follow.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
-            follow.setColour (Slider::trackColourId, P().accent); follow.setColour (Slider::backgroundColourId, P().bg4);
+            follow.setColour (Slider::backgroundColourId, P().bg4);
             follow.setColour (Slider::thumbColourId, Colour (0xfff2f2f2));
-            follow.getProperties().set ("trackColour", (int64) P().accent.getARGB());      // the house slider is green by default
             follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; repaint(); relayDue = 4; };
             addAndMakeVisible (follow);
             for (auto* b : { &applyB, &cancelB }) addAndMakeVisible (b);
@@ -713,12 +724,12 @@ namespace GridToAudio
             g.setColour (P().text2); g.setFont (FontOptions (13.0f));
             g.drawText ("Found", 24, y + 42, 100, 20, Justification::centredLeft);
             g.drawText ("Fix by hand", 24, y + 92, 100, 20, Justification::centredLeft);
-            g.setColour (a->error.isNotEmpty() ? P().red : P().text);
+            g.setColour (a->error.isNotEmpty() ? P().redText : P().text);
             g.drawText (foundText(), 130, y + 42, 940, 20, Justification::centredLeft, true);
             const int moved = hand.count (layout);
             if (moved > 0)
             {
-                g.setColour (Colour (0xffc084fc)); g.setFont (FontOptions (12.0f));
+                g.setColour (Colour (0xffff7a45)); g.setFont (FontOptions (12.0f));      // (design-20: not violet; as the lines themselves)
                 const String m = String (moved) + (moved == 1 ? " line" : " lines") + " moved by hand";
                 g.drawText (m, 130, y + 62, 140, 18, Justification::centredLeft);
                 g.setColour (P().accent2);
@@ -744,7 +755,8 @@ namespace GridToAudio
             linesSeg.setBounds (96, rowY, 240, 26);
             downbeatBox.setBounds (466, rowY, 196, 26);
             follow.setBounds (732, rowY, 128, 26);
-            applyB.setBounds (getWidth() - 256, getHeight() - 54, 110, 34); cancelB.setBounds (getWidth() - 136, getHeight() - 54, 110, 34);
+            // (2026-12-26, design-26) as every dialog: Cancel, then the main button at the right edge
+            cancelB.setBounds (getWidth() - 228, getHeight() - 50, 96, 30); applyB.setBounds (getWidth() - 120, getHeight() - 50, 96, 30);
         }
 
         void mouseUp (const MouseEvent& e) override

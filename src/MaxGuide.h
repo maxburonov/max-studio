@@ -229,6 +229,8 @@ public:
     double projectBpm() const { return edit.tempoSequence.getTempo (0) != nullptr ? edit.tempoSequence.getTempo (0)->getBpm() : 0.0; }
     String projectKeyName() const
     {
+        // (2026-12-26, tools-57) a project with no key has "Cm" in its pitch sequence all the same
+        if (edit.state.getProperty ("maxKey").toString().trim().isEmpty()) return "not set";
         if (auto ps = edit.pitchSequence.getPitch (0))
         {
             const auto sc = ps->getScale();

@@ -19,12 +19,13 @@ namespace maxdsp
         // the FIR measured at 48 kHz, at another rate (windowed-sinc, band-limited when going down)
         static std::vector<float> resample48k (const std::vector<float>& h48, double sampleRate, int peakIndex);
 
-    private:
         struct Fft
         {
             int n = 0; std::vector<int> rev; std::vector<std::complex<float>> tw;
             void init (int size); void run (std::complex<float>* a, bool inverse) const;
         };
+
+    private:
         Fft fft; int B = 128, N = 256, P = 0, bins = 129;
         std::vector<std::complex<float>> K;                  // P * bins
         struct Chan { std::vector<std::complex<float>> fdl, buf; std::vector<float> in, last, out; int head = 0, pos = 0; };

@@ -177,9 +177,10 @@ private:
 
     // (2026-12-26, arrange-7) before a new edit the 5 ms overlaps of the joins go back to their cuts (each split left a 5 ms clip lying over its
     // neighbour); the slivers earlier versions left there go too. The joins get their crossfades again at the end of apply
-    void foldJoins()
+    // (returned: the right piece of every join that was a crossfade)
+    Array<te::WaveAudioClip::Ptr> foldJoins()
     {
-        Array<te::WaveAudioClip::Ptr> cs;
+        Array<te::WaveAudioClip::Ptr> cs, folded;
         for (auto c : track->getClips())
             if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w))) cs.add (w);
         std::sort (cs.begin(), cs.end(), [] (auto& x, auto& y)
@@ -199,10 +200,12 @@ private:
                     if ((r->getPosition().getEnd() - cut).inSeconds() < 0.001) { r->removeFromParent(); continue; }
                     r->setStart (cut, true, false);
                     l->setFadeOut (te::TimeDuration()); r->setFadeIn (te::TimeDuration());
+                    folded.add (r);
                 }
             }
             l = r;
         }
+        return folded;
     }
 
     bool sameTakesTree (const ValueTree& t) const
@@ -231,7 +234,7 @@ private:
         if (track == nullptr || b - a < 0.01) return;
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Comp");
-        foldJoins();
+        const auto folded = foldJoins();
         for (auto t : { a, b })
             for (auto c : track->getClips())
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w)))
@@ -253,6 +256,9 @@ private:
         {
             auto* l = pieces[i]; auto* r = pieces[i + 1];
             if (std::abs ((l->getPosition().getEnd() - r->getPosition().getStart()).inSeconds()) > 1.0e-4) continue;
+            // (2026-12-26, code-15) elsewhere on the track only the joins folded above: fades made by hand there stay
+            const double at = r->getPosition().getStart().inSeconds();
+            if ((at < a - 1.0e-3 || at > b + 1.0e-3) && ! folded.contains (te::WaveAudioClip::Ptr (r))) continue;
             if (TrackHelpers::currentTake (*l) == TrackHelpers::currentTake (*r))      // (2026-12-24: the engine's own call is always -1 here, so no seam was cross-faded)
             {
                 l->setFadeOut (te::TimeDuration()); r->setFadeIn (te::TimeDuration());

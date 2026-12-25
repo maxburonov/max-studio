@@ -138,7 +138,8 @@ namespace DrumKit
     }
     inline void save (te::SamplerPlugin& s, const std::vector<Sound>& sounds, const String& style)
     {
-        s.state.setProperty ("maxKit", JSON::toString (toVar (sounds, style), true), nullptr);
+        // (2026-12-26, midi-30) in the undo step of the sound itself: Undo gave the sound back, the window kept the other name
+        s.state.setProperty ("maxKit", JSON::toString (toVar (sounds, style), true), s.getUndoManager());
     }
     inline std::vector<Sound> load (te::SamplerPlugin& s, String* style = nullptr)
     {
@@ -220,7 +221,7 @@ namespace DrumKit
     }
 
     //==========================================================================
-    class Editor : public te::Plugin::EditorComponent, public FileDragAndDropTarget, public DragAndDropTarget, private Timer
+    class Editor : public te::Plugin::EditorComponent, public FileDragAndDropTarget, public DragAndDropTarget, private Timer, private ValueTree::Listener, private AsyncUpdater
     {
     public:
         explicit Editor (te::SamplerPlugin& p) : plugin (p)
@@ -231,8 +232,9 @@ namespace DrumKit
             addAndMakeVisible (again); again.onClick = [this] { pickAgain(); };
             rebuildRows();
             setSize (760, 128 + 72 * jmax (1, (int) sounds.size()) + 62);
+            kitState = plugin.state; kitState.addListener (this);
         }
-        ~Editor() override { plugin.allNotesOff(); }
+        ~Editor() override { ++*generation; cancelPendingUpdate(); kitState.removeListener (this); plugin.allNotesOff(); }      // (midi-37: the worker stops too)
 
         bool allowWindowResizing() override { return false; }
         ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
@@ -243,7 +245,7 @@ namespace DrumKit
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText ("CHOSEN BY EAR", 28, 14, 120, 20, Justification::centredLeft);
             g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (busy ? "listening to the library..." : "each sound is the library sample closest to the hit in the stem" + (style.isNotEmpty() ? "  -  style: " + style : String()),
+            g.drawText (busy ? String (CharPointer_UTF8 ("listening to the library\xe2\x80\xa6")) : "each sound is the library sample closest to the hit in the stem" + (style.isNotEmpty() ? "  -  style: " + style : String()),
                         150, 14, getWidth() - 180, 20, Justification::centredLeft, true);
             g.setColour (P().line); g.fillRect (28, 40, getWidth() - 56, 1);
             if (dropHover) { g.setColour (P().accent.withAlpha (0.25f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (6.0f), 10.0f); }
@@ -323,7 +325,21 @@ namespace DrumKit
         bool dropHover = false, busy = false;
         std::shared_ptr<std::atomic<int>> generation = std::make_shared<std::atomic<int>> (0);      // (shared with the worker: the window may be closed before it ends)
 
-        File fileOf (int i) const { const int idx = soundOnKey (plugin, sounds[(size_t) i].key); return idx < 0 ? File() : File (plugin.getSoundMedia (idx)); }
+        // (2026-12-26, midi-30) Undo / Redo, or a change made elsewhere: the rows are read again
+        ValueTree kitState;
+        void valueTreePropertyChanged (ValueTree&, const Identifier&) override { triggerAsyncUpdate(); }
+        void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
+        void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
+        void handleAsyncUpdate() override
+        {
+            plugin.flushPendingUpdates();             // (the sampler takes its new files first)
+            auto now = load (plugin, &style);
+            if (now.empty() || now.size() != sounds.size()) { refreshRows(); return; }
+            sounds = std::move (now);
+            refreshRows();
+        }
+
+        File fileOf (int i) const { const int idx = soundOnKey (plugin, sounds[(size_t) i].key); return idx < 0 ? File() : te::SourceFileReference::findFileFromString (plugin.edit, plugin.getSoundMedia (idx)); }
 
         void rebuildRows()
         {
@@ -341,7 +357,7 @@ namespace DrumKit
                 const auto f = fileOf (i);
                 r.file.setText (f.existsAsFile() ? f.getFileNameWithoutExtension() + "  [" + f.getParentDirectory().getFileName() + "]" : String ("- no sound"), dontSendNotification);
                 r.posL.setText (s.cands.empty() ? String ("-") : String (s.pos + 1) + " / " + String ((int) s.cands.size()), dontSendNotification);
-                r.match.setText (s.cands.empty() || s.pos >= (int) s.cands.size() || ! s.portrait.ok ? String() : "match " + String (matchPercent (s.cands[(size_t) s.pos].dist)) + " %", dontSendNotification);
+                r.match.setText (s.cands.empty() || s.pos >= (int) s.cands.size() || ! s.portrait.ok || s.cands[(size_t) s.pos].dist > 90.0f ? String() : "match " + String (matchPercent (s.cands[(size_t) s.pos].dist)) + " %", dontSendNotification);
                 r.prev.setEnabled (! s.cands.empty()); r.next.setEnabled (! s.cands.empty());
                 r.gain.setValue (idx < 0 ? 0.0 : plugin.getSoundGainDb (idx), dontSendNotification);
             }
@@ -363,10 +379,24 @@ namespace DrumKit
             if (idx >= 0) plugin.setSoundGains (idx, db, plugin.getSoundPan (idx));
         }
 
+        // (midi-37) a sound he brings himself: how close it is, heard like the others (99 = not known: no number is shown; it said 100 %)
+        float distanceOf (int i, const File& f)
+        {
+            const auto& por = sounds[(size_t) i].portrait;
+            if (! por.ok) return 99.0f;
+            Features ft;
+            if (! BrowserIndex::FeatureCache::get().find (f, ft))
+            {
+                AudioFormatManager fm; fm.registerBasicFormats();
+                ft = BrowserIndex::featuresOf (f, fm);
+                if (ft.ok) BrowserIndex::FeatureCache::get().put (f, ft);
+            }
+            return ft.ok ? distance (por, ft) : 99.0f;
+        }
+
         void use (int i, const File& f)
         {
             auto& s = sounds[(size_t) i];
-            const int idx = soundOnKey (plugin, s.key);
             plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: " + String (keyName (s.key)));
             put (plugin, s.key, f, levelGain (s.key, f));
             save (plugin, sounds, style);
@@ -387,7 +417,7 @@ namespace DrumKit
             {
                 if (sp == nullptr || c.getResult() == File()) return;
                 auto& s = sounds[(size_t) i];
-                s.cands.insert (s.cands.begin(), { c.getResult(), 0.0f }); s.pos = 0;
+                s.cands.insert (s.cands.begin(), { c.getResult(), distanceOf (i, c.getResult()) }); s.pos = 0;
                 use (i, c.getResult());
             });
         }
@@ -397,7 +427,7 @@ namespace DrumKit
                 if (rows[i]->getBounds().expanded (0, 4).contains (rows[i]->getX() + 1, y))
                 {
                     auto& s = sounds[(size_t) i];
-                    s.cands.insert (s.cands.begin(), { f, 0.0f }); s.pos = 0;
+                    s.cands.insert (s.cands.begin(), { f, distanceOf (i, f) }); s.pos = 0;
                     use (i, f);
                     return;
                 }
@@ -421,7 +451,10 @@ namespace DrumKit
                 {
                     if (sp == nullptr || sp->generation->load() != gen) return;
                     sp->sounds = *snapshot; sp->busy = false;
-                    for (int i = 0; i < (int) sp->sounds.size(); ++i) if (! sp->sounds[(size_t) i].cands.empty()) sp->use (i, sp->sounds[(size_t) i].cands[0].file);
+                    // (2026-12-26, midi-37) one undo step for all of them, and none is played by itself
+                    sp->plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: pick all again");
+                    for (auto& s : sp->sounds) if (! s.cands.empty()) put (sp->plugin, s.key, s.cands[0].file, levelGain (s.key, s.cands[0].file));
+                    save (sp->plugin, sp->sounds, sp->style);
                     sp->refreshRows();
                 });
             });

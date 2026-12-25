@@ -26,8 +26,8 @@ public:
         for (auto* b : { &muteB, &soloB }) { b->setClickingTogglesState (false); addAndMakeVisible (*b); }
         muteB.onColour = P().mute; soloB.onColour = P().solo; soloB.blinkWhenOn = true;
         muteB.setTooltip ("Mute the folder bus"); soloB.setTooltip ("Solo the folder bus");
-        muteB.onClick = [this] { if (folder != nullptr) TrackSwitch::mute (*folder, ! folder->isMuted (false)); };
-        soloB.onClick = [this] { if (folder != nullptr) TrackSwitch::solo (*folder, ! folder->isSolo (false)); };
+        muteB.onClick = [this] { if (folder != nullptr) project.toggleMute (*folder); };
+        soloB.onClick = [this] { if (folder != nullptr) project.clickSolo (*folder); };
         addAndMakeVisible (fader); addAndMakeVisible (pan);
         fader.mousePlace = "fader"; pan.mousePlace = "pan";
         fader.setScrollWheelEnabled (false); pan.setScrollWheelEnabled (false);        // (2026-12-26, mixer-1)
@@ -87,7 +87,7 @@ public:
             if (! e.mods.isPopupMenu()) { pl->showWindowExplicitly(); return; }
             PopupMenu m;
             m.addItem (pl->isEnabled() ? "Bypass" : "Turn on", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Bypass"); pl->setEnabled (! pl->isEnabled()); repaint(); });
-            m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove plugin"); pl->deleteFromParent(); resized(); repaint(); });
+            m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove plug-in"); pl->deleteFromParent(); resized(); repaint(); });
             m.showMenuAsync (PopupMenu::Options().withMousePosition());
             return;
         }
@@ -126,8 +126,15 @@ private:
     void timerCallback() override
     {
         sync();
-        if (const int n = (int) inserts().size(); n != lastInserts) { lastInserts = n; resized(); repaint(); }
+        const auto list = inserts();
+        if (const int n = (int) list.size(); n != lastInserts) { lastInserts = n; resized(); repaint(); }
+        // (2026-12-26, ui-29) a new name or colour, a plug-in replaced or bypassed elsewhere
+        if (folder == nullptr) return;
+        gate.add (folder->getName()).add ((int) folder->getColour().getARGB());
+        for (auto* p : list) gate.add (p->getName()).add (p->isEnabled());
+        if (gate.changed (1.0e12)) repaint();
     }
+    RedrawGate gate;
 };
 
 //==============================================================================
@@ -307,8 +314,13 @@ private:
     {
         if (i == TrackVis::hideMixer && te::TrackList::isTrack (v)) triggerAsyncUpdate();       // (302) shown / hidden
     }
-    void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
-    void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
+    // (2026-12-26, ui-18) a folder's first insert makes it a bus (it gets a strip), the last one taken off ends that
+    static bool changesStrips (const ValueTree& parent, const ValueTree& c)
+    {
+        return te::TrackList::isTrack (c) || (c.hasType (te::IDs::PLUGIN) && parent.hasType (te::IDs::FOLDERTRACK));
+    }
+    void valueTreeChildAdded (ValueTree& p, ValueTree& c) override         { if (changesStrips (p, c)) triggerAsyncUpdate(); }
+    void valueTreeChildRemoved (ValueTree& p, ValueTree& c, int) override  { if (changesStrips (p, c)) triggerAsyncUpdate(); }
     void valueTreeChildOrderChanged (ValueTree& parent, int a, int b) override
     {
         auto ca = parent.getChild (a), cb = parent.getChild (b);
@@ -317,4 +329,5 @@ private:
 };
 
 #include "BrowserIndex.h"
+#include "BrowserPreview.h"
 #include "MediaBrowser.h"

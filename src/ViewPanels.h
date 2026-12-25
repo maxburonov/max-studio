@@ -82,7 +82,9 @@ public:
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (master ? String ("Master") : track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-        g.drawText ("SMART CONTROLS", header.withTrimmedLeft (230).withWidth (140), Justification::centredLeft);
+        // (2026-12-26, design-38) right after the name, and called as in the menu
+        const int nameW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (13.0f), Font::bold), track ? track->getName() : String ("No track selected"));
+        g.drawText ("QUICK CONTROLS", header.withTrimmedLeft (jmin (220, nameW) + 12).withWidth (140), Justification::centredLeft);
 
         g.setFont (FontOptions (UI::fs (10.5f)));
         auto label = [&] (Component& k, const String& t)
@@ -107,7 +109,7 @@ public:
         auto r = getLocalBounds().reduced (14, 8);
         header = r.removeFromTop (24);
         auto h = header;
-        openB.setBounds (h.removeFromRight (90));
+        openB.setBounds (h.removeFromRight (112));
         h.removeFromRight (6);
         pluginBox.setBounds (h.removeFromRight (220));
         r.removeFromTop (6);
@@ -128,7 +130,7 @@ private:
     Array<te::Plugin::Ptr> plugins;
     te::Plugin::Ptr current;
     ComboBox pluginBox;
-    UI::FlatButton openB { String (juce::CharPointer_UTF8 ("Open plugin\xe2\x80\xa6")) };
+    UI::FlatButton openB { String (juce::CharPointer_UTF8 ("Open plug-in\xe2\x80\xa6")) };
     ParamKnob volKnob, panKnob;
     OwnedArray<ParamKnob> knobs;
     StringArray names;
@@ -194,7 +196,7 @@ public:
             auto* b = buttons.add (new UI::FlatButton (labelOf (id)));
             auto key = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
             b->setTooltip (nameOf (id) + ": right-click to remove it or customize the toolbar"
-                           + (key.isEmpty() ? String() : " (" + key.getFirst().getTextDescriptionWithIcons() + ")"));
+                           + (key.isEmpty() ? String() : " (" + UI::keyText (key.getFirst()) + ")"));
             b->onClick = [this, id] { commands.invokeDirectly (id, true); };
             b->addMouseListener (this, false);
             addAndMakeVisible (b);
@@ -204,6 +206,7 @@ public:
 
     // a button may name what it opens (the external editor chosen in the settings): the main window calls this now and then
     std::function<String (CommandID)> dynamicLabel, dynamicName;
+    std::function<Colour (CommandID)> dynamicColour;       // (2026-12-26, design-16) an "on" that is not grey: violet = a transport mode, blue = snap
     String labelOf (CommandID id) const { auto t = dynamicLabel ? dynamicLabel (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     String nameOf (CommandID id) const  { auto t = dynamicName ? dynamicName (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     // an on / off action shows its state on its button (lit = on)
@@ -214,6 +217,7 @@ public:
             {
                 ApplicationCommandInfo info (items[i]);
                 bool on = false;
+                if (dynamicColour) b->onColour = dynamicColour (items[i]);
                 if (auto* t = commands.getTargetForCommand (items[i], info)) { (void) t; on = (info.flags & ApplicationCommandInfo::isTicked) != 0; }
                 if (b->getToggleState() != on) b->setToggleState (on, dontSendNotification);
             }
@@ -251,7 +255,7 @@ public:
         if (index >= 0)
             m.addItem ("Remove \"" + labelOf (items[index]) + "\" from the toolbar", [this, index] { auto ids = items; ids.remove (index); save (ids); setItems (ids); });
         m.addItem (String (juce::CharPointer_UTF8 ("Customize Toolbar\xe2\x80\xa6")), [this] { customize(); });
-        m.addItem ("Reset to the default buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
+        m.addItem ("Reset to the Default Buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
@@ -271,7 +275,7 @@ public:
     {
         ids = bar.load();
         addAndMakeVisible (current); current.setModel (this); current.setRowHeight (22);
-        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3);
+        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3); UI::styleField (search);
         search.onTextChange = [this] { filter(); };
         search.onReturnKey = [this] { addSelected(); };
         allModel.owner = this; addAndMakeVisible (all); all.setModel (&allModel); all.setRowHeight (22);
@@ -298,7 +302,8 @@ public:
         auto left = r.removeFromLeft (r.getWidth() / 2 - 6); r.removeFromLeft (12);
         auto lb = left.removeFromBottom (28); left.removeFromBottom (6);
         current.setBounds (left);
-        for (auto* b : { &upB, &downB, &removeB, &sepB }) { b->setBounds (lb.removeFromLeft (lb.getWidth() / 4 + 1).reduced (2, 0)); }
+        const int w = lb.getWidth() / 4;        // (2026-12-26, design-14: a quarter of the whole row, not of what is left)
+        for (auto* b : { &upB, &downB, &removeB, &sepB }) b->setBounds (lb.removeFromLeft (w).reduced (2, 0));
         search.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
         addB.setBounds (r.removeFromBottom (28)); r.removeFromBottom (6);
         all.setBounds (r);
@@ -332,7 +337,7 @@ private:
             g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
             g.drawText (owner->commands.getNameOfCommand (id), 8, 0, w - 90, h, Justification::centredLeft, true);
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (ci->categoryName, w - 90, 0, 84, h, Justification::centredRight, true);
+            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (UI::categoryText (ci->categoryName), w - 90, 0, 84, h, Justification::centredRight, true);
         }
         void listBoxItemDoubleClicked (int, const MouseEvent&) override { owner->addSelected(); }
     } allModel;

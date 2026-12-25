@@ -87,7 +87,8 @@ public:
         list.setRowHeight (26);
         list.setMultipleSelectionEnabled (true);
         for (auto* b : { &removeB, &closeB, &renderSel, &renderAll }) addAndMakeVisible (b);
-        renderAll.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
+        renderAll.setToggleState (true, dontSendNotification); renderAll.onColour = P().accent;          // (the main button: drawn in the accent colour)
+        list.setColour (ListBox::backgroundColourId, Colours::transparentBlack);      // (2026-12-26, design-39: the hint for the empty list lay hidden under it)
         renderAll.onClick = [this] { Array<int> all; for (int i = 0; i < jobs.size(); ++i) if (! jobs[i].status.startsWith ("Done")) all.add (i); runJobs (all); };      // (2026-12-24: finished ones are not rendered over again)
         renderSel.onClick = [this] { Array<int> sel; auto rows = list.getSelectedRows(); for (int i = 0; i < rows.size(); ++i) sel.add (rows[i]); runJobs (sel); };
         removeB.onClick = [this]
@@ -114,7 +115,7 @@ public:
         for (int c = 0; c < 6; ++c) g.drawText (names[c], colX (c, h.getWidth()) + 10, h.getY(), colW (c, h.getWidth()) - 12, h.getHeight(), Justification::centredLeft, true);
         if (jobs.isEmpty())
         {
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (12.0f)));
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.5f)));
             g.drawText ("Empty. In the Render window mark a place, then Queue > Add to queue.", list.getBounds(), Justification::centred, true);
         }
     }
@@ -220,7 +221,7 @@ private:
             if (! j.project.existsAsFile()) { j.status = "Failed: missing"; continue; }
             // (2026-12-26, render-settings-9) a file made meanwhile under this name stays (rendered again: its own file is made anew)
             if (! again && j.output.existsAsFile()) j.output = j.output.getParentDirectory().getNonexistentChildFile (j.output.getFileNameWithoutExtension(), j.output.getFileExtension(), false);
-            auto edit = te::loadEditFromFile (project.engine, j.project);
+            auto edit = project.loadForRender (j.project);           // (2026-12-26, code-5: opened as the program opens it)
             if (edit == nullptr) { j.status = "Failed: can't open"; continue; }
             const auto notLoaded = waitForPlugins (*edit);
             if (self == nullptr) return;

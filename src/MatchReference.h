@@ -45,20 +45,25 @@ namespace MatchRef
     };
 
     // (none: no reference vocal at all - the vocal is cleaned by the song's key alone, 2026-11-23)
-    struct ReferenceChoice { String name; te::Track* track = nullptr; File file; bool none = false; };
+    struct ReferenceChoice { String name; te::EditItemID track; File file; bool none = false; };       // (2026-12-26, main-36: an id, not the track)
 
     class Panel : public Component, private Timer
     {
     public:
         // readTrack: a track's sound over a timeline range at a rate (mono); render: the result goes to the clip (live:
         // the clip's live take is replaced, not a new take made)
-        std::function<std::optional<AudioBuffer<float>> (te::Track&, te::TimeRange, double)> readTrack;
+        std::function<std::optional<AudioBuffer<float>> (te::EditItemID, te::TimeRange, double)> readTrack;
         std::function<void (const AudioBuffer<float>&, bool live)> onRender;
         // the song's key and tuning from the backing track (Max Guide), when the project has one
         std::function<mv::MatchExtras::Song()> songKey;
         // "Open in Melodyne - to fix by hand": the take is rendered, then this is called with the places to look at
         std::function<void (const std::vector<mv::CheckMark>&)> onMelodyne;
         std::function<bool()> melodyneAvailable;
+        // (2026-12-26, tools-66) "With the song": the project plays from here with the vocal's own track quiet and this sound in its place;
+        // songPos: where it is in the clip (seconds), < 0 = it is not playing (any more)
+        std::function<void (std::shared_ptr<AudioBuffer<float>> stereo, double rate, double from)> onSongPlay;
+        std::function<void()> onSongStop;
+        std::function<double()> songPos;
 
         Panel (te::Engine& e, std::shared_ptr<Vocal> v, std::vector<ReferenceChoice> choices, int preselect)
             : engine (e), vocal (std::move (v)), refs (std::move (choices))
@@ -102,7 +107,7 @@ namespace MatchRef
             rebuild.getProperties().set ("on", (int64) C::cyan.getARGB());
             rebuild.setToggleState (NeuralModels::haveContentVec(), dontSendNotification);
             rebuild.setEnabled (NeuralModels::haveContentVec());
-            rebuild.onClick = [this] { previewStale = true; editChanged (-1); repaint(); };
+            rebuild.onClick = [this] { settingsChanged(); };          // (2026-12-26, tools-51: the voice is made again, as with every other setting)
             addAndMakeVisible (rebuild);
             auto pills = [this] (std::array<TextButton, 3>& bs, const char* const* names, int group, int sel, std::function<void (int)> onPick)
             {
@@ -136,6 +141,10 @@ namespace MatchRef
                 b.onClick = [this, i] { if (srcBtn[(size_t) i].getToggleState()) sourceChanged(); };
                 addAndMakeVisible (b);
             }
+            withSong.setButtonText ("With the song");
+            withSong.setToggleState (Settings::get().getBoolValue ("match.withSong", false), dontSendNotification);
+            withSong.onClick = [this] { Settings::get().setValue ("match.withSong", withSong.getToggleState()); if (playerOn) jumpTo (nowPos()); };
+            addAndMakeVisible (withSong);
             live.onClick = [this] { if (live.getToggleState()) { liveDue = Time::getMillisecondCounter() + 200; startTimerHz (15); } };   // (no control: the tests and the old projects)
             viewLenSec = std::max (0.5, vocal->length);
 
@@ -177,7 +186,18 @@ namespace MatchRef
         {
             stopPlayer();
             if (job) job->cancel = true;
-            if (worker.joinable()) worker.join();
+            // (2026-12-26, tools-32) the window does not wait for the work: it runs out on its own (all it needs is in the job), and a take
+            // that was ordered still lands on the clip
+            if (worker.joinable())
+            {
+                if (job != nullptr && job->kind == 2 && onRender)
+                    std::thread ([w = std::move (worker), j = job, deliver = onRender]() mutable
+                    {
+                        w.join();
+                        MessageManager::callAsync ([j, deliver] { if (j->rendered.getNumSamples() > 0) deliver (j->rendered, false); });
+                    }).detach();
+                else worker.detach();
+            }
             setLookAndFeel (nullptr);
         }
 
@@ -214,6 +234,8 @@ namespace MatchRef
         struct Job
         {
             std::atomic<double> progress { 0.0 };
+            std::atomic<int> stage { 0 };                      // (kind 0) what is really running: 0 the two voices, 1 lining up, 2 notes and key
+            std::atomic<double> listenEnd { 0.7 };             // (kind 0) the progress at which stage 0 ends
             std::atomic<bool> cancel { false }, done { false };
             mv::MatchAnalysis result;
             AudioBuffer<float> rendered;
@@ -241,7 +263,8 @@ namespace MatchRef
         String stats, message;
         ComboBox refBox;
         Slider howFar, steady, nola, feel;
-        ToggleButton harmonies, formants, refKey, onScale, rebuild, live;
+        ToggleButton harmonies, formants, refKey, onScale, rebuild, live, withSong;
+        bool songOn = false;            // it plays with the project (onSongPlay), not by itself
         std::array<TextButton, 3> timingBtn, wayBtn;
         std::array<TextButton, 2> srcBtn;
         PlayButton playBtn; StopButton stopBtn;
@@ -299,7 +322,7 @@ namespace MatchRef
             refBox.setEnabled (! busy && ! (job != nullptr && job->kind == 2));      // (a take being rendered is not thrown away)
             refKey.setVisible (hasResult() && an.keyShiftCents != 0.0);
             playBtn.setEnabled (vocal->mono.samples.size() > 0 && ! busy);
-            stopBtn.setEnabled (! busy);
+            stopBtn.setEnabled (! busy); withSong.setEnabled (! busy);
             srcBtn[0].setEnabled (! busy);
             srcBtn[1].setEnabled (ready);
             renderBtn.setVisible (ready); melodyneBtn.setVisible (ready);
@@ -320,7 +343,7 @@ namespace MatchRef
                     if (safe == nullptr) return;
                     if (fc.getResult().existsAsFile())
                     {
-                        safe->refs.push_back ({ fc.getResult().getFileName(), nullptr, fc.getResult() });
+                        safe->refs.push_back ({ fc.getResult().getFileName(), {}, fc.getResult() });
                         const int i = (int) safe->refs.size() - 1;
                         safe->refBox.clear (dontSendNotification);
                         for (int k = 0; k < (int) safe->refs.size(); ++k) safe->refBox.addItem (safe->refs[(size_t) k].name, k + 1);
@@ -345,11 +368,11 @@ namespace MatchRef
             mv::Signal s;
             s.sampleRate = vocal->rate;
             if (c.none) { s.samples.assign (vocal->mono.samples.size(), 0.0f); return s; }      // silence: no reference
-            if (c.track != nullptr)
+            if (c.track.isValid())
             {
                 if (! readTrack) return {};
                 const double a = std::max (0.0, vocal->editStart - 3.0), b = vocal->editStart + vocal->length + 3.0;
-                auto buf = readTrack (*c.track, { te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, vocal->rate);
+                auto buf = readTrack (c.track, { te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, vocal->rate);
                 if (! buf || buf->getNumSamples() == 0) return {};
                 s.samples.assign ((size_t) buf->getNumSamples(), 0.0f);
                 for (int ch = 0; ch < buf->getNumChannels(); ++ch)
@@ -390,7 +413,7 @@ namespace MatchRef
             feedPush ("reading your take: " + vocal->clipName + " (" + timeText (vocal->length) + ")");
             feedPush ("reference: " + c.name);
             auto ref = referenceSignal (c);
-            if (! ref) { message = "The reference could not be read (" + c.name + ")"; job = nullptr; enableButtons(); repaint(); return; }
+            if (! ref) { message = "The reference could not be read (" + c.name + ")"; job = nullptr; forgetReference(); enableButtons(); repaint(); return; }
             message = {};
             job = std::make_shared<Job>();
             auto j = job;
@@ -433,7 +456,9 @@ namespace MatchRef
                     }
                     base += 0.15;
                 }
-                j->result = mv::analyseMatch (v->mono, r, [j, base] (double x) { j->progress = base + (1.0 - base) * x; return ! j->cancel.load(); }, ex);
+                // (analyseMatch: 0 - 0.70 the pitch of both voices, 0.70 - 0.95 lining up, then the notes and the key)
+                j->listenEnd = base + (1.0 - base) * 0.70;
+                j->result = mv::analyseMatch (v->mono, r, [j, base] (double x) { j->progress = base + (1.0 - base) * x; j->stage = x < 0.70 ? 0 : x < 0.95 ? 1 : 2; return ! j->cancel.load(); }, ex);
                 j->result.refStartInVocal = refStart;
                 j->done = true;
             });
@@ -442,6 +467,8 @@ namespace MatchRef
             repaint();
         }
 
+        // (2026-12-26, tools-31) nothing is chosen in the box, so the same reference can be picked again (a box is silent when its own item is picked)
+        void forgetReference() { lastRef = -1; refBox.setSelectedId (0, dontSendNotification); }
         void clearRepair() { patches.reset(); repairRound = 0; firstCheck = {}; check = {}; }
 
         void settingsChanged()
@@ -524,8 +551,10 @@ namespace MatchRef
             pumpWork();
             if (playerOn)
             {
-                playPos = transport.getCurrentPosition();
-                if (! transport.isPlaying()) { stopPlayer(); playPos = 0.0; }
+                const double at = nowPos();
+                const bool over = songOn ? (at < 0.0 || at >= vocal->length) : ! transport.isPlaying();
+                if (at >= 0.0) playPos = at;
+                if (over) { stopPlayer(); if (playPos >= vocal->length - 0.05) playPos = 0.0; }
             }
             playBtn.playing = playerOn; playBtn.repaint();
             if (working()) animate();
@@ -545,8 +574,6 @@ namespace MatchRef
             }
             // the decisions, in time order, one after another once the AI knows them
             if (hasResult() && feedShown < an.notes.size()) { for (int k = 0; k < 2 && feedShown < an.notes.size(); ++k) feedPush (noteLine (an.notes[feedShown++])); }
-            else if (! hasResult() && st >= 0 && st < 4 && fxRandom.nextInt (14) == 0)
-                feedPush (String (st == 0 ? "frames " : st == 1 ? "path " : st == 2 ? "pitch " : "note ") + String (fxRandom.nextInt (9000)) + String (st == 0 ? " read" : st == 1 ? " lined up" : st == 2 ? " tracked" : " weighed"));
             const float bx = beamPos();
             const auto r = stripR.toFloat();
             for (int k = 0; k < 4; ++k)
@@ -578,7 +605,7 @@ namespace MatchRef
                 previewStale = pendingFull;          // (an edit came in meanwhile: again)
                 if (j.timbre != nullptr) timbre = j.timbre;
                 if (j.rebuiltPlaces >= 0) { rebuiltPlaces = j.rebuiltPlaces; updateStats(); }
-                if (playWhenReady || (playerOn && playingWhich == 1)) { playWhenReady = false; play (matchedPreview, 1, playerOn ? transport.getCurrentPosition() : playPos); }
+                if (playWhenReady || (playerOn && playingWhich == 1)) { playWhenReady = false; play (matchedPreview, 1, playerOn ? nowPos() : playPos); }
                 if (autoFlow)
                 {
                     if (autoDue == 0 && matchedPreview.getNumSamples() > 0) { feedPush ("the new voice is ready - checking it"); startCheck(); return; }
@@ -758,7 +785,7 @@ namespace MatchRef
                 if (worker.joinable()) worker.join();
                 const bool wasAnalysis = job->kind == 0;
                 job = nullptr;
-                if (wasAnalysis) { an = {}; lastRef = -1; message = "Stopped - pick the reference again to start"; }
+                if (wasAnalysis) { an = {}; forgetReference(); message = "Stopped - pick the reference again to start"; }
                 else message = "Stopped - the voice was not checked";
             }
             else message = "Stopped - the render in work is let finish";
@@ -777,7 +804,7 @@ namespace MatchRef
         // ------------------------------------------------------------------ playing
         void togglePlay()
         {
-            if (playerOn) { playPos = transport.getCurrentPosition(); stopPlayer(); return; }
+            if (playerOn) { playPos = std::max (0.0, nowPos()); stopPlayer(); return; }
             const bool matched = srcBtn[1].getToggleState() && hasResult();
             if (! matched) { playOriginal (playPos); return; }
             if (previewStale || matchedPreview.getNumSamples() == 0) { playWhenReady = true; pendingFull = true; pumpWork(); startTimerHz (15); return; }
@@ -789,10 +816,31 @@ namespace MatchRef
             for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, vocal->mono.samples[(size_t) i]);
             play (b, 0, at);
         }
+        // where it plays now (seconds into the clip)
+        double nowPos() const { return ! playerOn ? playPos : songOn ? (songPos ? songPos() : -1.0) : transport.getCurrentPosition(); }
+        void jumpTo (double at)
+        {
+            at = std::clamp (at, 0.0, std::max (0.0, vocal->length - 0.05));
+            playPos = at;
+            if (! playerOn) { repaint(); return; }
+            if (! songOn && ! withSong.getToggleState()) { transport.setPosition (at); return; }
+            if (playingWhich == 0) playOriginal (at); else play (matchedPreview, 1, at);
+        }
+        // the next (or the last) place the check marked, heard from one second before it
+        void jumpToMark (int dir)
+        {
+            if (working() || ! haveCheck || check.marks.empty()) return;
+            const double from = std::max (0.0, nowPos()) + 1.0;            // (a jump goes 1 s before the mark: that one is the current one)
+            const mv::CheckMark* best = nullptr;
+            for (auto& m : check.marks)
+                if (dir > 0 ? m.time > from + 0.02 : m.time < from - 0.5)
+                    if (best == nullptr || (dir > 0 ? m.time < best->time : m.time > best->time)) best = &m;
+            if (best != nullptr) jumpTo (best->time - 1.0);
+        }
         void sourceChanged()
         {
             if (! playerOn) { repaint(); return; }
-            const double at = transport.getCurrentPosition();
+            const double at = std::max (0.0, nowPos());
             if (srcBtn[0].getToggleState()) playOriginal (at);
             else if (previewStale || matchedPreview.getNumSamples() == 0) { stopPlayer(); playPos = at; playWhenReady = true; pendingFull = true; pumpWork(); }
             else play (matchedPreview, 1, at);
@@ -801,6 +849,15 @@ namespace MatchRef
         {
             stopPlayer();
             if (b.getNumSamples() == 0) return;
+            if (withSong.getToggleState() && onSongPlay && songPos)
+            {
+                auto st = std::make_shared<AudioBuffer<float>> (2, b.getNumSamples());
+                for (int ch = 0; ch < 2; ++ch) st->copyFrom (ch, 0, b, std::min (ch, b.getNumChannels() - 1), 0, b.getNumSamples());
+                playerOn = songOn = true; playingWhich = which;
+                onSongPlay (st, vocal->rate, std::clamp (at, 0.0, std::max (0.0, vocal->length - 0.01)));
+                startTimerHz (30);
+                return;
+            }
             previewBuf.makeCopyOf (b);
             previewSrc = std::make_unique<MemoryAudioSource> (previewBuf, false);
             transport.setSource (previewSrc.get(), 0, nullptr, vocal->rate, 2);
@@ -814,6 +871,7 @@ namespace MatchRef
         }
         void stopPlayer()
         {
+            if (songOn) { songOn = playerOn = false; if (onSongStop) onSongStop(); }
             if (playerOn) { transport.stop(); engine.getDeviceManager().deviceManager.removeAudioCallback (&player); player.setSource (nullptr); playerOn = false; }
             transport.setSource (nullptr);
             previewSrc.reset();
@@ -823,7 +881,26 @@ namespace MatchRef
         bool keyPressed (const KeyPress& k) override
         {
             if (k == KeyPress::spaceKey) { togglePlay(); return true; }
+            if (k == KeyPress::rightKey) { jumpToMark (1); return true; }
+            if (k == KeyPress::leftKey) { jumpToMark (-1); return true; }
             return false;
+        }
+        // (2026-12-26, tools-66) a click on the overview: from there; on a marked place: from one second before it
+        void mouseDown (const MouseEvent& e) override
+        {
+            if (! stripR.contains (e.getPosition()) || working() || ! hasResult() || plotR.getWidth() < 10) return;
+            auto xOf = [this] (double t) { return (float) plotR.getX() + (float) (t / std::max (0.1, vocal->length)) * (float) plotR.getWidth(); };
+            double at = (e.position.x - (float) plotR.getX()) / (double) plotR.getWidth() * vocal->length;
+            if (haveCheck && e.position.y > (float) stripR.getBottom() - 34.0f)
+            {
+                float best = 7.0f;
+                for (auto& m : check.marks) if (const float d = std::abs (xOf (m.time) - e.position.x); d < best) { best = d; at = m.time - 1.0; }
+            }
+            jumpTo (at);
+        }
+        void mouseMove (const MouseEvent& e) override
+        {
+            setMouseCursor (stripR.contains (e.getPosition()) && ! working() && hasResult() ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
         }
 
         // ------------------------------------------------------------------ what the AI is doing now (the stages)
@@ -848,9 +925,9 @@ namespace MatchRef
             frac = -1.0;
             if (job != nullptr && job->kind == 0)
             {
-                const double p = job->progress.load();
-                const int s = std::clamp ((int) (p * 4.0), 0, 3);
-                frac = std::clamp (p * 4.0 - s, 0.0, 1.0);
+                // (2026-12-26, tools-33) the step the job says it is in; lining up and the notes have no measurable progress
+                const int s = job->stage.load();
+                if (s == 0) frac = std::clamp (job->progress.load() / std::max (0.01, job->listenEnd.load()), 0.0, 1.0);
                 return s;
             }
             if (autoFlow)
@@ -1001,7 +1078,7 @@ namespace MatchRef
             const int cy = r.getCentreY();
             g.setColour (Colour (0xff161616)); g.fillRoundedRectangle (r.toFloat(), 12.0f);
             g.setColour (C::line); g.drawRoundedRectangle (r.toFloat(), 12.0f, 1.0f);
-            const double t = playerOn ? transport.getCurrentPosition() : playPos;
+            const double t = std::max (0.0, nowPos());
             g.setColour (C::text); g.setFont (FontOptions (15.0f, Font::bold));
             const int tx = stopBtn.getRight() + 14;
             g.drawText (timeText (t, true), tx, cy - 10, 80, 20, Justification::left);
@@ -1016,7 +1093,7 @@ namespace MatchRef
             g.setFont (FontOptions (12.0f));
             g.drawText (String (CharPointer_UTF8 ("pitch \xc2\xb7 timbre \xc2\xb7 feel")), chip.withTrimmedLeft (90).toNearestInt(), Justification::centredLeft);
             g.setColour (C::text3); g.setFont (FontOptions (11.5f));
-            g.drawText (working() ? "listening is off while the AI works" : "Space: play / stop", r.withTrimmedRight (16), Justification::centredRight);
+            g.drawText (working() ? String ("listening is off while the AI works") : String (CharPointer_UTF8 ("Space: play / stop \xc2\xb7 click the picture to jump \xc2\xb7 \xe2\x86\x90 \xe2\x86\x92 the marked places")), r.withTrimmedRight (16), Justification::centredRight);
         }
 
         // the overview: both voices and the result as curves. While the AI works it is alive (a net of nodes lit by the
@@ -1125,18 +1202,15 @@ namespace MatchRef
                     g.strokePath (arc, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
                     g.setColour (Colours::white); g.setFont (FontOptions (16.0f, Font::bold));
                     g.drawText (String (roundToInt (prog * 100)) + "%", Rectangle<float> (cx - 30, cy - 10, 60, 20), Justification::centred);
-                    const double framesAll = vocal->length / 0.01;
-                    const double fr = stageIsAnalysis() ? framesAll * std::clamp (prog * (double) numStages / 4.0, 0.0, 1.0) : framesAll;
-                    const double el = std::max (0.5, nowSec() - workStart);
                     g.setFont (FontOptions (10.5f, Font::bold));
                     auto stat = [&] (int row, const String& k, const String& v)
                     {
                         g.setColour (C::text3); g.drawText (k, Rectangle<float> (cx - 156, cy - 26 + (float) row * 17, 76, 15), Justification::centredRight);
                         g.setColour (C::cyan); g.drawText (v, Rectangle<float> (cx - 154 + 80, cy - 26 + (float) row * 17, 70, 15), Justification::centredLeft);
                     };
-                    stat (0, "FRAMES", String ((int) fr));
+                    stat (0, "LENGTH", timeText (vocal->length));
                     stat (1, "NOTES", hasResult() ? String ((int) an.notes.size()) : String (CharPointer_UTF8 ("\xe2\x80\x94")));
-                    stat (2, "FRAMES/S", String ((int) (fr / el)));
+                    stat (2, "TIME", timeText (nowSec() - workStart));
                 }
             }
             else if (hasResult())
@@ -1170,7 +1244,7 @@ namespace MatchRef
                 g.setColour (C::text); g.setFont (FontOptions (13.0f, Font::bold));
                 g.drawText (haveCheck ? "Done. The AI checked its own work - these are the places to look at." : "Done.", stripR.withHeight (34).withTrimmedLeft (22), Justification::centredLeft);
                 // the playhead
-                const float px = (float) plotR.getX() + (float) ((playerOn ? transport.getCurrentPosition() : playPos) / std::max (0.1, vocal->length)) * (float) plotR.getWidth();
+                const float px = (float) plotR.getX() + (float) (std::max (0.0, nowPos()) / std::max (0.1, vocal->length)) * (float) plotR.getWidth();
                 g.setColour (Colours::white.withAlpha (0.85f)); g.fillRect (px - 0.5f, r.getY() + 36, 1.5f, r.getHeight() - 36);
             }
             else
@@ -1190,7 +1264,7 @@ namespace MatchRef
         float beamPos() const
         {
             const auto r = stripR.toFloat();
-            if (stageIsAnalysis()) return r.getX() + r.getWidth() * (float) std::clamp (overallProgress() * (double) numStages / 4.0, 0.0, 1.0);
+            if (stageIsAnalysis()) return r.getX() + r.getWidth() * (float) std::clamp (job->progress.load(), 0.0, 1.0);
             // the render has no measurable progress: the beam sweeps over the voice again and again
             double f; const int s = stageNow (f);
             if (s == 5 && f >= 0) return r.getX() + r.getWidth() * (float) f;
@@ -1409,7 +1483,8 @@ namespace MatchRef
                 playBtn.setBounds (t.removeFromLeft (38).withSizeKeepingCentre (38, 38)); t.removeFromLeft (8);
                 stopBtn.setBounds (t.removeFromLeft (30).withSizeKeepingCentre (30, 30)); t.removeFromLeft (170);
                 srcBtn[0].setBounds (t.removeFromLeft (78).withSizeKeepingCentre (78, 28)); t.removeFromLeft (4);
-                srcBtn[1].setBounds (t.removeFromLeft (82).withSizeKeepingCentre (82, 28));
+                srcBtn[1].setBounds (t.removeFromLeft (82).withSizeKeepingCentre (82, 28)); t.removeFromLeft (14 + 210 + 16);
+                withSong.setBounds (t.removeFromLeft (140).withSizeKeepingCentre (140, 28));
             }
             {
                 const int ks = 66;

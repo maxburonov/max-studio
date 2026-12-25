@@ -17,7 +17,7 @@ public:
         addAndMakeVisible (bar);
         search.setColour (TextEditor::backgroundColourId, P().bg0);
         search.setColour (TextEditor::outlineColourId, P().line);
-        search.setFont (FontOptions (UI::fs (13.0f)));
+        search.setFont (FontOptions (UI::fs (13.0f))); UI::styleField (search);
         search.onTextChange = [this] { collect(); repaint(); };
         addAndMakeVisible (search);
         collect();
@@ -53,7 +53,7 @@ public:
             bool ok = true;
             for (auto& w : words) ok = ok && (hay.contains (w) || KeyImport::matchesKeys (keys, w));
             if (! ok) continue;
-            auto cat = info->categoryName.isEmpty() ? String ("Other") : info->categoryName;
+            auto cat = info->categoryName.isEmpty() ? String ("Other") : UI::categoryText (info->categoryName);
             if (! order.contains (cat)) order.add (cat);
             byCat[cat].name = cat;
             byCat[cat].rows.push_back (r);
@@ -90,7 +90,7 @@ public:
                 if (col >= cols) return false;
                 if (draw)
                 {
-                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+                    g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));       // (2026-12-26, design-15: deep blue ink was 2.7 : 1)
                     g.drawText (gr.name, Rectangle<float> (x0(), y, colW, head - 4.0f), Justification::centredLeft);
                 }
                 y += head;
@@ -101,7 +101,9 @@ public:
                     {
                         const float fs = jmin (12.0f, rowH * 0.6f);
                         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (fs)));
-                        auto keyW = jmin (colW * 0.55f, (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs - 1.0f), Font::bold), r.keys) + 14.0f);
+                        // (2026-12-26, design-22) the keys take what the name leaves: "Slip Contents" ended in three dots
+                        const float nameW = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs)), r.name) + 14.0f;
+                        auto keyW = jmin (jmax (colW * 0.55f, colW - nameW), (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs - 1.0f), Font::bold), r.keys) + 14.0f);
                         g.drawText (r.name, Rectangle<float> (x0(), y, colW - keyW - 6.0f, rowH), Justification::centredLeft, true);
                         auto kb = Rectangle<float> (x0() + colW - keyW, y + 1.5f, keyW, rowH - 3.0f);
                         g.setColour (c.bg3); g.fillRoundedRectangle (kb, 4.0f);
@@ -137,18 +139,7 @@ public:
     void resized() override { search.setBounds (getWidth() - 340, 16, 320, 28); bar.setBounds (getWidth() - 14, 72, 10, jmax (0, getHeight() - 84)); }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override { if (! bar.isVisible()) return; bar.mouseWheelMove (e.getEventRelativeTo (&bar), w); }
 
-    static String pretty (const KeyPress& k)
-    {
-       #if JUCE_MAC
-        return k.getTextDescriptionWithIcons();
-       #else
-        // (independent UI test 2026-11-12) written as in the menus: "Ctrl+Alt+B", not "ctrl + alt + b"
-        StringArray bits; bits.addTokens (k.getTextDescription(), "+", {});
-        for (auto& b : bits) { b = b.trim(); b = b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase(); }
-        bits.removeEmptyStrings();
-        return bits.joinIntoString ("+");
-       #endif
-    }
+    static String pretty (const KeyPress& k) { return UI::keyText (k); }
 
 private:
     ScrollBar bar { true };

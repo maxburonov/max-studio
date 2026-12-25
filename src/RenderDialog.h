@@ -71,8 +71,6 @@ namespace RenderView
     {
         static constexpr int bins = 4096;                     // fine enough for a Retina-wide window
         std::atomic<float> lo[2][bins], hi[2][bins];          // per channel (left / right; mono uses 0)
-        std::atomic<float> rmsSq[2][bins];                    // mean square per column (the solid inner part)
-        std::atomic<int> binCount[bins];
         std::atomic<float> now[2];                            // the level of the last block (the meters)
         std::atomic<int> channels { 2 };
         std::atomic<bool> mono { false };                     // both channels the same = a mono signal
@@ -83,8 +81,8 @@ namespace RenderView
         std::atomic<int64> counted { 0 };
 
         Wave() { clear(); }
-        void clear() { for (int c = 0; c < 2; ++c) { now[c] = 0.0f; for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; rmsSq[c][i] = 0.0f; } }
-                       for (int i = 0; i < bins; ++i) binCount[i] = 0; written = 0; differing = 0; peak = 0.0f; sumSq = 0.0; counted = 0; }
+        void clear() { for (int c = 0; c < 2; ++c) { now[c] = 0.0f; for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; } }
+                       written = 0; differing = 0; peak = 0.0f; sumSq = 0.0; counted = 0; }
 
         void reset (int numChannels, double sampleRate, int64 totalSamples) override
         {
@@ -102,8 +100,6 @@ namespace RenderView
             for (int i = 0; i < num; ++i)
             {
                 auto bin = (int) jlimit ((int64) 0, (int64) bins - 1, (start + i) * bins / tot);
-                auto cnt = binCount[bin].load() + 1;
-                binCount[bin] = cnt;
                 for (int ch = 0; ch < nch; ++ch)
                 {
                     auto v = b.getSample (ch, off + i);
@@ -111,7 +107,6 @@ namespace RenderView
                     if (v > hi[ch][bin]) hi[ch][bin] = v;
                     if (std::abs (v) > peak) peak = std::abs (v);
                     blockPeak[ch] = jmax (blockPeak[ch], std::abs (v));
-                    rmsSq[ch][bin] = rmsSq[ch][bin].load() + (v * v - rmsSq[ch][bin].load()) / (float) cnt;   // running mean
                 }
                 if (nch == 2 && std::abs (b.getSample (0, off + i) - b.getSample (1, off + i)) > 1.0e-4f) ++differing;
             }
@@ -131,28 +126,17 @@ namespace RenderView
     class View : public Component, private Timer
     {
     public:
-        std::function<void()> onCancel, onClose;
+        std::function<void()> onCancel;
 
         View (Wave& w, const String& name, const String& details) : wave (w), fileName (name), detail (details)
         {
             setSize (1240, 640);
             addAndMakeVisible (cancelB);
-            cancelB.onClick = [this] { if (done) { if (onClose) onClose(); } else if (onCancel) onCancel(); };
-            addChildComponent (revealB);
-            revealB.onClick = [this] { if (result.existsAsFile()) result.revealToUser(); };
+            cancelB.onClick = [this] { if (onCancel) onCancel(); };
             startTimerHz (30);
             start = Time::getMillisecondCounterHiRes();
         }
 
-        // the render ended: the window stays with the finished picture (Close / Show in Finder)
-        void finished (const File& file = {})
-        {
-            done = true; result = file;
-            cancelB.setButtonText ("Close");
-            revealB.setVisible (file != File());          // (the file is put in place right after this)
-            stopTimer();
-            repaint();
-        }
 
         void paint (Graphics& g) override
         {
@@ -171,13 +155,13 @@ namespace RenderView
             // header
             auto head = r.removeFromTop (58.0f);
             g.setColour (txt); g.setFont (FontOptions (UI::fs (22.0f), Font::bold));
-            g.drawText (done ? "Render complete" : "Rendering", head.removeFromTop (30.0f), Justification::centredLeft);
+            g.drawText ("Rendering", head.removeFromTop (30.0f), Justification::centredLeft);
             g.setColour (txt2); g.setFont (FontOptions (UI::fs (13.0f)));
             g.drawText (fileName + (detail.isNotEmpty() ? String (juce::CharPointer_UTF8 ("   \xc2\xb7   ")) + detail : String()), head, Justification::centredLeft, true);
             {
                 auto pct = Rectangle<float> (r.getRight() - 220.0f, r.getY() - 58.0f, 220.0f, 58.0f);
-                g.setColour (done ? ok : txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (34.0f), Font::bold));
-                g.drawText (done ? String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Done")) : String (frac * 100.0, 1) + "%", pct, Justification::centredRight);
+                g.setColour (txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (34.0f), Font::bold));
+                g.drawText (String (frac * 100.0, 1) + "%", pct, Justification::centredRight);
             }
             r.removeFromTop (14.0f);
 
@@ -203,7 +187,10 @@ namespace RenderView
                     auto x = inner.getX() + (float) (t / jmax (1.0e-6, totalSec)) * inner.getWidth();
                     g.setColour (grid); g.fillRect (x, inner.getY(), 1.0f, inner.getHeight());
                     g.setColour (txt3); g.fillRect (x, ruler.getBottom() - 6.0f, 1.0f, 6.0f);
-                    g.drawText (String::formatted ("%d:%02d", (int) t / 60, (int) t % 60), Rectangle<float> (x + 4.0f, ruler.getY(), 50.0f, 14.0f), Justification::centredLeft);
+                    // (2026-12-26, design-25) half seconds say so ("0:00 0:00 0:01 0:01"); the last label does not leave the panel
+                    if (x + 40.0f <= inner.getRight())
+                        g.drawText (step < 1.0 ? String::formatted ("%d:%04.1f", (int) t / 60, std::fmod (t, 60.0)) : String::formatted ("%d:%02d", (int) t / 60, (int) t % 60),
+                                    Rectangle<float> (x + 4.0f, ruler.getY(), 50.0f, 14.0f), Justification::centredLeft);
                 }
             }
 
@@ -287,7 +274,6 @@ namespace RenderView
             }
             else drawLane (0, inner, "M");
             // the write head with its time
-            if (! done)
             {
                 auto x = inner.getX() + inner.getWidth() * (float) frac;
                 g.setColour (txt); g.fillRect (x - 0.5f, ruler.getY(), 1.0f, inner.getBottom() - ruler.getY());
@@ -309,7 +295,7 @@ namespace RenderView
                 {
                     auto bar = Rectangle<float> (m.getX() + (float) ch * (barW + 6.0f), m.getY(), barW, m.getHeight());
                     g.setColour (Colour (0xff0e0e0e)); g.fillRect (bar);
-                    auto lv = done ? -100.0f : Decibels::gainToDecibels (wave.now[ch].load(), -100.0f);
+                    auto lv = Decibels::gainToDecibels (wave.now[ch].load(), -100.0f);
                     if (lv > -48.0f)
                     {
                         auto y = toY (lv);
@@ -332,7 +318,7 @@ namespace RenderView
             r.removeFromTop (16.0f);
             auto bar = r.removeFromTop (6.0f);
             g.setColour (Colour (0xff2d2d2d)); g.fillRoundedRectangle (bar, 3.0f);
-            g.setColour (done ? ok : acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) frac), 3.0f);
+            g.setColour (acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) frac), 3.0f);
             r.removeFromTop (18.0f);
 
             // read-outs
@@ -347,10 +333,10 @@ namespace RenderView
             const Tile tiles[] = {
                 { "POSITION", mmssShort (renderedSec) + " / " + mmssShort (totalSec), txt },
                 { "ELAPSED", mmssShort (elapsed), txt },
-                { "REMAINING", done ? String ("0:00") : (speed > 0.01 ? mmssShort (left) : String ("--:--")), txt },
+                { "REMAINING", speed > 0.01 ? mmssShort (left) : String ("--:--"), txt },
                 { "SPEED", String (speed, 1) + "x", txt },
-                { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String ("-inf"), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
-                { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String ("-inf"), txt } };
+                { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String (juce::CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
+                { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String (juce::CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")), txt } };
             auto row = r.removeFromTop (64.0f);
             const float tw = (row.getWidth() - 5 * 12.0f) / 6.0f;
             for (int i = 0; i < 6; ++i)
@@ -373,16 +359,13 @@ namespace RenderView
         void resized() override
         {
             cancelB.setBounds (getWidth() - 28 - 130, getHeight() - 18 - 32, 130, 32);
-            revealB.setBounds (cancelB.getBounds().translated (-142, 0));
         }
 
     private:
         Wave& wave;
         String fileName, detail;
         double start = 0;
-        bool done = false;
-        File result;
-        TextButton cancelB { "Cancel" }, revealB { "Show in Finder" };
+        TextButton cancelB { "Cancel" };
         void timerCallback() override { repaint(); }
     };
 
@@ -391,31 +374,23 @@ namespace RenderView
     {
     public:
         Window (te::Renderer::RenderTask& t, std::shared_ptr<Wave> w, const String& name, const String& details)
-            : Thread ("Max Studio render"), task (t), wave (std::move (w)), viewPtr (std::make_unique<View> (*wave, name, details)), view (*viewPtr)
+            : Thread ("Max Studio render"), task (t), wave (std::move (w)), view (*wave, name, details)
         {
             view.onCancel = [this] { signalThreadShouldExit(); };
         }
 
-        // the finished render window kept on screen (Render dialog): one at a time, closed by its Close button
-        struct Kept : public DocumentWindow
+        struct Frame : public DocumentWindow
         {
-            Kept() : DocumentWindow ("Render", Colour (0xff131313), DocumentWindow::closeButton, true) {}
+            Frame() : DocumentWindow ("Render", Colour (0xff131313), DocumentWindow::closeButton, true) {}
             // (2026-12-26, render-settings-29) while the render runs the red button and Esc cancel it
-            void closeButtonPressed() override { if (onCancel) onCancel(); else MessageManager::callAsync ([] { kept().reset(); }); }
+            void closeButtonPressed() override { if (onCancel) onCancel(); }
             bool keyPressed (const KeyPress& k) override { if (k != KeyPress::escapeKey) return DocumentWindow::keyPressed (k); closeButtonPressed(); return true; }
             std::function<void()> onCancel;
-            std::shared_ptr<Wave> wave;
-            std::unique_ptr<View> view;
         };
-        static std::unique_ptr<Kept>& kept() { static std::unique_ptr<Kept> k; return k; }
-        bool keepOpen = false;
-        File resultFile;
 
         void runThread()
         {
-            kept().reset();                                   // (the last one gives way to the new render)
-            auto winPtr = std::make_unique<Kept>();
-            auto& win = *winPtr;
+            Frame win;
             win.setUsingNativeTitleBar (true);
             win.setContentNonOwned (&view, true);
             win.setResizable (true, false);
@@ -439,19 +414,6 @@ namespace RenderView
                 waitForThreadToExit (-1);
                #endif
             }
-            if (keepOpen && ! threadShouldExit())
-            {
-                // stays: the picture of what was written, Close and Show in Finder
-                win.onCancel = nullptr;
-                view.finished (resultFile);
-                win.setName ("Render complete");
-                win.setAlwaysOnTop (false);
-                win.wave = wave; win.view = std::move (viewPtr);
-                win.view->onClose = [] { MessageManager::callAsync ([] { kept().reset(); }); };
-                kept() = std::move (winPtr);
-                return;
-            }
-            view.finished();
             win.setContentNonOwned (nullptr, false);
         }
         bool cancelled = false;
@@ -459,8 +421,7 @@ namespace RenderView
     private:
         te::Renderer::RenderTask& task;
         std::shared_ptr<Wave> wave;
-        std::unique_ptr<View> viewPtr;
-        View& view;
+        View view;
         void run() override
         {
             static const bool slow = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SLOW_RENDER", {}).isNotEmpty();   // (screenshots)
@@ -475,7 +436,7 @@ namespace RenderView
     };
 
     // renders like te::Renderer::renderToFile, but with the waveform window; the reason is put into `error` when no file comes out
-    inline File render (const te::Renderer::Parameters& target, String& error, bool keepWindow = false)
+    inline File render (const te::Renderer::Parameters& target, String& error)
     {
         // written to a temporary file next to the target first: a cancelled or failed render never deletes a file
         // that was there before (choosing an existing name used to lose it on Cancel)
@@ -500,8 +461,7 @@ namespace RenderView
             auto details = String (r.sampleRateForAudio / 1000.0, 1) + " kHz  " + String (r.bitDepth) + "-bit  "
                          + String::formatted ("%d:%02d", (int) r.time.getLength().inSeconds() / 60, (int) r.time.getLength().inSeconds() % 60);
             Window w (*task, wave, target.destFile.getFileName(), details);
-            w.keepOpen = keepWindow;
-            w.resultFile = target.destFile;
+
            #if JUCE_MODAL_LOOPS_PERMITTED
             w.runThread();
            #else
@@ -662,17 +622,18 @@ struct RenderChoice : public Component, public SettableTooltipClient
             const bool on = i == sel;
             if (chips)
             {
-                g.setColour (on ? P().accent.withAlpha (0.16f) : (i == hover ? c.text.withAlpha (0.05f) : Colours::transparentBlack));
+                g.setColour (on ? P().neutralOn.withAlpha (0.45f) : (i == hover        // (2026-12-26, design-16: the choices grey, only "Render" is blue)
+ ? c.text.withAlpha (0.05f) : Colours::transparentBlack));
                 g.fillRoundedRectangle (cr, 14.0f);
-                g.setColour (on ? P().accent : c.line.brighter (0.15f));
+                g.setColour (on ? P().neutralFill : c.line.brighter (0.15f));
                 g.drawRoundedRectangle (cr.reduced (0.5f), 14.0f, 1.0f);
                 g.setColour (on ? c.text : c.text2);
             }
             else
             {
-                if (on) { g.setColour (P().accent); g.fillRoundedRectangle (cr, 6.0f); }
+                if (on) { g.setColour (P().neutralOn); g.fillRoundedRectangle (cr, 6.0f); }
                 else if (i == hover) { g.setColour (c.text.withAlpha (0.06f)); g.fillRoundedRectangle (cr, 6.0f); }
-                g.setColour (on ? Colours::white : c.text2);
+                g.setColour (on ? P().onNeutral() : c.text2);
             }
             g.drawText (labels[i], cr, Justification::centred, false);
         }
@@ -755,16 +716,17 @@ public:
         {
             PopupMenu m;
             const int n = queue.count ? queue.count() : 0;
-            m.addItem ("Add to queue", queue.add != nullptr, false, [this] { addPiecesToQueue(); });
-            m.addItem ("Add to queue and close window", queue.add != nullptr, false, [this] { if (addPiecesToQueue()) close(); });
+            m.addItem ("Add to Queue", queue.add != nullptr, false, [this] { addPiecesToQueue(); });
+            m.addItem ("Add to Queue and Close Window", queue.add != nullptr, false, [this] { if (addPiecesToQueue()) close(); });
             m.addSeparator();
-            m.addItem (String (CharPointer_UTF8 ("Open queue\xe2\x80\xa6")) + (n > 0 ? "  (" + String (n) + ")" : String()), queue.open != nullptr, false, [this] { if (queue.open) queue.open(); });
+            m.addItem (String (CharPointer_UTF8 ("Open Queue\xe2\x80\xa6")) + (n > 0 ? "  (" + String (n) + ")" : String()), queue.open != nullptr, false, [this] { if (queue.open) queue.open(); });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&queueB).withMinimumWidth (240));
         };
         startTimerHz (4);        // (the window stays open while the song is edited: the range follows the cycle / selection / clips)
         cancelB.onClick = [this] { close(); };
         queueB.setButtonText (String (CharPointer_UTF8 ("Queue\xe2\x80\xa6")));
-        renderB.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
+        renderB.setToggleState (true, dontSendNotification); renderB.onColour = P().accent;          // (the main button: drawn in the accent colour)
+        UI::styleField (nameEd);
         folderB.setTooltip ("Click to choose the folder");
         queueB.setEnabled (queue.add != nullptr);
         // the choices with few items are one click each (the boxes behind them stay hidden)
@@ -803,8 +765,8 @@ public:
                 auto x0 = r.getX() + 3.0f + (float) (rg.getStart() / len) * (r.getWidth() - 6.0f);
                 auto x1 = r.getX() + 3.0f + (float) (rg.getEnd() / len) * (r.getWidth() - 6.0f);
                 auto hr = Rectangle<float> (x0, r.getY() + 3.0f, jmax (2.0f, x1 - x0), r.getHeight() - 6.0f);
-                g.setColour (P().accent.withAlpha (0.22f)); g.fillRoundedRectangle (hr, 4.0f);
-                g.setColour (P().accent); g.fillRect (hr.removeFromLeft (2.0f)); g.fillRect (Rectangle<float> (x1 - 2.0f, r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f));
+                g.setColour (P().neutralFill.withAlpha (0.25f)); g.fillRoundedRectangle (hr, 4.0f);
+                g.setColour (P().neutralFill); g.fillRect (hr.removeFromLeft (2.0f)); g.fillRect (Rectangle<float> (x1 - 2.0f, r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f));
             }
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (rangeText, rangeStrip.translated (0, rangeStrip.getHeight() + 2).withHeight (18), Justification::centredLeft);
@@ -826,8 +788,8 @@ public:
         footer = all.removeFromBottom (64);
         {
             auto f = footer.reduced (16, 14);
-            renderB.setBounds (f.removeFromRight (110)); f.removeFromRight (8);
-            cancelB.setBounds (f.removeFromRight (90)); f.removeFromRight (8);
+            renderB.setBounds (f.removeFromRight (96)); f.removeFromRight (8);        // (2026-12-26, design-26)
+            cancelB.setBounds (f.removeFromRight (96)); f.removeFromRight (8);
             queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (8);
             f.removeFromRight (4);
             summaryArea = f;
@@ -920,7 +882,21 @@ private:
     ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
     ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT, mp3T;
     TextEditor nameEd;
-    UI::FlatButton folderB { "" }, renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
+    struct FolderField : public UI::FlatButton      // (2026-12-26, design-38: a bare bold path; nothing said that a click changes it)
+    {
+        using UI::FlatButton::FlatButton;
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            g.setColour (P().bg3.brighter (over ? 0.08f : 0.0f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f);
+            auto r = getLocalBounds().reduced (10, 0);
+            g.setFont (FontOptions (UI::fs (12.5f)));
+            g.setColour (P().text2);
+            g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), r.removeFromRight (64), Justification::centredRight);
+            g.drawText ("Folder:", r.removeFromLeft (52), Justification::centredLeft);
+            g.setColour (P().text); g.drawFittedText (getButtonText(), r, Justification::centredLeft, 1, 0.8f);
+        }
+    } folderB { "" };
+    UI::FlatButton renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
     File folder; bool intoProject = false;
     String summary, summaryTitle, rangeText;
     Rectangle<int> summaryArea, footer, rangeStrip;
@@ -975,11 +951,11 @@ private:
     {
         PopupMenu m;
         const auto pr = projectRenders();
-        m.addItem ("Project folder" + (pr != File() ? "  (" + pr.getParentDirectory().getFileName() + "/Renders)" : String ("  (save the project first)")),
+        m.addItem ("Project Folder" + (pr != File() ? "  (" + pr.getParentDirectory().getFileName() + "/Renders)" : String ("  (save the project first)")),
                    pr != File(), intoProject, [this] { intoProject = true; Settings::get().setValue ("render.intoProject", true); updateSummary(); });
         m.addItem ("Folder: " + folder.getFullPathName(), true, ! intoProject, [this] { intoProject = false; Settings::get().setValue ("render.intoProject", false); updateSummary(); });
         m.addSeparator();
-        m.addItem ("Choose another folder...", [this] { pickFolder(); });
+        m.addItem (String (CharPointer_UTF8 ("Choose Another Folder\xe2\x80\xa6")), [this] { pickFolder(); });
         m.addSeparator();
         m.addItem ("Replace a file of the same name (the old one goes to the Trash)", true, replaces(), [this] { Settings::get().setValue ("render.replace", ! replaces()); updateSummary(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderB));
@@ -1099,7 +1075,7 @@ private:
         n = n.replace ("$project", project.getTitle())
              .replace ("$track", track)
              .replace ("$region", region == "song" ? String() : region)
-             .replace ("$bpm", String (edit.tempoSequence.getTempo (0)->getBpm(), 0) + "bpm")
+             .replace ("$bpm", UI::tempoText (edit.tempoSequence.getTempo (0)->getBpm()) + "bpm")      // (2026-12-26, design-9: "127.5", never "127.49999")
              .replace ("$key", edit.state.getProperty ("maxKey").toString())
              .replace ("$date", Time::getCurrentTime().formatted ("%Y-%m-%d"));
         if (track.isNotEmpty() && ! nameEd.getText().contains ("$track")) n << " " << track;
@@ -1383,7 +1359,7 @@ private:
         p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
         if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
         String err;
-        auto out = RenderView::render (p, err, false);      // (the render window closes by itself when it is done)
+        auto out = RenderView::render (p, err);      // (the render window closes by itself when it is done)
         if (! out.existsAsFile())
         {
             lastError = err;

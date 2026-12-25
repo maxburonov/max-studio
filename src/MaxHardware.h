@@ -14,6 +14,9 @@ namespace MaxHW
 
     inline Font font (float size, bool bold = true, float kern = 0.16f)
     {
+        // (2026-12-26, design-29) widely spaced captions of 6 - 9 px could not be read: 9.5 px, set closer, so a word stays as wide
+        // as it was drawn. Numbers of a dial (hardly any spacing) keep their size
+        if (size < 9.5f && kern >= 0.1f) { kern = jmax (0.0f, size * (0.56f + kern) / 9.5f - 0.56f); size = 9.5f; }
         Font f (FontOptions (size, bold ? Font::bold : Font::plain));
         f.setExtraKerningFactor (kern);
         return f;

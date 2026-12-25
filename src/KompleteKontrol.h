@@ -104,7 +104,7 @@ public:
         Project::surfacePorts().addIfNotAlreadyThere (inName);      // the DAW port never plays notes on a track
         if (project.hasEdit()) project.routeMidiTo (project.selectedAudioTrack());
         input->start();
-        status = "Found " + inName + ", connecting...";
+        status = "Found " + inName + ", connecting" + String (CharPointer_UTF8 ("\xe2\x80\xa6"));
         helloTries = 0; helloWait = 0;
         sayHello();
     }
@@ -177,13 +177,13 @@ public:
             case KK::moveTransport: nudgeBeats (step > 0 ? 1.0 : -1.0); break;
             case KK::moveLoop:  shiftLoop (step > 0 ? 1 : -1); break;
             case KK::trackSelected: if (auto* t = slotTrack (v)) select (t); break;
-            case KK::trackMuted:    if (auto* t = slotTrack (v)) TrackSwitch::mute (*t, ! t->isMuted (false)); break;
-            case KK::trackSoloed:   if (auto* t = slotTrack (v)) TrackSwitch::solo (*t, ! t->isSolo (false)); break;
+            case KK::trackMuted:    if (auto* t = slotTrack (v)) project.toggleMute (*t); break;
+            case KK::trackSoloed:   if (auto* t = slotTrack (v)) project.toggleSolo (*t); break;
             case KK::playClip:      focusBankOnSelection(); break;
             case KK::selVolume:     if (auto* t = selected()) changeVolume (*t, step); break;
             case KK::selPan:        if (auto* t = selected()) changePan (*t, step); break;
-            case KK::selMute:       if (auto* t = selected()) TrackSwitch::mute (*t, ! t->isMuted (false)); break;
-            case KK::selSolo:       if (auto* t = selected()) TrackSwitch::solo (*t, ! t->isSolo (false)); break;
+            case KK::selMute:       if (auto* t = selected()) project.toggleMute (*t); break;
+            case KK::selSolo:       if (auto* t = selected()) project.toggleSolo (*t); break;
             default:
                 if (cmd >= KK::knobVolume0 && cmd < KK::knobVolume0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobVolume0))) changeVolume (*t, step); }
                 else if (cmd >= KK::knobPan0 && cmd < KK::knobPan0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobPan0))) changePan (*t, step); }

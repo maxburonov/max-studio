@@ -246,7 +246,7 @@ namespace ContextKeys
     inline StringArray textFor (CommandID id)
     {
         StringArray s;
-        for (auto& e : all()) if (e.id == id) s.add (e.key.getTextDescriptionWithIcons() + " (" + names()[e.ctx] + ")");
+        for (auto& e : all()) if (e.id == id) s.add (UI::keyText (e.key) + " (" + names()[e.ctx] + ")");
         return s;
     }
 
@@ -289,7 +289,7 @@ public:
     {
         arrowKeys.owner = this;
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty ("Search actions or shortcuts", P().text3);
+        search.setTextToShowWhenEmpty ("Search actions or shortcuts", P().text3); UI::styleField (search);
         search.onTextChange = [this] { rebuild(); };
         search.onReturnKey = [this] { run(); };
         search.addKeyListener (&arrowKeys);
@@ -420,7 +420,7 @@ private:
     {
         StringArray s;
         for (auto& k : commands.getKeyMappings()->getKeyPressesAssignedToCommand (id))
-            s.add (k.getTextDescriptionWithIcons());
+            s.add (UI::keyText (k));          // (2026-12-26, design-32: "Ctrl+Shift+S", as the sheet and the menus)
         s.addArray (ContextKeys::textFor (id));
         return s.joinIntoString ("  ");
     }
@@ -433,7 +433,7 @@ private:
         for (auto& cat : commands.getCommandCategories())
             for (auto id : commands.getCommandsInCategory (cat))
             {
-                auto hay = (cat + " " + commands.getNameOfCommand (id) + " " + shortcutText (id)).toLowerCase();
+                auto hay = (cat + " " + UI::categoryText (cat) + " " + commands.getNameOfCommand (id) + " " + commands.getNameOfCommand (id).removeCharacters ("-") + " " + shortcutText (id)).toLowerCase();
                 bool ok = true;
                 Array<KeyPress> keys;
                 if (! words.isEmpty()) { keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id); keys.addArray (ContextKeys::keysFor (id)); }
@@ -481,7 +481,7 @@ private:
             g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText ("Press the key combination, then Return", getLocalBounds().removeFromTop (40), Justification::centred);
             g.setColour (P().text); g.setFont (FontOptions (UI::fs (20.0f), Font::bold));
-            g.drawText (current.isValid() ? current.getTextDescriptionWithIcons() : String ("..."),
+            g.drawText (current.isValid() ? UI::keyText (current) : String ("..."),
                         getLocalBounds().withTrimmedTop (36), Justification::centred);
         }
         bool keyPressed (const KeyPress& k) override
@@ -511,7 +511,7 @@ private:
             ContextKeys::set (where, k, id);
             commands.getKeyMappings()->sendChangeMessage();
             rebuild();
-            setStatus (k.getTextDescriptionWithIcons() + "  ->  " + commands.getNameOfCommand (id) + "  (only in the " + ContextKeys::names()[where] + ")");
+            setStatus (UI::keyText (k) + "  ->  " + commands.getNameOfCommand (id) + "  (only in the " + ContextKeys::names()[where] + ")");
         };
         DialogWindow::LaunchOptions o;
         o.dialogTitle = "Shortcut for " + commands.getNameOfCommand (id);
@@ -532,7 +532,7 @@ private:
         if (previous != 0 && previous != id) km->removeKeyPress (k);
         km->addKeyPress (id, k);
         if (report)
-            setStatus (k.getTextDescriptionWithIcons() + "  ->  " + commands.getNameOfCommand (id)
+            setStatus (UI::keyText (k) + "  ->  " + commands.getNameOfCommand (id)
                        + (previous != 0 && previous != id ? "  (taken from \"" + commands.getNameOfCommand (previous) + "\")" : String()));
     }
 
@@ -614,7 +614,7 @@ private:
         else if (row % 2) g.fillAll (c.bg1.brighter (0.03f));
         auto info = commands.getCommandForID (id);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText (info ? info->categoryName : String(), 8, 0, 96, h, Justification::centredLeft, true);
+        g.drawText (info ? UI::categoryText (info->categoryName) : String(), 8, 0, 96, h, Justification::centredLeft, true);
         auto keys = shortcutText (id);
         auto kw = keys.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f), Font::bold), keys) + 14;
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f)));

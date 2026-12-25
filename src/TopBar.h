@@ -265,7 +265,7 @@ namespace ControlBar
             { "click",    "Metronome",                                               "Modes",     true },
             { "countIn",  "Count-in",                                                "Modes",     true },
             { "punch",    "Autopunch",                                               "Modes",     false },
-            { "lowLat",   "Low Latency (bypass plugins that delay the sound)",       "Modes",     true },
+            { "lowLat",   "Low Latency (bypass plug-ins that delay the sound)",       "Modes",     true },
             { "lcd",      "Display",                                                 "Display",   true },
             { "dPos",     "Position (bars and time)",                                "Display",   true },
             { "dTempo",   "Tempo",                                                   "Display",   true },
@@ -404,7 +404,9 @@ public:
             // bars . beats . division . ticks in fixed columns, so the numbers don't jump around
             auto drawBars = [&] (Rectangle<int> row, float h, Colour col)
             {
-                const int cw[] = { 4, 2, 2, 4 };      // characters per field
+                // characters per field (2026-12-26, design-38: the bar's own number of digits, so it stands on the left edge of the
+                // time below it; it moves only at bars 10, 100, 1000)
+                const int cw[] = { String (bb.bars + 1).length(), 2, 2, 4 };
                 const int vals[] = { bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks };
                 auto f = mono (h, false);
                 if (auto need = zeroWidth (f) * 15.0f; need > (float) row.getWidth())
@@ -451,21 +453,26 @@ public:
                       groove.isEmpty() ? gridTxt : gridTxt + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + groove.fromFirstOccurrenceOf ("MPC ", false, false).upToFirstOccurrenceOf (" ", false, false).substring (0, 8));
         }
         // key
-        keyName = project.getEdit().state.getProperty ("maxKey", keyName).toString();   // follows key detection / clip menus
+        // follows key detection / clip menus (2026-12-26, ui-21: "-" while none is set, it said Cm or the last project's)
+        auto keyName = project.getEdit().state.getProperty ("maxKey").toString();
+        if (keyName.isEmpty()) keyName = "-";
         if (! cells[3].isEmpty() && g.clipRegionIntersects (cells[3])) drawCell (g, cells[3], keyName, "Key");
         // cycle locators (click toggles the cycle)
         if (! cells[4].isEmpty() && g.clipRegionIntersects (cells[4]))
         {
             auto lr = tr.getLoopRange();
-            auto fmt = [&] (te::TimePosition t) { auto x = ts.toBarsAndBeats (t); return String (x.bars + 1) + " " + String (x.getWholeBeats() + 1) + " 1 1"; };
+            auto fmt = [&] (te::TimePosition t) { // (2026-12-26, design-38: it always ended in "1 1") rounded to the tick, so 1.1.3 is not shown as 1.1.2.240
+                auto x = ts.toBarsAndBeats (te::TimePosition::fromSeconds (t.inSeconds() + 1.0e-6));
+                const auto f = x.getFractionalBeats().inBeats() * 4.0;
+                return String (x.bars + 1) + " " + String (x.getWholeBeats() + 1) + " " + String ((int) std::floor (f) + 1) + " " + String ((int) std::floor (std::fmod (f, 1.0) * 240.0) + 1); };
             auto on = tr.looping.get();
             auto cr = cells[4].reduced (8, 7);
             auto row = [&] (Rectangle<int> rr, const char* l, const String& v)
             {
-                g.setColour (dim); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                g.setColour (dim); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 g.drawText (l, rr.removeFromLeft (12), Justification::centredLeft);
                 g.setColour (on ? text : text.withAlpha (0.35f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
-                g.drawText (v, rr, Justification::centredLeft);
+                g.drawFittedText (v, rr, Justification::centredLeft, 1, 0.75f);
             };
             row (cr.removeFromTop (cr.getHeight() / 2), "L", fmt (lr.getStart()));
             row (cr, "R", fmt (lr.getEnd()));
@@ -475,15 +482,15 @@ public:
         {
             auto cr = cells[5].reduced (6, 6);
             struct Light { const char* t; bool on; Colour col; };
-            Light lights[] = { { "Rec", tr.isRecording(), c.red }, { "Cycle", tr.looping.get(), c.mode2 },
+            Light lights[] = { { "Rec", tr.isRecording(), c.redText }, { "Cycle", tr.looping.get(), c.mode2 },
                                { "Click", e.clickTrackEnabled.get(), c.mode2 }, { "Count", e.getCountInMode() != te::Edit::CountIn::none, c.mode2 },
-                               { "Punch", e.recordingPunchInOut.get(), c.red }, { "Swing", Groove::current (e).isNotEmpty(), c.mode2 } };
+                               { "Punch", e.recordingPunchInOut.get(), c.redText }, { "Swing", Groove::current (e).isNotEmpty(), c.mode2 } };
             auto h = cr.getHeight() / 3, w = cr.getWidth() / 2;
             for (int i = 0; i < 6; ++i)
             {
                 auto lr = Rectangle<int> (cr.getX() + (i % 2) * w, cr.getY() + (i / 2) * h, w, h).reduced (2, 1).toFloat();
                 // no boxes: the word is lit when its mode is on, faint when it is not
-                g.setColour (lights[i].on ? (lights[i].col == c.accent ? c.accent2 : lights[i].col) : dim.withAlpha (0.75f));
+                g.setColour (lights[i].on ? (lights[i].col == c.accent ? c.accent2 : lights[i].col) : dim.brighter (0.25f));      // (2026-12-26, design-28: was 2.5 : 1)
                 g.setFont (FontOptions (UI::fs (10.0f)));
                 g.drawText (lights[i].t, lr, Justification::centred);
             }
@@ -609,7 +616,6 @@ public:
         repaint();
     }
 
-    String keyName = "Cm";
     std::function<void()> onCustomize, onToggleCycle;
     std::function<double()> getGrid;                 // beats per grid step (4 = bar ... 1/32 = 0.03125)
     std::function<void (double)> setGrid;
@@ -760,7 +766,7 @@ private:
                                  [this, sixteenths, pct] { Groove::set (project.getEdit(), Groove::makeMpc (project.engine, sixteenths, pct), Groove::strength (project.getEdit())); });
             }
             mpc.addSeparator();
-            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing amount\xe2\x80\xa6  (any %)")), [this] { showSwingPanel(); });
+            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing Amount\xe2\x80\xa6  (any %)")), [this] { showSwingPanel(); });
             grooves.addSubMenu (String ("MPC Swing") + (isMpc ? "  (" + cur.fromFirstOccurrenceOf ("MPC ", false, false) + ")" : String()), mpc);
         }
 
@@ -769,19 +775,30 @@ private:
             strengthMenu.addItem (String (pct) + "%", true, std::abs (str * 100.0f - (float) pct) < 1.0f,
                                   [this, pct] { Groove::set (project.getEdit(), Groove::current (project.getEdit()), (float) pct / 100.0f); });
         strengthMenu.addSeparator();
-        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any amount\xe2\x80\xa6")), [this] { showSwingPanel(); });
+        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any Amount\xe2\x80\xa6")), [this] { showSwingPanel(); });
         grooves.addSubMenu ("Strength", strengthMenu);
         grooves.addSeparator();
-        grooves.addItem (String (juce::CharPointer_UTF8 ("Read groove from file\xe2\x80\xa6")), [this] { readGrooveFromFile(); });
+        grooves.addItem (String (juce::CharPointer_UTF8 ("Read Groove from File\xe2\x80\xa6")), [this] { readGrooveFromFile(); });
         auto selClips = project.getSelection().getItemsOfType<te::Clip>();
-        grooves.addItem ("Read groove from selected clip", ! selClips.isEmpty(), false, [this]
+        grooves.addItem ("Read Groove from Selected Clip", ! selClips.isEmpty(), false, [this]
         {
             for (auto c : project.getSelection().getItemsOfType<te::Clip>())
             {
-                String name;
-                auto r = Groove::extractFromClip (project, *c, name);
-                if (r.wasOk()) Groove::set (project.getEdit(), name, Groove::strength (project.getEdit()));
-                else AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, "Groove", r.getErrorMessage());
+                auto take = [this, sp = Component::SafePointer<Component> (this), id = c->itemID]
+                {
+                    if (sp == nullptr) return;
+                    auto* clip = te::findClipForID (project.getEdit(), id);
+                    if (clip == nullptr) return;
+                    String name;
+                    auto r = Groove::extractFromClip (project, *clip, name);
+                    project.getEdit().getUndoManager().beginNewTransaction ("Groove " + name);
+                    if (r.wasOk()) Groove::set (project.getEdit(), name, Groove::strength (project.getEdit()));
+                    else AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, "Groove", r.getErrorMessage());
+                };
+                // (2026-12-26, midi-40) an audio clip's hits are found in the background first
+                if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c); wc != nullptr && Tools::background())
+                    Tools::background() ("Listening to " + wc->getName(), [part = Tools::partOf (*wc)] { Tools::clipTransients (part, 0.5f); }, take);
+                else take();
                 break;
             }
         });
@@ -926,7 +943,7 @@ public:
         fwdB.setTooltip ("Forward one bar");
         countB.setTooltip ("Count-in (right-click: length)");
         punchB.setTooltip ("Autopunch: record only inside the cycle");
-        lowLatB.setTooltip ("Low Latency: bypass the plugins that delay the sound (for recording / playing live). Click again: they come back");
+        lowLatB.setTooltip ("Low Latency: bypass the plug-ins that delay the sound (for recording / playing live). Click again: they come back");
         lowLatB.onClick = [this] { if (onToggleLowLatency) onToggleLowLatency(); };
         startB.onClick = [this] { project.getEdit().getTransport().setPosition (te::TimePosition()); };
         fwdB.onClick = [this] { stepBars (1); };
@@ -991,8 +1008,8 @@ public:
                 m.addItem (bars == 0 ? String ("Off") : String (bars) + (bars == 1 ? " bar" : " bars"), true, pr == bars,
                            [this, bars] { project.getEdit().state.setProperty ("maxPreRoll", bars, nullptr); });
             m.addSeparator();
-            m.addItem ("Punch in/out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
-            m.addItem ("Loop recording creates takes (Shift+T to switch)", false, true, [] {});
+            m.addItem ("Punch In / Out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
+            m.addItem ("Loop Recording Creates Takes (Shift+T to switch)", false, true, [] {});
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (&recB));
         };
         loopB.onClick = [this] { if (onToggleCycle) onToggleCycle(); else { auto& t = project.getEdit().getTransport(); t.looping = ! t.looping.get(); } };
@@ -1007,13 +1024,13 @@ public:
         {
             auto& e = project.getEdit();
             PopupMenu m;
-            m.addItem ("Metronome on", true, e.clickTrackEnabled.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEnabled = ! ed.clickTrackEnabled.get(); });
-            m.addItem ("Only while recording", true, e.clickTrackRecordingOnly.get(), [this]
+            m.addItem ("Metronome On", true, e.clickTrackEnabled.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEnabled = ! ed.clickTrackEnabled.get(); });
+            m.addItem ("Only While Recording", true, e.clickTrackRecordingOnly.get(), [this]
             {
                 auto& ed = project.getEdit();
                 Prefs::S().set ("metronome.when", ed.clickTrackRecordingOnly.get() ? 0 : 1);      // (applies it)
             });
-            m.addItem ("Accent the first beat", true, e.clickTrackEmphasiseBars.get(), [this]
+            m.addItem ("Accent the First Beat", true, e.clickTrackEmphasiseBars.get(), [this]
             {
                 auto& st = Prefs::S();
                 st.set ("metronome.accent", ! project.getEdit().clickTrackEmphasiseBars.get(), st.hasProjectValue ("metronome.accent"));
@@ -1087,8 +1104,11 @@ public:
         t.play (false);
     }
 
-    void whenNotRendering (std::function<void()> then, int tries = 0)
+    int waitToken = 0;         // (2026-12-26, ui-23) Space or R pressed again during a render: the last press counts, they do not both run
+    void whenNotRendering (std::function<void()> then) { whenNotRendering (std::move (then), 0, ++waitToken); }
+    void whenNotRendering (std::function<void()> then, int tries, int token)
     {
+        if (token != waitToken || project.getEditPtr() == nullptr) return;
         auto& e = project.getEdit();
         if (! e.isRendering() || tries > 100)
         {
@@ -1096,9 +1116,9 @@ public:
             then();
             return;
         }
-        Timer::callAfterDelay (15, [sp = Component::SafePointer<Component> (this), this, then, tries]
+        Timer::callAfterDelay (15, [sp = Component::SafePointer<Component> (this), this, then, tries, token]
         {
-            if (sp != nullptr) whenNotRendering (then, tries + 1);
+            if (sp != nullptr) whenNotRendering (then, tries + 1, token);
         });
     }
 
@@ -1117,13 +1137,24 @@ public:
     double ignoreLocatesUntil = 0;
 
     // rewind / forward: to the previous / next bar line
+    // (2026-12-26, ui-8) while the song plays the playhead is past the line at every press: for 0.4 s (half a bar at most) it still
+    // counts as on it, so a second press or the held button goes on back
+    static bool onBarLine (te::TransportControl& t, te::TempoSequence& ts)
+    {
+        const auto pos = t.getPosition();
+        const auto bb = ts.toBarsAndBeats (pos);
+        if (bb.beats.inBeats() < 1.0e-3) return true;
+        if (! t.isPlaying()) return false;
+        const double a = ts.toTime (te::tempo::BarsAndBeats { bb.bars, {} }).inSeconds(), b = ts.toTime (te::tempo::BarsAndBeats { bb.bars + 1, {} }).inSeconds();
+        return pos.inSeconds() - a < jmin (0.4, (b - a) * 0.5);
+    }
     void stepBars (int dir)
     {
         auto& e = project.getEdit();
         auto& t = e.getTransport();
         auto& ts = e.tempoSequence;
         auto bb = ts.toBarsAndBeats (t.getPosition());
-        bool onBar = bb.beats.inBeats() < 1.0e-3;
+        const bool onBar = onBarLine (t, ts);
         int bar = dir > 0 ? bb.bars + 1 : (onBar ? bb.bars - 1 : bb.bars);
         bar = jmax (0, bar);
         t.setPosition (ts.toTime (ts.toBeats (te::tempo::BarsAndBeats { bar, {} })));
@@ -1258,6 +1289,7 @@ public:
                 vb[i]->setBounds (views.removeFromLeft (32).withSizeKeepingCentre (32, 32));
                 views.removeFromLeft (4);
             }
+            r.removeFromLeft (8);          // (2026-12-26, design-38: the transport touched them in a small window)
         }
         // display in the middle, transport on its left, modes on its right
         const bool lcdOn = shown ("lcd");
@@ -1408,15 +1440,17 @@ private:
             auto r = getLocalBounds().toFloat().reduced (1.0f);
             const bool lit = open || working;
             // flat: a grey button, the accent while the panel is open or it works (no rim, no glow)
-            g.setColour ((lit ? p.neutralOn : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
+            // (2026-12-26, design-5: black on dark grey in Studio Grey) the fill of Quick FX beside it, the ink by the fill
+            const auto ink = lit ? p.onNeutral() : Colours::white.withAlpha (0.92f);
+            g.setColour ((lit ? p.neutralOn : ThemeManager::get().isLogicTheme() ? p.bg3 : Colour (0xff3a3a3a)).brighter (over ? 0.08f : 0.0f).darker (down ? 0.15f : 0.0f));
             g.fillRoundedRectangle (r, 8.0f);
             auto ic = r.withWidth (r.getHeight()).reduced (6.0f).translated (4.0f, 0.0f);
-            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? Colours::white : Colour (0xffc4c4c4), Colours::white, false);
+            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? ink : Colour (0xffc4c4c4), ink, false);
             if (r.getWidth() < 80.0f) return;
             auto tr = r.withTrimmedLeft (ic.getRight() - r.getX() + 6.0f).withTrimmedRight (10.0f);
-            g.setColour (p.topText); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.setColour (ink); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText ("Max AI", tr, Justification::centredLeft, false);
-            g.setColour (lit ? Colours::white.withAlpha (0.7f) : p.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.setColour (ink.withMultipliedAlpha (lit ? 0.75f : 0.65f)); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
             g.drawText (String (CharPointer_UTF8 ("\xe2\x8c\x98\xe2\x87\xa7K")), tr, Justification::centredRight, false);
         }
     } maxAi;
