@@ -64,6 +64,9 @@ public:
             editor.reset(); current = nullptr;
             if (! showFor (c)) { release(); return false; }
         }
+        // (2026-12-26, plugins-32) a clip renamed while its panel is open
+        if (current != nullptr)
+            if (const auto now = current->getName() + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + clip->getName(); now != title) { title = now; repaint (0, 0, getWidth(), headerH); }
        #endif
         return true;
     }

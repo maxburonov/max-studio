@@ -633,7 +633,16 @@ public:
                 }
             return false;
         });
-        BridgeSupport::onHostKey = [this] (int key, double at) { if (key == 49) { spaceLog ("from an Intel plugin window"); spacePressed (at > 0 ? at : maxUptime()); } };
+        BridgeSupport::onHostKey = [this] (int key, double at)
+        {
+            if (key == 49) { spaceLog ("from an Intel plugin window"); spacePressed (at > 0 ? at : maxUptime()); }
+            // (2026-12-26, plugins-43) Esc, Cmd+Z, Cmd+Shift+Z, Cmd+S
+            else if (key == 53) closeTopPluginWindow();
+            else if (key == 0x10006 || key == 0x30006) commands.invokeDirectly (key == 0x10006 ? Cmd::undo : Cmd::redo, true);
+            else if (key == 0x10001) commands.invokeDirectly (Cmd::save, true);
+        };
+        BridgeSupport::onPluginStopped = [this] (const String& n) { setStatus (n + " stopped working and is bypassed: ... > Reload plug-in in its window (the settings are kept)"); };
+        BridgeSupport::onParamText = [this, waits = std::make_shared<bool> (false)] { if (! std::exchange (*waits, true)) Timer::callAfterDelay (100, [sp = SafePointer<Component> (this), waits] { *waits = false; if (sp != nullptr) sp->repaint(); }); };
         // Space while a plugin holds the mouse in its own window (holding an EQ band's "listen" button): no key event
         // reaches the app then, so the key is read from the window server
         // (a thread reads the key; the press is handed to the main thread inside the plugin's own run-loop mode,
