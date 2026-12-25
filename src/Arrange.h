@@ -4129,15 +4129,12 @@ private:
         {
             m.addSeparator();
             m.addSectionHeader ("CLIP");
-            const bool wave = dynamic_cast<te::WaveAudioClip*> (clip.get()) != nullptr;
             auto im = itemMenu();
             for (PopupMenu::MenuItemIterator it (im); it.next();)
             {
                 auto& item = it.getItem();
                 if (item.isSeparator) m.addSeparator();
                 else if (item.isSectionHeader) m.addSectionHeader (item.text);
-                else if (wave && (item.text.startsWith ("Match to Reference")      // (design-41: these two stand above already, for this very clip)
-                                  || item.text.equalsIgnoreCase (ExternalEditors::name (0).isEmpty() ? String ("Open in external editor") : "Open in " + ExternalEditors::name (0)))) continue;
                 else m.addItem (item);
             }
         }

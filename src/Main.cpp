@@ -362,7 +362,7 @@ public:
         };
         top.lcd.onKeyClicked = [this] { showKeyMenu(); };
         top.lcd.getGrid = [this] { return arrange.view.gridBeats; };
-        ClipView::itemMenu = [this] { return legacyMenu (4); };
+        ClipView::itemMenu = [this] { return clipFunctions (true); };
         top.onToggleCycle = [this] { toggleCycle(); };
         ChannelStrip::onStream = [] { StreamWindow::show(); };
         ChannelStrip::isStreaming = [] { return StreamNet::Server::get().isRunning(); };
@@ -425,7 +425,7 @@ public:
         arrange.bar.menu = [this] (const String& id)
         {
             if (id == "edit") return legacyMenu (1);
-            if (id == "functions") return legacyMenu (4);
+            if (id == "functions") return clipFunctions (false);
             if (id == "view") return legacyMenu (2);
             PopupMenu m;
             if (id == "tool")
@@ -15919,7 +15919,7 @@ public:
             case 1:                                                          // Edit (+ region functions)
                 m = legacyMenu (1);
                 m.addSeparator();
-                m.addSubMenu ("Region", legacyMenu (4));
+                m.addSubMenu ("Clip", clipFunctions (false));       // (design-32: "Region", "Item" and "clip" were one thing)
                 return m;
             case 2:                                                          // Track
                 m = legacyMenu (3);
@@ -16032,6 +16032,51 @@ public:
             case 9: return sampleRateMenu();
             default: break;
         }
+        return m;
+    }
+
+    // (2026-12-26, design-41) the clip functions: about 45 entries stood in one list, taller than the screen. The daily ones stay on top,
+    // the rest is in submenus by what it does; nothing is left out (an entry that is not named here goes under "More").
+    // fromClip: in a clip's own menu, which has "Match to Reference" and the external editor for that very clip already
+    PopupMenu clipFunctions (bool fromClip)
+    {
+        enum { top, stretch, pitch, takes, move, ai, melodyne, more, numGroups };
+        static const char* names[] = { "", "Stretch & Tempo", "Pitch & Gain", "Takes", "Move", "AI & Convert", "Melodyne", "More" };
+        std::array<PopupMenu, numGroups> g;
+        auto groupOf = [] (const PopupMenu::Item& it) -> int
+        {
+            switch (it.itemID)
+            {
+                case Cmd::itemProps: case Cmd::muteItem: case Cmd::soloItem: case Cmd::batchFades: case Cmd::glue: case Cmd::bounceInPlace: case Cmd::externalEdit: return top;
+                case Cmd::audioQuantize: case Cmd::gridToAudio: case Cmd::gridLineToPlayhead: case Cmd::tempoMatch: case Cmd::addStretchMarker: return stretch;
+                case Cmd::nextTake: case Cmd::prevTake: case Cmd::explodeTakes: case Cmd::takeVol: case Cmd::takePan: case Cmd::takePitch: case Cmd::takeReset: return takes;
+                case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipTrackUp: case Cmd::clipTrackDown: return move;
+                case Cmd::autoFx: case Cmd::detectChords: return ai;
+                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::unlinkMelodyne: return melodyne;
+                default: break;
+            }
+            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
+                                                                 { "comp takes", takes }, { "explode overlapping", move }, { "strip silence", ai }, { "chop sample", ai }, { "convert audio", ai },
+                                                                 { "stem splitter", ai }, { "auto fx", ai }, { "match to reference", ai } };
+            for (auto& w : words) if (it.text.startsWithIgnoreCase (w.first)) return w.second;
+            return more;
+        };
+        const auto all = legacyMenu (4);
+        for (PopupMenu::MenuItemIterator it (all); it.next();)
+        {
+            auto& item = it.getItem();
+            if (item.isSeparator || item.isSectionHeader) continue;
+            if (fromClip && (item.itemID == Cmd::externalEdit || item.text.startsWithIgnoreCase ("match to reference"))) continue;
+            if (item.subMenu != nullptr && item.text.startsWithIgnoreCase ("clip gain"))         // (its entries, not a list in a list)
+            {
+                for (PopupMenu::MenuItemIterator sub (*item.subMenu); sub.next();) g[pitch].addItem (sub.getItem());
+                continue;
+            }
+            g[(size_t) groupOf (item)].addItem (item);
+        }
+        auto m = g[top];
+        m.addSeparator();
+        for (int i = stretch; i < numGroups; ++i) if (g[(size_t) i].getNumItems() > 0) m.addSubMenu (names[i], g[(size_t) i]);
         return m;
     }
 
