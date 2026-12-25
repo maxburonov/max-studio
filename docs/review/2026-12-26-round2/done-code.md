@@ -33,7 +33,7 @@ Checked: syntax check only (syn_wt.sh, clean). The app was not built or run; not
 listen | fixed | MaxAI::Listen::render: side-chain keys, bus feeds (BusFeed) and tracks that play into another track (DirectOut), for listen, compare and learning sounds; the project is put back as soon as the render's graph is built | Max AI "listen" to a pad ducked by the kick
 
 ## For the reviewer
-- Merge with fix-midi: two conflicts from here. glueMidi: keep the MIDI branch's `playedAt` lines and this branch's condition (`b1 <= from + 1e-6 || b0 >= to`, then `b0 = jmax (b0, from)`). The chord job: keep both (`running.reset()` before Jobs::finish, their captures in callAsync).
+- Merge with fix-midi: one conflict from here. glueMidi: keep the MIDI branch's `playedAt` lines and this branch's condition (`b1 <= from + 1e-6 || b0 >= to`, then `b0 = jmax (b0, from)`).
 - After that merge: Step Rack sounds (the track's `maxSample` property) should be checked in Collect Media; MissingAudio::collect lists every place that names a sound.
 - The MIDI branch's relinkSamplerMedia (sampler sounds found again in Audio) belongs into Project::loadForRender too: the queue opens a file without it.
 - Tools::ClipPart has `reversed`, AudioToMidi::readUsed (also in fix-midi) does not use it: a reversed clip becomes MIDI read forwards.
