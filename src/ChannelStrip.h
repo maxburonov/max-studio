@@ -2155,8 +2155,7 @@ private:
         }
         else
         {
-            auto dest = audioTrack()->getOutput().getDestinationTrack();
-            outB.setButtonText (dest != nullptr ? dest->getName() : String ("Master"));
+            outB.setButtonText (outputTargetName (*audioTrack()));
         }
         auto cm = t->state.getProperty ("maxComment").toString();
         if (cm != commentEd.getText()) commentEd.setText (cm, false);
@@ -2168,12 +2167,13 @@ private:
         te::AudioTrack::Ptr keep (t);
         PopupMenu m;
         auto* cur = t->getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); refreshConsole(); });
+        m.addItem ("Master", true, goesToMaster (*t), [this, keep] { keep->edit.getUndoManager().beginNewTransaction ("Track output"); keep->getOutput().setOutputToDefaultDevice (false); refreshConsole(); });
+        if (cur == nullptr && ! goesToMaster (*t)) m.addItem (outputTargetName (*t), false, true, [] {});
         for (auto o : te::getAudioTracks (project.getEdit()))
             if (o != t && ! o->getOutput().feedsInto (t))       // (2026-12-24: also not in a longer circle: silence, and a crash with Solo)
             {
                 te::AudioTrack::Ptr dst (o);
-                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst] { keep->getOutput().setOutputToTrack (dst.get()); refreshConsole(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst] { keep->edit.getUndoManager().beginNewTransaction ("Track output"); keep->getOutput().setOutputToTrack (dst.get()); refreshConsole(); });
             }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&outB));
     }

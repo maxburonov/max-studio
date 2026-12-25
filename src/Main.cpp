@@ -13167,8 +13167,8 @@ public:
         std::thread ([job, safe, editAtStart, pj, running = std::make_unique<Jobs::Running>()]() mutable
         {
             auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));
-            Jobs::finish (pj);
             running.reset();
+            Jobs::finish (pj);
             MessageManager::callAsync ([safe, result, editAtStart]
             {
                 if (safe == nullptr) return;

@@ -793,9 +793,9 @@ private:
             for (int pc = 0; pc < 12; ++pc)
             {
                 const int n = (oct + 2) * 12 + pc - 24 + 24;
-                o.addItem (String (nm[pc]) + String (oct + Prefs::middleC() - 3), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
+                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: root"); plugin.setValue (layer, "root", n); repaint(); });
             }
-            m.addSubMenu ("Octave " + String (oct + Prefs::middleC() - 3), o);        // (2026-12-26, code-23: as the chip and the piano roll name them)
+            m.addSubMenu ("Octave " + String (oct), o);
         }
         if (plugin.lastPlayed.load() >= 0)
             m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 5 + Prefs::middleC()) + ")",

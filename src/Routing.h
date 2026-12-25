@@ -85,6 +85,22 @@ namespace Inputs
 
 inline juce::String sendTargetName (tracktion::Edit&, int bus);      // (ChannelStrip.h)
 
+// (2026-12-26, code-24) where a track goes: "Master" only when it does (none and a hardware output were called Master too)
+inline bool goesToMaster (tracktion::AudioTrack& t)
+{
+    auto& o = t.getOutput();
+    return ! o.outputsToNone() && o.getDestinationTrack() == nullptr && (o.usesDefaultAudioOut() || o.getOutputName().isEmpty());
+}
+inline juce::String outputTargetName (tracktion::AudioTrack& t)
+{
+    auto& o = t.getOutput();
+    if (auto* dest = o.getDestinationTrack()) return dest->getName();
+    if (o.outputsToNone()) return "None";
+    if (goesToMaster (t)) return "Master";
+    if (auto* d = o.getOutputDevice (false)) return d->getName();
+    return o.getOutputName();
+}
+
 // (2026-12-26) buses and sends, one place for the strip, the Routing window and the main window
 namespace Buses
 {
@@ -364,7 +380,7 @@ public:
             g.setColour (c.bg0); g.fillRoundedRectangle (outBox.toFloat(), 4.0f);
             g.setColour (out ? c.accent2 : c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
             // (2026-12-26, code-24) "Master" only for a track that goes there
-            g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : deviceText (*t), outBox.reduced (6, 0), Justification::centredLeft, true);
+            g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : outputTargetName (*t), outBox.reduced (6, 0), Justification::centredLeft, true);
 
             for (int i = 0; i < (int) buses.size(); ++i)
             {
@@ -471,15 +487,6 @@ private:
         return false;
     }
 
-    static bool toMaster (te::TrackOutput& o) { return ! o.outputsToNone() && o.getDestinationTrack() == nullptr && (o.usesDefaultAudioOut() || o.getOutputName().isEmpty()); }
-    static String deviceText (te::AudioTrack& t)          // where a track goes that plays into no other track
-    {
-        auto& o = t.getOutput();
-        if (o.outputsToNone()) return "None";
-        if (toMaster (o)) return "Master";
-        if (auto* d = o.getOutputDevice (false)) return d->getName();
-        return o.getOutputName();
-    }
 
     void showOutputMenu (te::AudioTrack& t)
     {
@@ -495,10 +502,9 @@ private:
             what (*at);
             sp->repaint();
         };
-        auto& o = t.getOutput();
-        const bool master = toMaster (o);
+        const bool master = goesToMaster (t);
         m.addItem ("Master", true, master, [set] { set ([] (te::AudioTrack& x) { x.getOutput().setOutputToDefaultDevice (false); }); });
-        if (cur == nullptr && ! master) m.addItem (deviceText (t), false, true, [] {});       // (none, or a hardware output: what it is now)
+        if (cur == nullptr && ! master) m.addItem (outputTargetName (t), false, true, [] {});       // (none, or a hardware output: what it is now)
         m.addSeparator();
         for (auto* other : tracks)
             if (other != &t && ! other->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)

@@ -158,9 +158,8 @@ namespace Tools
         return { bb.bars + 1, std::round (a * 1.0e6) / 1.0e6, std::round (b * 1.0e6) / 1.0e6 };
     }
 
-    // (2026-12-26, code-28) the one reader of the part of its file a clip plays, in the order it plays it (GridToAudio and AudioToMidi had
-    // their own; the last read a reversed clip forwards). speed: seconds of the file in one of the song
-    inline bool readClipPart (te::WaveAudioClip& c, double speed, AudioBuffer<float>& buf, double& rate)
+    // Reads the part of the source file a clip plays (mono-summed peak envelope)
+    inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
     {
         auto f = c.getOriginalFile();
         AudioFormatManager fm; fm.registerBasicFormats();
@@ -168,44 +167,23 @@ namespace Tools
         if (reader == nullptr) return false;
         rate = reader->sampleRate;
         auto pos = c.getPosition();
+        auto speed = fileRate (c);
         auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
         auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
         // a reversed clip plays the file backwards from its end: the offset counts from the end of the file
         const bool reversed = c.getIsReversed();
         if (reversed) start = jmax ((int64) 0, reader->lengthInSamples - start - len);
         len = jmin (len, reader->lengthInSamples - start);
-        if (len <= 0 || len > (int64) std::numeric_limits<int>::max()) return false;
-        buf.setSize ((int) jmax (1u, reader->numChannels), (int) len);
+        if (len <= 0) return false;
+        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), (int) len);
         reader->read (&buf, 0, (int) len, start, true, true);
-        if (reversed) buf.reverse (0, (int) len);      // (in the order the clip plays it)
-        return true;
-    }
-    // ... summed to mono (the channels' mean)
-    inline bool readClipMono (te::WaveAudioClip& c, double speed, std::vector<float>& out, double& rate)
-    {
-        AudioBuffer<float> buf;
-        if (! readClipPart (c, speed, buf, rate)) return false;
-        out.assign ((size_t) buf.getNumSamples(), 0.0f);
-        const float g = 1.0f / (float) buf.getNumChannels();
+        out.assign ((size_t) len, 0.0f);
         for (int ch = 0; ch < buf.getNumChannels(); ++ch)
         {
             auto* d = buf.getReadPointer (ch);
-            for (int i = 0; i < buf.getNumSamples(); ++i) out[(size_t) i] += g * d[i];
+            for (int i = 0; i < (int) len; ++i) out[(size_t) i] = jmax (out[(size_t) i], std::abs (d[i]));
         }
-        return true;
-    }
-
-    // Reads the part of the source file a clip plays (the louder channel's size, sample by sample)
-    inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
-    {
-        AudioBuffer<float> buf;
-        if (! readClipPart (c, fileRate (c), buf, rate)) return false;
-        out.assign ((size_t) buf.getNumSamples(), 0.0f);
-        for (int ch = 0; ch < buf.getNumChannels(); ++ch)
-        {
-            auto* d = buf.getReadPointer (ch);
-            for (int i = 0; i < buf.getNumSamples(); ++i) out[(size_t) i] = jmax (out[(size_t) i], std::abs (d[i]));
-        }
+        if (reversed) std::reverse (out.begin(), out.end());      // (in the order the clip plays it)
         return true;
     }
 

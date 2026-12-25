@@ -48,8 +48,33 @@ namespace GridToAudio
     };
 
     // the clip's audio, mono (the channels averaged), as the clip plays it
-    // (at the clip's own speed: what the grid is made for is the clip after "follow the tempo" is switched off)
-    inline bool readClipMono (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return Tools::readClipMono (c, c.getSpeedRatio(), out, rate); }
+    inline bool readClipMono (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
+    {
+        auto f = c.getOriginalFile();
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
+        if (reader == nullptr) return false;
+        rate = reader->sampleRate;
+        auto pos = c.getPosition();
+        auto speed = c.getSpeedRatio();
+        auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
+        auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
+        const bool reversed = c.getIsReversed();
+        if (reversed) start = jmax ((int64) 0, reader->lengthInSamples - start - len);
+        len = jmin (len, reader->lengthInSamples - start);
+        if (len <= 0 || len > (int64) 1 << 31) return false;
+        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), (int) len);
+        reader->read (&buf, 0, (int) len, start, true, true);
+        out.assign ((size_t) len, 0.0f);
+        const float g = 1.0f / (float) buf.getNumChannels();
+        for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+        {
+            auto* d = buf.getReadPointer (ch);
+            for (int i = 0; i < (int) len; ++i) out[(size_t) i] += g * d[i];
+        }
+        if (reversed) std::reverse (out.begin(), out.end());
+        return true;
+    }
 
     inline int beatsPerBar (te::Edit& e) { auto* s = e.tempoSequence.getTimeSig (0); return s != nullptr ? jmax (1, s->numerator.get()) : 4; }
 
