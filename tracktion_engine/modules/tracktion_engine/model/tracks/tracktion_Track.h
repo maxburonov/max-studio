@@ -301,6 +301,11 @@ public:
     */
     void updateAudibility (bool areAnyTracksSolo);
 
+    // Max Studio (2026-12-26, mixer-23): set by the app while a return bus is soloed, on the tracks that this solo
+    // silences but that feed the bus. 1 = keeps running, only its sends are heard; 2 = also plays into its folder /
+    // destination track, which is silent itself and has the send. 0 = nothing special
+    std::atomic<int> soloFeed { 0 };
+
     //==============================================================================
     /** Returns all the parameters for this track's Plugin[s] and Modifier[s]. */
     juce::Array<AutomatableParameter*> getAllAutomatableParams() const;

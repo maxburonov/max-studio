@@ -38,11 +38,38 @@ public:
         static const std::vector<Preset> p {
             { "EBU R128", -23, -1, -99 }, { "EBU R128 S1 short form", -23, -1, -18 }, { "ATSC A/85 (USA)", -24, -2, -99 },
             { "OP-59 (Australia)", -24, -2, -99 }, { "TR-B32 (Japan)", -24, -1, -99 }, { "Spotify / YouTube", -14, -1, -99 },
-            { "Apple Music", -16, -1, -99 }, { "Podcast", -16, -1, -99 }, { "Music -12", -12, -1, -99 }, { "Club -9", -9, -1, -99 } };
+            { "Apple Music", -16, -1, -99 }, { "Podcast", -16, -1, -99 }, { "Music -12", -12, -1, -99 }, { "Club -9", -9, -1, -99 }, { "Club -8", -8, -1, -99 } };      // (-8: 2026-12-26, the master strip has it)
         return p;
     }
     static int presetIndex()           { return jlimit (0, (int) presets().size() - 1, Settings::get().getIntValue ("dash.preset", 5)); }
-    static void setPreset (int i)      { Settings::get().setValue ("dash.preset", jlimit (0, (int) presets().size() - 1, i)); }
+    // (2026-12-26, mixer-41) one loudness target: this preset. The master strip's box and Settings > Mixing > Loudness target
+    // choose the preset with their level; a preset with one of their five levels moves them along
+    static void setPreset (int i)
+    {
+        Settings::get().setValue ("dash.preset", jlimit (0, (int) presets().size() - 1, i));
+        for (int k = 0; k < 5; ++k)
+            if (ChannelStrip::targetOf (k) == target() && Prefs::choice ("loud.target") != k) { Prefs::S().set ("loud.target", k); break; }
+    }
+    static void setTargetLufs (float t)
+    {
+        if (target() == t) return;
+        for (size_t i = 0; i < presets().size(); ++i) if (presets()[i].target == t) { setPreset ((int) i); return; }
+    }
+    // at the start: the two old settings made one, once (the strip's goes first: it is the one always in sight)
+    static void linkTargets()
+    {
+        auto& pf = Settings::get();
+        if (! pf.getBoolValue ("dash.linked", false))
+        {
+            pf.setValue ("dash.linked", true);
+            if (pf.containsKey ("dash.preset") && ! pf.containsKey ("loud.target")) setPreset (presetIndex());
+            else setTargetLufs (ChannelStrip::targetOf (Prefs::choice ("loud.target")));
+        }
+        ChannelStrip::loudTarget = [] { return target(); };
+        ChannelStrip::setLoudTarget = [] (float t) { setTargetLufs (t); };
+        ChannelStrip::resetLoudness = [] { get().resetLoudness(); };
+        ChannelStrip::followPlay = [] { if (! get().isTimerRunning()) get().follow(); };       // (mixer-21; with watchers the timer here does it)
+    }
     static bool followsPlay()          { return Settings::get().getBoolValue ("dash.follow", true); }
 
     std::function<bool()> isPlaying;    // set by the main window: a new play = a new measurement
@@ -90,21 +117,24 @@ private:
         HQSpectrum::get().users = w;
         LevelTap::get().users = w;
         if (w > 0 && ! isTimerRunning()) { lastTick = Time::getMillisecondCounterHiRes(); startTimerHz (30); }
-        if (w <= 0 && isTimerRunning()) { stopTimer(); if (followsPlay()) LoudnessMeter::get().paused = false; wasPlaying = false; }      // (2026-12-24: it stayed paused for the master strip)
+        if (w <= 0 && isTimerRunning()) stopTimer();       // (2026-12-26, mixer-21: from here the master strip's timer follows Play)
+    }
+
+    // the measurement follows play: play starts a new one, stop pauses it
+    void follow()
+    {
+        if (! followsPlay() || ! isPlaying) return;
+        const bool pl = isPlaying();
+        if (pl && ! wasPlaying) resetLoudness();
+        LoudnessMeter::get().paused = ! pl;
+        wasPlaying = pl;
     }
 
     void timerCallback() override
     {
         auto& lm = LoudnessMeter::get();
         auto& ps = PhaseScope::get();
-        // the measurement follows play: play starts a new one, stop pauses it
-        if (followsPlay() && isPlaying)
-        {
-            auto pl = isPlaying();
-            if (pl && ! wasPlaying) resetLoudness();
-            lm.paused = ! pl;
-            wasPlaying = pl;
-        }
+        follow();
         lm.update();
         auto [tpl, tpr] = lm.takeChannelPeaks();
         ps.update();
@@ -158,7 +188,7 @@ private:
             snap.sy[(size_t) i] = jlimit (-1.0f, 1.0f, ps.py[(size_t) k] / g);
         }
         // loudness history for the radar (10 values a second)
-        if (lm.seconds < lastSecs) snap.hist.clear();
+        if (lm.seconds < lastSecs) { snap.hist.clear(); lastSecs = lm.seconds; }      // (2026-12-26: a new measurement may have started while this window was closed)
         while (lastSecs + 0.1 <= lm.seconds)
         {
             lastSecs += 0.1;

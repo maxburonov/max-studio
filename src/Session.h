@@ -572,6 +572,40 @@ namespace TrackHelpers
         }
     }
 
+    // ---- where a send taps its channel: 0 after the fader, 1 before it (after the inserts), 2 before the inserts (dry).
+    // (2026-12-26, mixer-19 / 37) one rule for the strip, Routing and Copy routing. The place in the chain decides; what was
+    // chosen is kept on the send (maxTap), so on a track without inserts a pre-fader and a dry send are told apart. An
+    // insert that is switched off counts too.
+    static const Identifier maxTap ("maxTap");
+    inline te::VolumeAndPanPlugin* faderOf (te::Track& t)
+    {
+        if (auto at = dynamic_cast<te::AudioTrack*> (&t)) return at->getVolumePlugin();
+        if (auto ft = dynamic_cast<te::FolderTrack*> (&t)) return ft->getVolumePlugin();
+        return nullptr;
+    }
+    inline int sendTapOf (te::Track& t, te::Plugin& send)
+    {
+        auto& list = t.pluginList;
+        auto* vp = faderOf (t);
+        const int me = list.indexOf (&send);
+        if (vp == nullptr || me > list.indexOf (vp)) return 0;
+        for (int i = 0; i < me; ++i)
+            if (auto* p = list[i]; ! p->isSynth() && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr)
+                return 1;
+        return (int) send.state.getProperty (maxTap, 2) == 1 ? 1 : 2;
+    }
+    inline int indexForTap (te::Track& t, int tap)
+    {
+        auto& list = t.pluginList;
+        auto* vp = faderOf (t);
+        const int vol = vp != nullptr ? list.indexOf (vp) : -1;
+        if (tap == 1) return vol;
+        if (tap == 0) return vol < 0 ? -1 : vol + 1;
+        int i = 0;                                         // dry: after the instrument and the returns at the top
+        while (i < list.size() && (list[i]->isSynth() || dynamic_cast<te::AuxReturnPlugin*> (list[i]) != nullptr)) ++i;
+        return i;
+    }
+
     inline void insertAtSlot (te::Edit& edit, te::Track* track, te::Plugin::Ptr plugin, int slot)
     {
         auto& list = *pluginListFor (edit, track);
@@ -585,11 +619,11 @@ namespace TrackHelpers
             return;
         }
 
-        // find list index: before the first fx with greater slot, else after last fx,
-        // and always before the track's volume/meter plugins
+        // find list index: before the first fx in this slot or a later one (2026-12-26, mixer-15: the one that is there
+        // moves down), else after last fx, and always before the track's volume/meter plugins
         int index = -1;
         for (auto& s : slots)
-            if (s.first > slot) { index = list.indexOf (s.second.get()); break; }
+            if (s.first >= slot) { index = list.indexOf (s.second.get()); break; }
 
         if (index < 0)
         {
@@ -600,6 +634,9 @@ namespace TrackHelpers
                 index = 0;
                 for (auto p : list.getPlugins())   // after the instrument and a bus's return, so effects get its signal
                     if (p->isSynth() || dynamic_cast<te::AuxReturnPlugin*> (p) != nullptr) index = list.indexOf (p) + 1;
+                // (2026-12-26, mixer-19) and after the dry sends: they stay before the inserts
+                if (track != nullptr)
+                    while (index < list.size() && dynamic_cast<te::AuxSendPlugin*> (list[index]) != nullptr && sendTapOf (*track, *list[index]) == 2) ++index;
             }
 
             if (track != nullptr)
@@ -614,7 +651,7 @@ namespace TrackHelpers
             }
         }
 
-        plugin->state.setProperty (maxSlot, slot, nullptr);
+        plugin->state.setProperty (maxSlot, slot, &edit.getUndoManager());      // (2026-12-26, mixer-34: Undo gives the old slot back too)
         list.insertPlugin (plugin, jmax (0, index), nullptr);
     }
 
@@ -634,8 +671,8 @@ namespace TrackHelpers
                 for (auto& x : slots) if (x.first == s) used = true;
                 if (! used) return s;
             }
-            // no gap: push the pinned last plugin one slot down and use its old slot
-            slots.getLast().second->state.setProperty (maxSlot, last + 1, nullptr);
+            // no gap: the pinned last plugin's slot (insertAtSlot goes before it, and it moves one down; 2026-12-26, mixer-34:
+            // it was written here, also when nothing was added after all, and Undo left it there)
             return last;
         }
 
@@ -880,24 +917,24 @@ public:
 
     void select (const String& id)          { patterns.setProperty (IDs::selectedPattern, id, nullptr); }
 
-    ValueTree addPattern (const String& name, int lengthSteps = 32)
+    ValueTree addPattern (const String& name, int lengthSteps = 32, UndoManager* um = nullptr)
     {
         ValueTree p (IDs::PATTERN);
         p.setProperty (IDs::patternId, Uuid().toString(), nullptr);
         p.setProperty (IDs::name, name, nullptr);
         p.setProperty (IDs::lengthSteps, lengthSteps, nullptr);
         p.setProperty (IDs::swing, 0.0, nullptr);
-        patterns.appendChild (p, nullptr);
+        patterns.appendChild (p, um);
         select (p[IDs::patternId].toString());
         return p;
     }
 
-    ValueTree clonePattern (ValueTree src)
+    ValueTree clonePattern (ValueTree src, UndoManager* um = nullptr)
     {
         auto c = src.createCopy();
         c.setProperty (IDs::patternId, Uuid().toString(), nullptr);
         c.setProperty (IDs::name, src[IDs::name].toString() + " copy", nullptr);
-        patterns.appendChild (c, nullptr);
+        patterns.appendChild (c, um);
         select (c[IDs::patternId].toString());
         return c;
     }

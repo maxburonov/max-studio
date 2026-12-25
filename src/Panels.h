@@ -2,7 +2,8 @@
 #include "ChannelStrip.h"
 
 //==============================================================================
-// A folder bus in the mixer: the folder's own fader, pan, mute and solo (its tracks are summed into it)
+// A plain (VCA) folder under the inspector: its level, mute and solo, and "+ insert" (an insert makes it a bus).
+// (2026-12-26, mixer-38: a folder BUS has the full channel strip there, as in the mixer)
 class FolderStrip : public Component, private Timer
 {
 public:
@@ -29,6 +30,7 @@ public:
         soloB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Solo"); folder->setSolo (! folder->isSolo (false)); } };
         addAndMakeVisible (fader); addAndMakeVisible (pan);
         fader.mousePlace = "fader"; pan.mousePlace = "pan";
+        fader.setScrollWheelEnabled (false); pan.setScrollWheelEnabled (false);        // (2026-12-26, mixer-1)
         sync(); startTimerHz (10);
     }
     te::Track* getTrack() const { return folder.get(); }
@@ -107,7 +109,7 @@ private:
         std::vector<te::Plugin*> v;
         if (folder != nullptr)
             for (auto p : folder->pluginList)
-                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr) v.push_back (p);
+                if (TrackHelpers::isFxPlugin (*p) && dynamic_cast<te::VCAPlugin*> (p) == nullptr) v.push_back (p);      // (2026-12-26, mixer-38: a send is not an insert)
         return v;
     }
     void sync()
@@ -151,6 +153,7 @@ public:
     }
 
     std::function<void (te::Track*, int, Component*)> onEmptySlot;
+    std::function<void (te::Track&, const ModifierKeys&)> onTrackClick;       // (2026-12-26, mixer-26) the arrange's click rule, set by the main window
 
     void paint (Graphics& g) override
     {
@@ -242,13 +245,15 @@ private:
                 // (2026-12-26, commands-2) the strip is what is selected now, not the clips in the arrange behind the mixer
                 s->onSelect = [this] (te::Track* tr)
                 {
+                    clicked = true;
                     if (auto& sel = project.getSelection(); tr != nullptr && ! sel.isSelected (tr)) sel.selectOnly (tr);
                     project.selectTrack (tr);
                 };
+                s->onTrackClick = [this] (te::Track& tr, const ModifierKeys& m) { clicked = true; if (onTrackClick) onTrackClick (tr, m); else project.selectTrack (&tr); };
                 s->onEmptySlotClicked = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
                 content.addAndMakeVisible (s);
             }
-            s->setSelected (project.selectedTrack.get() == t);
+            s->setSelected (isLit (t));
             strips.add (s);
             order.add (s);
         }
@@ -259,7 +264,31 @@ private:
     void changeListenerCallback (ChangeBroadcaster* b) override
     {
         if (b == &project) { attach(); return; }
-        for (auto* s : strips) s->setSelected (s->getTrack() == project.selectedTrack.get());
+        for (auto* s : strips) if (const bool lit = isLit (s->getTrack()); lit != s->isSelected()) s->setSelected (lit);
+        // (2026-12-26, mixer-27) a track chosen elsewhere (the arrange, keys, a controller): its strip comes into view
+        const auto id = project.selectedTrack != nullptr ? project.selectedTrack->itemID : te::EditItemID();
+        if (id != shownTrack)
+        {
+            shownTrack = id;
+            if (! clicked) showSelected();
+        }
+        clicked = false;
+    }
+
+    // (mixer-26) the selected track, and every other one in the selection
+    bool isLit (te::Track* t) { return t != nullptr && (t == project.selectedTrack.get() || project.getSelection().isSelected (t)); }
+    bool clicked = false;               // the selection comes from a click here: nothing moves under the mouse
+    te::EditItemID shownTrack;
+    void showSelected()
+    {
+        for (auto* s : strips)
+            if (s->getTrack() != nullptr && s->getTrack() == project.selectedTrack.get())
+            {
+                const int x = viewport.getViewPositionX(), w = viewport.getMaximumVisibleWidth();
+                if (s->getX() < x) viewport.setViewPosition (s->getX(), 0);
+                else if (s->getRight() > x + w) viewport.setViewPosition (jmax (0, s->getRight() - w), 0);
+                return;
+            }
     }
 
     void handleAsyncUpdate() override { PerfLog::Activity act ("rebuilding the mixer"); rebuild(); }

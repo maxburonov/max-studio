@@ -137,6 +137,58 @@ public:
         selectionChanged.sendChangeMessage();
     }
 
+    // (2026-12-26, mixer-26) M / S on one of several selected tracks: all of them (and the groups they are in) take its new
+    // state, one undo step. One track alone: as before
+    std::vector<te::Track::Ptr> clickedWith (te::Track& t, bool withGroups = true)
+    {
+        std::vector<te::Track::Ptr> v { &t };
+        auto& sel = getSelection();
+        if (! sel.isSelected (&t)) return v;
+        for (auto* x : sel.getItemsOfType<te::Track>()) if (x != &t && (x->isAudioTrack() || x->isFolderTrack())) v.push_back (x);
+        if (v.size() < 2 || ! withGroups) return v;
+        std::set<int> groups;
+        for (auto& x : v) if (const int g = (int) x->state.getProperty ("maxGroup", 0); g != 0) groups.insert (g);
+        for (auto* x : te::getAllTracks (*edit))
+            if (groups.count ((int) x->state.getProperty ("maxGroup", 0)) > 0 && std::find (v.begin(), v.end(), te::Track::Ptr (x)) == v.end()) v.push_back (x);
+        return v;
+    }
+    void toggleMute (te::Track& t)
+    {
+        const bool on = ! t.isMuted (false);
+        const auto all = clickedWith (t);
+        if (all.size() < 2) { edit->getUndoManager().beginNewTransaction (on ? "Mute" : "Unmute"); t.setMute (on); return; }
+        auto& um = edit->getUndoManager();
+        um.beginNewTransaction (on ? "Mute tracks" : "Unmute tracks");
+        for (auto& x : all) x->state.setProperty (te::IDs::mute, on, &um);
+    }
+    void toggleSolo (te::Track& t)
+    {
+        const bool on = ! t.isSolo (false);
+        const auto all = clickedWith (t);
+        if (all.size() < 2) { edit->getUndoManager().beginNewTransaction (on ? "Solo" : "Unsolo"); t.setSolo (on); return; }
+        auto& um = edit->getUndoManager();
+        um.beginNewTransaction (on ? "Solo tracks" : "Unsolo tracks");
+        t.state.setProperty (te::IDs::solo, on, &um);
+        const ScopedValueSetter<bool> keep (SoloSends::adding, true);
+        for (auto& x : all) x->state.setProperty (te::IDs::solo, on, &um);
+    }
+    // R on one of several selected tracks was clicked: the others are armed / disarmed like it (a record-safe one stays off)
+    static inline std::function<void (te::AudioTrack&)> armToggle;      // (set by the main window: the one arm rule)
+    static bool isArmed (te::Track& t)
+    {
+        for (auto in : t.edit.getAllInputDevices()) if (te::isOnTargetTrack (*in, t, 0) && in->isRecordingEnabled (t.itemID)) return true;
+        return false;
+    }
+    void armLike (te::Track& t)
+    {
+        const bool on = isArmed (t);
+        for (auto& x : clickedWith (t, false))
+            if (auto* at = dynamic_cast<te::AudioTrack*> (x.get()); at != nullptr && at != &t && armToggle && isArmed (*at) != on) armToggle (*at);
+    }
+    static bool& addingSolo() { return SoloSends::adding; }      // (Track Manager's S column)
+    // a solo button was clicked (Option = solo safe, of this track)
+    void clickSolo (te::Track& t) { if (ModifierKeys::getCurrentModifiers().isAltDown()) SoloSafe::toggle (t); else toggleSolo (t); }
+
     te::AudioTrack* selectedAudioTrack() { return dynamic_cast<te::AudioTrack*> (selectedTrack.get()); }
 
     // clicking the master strip: Quick FX, Alt+number etc. then work on the master
@@ -1416,14 +1468,19 @@ private:
 
         void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
         {
-            if (i == te::IDs::solo || i == te::IDs::busNum || i == te::IDs::enabled) triggerAsyncUpdate();
+            if (i == te::IDs::solo || i == te::IDs::mute || i == te::IDs::busNum || i == te::IDs::enabled) triggerAsyncUpdate();
             // Settings > Mixing > Exclusive solo: a newly soloed track un-solos the others (Cmd held = add)
-            if (i == te::IDs::solo && (bool) v.getProperty (i) && Prefs::flag ("mix.soloExclusive")
+            if (i == te::IDs::solo && (bool) v.getProperty (i) && Prefs::flag ("mix.soloExclusive") && ! adding
                 && ! edit.getUndoManager().isPerformingUndoRedo() && ! edit.isLoading()
                 && ! ModifierKeys::getCurrentModifiersRealtime().isCommandDown())
+            {
+                const int group = (int) v.getProperty ("maxGroup", 0);      // (2026-12-26, mixer-12) its own group is soloed with it
                 for (auto* t : te::getAllTracks (edit))
-                    if (t->state != v && t->isSolo (false)) t->setSolo (false);
+                    if (t->state != v && t->isSolo (false) && (group == 0 || (int) t->state.getProperty ("maxGroup", 0) != group)) t->setSolo (false);
+            }
         }
+        // (2026-12-26, mixer-17 / 26) several tracks soloed in one go: the later ones do not un-solo the first
+        static inline bool adding = false;
         void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
         void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
 
@@ -1449,6 +1506,7 @@ private:
                         if (auto s = dynamic_cast<te::AuxSendPlugin*> (p); s != nullptr && s->isEnabled()) buses.insert (s->getBusNumber());
                 };
                 for (auto* t : tracks) if (t->isSolo (true)) addSendsOf (*t);
+                for (auto* f : te::getTracksOfType<te::FolderTrack> (edit, true)) if (f->isSolo (true)) addSendsOf (*f);     // (2026-12-26, mixer-6) a folder bus has sends of its own
                 // follow bus -> bus chains too (a reverb bus sending to another bus)
                 for (bool grew = true; grew;)
                 {
@@ -1460,7 +1518,7 @@ private:
                             if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && buses.count (r->busNumber.get()) > 0)
                             {
                                 keep.insert (t);
-                                for (auto f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) keep.insert (f);
+                                for (auto f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) { keep.insert (f); addSendsOf (*f); }
                                 addSendsOf (*t);
                                 grew = true;
                                 break;
@@ -1471,6 +1529,41 @@ private:
             for (auto* t : te::getAllTracks (edit))
                 if (dynamic_cast<te::AudioTrack*> (t) != nullptr || dynamic_cast<te::FolderTrack*> (t) != nullptr)
                     setIsolate (*t, keep.count (t) > 0);
+            feedSoloedBuses (any);
+        }
+
+        // (2026-12-26, mixer-23) a soloed reverb / delay bus is heard with what feeds it: the tracks that its solo silences
+        // keep running for their sends (te::Track::soloFeed); a muted track stays silent
+        void feedSoloedBuses (bool any)
+        {
+            auto all = te::getAllTracks (edit);
+            std::set<int> buses;
+            auto addReturnsOf = [&buses] (te::Track& t)
+            {
+                bool added = false;
+                for (auto* p : t.pluginList) if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p)) added = buses.insert (r->busNumber.get()).second || added;
+                return added;
+            };
+            if (any) for (auto* t : te::getAudioTracks (edit)) if (t->isSolo (true)) addReturnsOf (*t);
+            auto silenced = [] (te::Track& t) { return ! t.shouldBePlayed() && ! t.isMuted (true); };
+            std::map<te::Track*, int> feed;
+            for (bool grew = ! buses.empty(); grew;)
+            {
+                grew = false;
+                for (auto* t : all)
+                {
+                    auto* folder = dynamic_cast<te::FolderTrack*> (t);
+                    if ((folder == nullptr && dynamic_cast<te::AudioTrack*> (t) == nullptr) || ! silenced (*t)) continue;
+                    if (feed[t] == 0)
+                        for (auto* p : t->pluginList)
+                            if (auto s = dynamic_cast<te::AuxSendPlugin*> (p); s != nullptr && s->isEnabled() && buses.count (s->getBusNumber()) > 0) { feed[t] = 1; grew = true; break; }
+                    if (feed[t] == 0) continue;
+                    if (addReturnsOf (*t)) grew = true;                 // (a bus in between: what is sent to it counts too)
+                    for (auto* in : folder != nullptr ? folder->getAllSubTracks (true) : t->getInputTracks())
+                        if (silenced (*in) && feed[in] < 2) { feed[in] = 2; grew = true; }
+                }
+            }
+            for (auto* t : all) { auto it = feed.find (t); t->soloFeed = it != feed.end() ? it->second : 0; }
         }
     };
     std::unique_ptr<SoloSends> soloSends;
@@ -1563,11 +1656,16 @@ private:
                 for (auto* in : edit.getAllInputDevices())
                     for (auto id : in->getTargets())
                         for (auto* t : tracks) if (t->itemID == id) awake.insert (t);
+                // (2026-12-26, mixer-3) the sends of the folder buses too: a reverb only a folder bus sends to went to sleep
+                std::set<int> folderBuses;
+                for (auto* f : te::getTracksOfType<te::FolderTrack> (edit, true))
+                    for (auto* p : f->pluginList)
+                        if (auto snd = dynamic_cast<te::AuxSendPlugin*> (p); snd != nullptr && snd->isEnabled()) folderBuses.insert (snd->getBusNumber());
                 // a bus is awake when an awake track sends to it (and so on down a chain of buses)
                 for (bool grew = true; grew;)
                 {
                     grew = false;
-                    std::set<int> buses;
+                    std::set<int> buses = folderBuses;
                     for (auto* t : awake)
                         for (auto* p : t->pluginList)
                             if (auto snd = dynamic_cast<te::AuxSendPlugin*> (p); snd != nullptr && snd->isEnabled()) buses.insert (snd->getBusNumber());

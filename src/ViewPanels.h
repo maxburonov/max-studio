@@ -4,7 +4,7 @@
 //==============================================================================
 // Quick Controls: the selected track's main knobs in one bottom panel —
 // volume, pan and the first parameters of a chosen plugin in its chain.
-class SmartControls : public Component, private ChangeListener
+class SmartControls : public Component, private ChangeListener, private Timer
 {
 public:
     SmartControls (Project& p) : project (p)
@@ -16,6 +16,7 @@ public:
         addAndMakeVisible (volKnob);
         addAndMakeVisible (panKnob);
         project.selectionChanged.addChangeListener (this);
+        startTimer (500);
     }
 
     ~SmartControls() override { project.selectionChanged.removeChangeListener (this); }
@@ -24,31 +25,53 @@ public:
     {
         knobs.clear(); names.clear();
         volKnob.bind (nullptr); panKnob.bind (nullptr);
-        current = nullptr; plugins.clear(); track = nullptr;
+        current = nullptr; plugins.clear(); track = nullptr; master = false; shownKey = {};
         pluginBox.clear (dontSendNotification);
     }
 
+    // (2026-12-26, mixer-40) a folder bus and the master too; the plug-in that is shown stays when the list changes
+    te::PluginList* listShown()
+    {
+        if (project.getEditPtr() == nullptr) return nullptr;
+        if (project.masterSelected) return &project.getEdit().getMasterPluginList();
+        auto* t = project.selectedTrack.get();
+        return t != nullptr && (t->isAudioTrack() || t->isFolderTrack()) ? &t->pluginList : nullptr;
+    }
+    String listKey()
+    {
+        String k (project.masterSelected ? "M" : project.selectedTrack != nullptr ? project.selectedTrack->itemID.toString() : String());
+        if (auto* l = listShown()) for (auto pl : *l) k << "," << pl->itemID.toString();
+        return k;
+    }
+    void timerCallback() override { if (isShowing() && project.getEditPtr() != nullptr && listKey() != shownKey) refresh(); }
+
     void refresh()
     {
-        auto* t = project.selectedAudioTrack();
-        track = t;
+        shownKey = listKey();
+        master = project.masterSelected;
+        track = master ? nullptr : project.selectedTrack.get();
+        const te::Plugin::Ptr was = current;
         plugins.clear();
         pluginBox.clear (dontSendNotification);
         volKnob.bind (nullptr); panKnob.bind (nullptr);
-        if (t != nullptr)
+        if (auto* list = listShown())
         {
-            if (auto vp = t->getVolumePlugin())
+            te::VolumeAndPanPlugin::Ptr vp;
+            if (master) vp = project.getEdit().getMasterVolumePlugin(); else vp = ChannelStrip::volumeOf (*track);
+            if (vp != nullptr)
             {
                 volKnob.bind (vp->volParam.get());
                 panKnob.bind (vp->panParam.get());
             }
-            for (auto pl : t->pluginList.getPlugins())
-                if (TrackHelpers::isFxPlugin (*pl) || pl->isSynth())
+            for (auto pl : list->getPlugins())
+                if ((TrackHelpers::isFxPlugin (*pl) || pl->isSynth()) && dynamic_cast<te::VCAPlugin*> (pl) == nullptr)
                     plugins.add (pl);
             for (auto pl : plugins) pluginBox.addItem (pl->getName(), pluginBox.getNumItems() + 1);
         }
-        pluginBox.setSelectedItemIndex (0, dontSendNotification);
-        showPlugin (plugins.isEmpty() ? -1 : 0);
+        volKnob.setEnabled (volKnob.isBound()); panKnob.setEnabled (panKnob.isBound());       // (a plain folder has no fader of its own)
+        const int index = plugins.isEmpty() ? -1 : jmax (0, plugins.indexOf (was));
+        pluginBox.setSelectedItemIndex (index, dontSendNotification);
+        showPlugin (index);
     }
 
     void paint (Graphics& g) override
@@ -57,7 +80,7 @@ public:
         g.fillAll (c.bg1);
         g.setColour (c.line); g.fillRect (0, 0, getWidth(), 1);
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
-        g.drawText (track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
+        g.drawText (master ? String ("Master") : track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("SMART CONTROLS", header.withTrimmedLeft (230).withWidth (140), Justification::centredLeft);
 
@@ -70,10 +93,10 @@ public:
         label (volKnob, "Volume");
         label (panKnob, "Pan");
         for (int i = 0; i < knobs.size(); ++i) label (*knobs[i], names[i]);
-        if (track && plugins.isEmpty())
+        if ((track || master) && plugins.isEmpty())
         {
             g.setColour (c.text3);
-            g.drawText ("No plugins on this track yet", knobArea, Justification::centred);
+            g.drawText (master ? "No plugins on the master yet" : "No plugins on this track yet", knobArea, Justification::centred);
         }
         g.setColour (c.line);
         g.fillRect (panKnob.getRight() + 18, header.getBottom() + 10, 1, getHeight() - header.getBottom() - 20);
@@ -99,7 +122,9 @@ public:
 
 private:
     Project& project;
-    te::AudioTrack::Ptr track;
+    te::Track::Ptr track;
+    bool master = false;
+    String shownKey;
     Array<te::Plugin::Ptr> plugins;
     te::Plugin::Ptr current;
     ComboBox pluginBox;
@@ -147,8 +172,8 @@ public:
 
     Array<CommandID> load() const
     {
+        if (! Settings::get().containsKey ("toolbarItems")) return defaultIds;       // (2026-12-26, mixer-43: an empty list is a choice too)
         auto saved = Settings::get().getValue ("toolbarItems");
-        if (saved.isEmpty()) return defaultIds;
         Array<CommandID> out;
         for (auto& t : StringArray::fromTokens (saved, ",", {})) out.add (t.getIntValue());
         return out;

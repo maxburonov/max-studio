@@ -1094,9 +1094,9 @@ public:
             update();
         };
         if ((bool) track->state.getProperty ("maxTrackOff", false)) track->setProcessing (false);
-        muteB.onClick = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Mute"); track->setMute (! track->isMuted (false)); update(); };
-        soloB.onClick = [this] { SoloSafe::click (*track); update(); repaint(); };
-        recB.onClick  = [this] { if (! RecSafe::intercept (*track)) toggleArm(); update(); repaint(); };
+        muteB.onClick = [this] { project.toggleMute (*track); update(); };             // (2026-12-26, mixer-26: every selected track)
+        soloB.onClick = [this] { project.clickSolo (*track); update(); repaint(); };
+        recB.onClick  = [this] { if (! RecSafe::intercept (*track)) { toggleArm(); project.armLike (*track); } update(); repaint(); };
         addAndMakeVisible (autoB);
         autoB.setClickingTogglesState (false);
         autoB.setTooltip ("Show / hide automation (Ctrl+A)");
@@ -1140,9 +1140,10 @@ public:
             {
                 volume.setRange (0, 1, 0);
                 volume.setValue (vp->getSliderPos(), dontSendNotification);
-                volume.onValueChange = [this, vp] { vp->setSliderPos ((float) volume.getValue()); };
-                volume.onDragStart = [this, vp] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); heldParam.begin (vp->volParam.get()); };
-                volume.onDragEnd = [this] { heldParam.end(); };       // (2026-12-26, arrange-12)
+                // (2026-12-26, mixer-26: the other selected tracks move by the same dB; arrange-12: the automation knows the fader is held)
+                volume.onValueChange = [this, vp] { vp->setSliderPos ((float) volume.getValue()); gang.moved (*track); };
+                volume.onDragStart = [this, vp] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); heldParam.begin (vp->volParam.get()); gang.begin (project, *track); };
+                volume.onDragEnd = [this] { gang.end(); heldParam.end(); };
                 volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             }
         // (user, 22:36: "AUTO FX and every bus folder: the volume should work") a folder's fader is its bus level
@@ -1151,8 +1152,9 @@ public:
             te::Track::Ptr keep (ft);
             volume.setRange (0, 1, 0);
             volume.setValue (TrackHelpers::folderSliderPos (*ft), dontSendNotification);
-            volume.onValueChange = [this, keep] { if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) TrackHelpers::setFolderSliderPos (*f, (float) volume.getValue()); };
-            volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); };
+            volume.onValueChange = [this, keep] { if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) TrackHelpers::setFolderSliderPos (*f, (float) volume.getValue()); gang.moved (*track); };
+            volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); gang.begin (project, *track); };
+            volume.onDragEnd = [this] { gang.end(); };
             volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             volume.setTooltip ("The folder level (everything in the folder)");
         }
@@ -1748,7 +1750,7 @@ public:
         StringArray keys;
     };
 
-    void showMenu()
+    void showMenu (std::function<void()> renameThere = {}, Component* from = nullptr)      // (2026-12-26, mixer-27: also from a mixer strip's name)
     {
         PopupMenu m;
         auto ink = P().text2;
@@ -1775,7 +1777,7 @@ public:
         m.addCustomItem (-1, std::make_unique<MenuSwatches> (*this, true), nullptr, "Icon");
         m.addSeparator();
 
-        item ("Rename", "pen", {}, [this] { rename(); });
+        item ("Rename", "pen", {}, renameThere ? renameThere : [this] { rename(); });
         const int several = FinderSel::withoutInner (FinderSel::chosenTracks (project, track.get())).size();       // (commands-8: the whole selection)
         item (several > 1 ? "Duplicate " + String (several) + " tracks" : String ("Duplicate track"), "dup", "duplicate", [this]
         {
@@ -1840,6 +1842,7 @@ public:
             auto setG = [this] (int g)
             {
                 bool inSel = project.getSelection().isSelected (track.get());
+                project.getEdit().getUndoManager().beginNewTransaction ("Group");
                 if (inSel) for (auto t : project.getSelection().getItemsOfType<te::Track>()) Groups::setGroup (*t, g);
                 else Groups::setGroup (*track, g);
                 if (auto* p = getParentComponent()) p->repaint();
@@ -1906,10 +1909,11 @@ public:
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
         m.addSeparator();
         item (several > 1 ? "Delete " + String (several) + " tracks" : String ("Delete track"), "trash", "delete", act ("delete"), true);      // (2026-12-26, session-6: by the main window, never during a recording)
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (from != nullptr ? from : this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
     }
 
 public:
+    void showMenuFrom (Component& from, std::function<void()> renameThere) { showMenu (std::move (renameThere), &from); }
     void debugMenu() { showMenu(); }     // (UI tests)
     // (2026-12-26, arrange-9) the icon of every selected track when this one is among them; empty = automatic
     void setIcon (const String& key)
@@ -2013,6 +2017,7 @@ private:
     }
     StringArray boxKeys;
     TrackHelpers::HeldParam heldParam;
+    FaderGang gang;
     Slider volume, pan;
 
     // live lights
@@ -5521,6 +5526,12 @@ public:
         view.changed();
     }
 
+    // (2026-12-26, mixer-27) the menu of a track's header, opened from the mixer; false when it has no header (hidden here)
+    bool showTrackMenu (te::Track& t, Component& from, std::function<void()> renameThere)
+    {
+        for (auto* h : headers) if (h->getTrack() == &t) { h->showMenuFrom (from, std::move (renameThere)); return true; }
+        return false;
+    }
     void scrollToTrack (te::Track* t)
     {
         for (auto* l : lanes)
