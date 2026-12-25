@@ -4,7 +4,7 @@ number | state | what was changed | test by hand
 
 - commands-1 | left (another fixer)
 - commands-2 | fixed | Panels.h: a click on a strip selects that track instead of the clips. Main.cpp `clipsOutOfSight`: Delete / Cut do nothing (status line) while the mixer or the step rack covers the arrange, or when the key comes from another window. Cmd+C in the mixer copies the strip's track, also with a marquee | select a clip, F3, click a strip, Delete: the clip is still there
-- commands-3 | fixed | The copied range follows its content: after a paste it is the fresh copy; Undo brings the range back; Cut / Insert / Duplicate Time before its end make it "copy again"; cleared with the project. Clips moved by hand inside the range are not noticed | Copy Time, Paste Time twice: twice the same part
+- commands-3 | fixed | Copy Time keeps the content itself (clip states with Melodyne edits, automation points; tracks and parameters by ID), Paste Time puts that in; Duplicate Time uses the same code. Cleared with the project. Clips keep their place in seconds, as before; a track or plug-in deleted since is left out; a fade at a cut side is dropped | Copy Time, move or delete the clips, Paste Time twice: twice the part as it was copied
 - commands-4 | fixed | New ActionIds.h: each action has a number for good (0.1.177's places are frozen, a new action's number comes from its name). Migration once (`actionIds` = 2): keyMappings (by the saved name, else by the place), contextKeys, toolbarItems; old values kept as "<key> before 0.1.178". Import understands old files, Export writes the new mark. A user's own key wins over a new standard key | own shortcut on an Action List action: it still runs that action after the update
 - commands-5 | fixed | FaderPort Prev / Next always step over the tracks | clip selected, Next: the bus below is selected
 - commands-6 | fixed | FaderPort fader, pan, mute, solo, bypass and lights work on folder buses (plain folder: VCA) and on the selected master | select a stem folder, move the fader
@@ -12,7 +12,7 @@ number | state | what was changed | test by hand
 - commands-8 | fixed | `FinderSel::chosenTracks`: M, S, Delete and the header menu work on all selected tracks, one undo step; nothing while the master is selected | 5 headers selected, M
 - commands-9 | fixed | Every track; the status gives the count | Option+Shift+F
 - commands-10 | fixed | Record: R, number pad *, Shift+* | R
-- commands-11 | fixed | Snapshots hold folder buses and send levels; an empty slot says so. Old snapshots leave folders and sends alone. Storing over a used slot still has no undo | store, pull a folder down, recall
+- commands-11 | fixed | Snapshots hold folder buses and send levels; an empty slot says so. Old snapshots leave folders and sends alone. Storing is an undo step: Cmd+Z brings the old snapshot back | store, pull a folder down, recall; store again, Cmd+Z, recall
 - commands-12 | fixed | A drag changes one tempo point; nothing typed = nothing changed; Tap counts from the first tap | play with Tempo shown, drag the tempo: one point
 - commands-13 | fixed | h:m:s and bar.beat.sixteenth.tick | type 00:01:23.500
 - commands-14 | fixed | Menu reads, ticks and changes the signature at the playhead | in a 6/8 part choose 3/4
@@ -40,4 +40,4 @@ number | state | what was changed | test by hand
 - commands-36 | fixed | Option+Cmd+N | press it
 - commands-37 | fixed | "Duplicate Tracks", Cmd+Shift+D, Track menu, Action List; the header's item takes the selection | two tracks, Cmd+Shift+D
 - commands-38 | fixed in part | MacKeys: Space is left to a native text field of a plug-in; fields a plug-in draws itself cannot be recognised | type a space in a native preset name field
-- commands-39 | fixed in part | Menus: Waveform Zoom, grid lines, Layouts, Spectrum, Quick Actions, Hear Only This Clip, clips up / down, stretch marker, Explode Overlapping, Reload Plug-ins, Max Guide. Only in the Action List: Open Plugin in Slot 1-10, Editors, Rebuild Song, Learn my sounds, Gain Staging of every clip | look in the menus
+- commands-39 | fixed | Menus: Waveform Zoom, grid lines, Layouts, Spectrum, Quick Actions, Hear Only This Clip, clips up / down, stretch marker, Explode Overlapping, Reload Plug-ins, Max Guide, Track > Open Plug-in in Slot (1-10), Track > AI: Rebuild Song and Learn my sounds, Window > Editors, Edit > Region: Gain Staging of every clip | look in the menus

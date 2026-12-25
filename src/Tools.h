@@ -63,9 +63,11 @@ namespace Tools
 
     inline void storeSnapshot (te::Edit& edit, int index)
     {
-        auto snaps = edit.state.getOrCreateChildWithName (snapsID, nullptr);
+        auto* um = &edit.getUndoManager();             // (2026-12-26: storing over a used slot can be undone)
+        um->beginNewTransaction ("Store mix snapshot");
+        auto snaps = edit.state.getOrCreateChildWithName (snapsID, um);
         for (int i = snaps.getNumChildren(); --i >= 0;)
-            if ((int) snaps.getChild (i).getProperty ("index") == index) snaps.removeChild (i, nullptr);
+            if ((int) snaps.getChild (i).getProperty ("index") == index) snaps.removeChild (i, um);
         ValueTree snap ("SNAP");
         snap.setProperty ("index", index, nullptr);
         snap.setProperty ("time", Time::getCurrentTime().toString (true, true), nullptr);
@@ -95,7 +97,7 @@ namespace Tools
             snap.appendChild (tr, nullptr);
         }
         if (auto mv = edit.getMasterVolumePlugin()) snap.setProperty ("masterVol", mv->getSliderPos(), nullptr);
-        snaps.appendChild (snap, nullptr);
+        snaps.appendChild (snap, um);
     }
 
     inline bool hasSnapshot (te::Edit& edit, int index)
