@@ -399,6 +399,7 @@ public:
         half.onClick = [this] { scaleSelected (0.5); };
         dbl.onClick  = [this] { scaleSelected (2.0); };
         cancel.onClick = [this] { close(); };
+        apply.main = true;
         apply.onClick = [this] { if (std::exchange (applied, true)) return; doApply(); close(); };
         apply.addShortcut (KeyPress (KeyPress::returnKey));           // (2026-12-26, tools-61: as its label says)
         setSize (760, 420);

@@ -1458,6 +1458,8 @@ namespace UI
     {
     public:
         using TextButton::TextButton;
+        // (user 2026-12-26 03:52) the one main button of a dialog (Create, Apply, Add, Save) is blue, as Render is
+        bool main = false;
         Colour onColour;         // (2026-12-26, design-16) not set: the neutral grey of a chosen button, in the theme's own tone
         bool useAccentWhenOn = true;
         bool dimWhenOff = false; // Power: no lit box when on (that is the normal state), a faint sign when off
@@ -1476,6 +1478,7 @@ namespace UI
             const bool dim = dimWhenOff && ! getToggleState();
             auto on = getToggleState() && ! dimWhenOff;
             Colour bg = on ? (onColour.isTransparent() ? P().neutralOn : onColour) : P().bg3;
+            if (main && isEnabled()) { bg = P().accent; on = true; }
             if (on && blinkWhenOn && ! blinkBright()) bg = bg.interpolatedWith (P().bg3, 0.6f);
             if (quiet && ! on)
             {
