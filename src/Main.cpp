@@ -255,6 +255,8 @@ public:
     {
         StartupLog::stage ("  window parts made (control bar, arrange, mixer, browser, piano roll)");
         NeuralModels::neuralEngineWanted() = Prefs::flag ("perf.neuralEngine");
+        // (2026-12-26, render-settings-1) Freeze: the side-chain keys of the track run too, not heard in its file
+        te::AudioTrack::addFreezeFeeders = [] (te::Edit& e, BigInteger& bits) -> std::shared_ptr<void> { auto f = std::make_shared<RenderDialog::BusFeed> (e, bits, false); bits |= f->extra; return f; };
         customEditorHook() = [] (te::Plugin& pl) { return DrumKit::makeEditor (pl); };     // the Drum Kit window on a sampler that holds a kit
        #if MAXSTUDIO_GPU
         if (Prefs::flag ("perf.gpu"))   // the whole window drawn by the GPU (OpenGL)
@@ -5999,7 +6001,7 @@ public:
                 String (r.unused.size()) + " audio files (" + File::descriptionOfSizeInBytes (r.unusedBytes) + ") are used by no project file in this folder "
                 "(this project, its versions, its backups, the recovery copy). They go to the Trash - nothing is deleted - and a list of them "
                 "is written next to the project.\n\nKept: " + String (r.used) + " used files"
-                + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed in the last 24 hours" : String()) + ".\n"
+                + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed in the last 24 hours" : String()) + ". The Renders folder is never touched.\n"
                 "A sample loaded into another maker's sampler from this folder cannot be seen here: check the list.",
                 MessageBoxIconType::QuestionIcon);
             aw->addTextBlock (list);
@@ -6114,7 +6116,7 @@ public:
         std::function<void (const String&)> go;
         BounceWindow (const String& name, bool several)
         {
-            for (auto k : { "bounce.source", "bounce.tail", "bounce.norm", "bounce.fx", "bounce.vol" })
+            for (auto k : { "bounce.source", "bounce.tail", "bounce.norm", "bounce.fx", "bounce.vol", "bounce.sends" })
                 if (auto* d = Prefs::S().find (k)) addAndMakeVisible (rows.add (new PrefsUI::Row (*d)));
             nameEd.setText (name, false); nameEd.setFont (PrefsUI::font (12.5f)); nameEd.setEnabled (! several);
             nameEd.setJustification (Justification::centredLeft); nameEd.setIndents (8, 0);
@@ -6124,7 +6126,7 @@ public:
             ok.setColour (TextButton::buttonColourId, P().accent); ok.setColour (TextButton::textColourOffId, Colours::white);
             ok.onClick = [this, several] { auto f = go; auto n = several ? String() : nameEd.getText().trim(); close(); if (f) f (n); };
             cancel.onClick = [this] { close(); };
-            setSize (560, 262);
+            setSize (560, 293);
         }
         void close() { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); }
         void paint (Graphics& g) override
@@ -6191,9 +6193,9 @@ public:
             p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
             p.bitDepth = norm == 1 ? 32 : 24;
             if (norm == 2) { p.shouldNormalise = true; p.normaliseToLevelDb = -0.1f; }
-            if (tail > 0) p.endAllowance = te::TimeDuration::fromSeconds (10.0);          // (ends sooner once it is silent)
             p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
-            p.time = range;
+            // (2026-12-26, render-settings-13) 10 s more, the silent end cut off after: the engine's own allowance stopped at the first quiet gap between two echoes
+            p.time = tail > 0 ? range.withEnd (range.getEnd() + te::TimeDuration::fromSeconds (10.0)) : range;
             BigInteger only; only.setBit (te::getAllTracks (e).indexOf (src));
             p.tracksToDo = only;
             String err;
@@ -6215,7 +6217,23 @@ public:
                 for (auto& c : done2) p.allowedClips.add (c.get());
             }
             File out;
-            { TrackHelpers::HeardAlone alone (e, *src); out = RenderView::render (p, err); }
+            {
+                TrackHelpers::HeardAlone alone (e, *src);
+                // (2026-12-26, render-settings-1) a side-chained effect gets its key: the key track runs too, not heard in the file
+                RenderDialog::BusFeed feed (e, only);
+                std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;
+                if (! feed.extra.isZero())
+                {
+                    noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (e); e.updateMuteSoloStatuses();
+                    p.tracksToDo = only | feed.extra;
+                    const auto all = te::getAllTracks (e);
+                    if (! p.allowedClips.isEmpty())
+                        for (int i = 0; i < all.size(); ++i)
+                            if (auto* kt = feed.extra[i] ? dynamic_cast<te::ClipTrack*> (all[i]) : nullptr) for (auto* c : kt->getClips()) p.allowedClips.add (c);
+                }
+                out = RenderView::render (p, err);
+            }
+            if (tail > 0 && out.existsAsFile()) RenderView::offWindow ([&out = out, keep = range.getLength().inSeconds()] { RenderDialog::cutSilentEnd (out, keep); });
             for (auto& [st, was] : off) { if (was.isVoid()) st.removeProperty (te::IDs::enabled, nullptr); else st.setProperty (te::IDs::enabled, was, nullptr); }
             if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
             pieces.push_back ({ src, range, out, done2 });
@@ -6230,7 +6248,8 @@ public:
             nt->setColour (src->getColour());
             auto clipLen = range.getLength();
             if (tail == 2) clipLen = jmax (clipLen, te::TimeDuration::fromSeconds (te::AudioFile (project.engine, out).getLength()));
-            nt->insertWaveClip (asName.isNotEmpty() ? asName : src->getName() + " bounce", out, { { range.getStart(), clipLen }, {} }, false);
+            if (auto nc = nt->insertWaveClip (asName.isNotEmpty() ? asName : src->getName() + " bounce", out, { { range.getStart(), clipLen }, {} }, false))
+                nc->state.setProperty ("maxNoFadeIn", true, nullptr);          // (2026-12-26, render-settings-21: the first hit keeps its attack)
             if (auto sat = dynamic_cast<te::AudioTrack*> (src))
             {
                 if (! withVol) if (auto *a = sat->getVolumePlugin(), *b = nt->getVolumePlugin(); a != nullptr && b != nullptr) 
@@ -6241,15 +6260,20 @@ public:
                             for (int i = 0; i < pa->getCurve().getNumPoints(); ++i)
                                 pb->getCurve().addPoint (pa->getCurve().getPointPosition (i), pa->getCurve().getPointValue (i), pa->getCurve().getPointCurve (i), &um);
                 }
-                if (! withFx)
+                // (2026-12-26, render-settings-40) the sends come along also when the effects are in the file: the reverb and delay buses went silent
+                // for a bounced vocal. What comes after the fader stays after it
                 {
-                    int at = 0;
+                    const bool keepSends = Prefs::flag ("bounce.sends");
+                    int at = 0, after = 0; bool pastFader = false;
                     for (auto* pl : sat->pluginList)
-                        if (! pl->isSynth() && dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr)
+                        if (pl == sat->getVolumePlugin()) pastFader = true;
+                        else if (const bool send = dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr; (send ? ! keepSends : withFx)) continue;
+                        else if (! pl->isSynth() && dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr)
                         {
                             pl->flushPluginStateToValueTree();
                             auto st = pl->state.createCopy(); te::EditItemID::remapIDs (st, nullptr, e);
-                            if (auto np = e.getPluginCache().createNewPlugin (st)) nt->pluginList.insertPlugin (np, at++, nullptr);
+                            const int fader = nt->getVolumePlugin() != nullptr ? nt->pluginList.indexOf (nt->getVolumePlugin()) : -1;
+                            if (auto np = e.getPluginCache().createNewPlugin (st)) nt->pluginList.insertPlugin (np, pastFader && fader >= 0 ? fader + 1 + after++ : at++, nullptr);
                         }
                 }
             }
@@ -6948,8 +6972,8 @@ public:
         // the track header's buttons are set in the Settings window like everything else (one kind of window)
         c.trackHeaderPanel = [this]
         {
-            auto* sw = new PrefsUI::SettingsWindow();
-            showToolWindow ("Settings", sw, this, true, commands.getKeyMappings());
+            showToolWindow ("Settings", new PrefsUI::SettingsWindow(), this, true, commands.getKeyMappings());
+            auto* sw = dynamic_cast<PrefsUI::SettingsWindow*> (toolWindowContent ("Settings"));      // (2026-12-26, render-settings-20: the open one, when there was one)
             MessageManager::callAsync ([sp = Component::SafePointer<PrefsUI::SettingsWindow> (sw)] { if (sp != nullptr) sp->showGroup ("Appearance", "Track Header"); });
         };
         c.backupsFolder = [this] { return project.backupDirForProject(); };
@@ -7078,6 +7102,20 @@ public:
         st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
         st.listen ("rec.bits", [this] { applyRecordingBits(); });
         applyRecordingBits();
+        // (2026-12-26, render-settings-35) an interface connected later records at it too
+        inputsChanged.f = [this] { applyRecordingBits(); };
+        project.engine.getDeviceManager().addChangeListener (&inputsChanged);
+        // (render-settings-31) after Import settings: the shortcuts of the file
+        st.listen ("keyMappings", [this] { if (auto xml = Settings::get().getXmlValue ("keyMappings")) commands.getKeyMappings()->restoreFromXml (*xml); ContextKeys::load(); });
+        // (render-settings-34) both act at once while DIM / Low Latency is on
+        st.listen ("mix.dimDb", [] { if (MonitorPlugin::dimGain.load() < 0.999f) MonitorPlugin::dimGain = Decibels::decibelsToGain (-(float) Prefs::number ("mix.dimDb")); });
+        st.listen ("lowLatencyMs", [this]
+        {
+            auto& e = project.getEdit();
+            if (! TrackHelpers::lowLatencyOn (e)) return;
+            TrackHelpers::setLowLatency (e, false, 0.0);
+            TrackHelpers::setLowLatency (e, true, lowLatencyLimit());
+        });
         st.listen ("plugins.prefer", [this] { BrowserIndex::Index::get().rebuild(); });
         for (auto k : { "prGhost", "prScaleLock" }) st.listen (k, [this] { piano.syncOptions(); });
         for (auto k : { "browserAuto", "browserLoop" }) st.listen (k, [this] { browser.syncOptions(); });
@@ -7092,6 +7130,7 @@ public:
         PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
         ClipMenuExtras::add = nullptr;
         GlobalDrop::dropped = nullptr;
+        project.engine.getDeviceManager().removeChangeListener (&inputsChanged);
         if (autoFxPlayerOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&autoFxPlayer);
         if (testToneOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&testTone);
         QuickFXPalette::newInstrumentTrack = nullptr;
@@ -7675,6 +7714,9 @@ public:
         instRaw->onClose = [&cb] { cb.dismiss(); };
     }
 
+    static double lowLatencyLimit() { const double limits[] = { 1.0, 3.0, 5.0, 10.0, 20.0 }; return limits[jlimit (0, 4, Prefs::choice ("lowLatencyMs"))]; }
+    struct InputsChanged : public ChangeListener { std::function<void()> f; void changeListenerCallback (ChangeBroadcaster*) override { if (f) f(); } } inputsChanged;
+
     // Settings > Recording > Bit depth: every audio input records at it (when its file format has that depth)
     void applyRecordingBits()
     {
@@ -8089,6 +8131,7 @@ public:
         auto nc = g.track->insertWaveClip (name, g.file, { { g.start, g.end }, {} }, false);
         if (nc == nullptr) return "could not add the glued clip";
         nc->setColour (col);
+        nc->state.setProperty ("maxNoFadeIn", true, nullptr);          // (2026-12-26, render-settings-21)
         project.getSelection().selectOnly (nc.get());
         return {};
     }
@@ -8100,13 +8143,15 @@ public:
     // done: only if the same project is still open; always: in any case (clearing "busy" flags, panels)
     // every background job shows in the progress panel (Jobs::Overlay); inside work, Jobs::updateCurrent (p, step)
     // moves its bar and Jobs::currentCancelled() says Cancel was pressed (cancellable jobs)
+    // ownWindow: a job that shows its progress in a window of its own has no panel beside it (2026-12-26, render-settings-39)
     void runInBackground (const String& what, std::function<void()> work, std::function<void()> done, std::function<void()> always = {},
-                          bool cancellable = false, const String& firstStep = {})
+                          bool cancellable = false, const String& firstStep = {}, Component* ownWindow = nullptr)
     {
         setStatus (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6 (in the background)")));
         const auto editAtStart = project.editSerial;
         Component::SafePointer<MainComponent> safe (this);
         const int job = Jobs::start (what, firstStep.isNotEmpty() ? firstStep : String ("Working") + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), cancellable);
+        Jobs::inBackground (job, ownWindow);
         std::thread ([work, done, always, safe, editAtStart, job]
         {
             Jobs::currentJob = job;
@@ -11959,12 +12004,12 @@ public:
                     t->insertWaveClip (o.file.getFileNameWithoutExtension(), o.file, { place, place.getStart() - stemStart }, false);
                     after = t.get();
                 }
-                src->setMute (true);
+                wc->state.setProperty (te::IDs::mute, true, &edit.getUndoManager());       // (2026-12-26, render-settings-15: only this clip, and Undo brings it back)
                 setStatus ("Stem Splitter: " + String ((int) outs->size()) + " stems on new tracks in " + String (*secs, 1) + " s ("
-                           + StringArray { "Fast", "Balanced", "Best" }[quality] + ", " + NeuralModels::demucsDevice() + "), the original track is muted"
+                           + StringArray { "Fast", "Balanced", "Best" }[quality] + ", " + NeuralModels::demucsDevice() + "), the original clip is muted"
                            + (*sumDb < 0.0 ? String::formatted ("; the four parts add up to the source within %.1f dB", *sumDb) : String()));
             },
-            [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio");
+            [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio", pwin.getComponent());
     }
 
     // Comping: the takes of the selected (or given) clip in lanes
@@ -12605,7 +12650,7 @@ public:
             if (v.hasType (te::IDs::PLUGIN) && v[te::IDs::type].toString() == te::ExternalPlugin::xmlTypeName) ++numExternal;
             for (auto c : v) count (c);
         };
-        for (auto c : root) if (! c.hasType (IDs::PATTERNS)) { ++numTracks; count (c); }
+        for (auto c : root) if (te::TrackList::isTrack (c)) { ++numTracks; count (c); }
         auto* w = new AlertWindow ("Paste " + String (numTracks) + " track(s)",
                                    "From a " + String ((double) root[MaxClipboard::tempoID], 0) + " BPM project with " + String (numExternal)
                                    + " third-party plugin(s) (VST/AU).\nWhat should come along?", MessageBoxIconType::QuestionIcon);
@@ -12673,6 +12718,7 @@ public:
         Component::SafePointer<MainComponent> safe (this);
         const bool stems = NeuralModels::available() && NeuralModels::haveVocalSplit();
         const int pj = Jobs::start ("Reading chords", stems ? "Splitting off the vocals, then listening to the harmony" : String ("Listening to the harmony, beat by beat"));
+        Jobs::inBackground (pj);
         std::thread ([job, safe, editAtStart, pj]
         {
             auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));
@@ -14628,6 +14674,8 @@ public:
 
     void renderDialog (bool eachSelectedClip = false)
     {
+        // (2026-12-26, render-settings-20) already open: that window takes the clips (a new one was thrown away)
+        if (auto* open = dynamic_cast<RenderDialog*> (toolWindowContent ("Render")); open != nullptr && eachSelectedClip) open->showEachSelectedClip();
         auto* rd = new RenderDialog (project, [this] (const String& m) { setStatus (m); },
                                                   RenderDialog::QueueHooks {
                                                       [] (const File& f, const String& label, double s, double e, const File& out, const String& options) { RenderQueue::addPiece (f, label, s, e, out, 0, 24, 0.0, false, options); },
@@ -15519,7 +15567,7 @@ public:
             case Cmd::saveNewVersion:   if (project.saveNewVersion()) setStatus ("Saved " + project.getFile().getFileName()); else saveAsDialog(); break;
             case Cmd::saveTemplate:     saveTemplateDialog(); break;
             case Cmd::newFromTemplate:  confirmDiscard ([this] { newFromTemplateMenu(); }); break;
-            case Cmd::render:           if (Prefs::flag ("render.saveFirst") && project.hasFile()) project.save(); renderDialog(); break;
+            case Cmd::render:           renderDialog(); break;
             case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
             case Cmd::shortcutSheet:    showToolWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true, commands.getKeyMappings()); break;

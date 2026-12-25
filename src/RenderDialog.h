@@ -400,7 +400,10 @@ namespace RenderView
         struct Kept : public DocumentWindow
         {
             Kept() : DocumentWindow ("Render", Colour (0xff131313), DocumentWindow::closeButton, true) {}
-            void closeButtonPressed() override { MessageManager::callAsync ([] { kept().reset(); }); }
+            // (2026-12-26, render-settings-29) while the render runs the red button and Esc cancel it
+            void closeButtonPressed() override { if (onCancel) onCancel(); else MessageManager::callAsync ([] { kept().reset(); }); }
+            bool keyPressed (const KeyPress& k) override { if (k != KeyPress::escapeKey) return DocumentWindow::keyPressed (k); closeButtonPressed(); return true; }
+            std::function<void()> onCancel;
             std::shared_ptr<Wave> wave;
             std::unique_ptr<View> view;
         };
@@ -422,7 +425,10 @@ namespace RenderView
                 win.centreWithSize (jlimit (760, 1300, (int) (d->userBounds.getWidth() * 0.58f)), jlimit (440, 740, (int) (d->userBounds.getHeight() * 0.50f)));
             else win.centreWithSize (view.getWidth(), view.getHeight());
             win.setAlwaysOnTop (true);
+            win.onCancel = [this] { signalThreadShouldExit(); };
+            win.setWantsKeyboardFocus (true);
             win.setVisible (true);
+            win.grabKeyboardFocus();
             {
                 ScopedBusy busyNow (&win);
                 startThread (Priority::high);
@@ -436,6 +442,7 @@ namespace RenderView
             if (keepOpen && ! threadShouldExit())
             {
                 // stays: the picture of what was written, Close and Show in Finder
+                win.onCancel = nullptr;
                 view.finished (resultFile);
                 win.setName ("Render complete");
                 win.setAlwaysOnTop (false);
@@ -731,8 +738,10 @@ public:
         // (user 2026-11-13 23:14) as it plays: every block at real speed, the plug-ins in real-time mode exactly as in
         // playback - for plug-ins that misbehave when rendered faster than real time (Instinct crackled and came late)
         toggle (realT, "Online render (real time, as it plays - for plug-ins that glitch)", "realTime", false);
+        toggle (mp3T, "Also an MP3 (320 kbps)", "alsoMp3", false);       // (2026-12-26, render-settings-42)
 
         addAndMakeVisible (nameEd);
+        nameEd.onReturnKey = [this] { renderB.triggerClick(); };
         nameEd.setText (Settings::get().getValue ("render.pattern", "$project $region"), dontSendNotification);
         nameEd.onTextChange = [this] { Settings::get().setValue ("render.pattern", nameEd.getText()); updateSummary(); };
         folder = File (Settings::get().getValue ("render.folder"));
@@ -762,6 +771,7 @@ public:
         for (auto* b : { &rangeBox, &formatBox, &bitsBox, &chanBox, &levelBox, &qualityBox }) b->setVisible (false);
         for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
         updateSummary();
+        setWantsKeyboardFocus (true);
         setSize (780, 642);
     }
 
@@ -872,7 +882,11 @@ public:
             revealT.setBounds (rr.removeFromLeft (rr.getWidth() / 2));
             addT.setBounds (rr);
             wh.removeFromTop (4);
-            realT.setBounds (wh.removeFromTop (24));
+            auto last = wh.removeFromTop (24);
+           #if MAXSTUDIO_LAME
+            mp3T.setBounds (last.removeFromRight (190));
+           #endif
+            realT.setBounds (last);
         }
     }
 
@@ -884,6 +898,9 @@ public:
         pick (sourceBox, "MAXSTUDIO_RENDER_SRC"); pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH"); pick (levelBox, "MAXSTUDIO_RENDER_LEVEL");
         nameEd.setText (name, true); renderB.triggerClick();
     }
+
+    // (2026-12-26, render-settings-42) Return renders
+    bool keyPressed (const KeyPress& k) override { if (k != KeyPress::returnKey || busy) return false; renderB.triggerClick(); return true; }
 
     // opened from a clip's menu: the range is "each selected clip" for this time only (not remembered as the default)
     void showEachSelectedClip()
@@ -901,7 +918,7 @@ private:
     String rangeKey;
     String queueMsg;               // shown in the footer in place of the usual hint (queue answers); cleared when a setting changes
     ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
-    ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT;
+    ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT, mp3T;
     TextEditor nameEd;
     UI::FlatButton folderB { "" }, renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
     File folder; bool intoProject = false;
@@ -963,6 +980,8 @@ private:
         m.addItem ("Folder: " + folder.getFullPathName(), true, ! intoProject, [this] { intoProject = false; Settings::get().setValue ("render.intoProject", false); updateSummary(); });
         m.addSeparator();
         m.addItem ("Choose another folder...", [this] { pickFolder(); });
+        m.addSeparator();
+        m.addItem ("Replace a file of the same name (the old one goes to the Trash)", true, replaces(), [this] { Settings::get().setValue ("render.replace", ! replaces()); updateSummary(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderB));
     }
     void pickFolder()
@@ -982,7 +1001,7 @@ private:
     }
 
     //==============================================================================
-    struct Job { String trackName, regionName; te::TimeRange range; juce::BigInteger tracks; bool master = true; };
+    struct Job { String trackName, regionName; te::TimeRange range; juce::BigInteger tracks; bool master = true; StringArray ids; };      // (ids: the tracks of a stem, for the queue)
 
     Array<te::Track*> sourceTracks (int mode)
     {
@@ -997,13 +1016,29 @@ private:
         {
             for (auto t : project.getSelection().getItemsOfType<te::Track>()) out.add (t);
             if (out.isEmpty() && project.selectedTrack != nullptr) out.add (project.selectedTrack.get());
+            if (mode == 2) for (int i = out.size(); --i >= 0;) if (out[i]->isMuted (true)) out.remove (i);       // (2026-12-26, render-settings-25: as in mode 1; run() names them)
         }
         return out;
     }
 
-    juce::BigInteger bitsFor (const Array<te::Track*>& ts)
+    // (2026-12-26, render-settings-25) the names of the muted tracks among those chosen: no stem of their own, silent in a mix
+    String mutedNames (int mode)
     {
-        auto all = te::getAllTracks (project.getEdit());
+        StringArray n;
+        if (mode == 1) { for (auto t : te::getAudioTracks (project.getEdit())) if (t->isMuted (true) && ! t->getClips().isEmpty()) n.add (t->getName()); }
+        else if (mode >= 2)
+        {
+            auto ts = project.getSelection().getItemsOfType<te::Track>();
+            for (auto t : ts) if (t->isMuted (true)) n.add (t->getName());
+            if (ts.isEmpty() && project.selectedTrack != nullptr && project.selectedTrack->isMuted (true)) n.add (project.selectedTrack->getName());
+        }
+        return n.joinIntoString (", ");
+    }
+
+    juce::BigInteger bitsFor (const Array<te::Track*>& ts) { return bitsFor (project.getEdit(), ts); }
+    static juce::BigInteger bitsFor (te::Edit& edit, const Array<te::Track*>& ts)
+    {
+        auto all = te::getAllTracks (edit);
         juce::BigInteger b;
         for (auto* t : ts)
         {
@@ -1050,8 +1085,7 @@ private:
             }
             case 4:
                 for (auto c : project.getSelection().getItemsOfType<te::Clip>()) out.add ({ c->getName(), c->getPosition().time });
-                if (out.isEmpty()) out.add ({ "song", song });
-                break;
+                break;                                  // (2026-12-26, render-settings-28: none selected = nothing to render, not the whole song)
             default: out.add ({ "song", song }); break;
         }
         return out;
@@ -1088,10 +1122,13 @@ private:
                 out.push_back ({ {}, r.first, r.second, all, true });
             }
             else if (mode == 3)
-                out.push_back ({ "selection", r.first, r.second, bitsFor (sourceTracks (3)), false });
+            {
+                StringArray ids; for (auto* t : sourceTracks (3)) ids.add (t->itemID.toString());
+                out.push_back ({ "selection", r.first, r.second, bitsFor (sourceTracks (3)), false, ids });
+            }
             else
                 for (auto* t : sourceTracks (mode))
-                    out.push_back ({ t->getName(), r.first, r.second, bitsFor ({ t }), false });
+                    out.push_back ({ t->getName(), r.first, r.second, bitsFor ({ t }), false, { t->itemID.toString() } });
         }
         return out;
     }
@@ -1101,6 +1138,7 @@ private:
     {
         String k = String (rangeBox.getSelectedItemIndex()) + ":" + String (sourceBox.getSelectedItemIndex()) + ":" + String ((int) project.getSelection().getItemsOfType<te::Clip>().size()) + ":";
         for (auto& r : ranges()) k << r.second.getStart().inSeconds() << "-" << r.second.getEnd().inSeconds() << ";";
+        if (const int m = sourceBox.getSelectedItemIndex(); m > 0) for (auto* t : sourceTracks (m)) k << t->itemID.toString() << ",";      // (2026-12-26, render-settings-27)
         return k;
     }
 
@@ -1121,20 +1159,23 @@ private:
         const File folder = target();
         folder.createDirectory();
         const auto f = fmt();
-        const auto all = options().toText();             // (2026-12-24: every setting of the window goes with the piece)
+        auto o = options();
+        stemRules (o);
         int added = 0, skipped = 0;
         for (auto& j : jobs())
         {
-            if (! j.master || j.range.getLength().inSeconds() <= 0.001) { ++skipped; continue; }   // (the queue renders the whole mix)
+            if (j.range.getLength().inSeconds() <= 0.001 || (! j.master && j.ids.isEmpty())) { ++skipped; continue; }
+            o.ids = j.master ? StringArray() : j.ids;    // (2026-12-26, render-settings-43: stems go into the queue too, by their tracks' ids)
+            const auto all = o.toText();                 // (2026-12-24: every setting of the window goes with the piece)
             auto out = folder.getChildFile (fileNameFor (j.trackName, j.regionName) + extOf (f));
-            queue.add (project.getFile(), j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, all);
+            queue.add (project.getFile(), j.master ? j.regionName : j.trackName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, all);
             ++added;
         }
-        if (added == 0) queueMsg = "Nothing was added: the queue takes the Master mix with a range.";
+        if (added == 0) queueMsg = "Nothing was added: there is nothing to render in this range.";
         else
         {
             queueMsg = String (added) + (added == 1 ? " piece" : " pieces") + " added. In the queue: " + String (queue.count ? queue.count() : added) + ".";
-            if (skipped > 0) queueMsg << "  " + String (skipped) + " skipped (stems).";
+            if (skipped > 0) queueMsg << "  " + String (skipped) + " skipped (empty range).";
         }
         if (status) status (queueMsg);
         repaint();
@@ -1159,7 +1200,16 @@ private:
             rangeText = js.size() == 1 ? mmss (js[0].range.getStart().inSeconds()) + String (CharPointer_UTF8 (" \xe2\x80\x93 ")) + mmss (js[0].range.getEnd().inSeconds())
                                        : String ((int) js.size()) + " parts, " + mmss (total) + " in all";
         }
-        else rangeText = "Nothing to render in this range";
+        else rangeText = rangeBox.getSelectedItemIndex() == 4 && project.getSelection().getItemsOfType<te::Clip>().isEmpty() ? "No clip is selected" : "Nothing to render in this range";
+        // (2026-12-26, render-settings-28) "Selection" without one takes the cycle: said
+        if (rangeBox.getSelectedItemIndex() == 2 && (double) project.getEdit().state.getProperty ("maxMarqueeStart", -1.0) < 0 && ! js.empty()) rangeText << "  (no time selection: the cycle)";
+        // (2026-12-26, render-settings-11 / 12) what does not count for this source is off
+        const int src = sourceBox.getSelectedItemIndex();
+        masterFxT.setEnabled (src == 0);
+        const bool stems = src == 1 || src == 2;
+        trimT.setEnabled (! stems);
+        levelChips.setEnabled (! stems); levelChips.setAlpha (stems ? 0.4f : 1.0f);
+        mp3T.setEnabled (! formatIsLossy());
         // about how big the file(s) get
         {
             const double rates[] = { 0, 44100, 48000, 88200, 96000 };
@@ -1175,19 +1225,21 @@ private:
                 case mp3: bytesPerSec = kbpsArr[jlimit (0, 3, qualityBox.getSelectedItemIndex())] * 125.0; break;
                 case ogg: bytesPerSec = 200.0 * 125.0; break;
                 case flac: bytesPerSec = rate * ch * jmin (24, bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())]) / 8.0 * 0.6; break;
+                case aiff: bytesPerSec = rate * ch * jmin (24, bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())]) / 8.0; break;
                 default: bytesPerSec = rate * ch * bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())] / 8.0; break;
             }
             const double mb = bytesPerSec * total / (1024.0 * 1024.0);
             summaryTitle = js.empty() ? String ("Nothing to render")
-                                      : (js.size() == 1 ? fileNameFor (js[0].trackName, js[0].regionName) + extOf (fmt()) : String ((int) js.size()) + " files")
+                                      : (js.size() == 1 ? nameOnDisk (fileNameFor (js[0].trackName, js[0].regionName)) : String ((int) js.size()) + " files")
                                         + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + mmss (total) + String (CharPointer_UTF8 ("  \xc2\xb7  about ")) + (mb < 10 ? String (mb, 1) : String (roundToInt (mb))) + " MB";
         }
-        summary = "The render window closes by itself when it is done.";
+        summary = stems ? "Stems keep their level and start, so they line up." : "The render window closes by itself when it is done.";
+        if ((fmt() == aiff || fmt() == flac) && bitsBox.getSelectedItemIndex() == 2) summary << "  AIFF / FLAC: 24-bit.";      // (2026-12-26, render-settings-26)
        #if ! MAXSTUDIO_LAME
         if (fmt() == mp3 && ! lameBinary().existsAsFile()) summary << "  MP3 needs the LAME encoder: in Terminal  brew install lame";
        #endif
         if (fmt() == m4a) summary << "  AAC uses the encoder built into macOS.";
-        if (levelBox.getSelectedItemIndex() >= 3) summary << "  Loudness normalising keeps the true peak under -1 dBTP.";
+        if (levelBox.getSelectedItemIndex() >= 3 && ! stems) summary << "  Loudness normalising keeps the true peak under -1 dBTP.";
         resized();
         repaint();
     }
@@ -1196,14 +1248,16 @@ private:
     struct Options
     {
         int fmt = 0, bits = 24, level = 0, quality = 0; double rate = 0, tail = 0;
-        bool mono = false, wrap = false, trim = false, online = false, dither = false, masterFx = true, add = false;
+        bool mono = false, wrap = false, trim = false, online = false, dither = false, masterFx = true, add = false, mp3 = false;
+        StringArray ids;                                 // (queue) the tracks of a stem; empty = the master mix
         String toText() const { return StringArray { String (fmt), String (bits), String (level), String (quality), String (rate), String (tail), String ((int) mono), String ((int) wrap), String ((int) trim),
-                                                     String ((int) online), String ((int) dither), String ((int) masterFx) }.joinIntoString ("|"); }
+                                                     String ((int) online), String ((int) dither), String ((int) masterFx), String ((int) mp3), ids.joinIntoString (",") }.joinIntoString ("|"); }
         static bool fromText (const String& t, Options& o)
         {
             auto p = StringArray::fromTokens (t, "|", {}); if (p.size() < 12) return false;
             o.fmt = p[0].getIntValue(); o.bits = p[1].getIntValue(); o.level = p[2].getIntValue(); o.quality = p[3].getIntValue(); o.rate = p[4].getDoubleValue(); o.tail = p[5].getDoubleValue();
             o.mono = p[6] == "1"; o.wrap = p[7] == "1"; o.trim = p[8] == "1"; o.online = p[9] == "1"; o.dither = p[10] == "1"; o.masterFx = p[11] == "1";
+            o.mp3 = p.size() > 12 && p[12] == "1"; o.ids = StringArray::fromTokens (p.size() > 13 ? p[13] : String(), ",", {});
             return true;
         }
     };
@@ -1215,13 +1269,23 @@ private:
         o.rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())]; o.tail = tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
         o.mono = chanBox.getSelectedItemIndex() == 1; o.wrap = wrapT.getToggleState(); o.trim = trimT.getToggleState(); o.online = realT.getToggleState();
         o.dither = ditherT.getToggleState(); o.masterFx = masterFxT.getToggleState(); o.add = addT.getToggleState();
+        o.mp3 = mp3T.getToggleState() && ! formatIsLossy();
         return o;
+    }
+    // (2026-12-26, render-settings-12) stems keep their balance and their common start: no level, no trim for each file by itself
+    void stemRules (Options& o) const { const int src = sourceBox.getSelectedItemIndex(); if (src == 1 || src == 2) { o.level = 0; o.trim = false; } }
+    // (2026-12-26, render-settings-41) the name the file really gets
+    static bool replaces() { return Settings::get().getBoolValue ("render.replace", false); }
+    String nameOnDisk (const String& base) const
+    {
+        if (replaces() && ! addT.getToggleState()) return base + extOf (fmt());
+        return target().getNonexistentChildFile (base, extOf (fmt()), false).getFileName();
     }
 
     // (2026-12-24) one piece rendered by these settings into finalFile; what was written (File() = nothing, see lastError).
     // Static: nothing of the window is touched, it may be closed meanwhile
     static File renderPiece (te::Edit& edit, const Options& o, const Job& j, const File& finalFile,
-                             const std::function<void (const String&)>& status, StringArray& notes, String& lastError)
+                             const std::function<void (const String&)>& status, StringArray& notes, String& lastError, File* mp3Made = nullptr)
     {
         auto& engine = edit.engine;
         auto& afm = engine.getAudioFileFormatManager();
@@ -1247,12 +1311,12 @@ private:
         if (f == mp3 && rate > 48000.0) rate = std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0;
         p.sampleRateForAudio = rate;
         const double tailSec = o.tail;
-        p.wrapRemainder = o.wrap && tailSec > 0;
+        const bool wrapTail = o.wrap && tailSec > 0;
         // the tail: the engine's own "end allowance" stops at the first quiet block (a delay's later echoes were cut),
-        // so the range itself is made that much longer; only the wrap-around (loops) still needs the allowance
-        p.time = p.wrapRemainder ? j.range : te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
-        p.endAllowance = te::TimeDuration::fromSeconds (p.wrapRemainder ? tailSec : 0.0);
-        p.trimSilenceAtEnds = o.trim && ! (o.add && ! convert) && ! p.wrapRemainder;      // (2026-12-24) added to the project it must keep its place: not trimmed then; nor with the tail wrapped (it was not wrapped then)
+        // so the range itself is made that much longer; the wrap-around (loops) is folded in finishFile (2026-12-26, render-settings-13)
+        p.time = te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
+        p.endAllowance = {};
+        p.trimSilenceAtEnds = o.trim && ! (o.add && ! convert) && ! wrapTail;      // (2026-12-24) added to the project it must keep its place: not trimmed then; nor with the tail wrapped (it was not wrapped then)
         p.realTimeRender = o.online;
         // a bus (a track with a return) has no sound of its own: what it plays comes in through the sends of
         // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
@@ -1263,7 +1327,17 @@ private:
         BusFeed feed (edit, j.master ? juce::BigInteger() : j.tracks);
         p.tracksToDo = j.tracks | feed.extra;
         p.usePlugins = true;
-        p.useMasterPlugins = j.master && o.masterFx;
+        p.useMasterPlugins = j.master;
+        // (2026-12-26, render-settings-11) without the master's effects its fader, rides and fades still count (they went with the effects)
+        struct Off
+        {
+            std::vector<std::pair<ValueTree, var>> was;
+            ~Off() { for (auto& [st, v] : was) { if (v.isVoid()) st.removeProperty (te::IDs::enabled, nullptr); else st.setProperty (te::IDs::enabled, v, nullptr); } }
+        } masterOff;
+        if (j.master && ! o.masterFx)
+            for (auto* pl : edit.getMasterPluginList())
+                if (pl->isEnabled() && dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr)
+                { masterOff.was.push_back ({ pl->state, pl->state.getProperty (te::IDs::enabled) }); pl->state.setProperty (te::IDs::enabled, false, nullptr); }
         // mono: rendered in stereo and summed afterwards (the engine's mono kept only the left channel)
         const bool wantMono = o.mono;
         p.mustRenderInMono = false;
@@ -1289,7 +1363,7 @@ private:
         // (Rendering at another rate ran every plug-in at that rate - a different sound than the one mixed.)
         const double projectRate = engine.getDeviceManager().getSampleRate();
         const bool resample = projectRate > 0.0 && std::abs (rate - projectRate) > 0.5;
-        const bool post = wantMono || resample || (p.wrapRemainder && p.shouldNormalise);      // (the peak is measured after the tail was added to the start)
+        const bool post = wantMono || resample || wrapTail;      // (the level is measured after the tail was added to the start)
         AudioFormat* finalFormat = p.audioFormat;
         const int finalBits = p.bitDepth; const bool finalDither = p.ditheringEnabled; const int finalQuality = p.quality;
         int normMode = 0; float normTarget = 0.0f;
@@ -1324,7 +1398,7 @@ private:
             const File target = convert ? renderFile : finalFile;
             bool finished = false;
             RenderView::offWindow ([&] { finished = finishFile (out, target, convert ? afm.getWavFormat() : finalFormat, finalBits, finalDither, finalQuality,
-                                                                resample ? rate : 0.0, wantMono, normMode, normTarget); });
+                                                                resample ? rate : 0.0, wantMono, normMode, normTarget, wrapTail ? j.range.getLength().inSeconds() : 0.0); });
             if (! finished)
             {
                 lastError = "Could not finish " + finalFile.getFileName() + " (sample rate / mono / level step)";
@@ -1383,25 +1457,45 @@ private:
             }
             renderFile.deleteFile();
         }
+        else if (o.mp3 && f != ogg)
+        {
+            // (2026-12-26, render-settings-42) the same sound as an MP3 beside it (up to 48 kHz: LAME takes no more)
+            if (status) status ("Encoding the MP3" + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+            const auto mp3File = finalFile.getParentDirectory().getNonexistentChildFile (finalFile.getFileNameWithoutExtension(), ".mp3", false);
+            bool ok = false; String output;
+            RenderView::offWindow ([&]
+            {
+                auto from = finalFile;
+                if (rate > 48000.0)
+                {
+                    from = File::createTempFile (".wav");
+                    if (! finishFile (finalFile, from, afm.getWavFormat(), 32, false, 0, std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0, false, 0, 0.0f)) { output = "sample rate step"; from.deleteFile(); return; }
+                }
+                ok = encodeMp3 (from, mp3File, 320, output);
+                if (from != finalFile) from.deleteFile();
+            });
+            if (! ok) notes.add ("No MP3 of " + finalFile.getFileName() + ": " + output);
+            else if (mp3Made != nullptr) *mp3Made = mp3File;
+        }
         return finalFile;
     }
 
     //==============================================================================
     void run()
     {
+        if (busy) return;
         auto& edit = project.getEdit();
         const File folder = target();   // the project's Renders folder or the chosen one
         folder.createDirectory();
         auto js = jobs();
-        if (js.empty()) { if (status) status ("Nothing to render"); return; }
+        if (js.empty()) { queueMsg = "Nothing to render: check the range and the tracks."; repaint(); if (status) status ("Nothing to render"); return; }
+        if (Prefs::flag ("render.saveFirst") && project.hasFile()) { project.save(); project.waitForWrites(); }      // (2026-12-26, render-settings-19: here, not when the window opens)
         auto f = fmt();
         int done = 0;
         notes.clear();
-        if (sourceBox.getSelectedItemIndex() == 1)
-        {
-            StringArray muted; for (auto t : te::getAudioTracks (edit)) if (t->isMuted (true) && ! t->getClips().isEmpty()) muted.add (t->getName());
-            if (! muted.isEmpty()) notes.add ("Muted, so no stem was made: " + muted.joinIntoString (", "));
-        }
+        if (const int src = sourceBox.getSelectedItemIndex(); src > 0)
+            if (const auto muted = mutedNames (src); muted.isNotEmpty())
+                notes.add ((src == 3 ? "Muted, so not heard in the mix: " : "Muted, so no stem was made: ") + muted);
         lastError.clear();
         File last;
         // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered).
@@ -1411,20 +1505,43 @@ private:
         Component::SafePointer<TopLevelWindow> settingsWindow (findParentComponentOfClass<TopLevelWindow>());
         busy = true;
         if (settingsWindow != nullptr) { settingsWindow->setAlpha (0.0f); settingsWindow->setInterceptsMouseClicks (false, false); }
-        const auto opts = options(); const auto say = status; auto noted = notes;
+        auto opts = options(); const auto say = status; auto noted = notes;
+        stemRules (opts);
+        // (2026-12-26, render-settings-38 / 41) what goes into the project is added after the last file: one Undo for all of it
+        struct Add { File f; te::TimePosition at; String name; };
+        std::vector<Add> toAdd;
+        Array<File> made;
+        // "Replace a file of the same name": the new file is finished first, then the old one goes to the Trash. Not for a file the project plays
+        auto takeName = [&] (File& now, const File& wanted)
+        {
+            if (! replaces() || opts.add || now == wanted || made.contains (wanted) || ! wanted.existsAsFile()) return;
+            for (auto t : te::getAudioTracks (edit))
+                for (auto c : t->getClips())
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) if (w->getOriginalFile() == wanted) return;
+            if (wanted.moveToTrash() && now.moveFileTo (wanted)) now = wanted;
+        };
         if (opts.add && (f == mp3 || f == m4a)) noted.add ("MP3 and M4A files are not put into the project (they start a little late): render WAV for that.");
         for (auto& j : js)
         {
             String failed;
             auto base = fileNameFor (j.trackName, j.regionName);
             auto finalFile = folder.getNonexistentChildFile (base, extOf (f), false);
-            const auto written = renderPiece (edit, opts, j, finalFile, say, noted, failed);
+            File mp3File;
+            auto written = renderPiece (edit, opts, j, finalFile, say, noted, failed, &mp3File);
             if (self == nullptr) return;                           // (the dialog was closed meanwhile: stop safely)
             notes = noted; if (failed.isNotEmpty()) lastError = failed;
             if (written == File()) { if (failed == "Render cancelled") break; continue; }
             ++done;
+            if (written == finalFile) takeName (written, folder.getChildFile (base + extOf (f)));
+            if (mp3File != File()) { takeName (mp3File, folder.getChildFile (base + ".mp3")); made.add (mp3File); }
+            made.add (written);
             last = written;
-            if (opts.add && f != mp3 && f != m4a) addToProject (written, j.range.getStart(), j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)");
+            if (opts.add && f != mp3 && f != m4a) toAdd.push_back ({ written, j.range.getStart(), j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)" });
+        }
+        if (! toAdd.empty())
+        {
+            edit.getUndoManager().beginNewTransaction ("Add renders to the project");
+            for (auto& a : toAdd) addToProject (a.f, a.at, a.name);
         }
         if (status) status (done > 0 ? "Rendered " + String (done) + " file(s) into " + folder.getFileName() : "Render failed: " + lastError);
         if ((done < (int) js.size() || lastError.startsWith ("Could not encode")) && lastError.isNotEmpty() && lastError != "Render cancelled")
@@ -1438,20 +1555,28 @@ private:
         else { busy = false; if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); } }
     }
 
-    // the tracks that feed the buses in `tracks` through sends (not in `tracks` themselves): added to the render with
-    // their direct output switched off, put back when this goes out of scope (no undo step, the project is unchanged)
+public:
+    // the tracks that feed the buses in `tracks` through sends, or key a side-chained effect there (2026-12-26, render-settings-1),
+    // and are not in `tracks` themselves: added to the render, running but not heard in the file; put back when this goes out of
+    // scope (no undo step, the project is unchanged). sendsToo = false: only the side-chain keys (Freeze)
     struct BusFeed
     {
-        BusFeed (te::Edit& e, const juce::BigInteger& tracks)
+        BusFeed (te::Edit& e, const juce::BigInteger& tracks, bool sendsToo = true)
         {
             auto all = te::getAllTracks (e);
             std::set<int> buses;
-            for (int i = 0; i < all.size(); ++i)
-                if (tracks[i])
-                    for (auto* pl : all[i]->pluginList)
-                        if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl)) buses.insert (r->busNumber.get());
-            if (buses.empty()) return;
-            isBus = true;
+            std::set<te::EditItemID> keys;
+            auto collect = [&] (te::Track& t, bool returns)
+            {
+                for (auto* pl : t.pluginList)
+                {
+                    if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl); r != nullptr && returns) buses.insert (r->busNumber.get());
+                    if (auto id = pl->getSidechainSourceID(); id.isValid() && pl->isEnabled()) keys.insert (id);
+                }
+            };
+            for (int i = 0; i < all.size(); ++i) if (tracks[i]) collect (*all[i], sendsToo);
+            isBus = ! buses.empty();
+            if (buses.empty() && keys.empty()) return;
             // (2026-12-24) again and again until nothing new is found: a bus fed through another bus, a feeder fed by the
             // outputs of other tracks, folders with sends
             juce::BigInteger in = tracks, feeders;
@@ -1466,32 +1591,85 @@ private:
                         if (auto sp = dynamic_cast<te::AuxSendPlugin*> (pl)) if (sp->isEnabled() && buses.count (sp->getBusNumber())) feeds = true;
                     if (auto* at = dynamic_cast<te::AudioTrack*> (all[i]))
                         if (auto* dst = at->getOutput().getDestinationTrack()) if (auto k = all.indexOf (dst); k >= 0 && feeders[k]) feeds = true;
+                    if (keys.count (all[i]->itemID)) feeds = true;
                     if (! feeds) continue;
                     in.setBit (i); feeders.setBit (i); grew = true;
-                    for (auto* pl : all[i]->pluginList) if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl)) buses.insert (r->busNumber.get());
+                    collect (*all[i], true);
+                    if (auto* f = dynamic_cast<te::FolderTrack*> (all[i]))          // (a folder sounds through what is in it)
+                        for (auto* sub : f->getAllSubTracks (true))
+                            if (auto k = all.indexOf (sub); k >= 0 && ! in[k]) { in.setBit (k); feeders.setBit (k); collect (*sub, true); }
                 }
             }
             extra = feeders;
             for (int i = 0; i < all.size(); ++i)
             {
                 if (! feeders[i]) continue;
-                // (and the folders above it, so its sound reaches the render)
-                for (auto f = all[i]->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) if (auto k = all.indexOf (f); k >= 0) extra.setBit (k);
-                auto* at = dynamic_cast<te::AudioTrack*> (all[i]);
-                if (at == nullptr) continue;
-                // its own output stays silent - unless it plays into another feeder: that one needs it
-                if (auto* dst = at->getOutput().getDestinationTrack()) if (auto k = all.indexOf (dst); k >= 0 && feeders[k]) continue;
-                auto dev = at->state.getChildWithName (te::IDs::OUTPUTDEVICES).getChildWithName (te::IDs::DEVICE);
-                if (dev.isValid()) { saved.push_back ({ dev, dev[te::IDs::name] }); dev.setProperty (te::IDs::name, "(none)", nullptr); }
-                RenderView::log ("bus    feeds from " + at->getName() + " (output was '" + (saved.empty() ? String() : saved.back().second.toString()) + "', valid " + String ((int) dev.isValid())
-                                 + ", now device " + (at->getOutput().getOutputDevice (false) != nullptr ? at->getOutput().getOutputDevice (false)->getName() : String ("none")) + ")");
+                // the folders between it and a folder of the render, so it is built inside that one (without such a folder it is built on its own)
+                bool intoFeeder = false;
+                juce::BigInteger between;
+                for (auto f = all[i]->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack())
+                    if (auto k = all.indexOf (f); k >= 0) { if (in[k]) extra |= between; if (feeders[k]) intoFeeder = true; between.setBit (k); }
+                if (auto* at = dynamic_cast<te::AudioTrack*> (all[i]))
+                    if (auto* dst = at->getOutput().getDestinationTrack())
+                    {
+                        if (auto k = all.indexOf (dst); k >= 0 && in[k] && ! at->isPartOfSubmix()) continue;         // (it plays into a track of the render: that one needs it)
+                        // (a track that plays into a track outside the render would not be built at all)
+                        auto dev = at->state.getChildWithName (te::IDs::OUTPUTDEVICES).getChildWithName (te::IDs::DEVICE);
+                        if (dev.isValid()) { saved.push_back ({ dev, dev[te::IDs::name] }); dev.setProperty (te::IDs::name, te::DeviceManager::getDefaultAudioOutDeviceName (false), nullptr); }
+                    }
+                if (intoFeeder) continue;                          // (it is part of a folder that feeds)
+                all[i]->feedOnlyInRender = true; quiet.add (all[i]);
+                RenderView::log ("feed   from " + all[i]->getName() + " (runs, not in the file)");
             }
         }
-        ~BusFeed() { for (auto& [v, name] : saved) v.setProperty (te::IDs::name, name, nullptr); }
+        ~BusFeed()
+        {
+            for (auto& [v, name] : saved) v.setProperty (te::IDs::name, name, nullptr);
+            for (auto t : quiet) t->feedOnlyInRender = false;
+        }
         juce::BigInteger extra;
         bool isBus = false;
         std::vector<std::pair<ValueTree, var>> saved;
+        te::Track::Array quiet;
+        JUCE_DECLARE_NON_COPYABLE (BusFeed)
     };
+
+    // (2026-12-26, render-settings-13) the silence (under -70 dB) after a tail is cut off the end of a file; the first `keep` seconds always stay
+    static bool cutSilentEnd (const File& f, double keep)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr) return false;
+        const auto least = jlimit ((int64) 0, r->lengthInSamples, (int64) std::llround (keep * r->sampleRate));
+        const int chunk = 16384;
+        AudioBuffer<float> b ((int) jmax (1u, r->numChannels), chunk);
+        int64 end = r->lengthInSamples;
+        for (bool found = false; end > least && ! found;)
+        {
+            const int n = (int) jmin ((int64) chunk, end - least);
+            r->read (&b, 0, n, end - n, true, true);
+            int last = -1;
+            for (int c = 0; c < b.getNumChannels(); ++c)
+                for (int i = n; --i > last;) if (std::abs (b.getSample (c, i)) > 0.000316f) last = i;
+            found = last >= 0;
+            end = found ? end - n + last + 1 : end - n;
+        }
+        if (end >= r->lengthInSamples || end <= 0) return true;
+        auto* format = fm.findFormatForFileExtension (f.getFileExtension());
+        if (format == nullptr) return false;
+        const auto tmp = f.getSiblingFile (f.getFileNameWithoutExtension() + ".finishing" + f.getFileExtension());
+        tmp.deleteFile();
+        {
+            auto os = tmp.createOutputStream();
+            if (os == nullptr) return false;
+            std::unique_ptr<AudioFormatWriter> w (format->createWriterFor (os.release(), r->sampleRate, r->numChannels, (int) r->bitsPerSample, r->metadataValues, 0));
+            if (w == nullptr || ! w->writeFromAudioReader (*r, 0, end)) { w.reset(); tmp.deleteFile(); return false; }
+        }
+        r.reset();
+        return tmp.moveFileTo (f);
+    }
+
+private:
 
     // Reads a rendered file back: samples at full scale (clipped - a fixed-point file cannot hold more; a float
     // file can, but a player will clip them), and the integrated loudness (BS.1770) when one was asked for:
@@ -1538,19 +1716,27 @@ private:
     // the level (1 = sample peak to targetDb, 2 = loudness to targetDb LUFS with the true peak held under -1 dBTP,
     // gain only), TPDF dither once when going to 16 bit, written to `dest` in `format` (dest may be `src`)
     static bool finishFile (const File& src, const File& dest, AudioFormat* format, int bits, bool dither, int quality,
-                            double outRate, bool mono, int normMode, float targetDb)
+                            double outRate, bool mono, int normMode, float targetDb, double wrapAt = 0.0)      // (wrapAt > 0: what comes after this many seconds is added to the start)
     {
         if (format == nullptr) return false;
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (src));
         if (rd == nullptr) return false;
-        const auto len = (int) rd->lengthInSamples;
+        auto len = (int) rd->lengthInSamples;
         const int nch = (int) jmax (1u, rd->numChannels);
         AudioBuffer<float> b (nch, jmax (1, len));
         b.clear();
         rd->read (&b, 0, len, 0, true, true);
         double rate = rd->sampleRate;
         rd.reset();
+
+        if (const int region = roundToInt (wrapAt * rate); region > 0 && region < len)
+        {
+            for (int c = 0; c < nch; ++c)
+                for (int at = region; at < len; at += region) b.addFrom (c, 0, b, c, at, jmin (region, len - at));
+            b.setSize (nch, region, true);
+            len = region;
+        }
 
         if (outRate > 0.0 && std::abs (outRate - rate) > 0.5)
         {

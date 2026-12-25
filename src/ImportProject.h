@@ -37,7 +37,7 @@ public:
         allB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = true; list.repaint(); updateAddButton(); };
         noneB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = false; list.repaint(); updateAddButton(); };
         addAndMakeVisible (settingsT);
-        settingsT.setButtonText ("Import project settings (tempo, signature, key)");
+        settingsT.setButtonText ("Import project settings (first tempo, signature, key)");
         addAndMakeVisible (addB);
         addAndMakeVisible (cancelB);
         addB.onClick = [this] { doImport(); };
@@ -137,6 +137,8 @@ public:
         bool empty = true;
         for (auto t : te::getAudioTracks (project.getEdit())) if (! t->getClips().isEmpty()) empty = false;
         settingsT.setToggleState (empty, dontSendNotification);
+        takesMap = empty && project.getEdit().tempoSequence.getNumTempos() == 1 && project.getEdit().tempoSequence.getNumTimeSigs() == 1;      // (2026-12-26, render-settings-22)
+        settingsT.setButtonText (takesMap ? "Import project settings (tempo and signature changes, key)" : "Import project settings (first tempo, signature, key)");
         rebuildShown();
         repaint();
     }
@@ -165,7 +167,7 @@ private:
     ComboBox recentBox;
     OwnedArray<UI::FlatButton> tabs;
     ListBox list;
-    ToggleButton settingsT;
+    ToggleButton settingsT; bool takesMap = false;
     Rectangle<int> titleRow, infoRow, headerRow;
     std::unique_ptr<FileChooser> chooser;
 
@@ -345,9 +347,13 @@ private:
         if (drums)
             if (auto pats = sourceState.getChildWithName (IDs::MAXSTUDIO).getChildWithName (IDs::PATTERNS); pats.isValid())
                 root.appendChild (pats.createCopy(), nullptr);
-        auto added = MaxClipboard::pasteTracks (project, root, MaxClipboard::PluginMode::all, settingsT.getToggleState() ? 1 : 0);
+        // (2026-12-26, render-settings-2) always as from another project: its bus and track numbers are not ours
+        MaxClipboard::describeSource (root, sourceState, "import:" + source.getFullPathName());
+        int gone = 0;
+        auto added = MaxClipboard::pasteTracks (project, root, MaxClipboard::PluginMode::all, settingsT.getToggleState() ? 1 : 0, &gone);
         if (status) status ("Imported " + String (n) + " track(s) from " + source.getFileNameWithoutExtension()
-                            + (settingsT.getToggleState() ? " with its tempo, signature and key" : String()));
+                            + (settingsT.getToggleState() ? String (takesMap ? " with its tempo changes, signatures and key" : " with its first tempo, signature and key") : String())
+                            + (gone > 0 ? "; " + String (gone) + (gone == 1 ? " send" : " sends") + " left out: the bus is not in this project" : String()));
         juce::ignoreUnused (added);
         close();
     }

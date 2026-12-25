@@ -257,6 +257,12 @@ private:
     double defaultMidiVisibleProportion = 0, defaultMidiVerticalOffset = 0;
 
     //==============================================================================
+public:
+    /** [Max Studio] (2026-12-26, render-settings-1) The tracks a freeze needs beside the track itself (side-chain keys): adds them
+        to the bits; the object returned keeps them out of the file while it lives. */
+    static inline std::function<std::shared_ptr<void> (Edit&, juce::BigInteger&)> addFreezeFeeders;
+
+private:
     void freezeTrack();
     bool insertFreezePointIfRequired();
     int getIndexOfDefaultFreezePoint();

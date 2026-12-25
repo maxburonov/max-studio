@@ -29,7 +29,8 @@ namespace Prefs
         String unit;                                // "ms", "dB", "%", "px", "bars", "min"...
         Scope scope = Scope::global;
         bool restart = false;                       // takes effect after a restart (shown as a tag)
-        bool advanced = false;                      // only with "Show hidden / experimental settings"
+        bool secret = false;                        // Type::text: shown as dots (2026-12-26, render-settings-36)
+        bool advanced = false;                     // only with "Show hidden / experimental settings"
         String inPlace;                             // has a place of its own in the app (that place): not on the pages, search finds it
         std::function<String()> unavailable;        // non-empty text = disabled on this system, with the reason
         std::function<String (const var&)> warning; // inline warning for a risky value
@@ -169,24 +170,27 @@ namespace Prefs
         {
             auto* d = find (key);
             if (d == nullptr || d->type == Type::action || d->type == Type::embed) return true;
-            if (hasProjectValue (key)) return false;
+            if (hasProjectValue (key)) return key == "mix.panLaw" && (int) get (key) == (int) get ("new.panLaw");       // (2026-12-26, render-settings-7: what a new project has)
             return ! Settings::get().containsKey (key) || getGlobal (key) == d->def
                    || (d->type == Type::number && std::abs ((double) getGlobal (key) - (double) d->def) < 1.0e-9);
         }
 
         void reset (const String& key)
         {
-            Settings::get().removeValue (key);
-            Settings::get().saveIfNeeded();
             if (hasProjectValue (key))
             {
                 // (2026-12-24) back to what a new project gets (it fell to the app's own default: another pan law, a louder mix)
+                // (2026-12-26, render-settings-7) only the project's own value: the app-wide one is what older projects play with
                 if (key == "mix.panLaw") project.setProperty (Identifier (safeId (key)), get ("new.panLaw"), nullptr);
                 else project.removeProperty (Identifier (safeId (key)), nullptr);
+                changed (key);
+                return;
             }
+            Settings::get().removeValue (key);
+            Settings::get().saveIfNeeded();
             changed (key);
         }
-        void resetSection (const String& section) { for (auto& d : defs) if (d.section == section && ! hasProjectValue (d.key)) reset (d.key); }      // (the open project's own values stay)
+        void resetSection (const String& section) { for (auto& d : defs) if (d.section == section && d.key != "ai.apiKey" && ! hasProjectValue (d.key)) reset (d.key); }      // (the open project's own values stay)
         void resetAll() { for (auto& d : defs) if (! hasProjectValue (d.key)) reset (d.key); }
 
         // the current project's values become the defaults for new projects, or the other way round
@@ -195,7 +199,7 @@ namespace Prefs
             if (! project.isValid()) return;
             for (auto& d : defs)
                 if (d.scope == Scope::project && hasProjectValue (d.key))
-                    set (d.key, project.getProperty (Identifier (safeId (d.key))));
+                    set (d.key == "mix.panLaw" ? String ("new.panLaw") : d.key, project.getProperty (Identifier (safeId (d.key))));      // (2026-12-26, render-settings-6: the app-wide law is the older projects' one)
         }
 
         //==============================================================================
@@ -214,6 +218,8 @@ namespace Prefs
         }
 
         //==============================================================================
+        // (2026-12-26, render-settings-31) kept in the settings file but not settings of the pages: the shortcuts and the user's own track colours
+        static const StringArray& besides() { static const StringArray k { "keyMappings", "contextKeys", "palette.custom" }; return k; }
         bool exportTo (const File& f) const
         {
             DynamicObject::Ptr o = new DynamicObject();
@@ -222,6 +228,7 @@ namespace Prefs
             DynamicObject::Ptr vals = new DynamicObject();
             for (auto& d : defs)
                 if (d.key != "ai.apiKey" && (! isDefault (d.key) || Settings::get().containsKey (d.key))) vals->setProperty (d.key, getGlobal (d.key));
+            for (auto k : besides()) if (Settings::get().getValue (k).isNotEmpty()) vals->setProperty (Identifier (k), Settings::get().getValue (k));
             o->setProperty ("settings", var (vals.get()));
             return f.replaceWithText (JSON::toString (var (o.get())));
         }
@@ -235,9 +242,11 @@ namespace Prefs
             backupFile ("before-import");
             int n = 0;
             for (auto& p : vals->getProperties())
-                if (find (p.name.toString()) != nullptr) { Settings::get().setValue (p.name.toString(), p.value); ++n; }
+                if (find (p.name.toString()) != nullptr || besides().contains (p.name.toString())) { Settings::get().setValue (p.name.toString(), p.value); ++n; }
             Settings::get().saveIfNeeded();
             applyAll();
+            auto copy = listeners;                      // (2026-12-26, render-settings-17: they act at once, not after a restart)
+            for (auto& l : copy) l.fn();
             sendChangeMessage();
             return n;
         }

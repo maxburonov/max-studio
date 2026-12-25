@@ -1090,12 +1090,21 @@ void AudioTrack::freezeTrack()
 
     auto& dm = edit.engine.getDeviceManager();
 
-    const bool shouldBeMuted = isMuted (true);
+    // [Max Studio] (2026-12-26, render-settings-14) the folders above are unmuted for the render too, and only the track's own mute is put back on it
+    const bool shouldBeMuted = isMuted (false);
     setMute (false);
     const FreezePointPlugin::ScopedTrackUnsoloer stu (edit);
+    Track::Array above;
+
+    for (auto f = getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack())
+        above.add (f);
+
+    const FreezePointPlugin::ScopedTrackSoloIsolator aboveHeard (edit, above);
+    edit.updateMuteSoloStatuses();
 
     juce::BigInteger trackNum;
     trackNum.setBit (getIndexInEditTrackList());
+    const auto feeders = addFreezeFeeders ? addFreezeFeeders (edit, trackNum) : nullptr;    // [Max Studio] (render-settings-1)
     auto freezeFile = getFreezeFile();
     freezeFile.deleteFile();
 

@@ -4,6 +4,7 @@
 //   - an audio file in the project's folder counts as USED when its name appears anywhere in this project's state
 //     (clips, takes, comp lanes, Match files, sampler / rack samples, plug-in states we can read) or in ANY project
 //     file in the folder: other versions, Backups, the recovery copy, templates - folders are shared;
+//   - the project's Renders folder is never touched (2026-12-26);
 //   - files changed in the last 24 hours are always kept (a take recorded and undone today, a recording in progress);
 //   - nothing is deleted: the files go to the Trash, and a list of them is written next to the project;
 //   - the list is shown first, nothing moves until "Move to Trash" is pressed.
@@ -72,9 +73,10 @@ namespace UnusedAudio
     {
         Result r;
         Array<File> candidates;
+        const auto renders = folder.getChildFile ("Renders");       // (2026-12-26, render-settings-3) finished masters and stems: no project refers to them
         for (auto& f : folder.findChildFiles (File::findFiles, true))
         {
-            if (f.getFullPathName().contains ("/_to_delete") || f.getFileName().startsWithChar ('.')) continue;
+            if (f.isAChildOf (renders) ||f.getFullPathName().contains ("/_to_delete") || f.getFileName().startsWithChar ('.')) continue;
             if (isAudio (f)) candidates.add (f);
         }
         const auto dayAgo = Time::getCurrentTime() - RelativeTime::days (1.0);

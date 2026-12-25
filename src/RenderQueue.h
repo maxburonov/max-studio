@@ -94,11 +94,12 @@ public:
         {
             auto rows = list.getSelectedRows();
             for (int i = rows.size(); --i >= 0;) if (isPositiveAndBelow (rows[i], jobs.size())) jobs.remove (rows[i]);
-            save (jobs); list.deselectAllRows(); list.updateContent(); repaint();
+            save (jobs); list.deselectAllRows(); list.updateContent(); updateButtons(); repaint();
         };
         closeB.onClick = [this] { if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed(); };
         setSize (900, 360);
         lastXml = Settings::get().getValue ("renderQueue");
+        updateButtons();
         startTimer (700);
     }
 
@@ -148,7 +149,7 @@ public:
         cell (2, rangeText (j), P().text);
         cell (3, formatText (j), P().text2);
         cell (4, j.output.getFullPathName(), P().text2);
-        cell (5, j.status.isEmpty() ? String ("queued") : j.status, j.status.startsWith ("Done") ? P().green : j.status.startsWith ("Fail") ? P().red : P().text2);
+        cell (5, j.status.isEmpty() ? String ("queued") : j.status, j.status == "Done" ? P().green : j.status.startsWith ("Fail") ? P().red : P().text2);
     }
 
 private:
@@ -162,7 +163,7 @@ private:
         auto fresh = load();
         for (auto& n : fresh) for (auto& o : jobs) if (o.output == n.output && o.status.isNotEmpty()) n.status = o.status;
         jobs = fresh;
-        list.updateContent(); repaint();
+        list.updateContent(); updateButtons(); repaint();
     }
 
     String lastXml;
@@ -195,18 +196,34 @@ private:
 
     void runJobs (const Array<int>& which)
     {
+        if (running) return;
         Component::SafePointer<RenderQueue> self (this);
         File lastOut;
+        // (2026-12-26, render-settings-5) the queue reads the project's file: what was changed since the last save is saved first
+        for (auto idx : which)
+            if (isPositiveAndBelow (idx, jobs.size()) && jobs[idx].project == project.getFile() && project.hasFile() && project.hasChanged())
+            {
+                const bool ok = project.save();
+                project.waitForWrites();
+                if (! ok) { jobs.getReference (idx).status = "Failed: could not save the project"; list.repaint(); return; }
+                break;
+            }
         running = true;
+        renderAll.setEnabled (false); renderSel.setEnabled (false); removeB.setEnabled (false);
         for (auto idx : which)
         {
             if (! isPositiveAndBelow (idx, jobs.size())) continue;
             auto& j = jobs.getReference (idx);
+            const bool again = j.status.startsWith ("Done");
             j.status = "Rendering";
             list.repaint();
             if (! j.project.existsAsFile()) { j.status = "Failed: missing"; continue; }
+            // (2026-12-26, render-settings-9) a file made meanwhile under this name stays (rendered again: its own file is made anew)
+            if (! again && j.output.existsAsFile()) j.output = j.output.getParentDirectory().getNonexistentChildFile (j.output.getFileNameWithoutExtension(), j.output.getFileExtension(), false);
             auto edit = te::loadEditFromFile (project.engine, j.project);
             if (edit == nullptr) { j.status = "Failed: can't open"; continue; }
+            const auto notLoaded = waitForPlugins (*edit);
+            if (self == nullptr) return;
             auto& tc = edit->getTransport();
             const auto range = j.start >= 0 && j.end > j.start
                 ? te::TimeRange (te::TimePosition::fromSeconds (j.start), te::TimePosition::fromSeconds (j.end))
@@ -216,23 +233,81 @@ private:
             RenderDialog::Options o;
             if (! RenderDialog::Options::fromText (j.options, o)) { o.fmt = j.fmt == 1 ? RenderDialog::aiff : j.fmt == 2 ? RenderDialog::flac : RenderDialog::wav; o.bits = j.bits; o.rate = j.rate; }
             RenderDialog::Job piece; piece.regionName = j.label; piece.range = range; piece.master = true;
-            for (int i = 0; i < te::getAllTracks (*edit).size(); ++i) piece.tracks.setBit (i);
+            if (o.ids.isEmpty()) for (int i = 0; i < te::getAllTracks (*edit).size(); ++i) piece.tracks.setBit (i);
+            else
+            {
+                // (2026-12-26, render-settings-43) a stem: the tracks it was added with, no master
+                Array<te::Track*> ts;
+                for (auto& id : o.ids) if (auto t = te::findTrackForID (*edit, te::EditItemID::fromString (id))) ts.add (t);
+                if (ts.isEmpty()) { j.status = "Failed: the track is not in the project any more"; continue; }
+                piece.tracks = RenderDialog::bitsFor (*edit, ts); piece.master = false; piece.trackName = ts.getFirst()->getName();
+            }
             // (the pan law is one value for the app: that project's own while it renders)
             const auto law = te::getDefaultPanLaw();
             if (auto ps = edit->state.getChildWithName ("MAXSETTINGS"); ps.hasProperty (Prefs::S().idOf ("mix.panLaw"))) te::setDefaultPanLaw (Prefs::panLawFor ((int) ps[Prefs::S().idOf ("mix.panLaw")]));
+            else te::setDefaultPanLaw (Prefs::panLawFor ((int) Prefs::S().getGlobal ("mix.panLaw")));      // (2026-12-26, render-settings-10: as it plays when it is opened)
             String err; StringArray notes;
             const auto target = j.output;
             auto out = RenderDialog::renderPiece (*edit, o, piece, target, {}, notes, err);
             te::setDefaultPanLaw (law);
             if (self == nullptr) return;
             if (! isPositiveAndBelow (idx, jobs.size())) break;
-            jobs.getReference (idx).status = out.existsAsFile() ? "Done" : (err.isNotEmpty() ? "Failed: " + err : String ("Failed"));
+            // (2026-12-26, render-settings-8) Cancel stops the whole queue; what is left stays queued
+            if (err == "Render cancelled") { jobs.getReference (idx).status = {}; break; }
+            // (render-settings-24 / 30) what is not as it should be in a finished file is said
+            StringArray remarks;
+            if (notLoaded.isNotEmpty()) remarks.add (notLoaded);
+            if (! notes.isEmpty()) remarks.add (notes.joinIntoString ("; ").contains ("clipped") || notes.joinIntoString ("; ").contains ("0 dBFS") ? String ("clipped") : notes[0].fromFirstOccurrenceOf (": ", false, false));
+            jobs.getReference (idx).status = out.existsAsFile() ? "Done" + (remarks.isEmpty() ? String() : " - " + remarks.joinIntoString (", ")) : (err.isNotEmpty() ? "Failed: " + err : String ("Failed"));
             if (out.existsAsFile()) lastOut = out;
             list.repaint();
         }
         running = false;
         save (jobs);
         lastXml = Settings::get().getValue ("renderQueue");
-        if (lastOut != File()) lastOut.revealToUser();
+        updateButtons();
+        list.repaint();
+        if (lastOut != File() && Settings::get().getBoolValue ("render.reveal", true)) lastOut.revealToUser();
     }
+
+    // (2026-12-26, render-settings-24) as a normal open: plug-ins still loading are waited for (20 s), those that failed get a second try.
+    // What is still not there is returned for the status ("" = all is there)
+    String waitForPlugins (te::Edit& edit)
+    {
+        auto each = [&edit] (const std::function<void (te::ExternalPlugin&)>& f)
+        { for (auto* pl : te::getAllPlugins (edit, true)) if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isEnabled() && ext->isProcessingEnabled()) f (*ext); };
+       #if JUCE_MODAL_LOOPS_PERMITTED
+        RenderView::ScopedBusy busyNow (nullptr);
+        for (const auto until = Time::getMillisecondCounter() + 20000u; Time::getMillisecondCounter() < until;)
+        {
+            bool loading = false;
+            each ([&loading] (te::ExternalPlugin& p) { loading = loading || p.isInitialisingAsync(); });
+            if (! loading) break;
+            MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+       #endif
+        StringArray missing;
+        each ([&missing] (te::ExternalPlugin& p)
+        {
+            if (p.isMissing() && ! p.isInitialisingAsync()) p.forceFullReinitialise();
+            if (p.isMissing() || p.isInitialisingAsync()) missing.addIfNotAlreadyThere (p.getName());
+        });
+        int files = 0;
+        for (auto t : te::getAudioTracks (edit))
+            for (auto c : t->getClips())
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) if (! w->isMuted() && ! w->getOriginalFile().existsAsFile()) ++files;
+        StringArray out;
+        if (! missing.isEmpty()) out.add ("without " + missing.joinIntoString (", ") + " (not loaded)");
+        if (files > 0) out.add (String (files) + (files == 1 ? " audio file missing" : " audio files missing"));
+        return out.joinIntoString (", ");
+    }
+
+    // (2026-12-26, render-settings-30) a button that would do nothing is off
+    void updateButtons()
+    {
+        bool open = false; for (auto& j : jobs) if (! j.status.startsWith ("Done")) open = true;
+        const bool chosen = list.getNumSelectedRows() > 0;
+        renderAll.setEnabled (! running && open); renderSel.setEnabled (! running && chosen); removeB.setEnabled (! running && chosen);
+    }
+    void selectedRowsChanged (int) override { updateButtons(); }
 };

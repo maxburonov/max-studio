@@ -200,15 +200,15 @@ namespace Prefs
         add (toggle ("flex.anchors", "Editing", "Tools", "Word Stretch: also hold the neighbouring words",
                      "Off: one marker per click. On: the words more than one grid step away (at least a beat) stay exactly in place", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
-        add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
-        add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
+        add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "Acts at once, and is what Max Studio starts with", true));
+        add (choice ("edit.grid", "Editing", "Grid", "Grid size", "Acts at once, and is what Max Studio starts with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
         {
             auto d = toggle ("ui.glass", "Appearance", "Windows", "Glass pop-up windows", "Stem Splitter windows, menus, tooltips and alerts are see-through and blur what is behind them; off: solid. Mac only; applies to windows opened after the change", true);
             d.apply = [] (const var& v) { Glass::set ((bool) v); };
             add (d);
         }
-        add (number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 % (after a restart)", 107, 85, 140, 1, "%"));
+        { auto d = number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 %", 107, 85, 140, 1, "%"); d.restart = true; add (d); }
         add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
         add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
         add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));
@@ -290,14 +290,16 @@ namespace Prefs
         add (toggle ("followOnDrop", "Audio files", "Dropping files", "Loops follow the project tempo and key", "One-shots stay as they are", true));
         add (toggle ("followChordsOnDrop", "Audio files", "Dropping files", "...and the chord track", "A loop is cut at the chord changes and follows them", true));
         add (toggle ("ai.nameOnDrop", "Audio files", "Dropping files", "AI names, icons and colours new tracks", "From the sound of a file dropped on empty space", true));
+        add (toggle ("render.intoProject", "Audio files", "Render", "Render into the project's folder", "Files go to the Renders folder beside the project file; off: to the folder below. The Render window can change it too", false));      // (2026-12-26, render-settings-18)
         {
             Def d; d.key = "render.folder"; d.section = "Audio files"; d.group = "Render"; d.label = "Render folder";
-            d.help = "Where Render saves files (empty: next to the project)"; d.type = T::folder; d.def = String();
+            d.help = "Where Render saves files (empty: Music / Max Studio / Renders)"; d.type = T::folder; d.def = String();
+            d.unavailable = [&s] { return s.getBool ("render.intoProject") ? String ("Renders go into the project's folder") : String(); };
             add (d);
         }
         {
             Def d; d.key = "render.pattern"; d.section = "Audio files"; d.group = "Render"; d.label = "File name";
-            d.help = "Tokens: $project $region $track $date"; d.type = T::text; d.def = String ("$project $region");
+            d.help = "Tokens: $project $region $track $date $bpm $key"; d.type = T::text; d.def = String ("$project $region");
             add (d);
         }
         add (choice ("render.bits", "Audio files", "Render", "Bit depth", "WAV / AIFF renders", { "16-bit", "24-bit", "32-bit float" }, 1));
@@ -333,7 +335,7 @@ namespace Prefs
             d.apply = [] (const var& v) { if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}).isEmpty() && ThemeManager::get().getMode() != (ThemeManager::Mode) (int) v) ThemeManager::get().setMode ((ThemeManager::Mode) jlimit (0, 2, (int) v)); };
             add (d);
         }
-        add (toggle ("ui.fastDraw", "Appearance", "Theme", "Draw only what changed", "The playhead and the meters do not make the whole window be drawn again. Off: the older way (from the next start; or hold Option at the start)", true));
+        { auto d = toggle ("ui.fastDraw", "Appearance", "Theme", "Draw only what changed", "The playhead and the meters do not make the whole window be drawn again. Off: the older way (or hold Option at the start)", true); d.restart = true; add (d); }
         {
             auto d = choice ("ui.scale", "Appearance", "Theme", "Interface size", "Makes everything bigger or smaller", { "90%", "100%", "110%", "125%", "150%" }, 1);
             d.apply = [] (const var& v)
@@ -413,7 +415,7 @@ namespace Prefs
             add (d);
         }
         add (toggle ("perf.clipCache", "Performance", "Drawing", "Cache clip pictures", "Clips are drawn once and reused while scrolling", true));
-        add (toggle ("perf.neuralEngine", "Performance", "AI", "Use the Neural Engine", "Stem Splitter and chord detection run on the Apple Neural Engine + GPU (off: the CPU). Restart to apply", true));
+        { auto d = toggle ("perf.neuralEngine", "Performance", "AI", "Use the Neural Engine", "Stem Splitter and chord detection run on the Apple Neural Engine + GPU (off: the CPU)", true); d.restart = true; add (d); }
         {
             StringArray cores { "Automatic (" + String (jlimit (1, 4, SystemStats::getNumCpus())) + ")" };
             for (int i = 1; i <= SystemStats::getNumCpus(); ++i) cores.add (i == SystemStats::getNumCpus() ? "All (" + String (i) + ")" : String (i));
@@ -428,7 +430,7 @@ namespace Prefs
                      String (juce::CharPointer_UTF8 ("Show in Finder")), [] { Settings::appDataDir().revealToUser(); }));
         add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plugin count and settings (no personal paths), for a bug report",
                      "Copy", [] { if (ctx().diagnostics) { SystemClipboard::copyTextToClipboard (ctx().diagnostics()); if (ctx().status) ctx().status ("Diagnostics copied"); } }));
-        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Save every setting to a file (to move to another Mac)",
+        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Every setting, the keyboard shortcuts and your own track colours in a file (to move to another Mac). Not in it: the Claude API key",
                      String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")), []
                      {
                          static std::unique_ptr<FileChooser> fc;
@@ -453,7 +455,7 @@ namespace Prefs
                          });
                      }));
         add (action ("adv.saveDefaults", "Advanced", "Settings file", "Use this project's settings for new projects",
-                     "Its own Project values become the global ones", "Save as default", []
+                     "A new project starts with this project's pan law; projects made before stay as they are", "Save as default", []
                      {
                          Store::get().saveProjectAsDefaults();
                          if (ctx().status) ctx().status ("This project's settings are now the defaults");
@@ -515,6 +517,7 @@ namespace Prefs
         add (choice ("bounce.norm", "Files & Render", "Bounce in Place", "Level", "Protect: a 32-bit float file, nothing can clip in it", { "As it is, 24-bit", "Protect from overload", "Normalise to -0.1 dB" }, 1));
         add (toggle ("bounce.fx", "Files & Render", "Bounce in Place", "With the track's effects", "Off: the plug-ins are left out of the file and put on the new track", true));
         add (toggle ("bounce.vol", "Files & Render", "Bounce in Place", "With volume and pan", "Off: the new track gets the old one's fader and pan instead", true));
+        add (toggle ("bounce.sends", "Files & Render", "Bounce in Place", "Keep the sends", "The new track sends to the same reverb and delay buses as the old one", true));      // (2026-12-26, render-settings-40)
         //============================================================================== Max AI (MaxAI.h, user 2026-11-18)
         add (choice ("ai.brain", "Max AI", "Brain", "What Max AI thinks with",
                      "Claude - signed in: your own Claude plan through Claude Code on this Mac (press \"Sign in with Claude\" below; counts against the plan's limits). "
@@ -538,7 +541,7 @@ namespace Prefs
         {
             Def d; d.key = "ai.apiKey"; d.section = "Max AI"; d.group = "API key"; d.label = "Claude API key";
             d.help = "Only for \"Claude - API key\": a key from platform.claude.com, kept on this computer, sent only to api.anthropic.com";
-            d.type = T::text; d.def = String();
+            d.type = T::text; d.def = String(); d.secret = true;
             add (d);
         }
         add (action ("ai.keytest", "Max AI", "API key", "Test the key", "One tiny request with the key above; the answer appears in the status line",
