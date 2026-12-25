@@ -95,7 +95,7 @@ public:
             PopupMenu m;
             const auto beat = snapBeat (e.x);
             const auto bpm = ts.getBpmAt (ts.toTime (te::BeatPosition::fromBeats (beat)));
-            m.addItem ("Add a tempo change here (" + String (bpm, 1) + " BPM)", [this, beat, bpm]
+            m.addItem ("Add a tempo change here (" + String (bpm, 1) + " BPM)", tempoOnBeat (beat) < 0, false, [this, beat, bpm]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Tempo");
                 TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 1.0f); });
@@ -109,6 +109,9 @@ public:
 
         // (review Q1) the content's bars / beats as they are now: every step of the drag puts the content back on them
         dragSnap = std::make_unique<TempoEdit::Snapshot> (TempoEdit::take (project.getEdit()));
+        // (2026-12-26, arrange-16) a tempo stands on this beat already: that one is taken (a second one on the same beat replaced it unseen)
+        if (hit < 0) hit = tempoOnBeat (snapBeat (e.x));
+        grabY = hit >= 0 ? pointPos (hit).y - (float) e.y : 0.0f;          // (it moves from where it is, it does not jump to the mouse)
         if (hit < 0)
         {
             auto beat = snapBeat (e.x);
@@ -124,10 +127,12 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragIndex < 0) return;
+        if (! dragging && e.getDistanceFromDragStart() < 3) return;       // (arrange-16: a click with a shaking hand changes nothing)
+        dragging = true;
         auto& ts = project.getEdit().tempoSequence;
         if (auto* t = ts.getTempo (dragIndex))
         {
-            t->set (t->getStartBeat(), jlimit (20.0, 400.0, (double) std::round (yToBpm ((float) e.y) * 10.0) / 10.0), t->getCurve(), false);
+            t->set (t->getStartBeat(), jlimit (20.0, 400.0, (double) std::round (yToBpm ((float) e.y + grabY) * 10.0) / 10.0), t->getCurve(), false);
             if (dragIndex > 0 && ! e.mods.isShiftDown())     // the first tempo stays at bar 1; shift = BPM only
             {
                 // kept between its neighbours (the list is never re-sorted, so a point dragged past one broke the order)
@@ -141,7 +146,7 @@ public:
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragIndex = -1; dragSnap.reset(); lockedRange = false; repaint(); }
+    void mouseUp (const MouseEvent&) override { dragIndex = -1; dragging = false; dragSnap.reset(); lockedRange = false; repaint(); }
     std::unique_ptr<TempoEdit::Snapshot> dragSnap;
 
     void mouseDoubleClick (const MouseEvent& e) override
@@ -167,7 +172,16 @@ private:
     ArrangeView& view;
     int dragIndex = -1, hoverIndex = -1;
     double lo = 60, hi = 200;
-    bool lockedRange = false;
+    bool lockedRange = false, dragging = false;
+    float grabY = 0.0f;
+    // the tempo that stands on this beat (-1: none)
+    int tempoOnBeat (double beat) const
+    {
+        auto& ts = project.getEdit().tempoSequence;
+        for (int i = 0; i < ts.getNumTempos(); ++i)
+            if (std::abs (ts.getTempo (i)->getStartBeat().inBeats() - beat) < 0.01) return i;
+        return -1;
+    }
 
     Rectangle<int> tempoArea() const { return getLocalBounds().withTrimmedTop (sigH + 6).withTrimmedBottom (6); }
 

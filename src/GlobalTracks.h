@@ -36,7 +36,7 @@ namespace GlobalLanes
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
-    inline String keyOf (te::Edit& e)  { return e.state.getProperty ("maxKey", "Cm").toString(); }
+    inline String keyOf (te::Edit& e)  { return e.state.getProperty ("maxKey").toString(); }       // (empty: none was set; 2026-12-26, arrange-26)
 }
 
 //==============================================================================
@@ -158,23 +158,30 @@ private:
         if (auto m = mm.createMarker (-1, te::TimePosition::fromSeconds (sec), {}, nullptr))
         {
             m->setName ("Marker " + String (mm.getMarkers().size()));
-            rename (m.get());
+            rename (m.get(), true);
         }
         repaint();
     }
-    void rename (te::Clip* m)
+    void rename (te::Clip* m, bool isNew = false)
     {
         auto* w = new AlertWindow ("Marker name", {}, MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", m->getName());
         w->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
         te::Clip::Ptr keep (m);
         Component::SafePointer<MarkerLane> self (this);
-        w->enterModalState (true, ModalCallbackFunction::create ([w, keep, self] (int r)
+        w->enterModalState (true, ModalCallbackFunction::create ([w, keep, self, isNew] (int r)
         {
             if (r == 1 && keep != nullptr)
             {
                 auto n = w->getTextEditorContents ("name").trim();
-                if (n.isNotEmpty()) { keep->edit.getUndoManager().beginNewTransaction ("Rename marker"); keep->setName (n); }
+                if (n.isNotEmpty()) { if (! isNew) keep->edit.getUndoManager().beginNewTransaction ("Rename marker"); keep->setName (n); }       // (a new one with its name: one step)
+            }
+            // (2026-12-26, arrange-28) Cancel on a new marker: no marker, and no step in Undo
+            if (r == 0 && isNew && self != nullptr && keep != nullptr && keep->getTrack() != nullptr)
+            {
+                auto& um = keep->edit.getUndoManager();
+                if (um.getUndoDescription() == "Add marker") um.undoCurrentTransactionOnly();
+                if (keep->getTrack() != nullptr && keep->state.getParent().isValid()) keep->removeFromParent();
             }
             if (self != nullptr) self->repaint();
         }), true);
@@ -232,7 +239,8 @@ public:
             const float x = (float) view.secToX (ts.toTime (s->getStartBeat()).inSeconds()) + 3.0f;
             auto r = chip (g, x, String (s->numerator.get()) + "/" + String (s->denominator.get()));
             chips.push_back ({ r, i });
-            if (i == 0) chips.push_back ({ chip (g, r.getRight() + 2.0f, GlobalLanes::keyOf (project.getEdit())), -1 });
+            const auto key = GlobalLanes::keyOf (project.getEdit());
+            if (i == 0) chips.push_back ({ chip (g, r.getRight() + 2.0f, key.isNotEmpty() ? key : String (CharPointer_UTF8 ("Key\xe2\x80\xa6"))), -1 });
         }
     }
 

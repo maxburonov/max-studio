@@ -242,6 +242,60 @@ namespace Arranger
         l.sort (cmp, &ed.getUndoManager(), true);
     }
 
+    // (2026-12-26, arrange-15) time cut out of the song, or put into it (Cut Section, Insert Silence, Paste / Duplicate Time): the sections and the
+    // chords go with the music. A section over the place gets shorter / longer; a chord over a place where time is put in is cut in two there
+    inline void closeTime (te::Edit& ed, double sb, double eb)
+    {
+        auto* um = &ed.getUndoManager();
+        auto close = [&] (ValueTree l, const Identifier& startId, const Identifier& lenId)
+        {
+            auto moved = [&] (double b) { return b <= sb ? b : b >= eb ? b - (eb - sb) : sb; };
+            for (int i = l.getNumChildren(); --i >= 0;)
+            {
+                auto c = l.getChild (i);
+                const double s = c[startId], e = s + (double) c[lenId], ns = moved (s), ne = moved (e);
+                if (ne - ns < 1.0e-6 && e - s > 1.0e-6) { l.removeChild (i, um); continue; }
+                if (std::abs (ns - s) > 1.0e-9) c.setProperty (startId, ns, um);
+                if (std::abs ((ne - ns) - (e - s)) > 1.0e-9) c.setProperty (lenId, ne - ns, um);
+            }
+        };
+        close (list (ed, false), startID, lenID);
+        close (Chords::list (ed, false), Chords::beatID, Chords::lenID);
+    }
+    inline void openTime (te::Edit& ed, double at, double beats)
+    {
+        auto* um = &ed.getUndoManager();
+        for (auto s : list (ed, false))
+            if (const double b = s[startID], l = s[lenID]; b < at - 1.0e-6 && b + l > at + 1.0e-6) s.setProperty (lenID, l + beats, um);
+        shiftSections (ed, at, beats);
+        auto chords = Chords::list (ed, false);
+        std::vector<ValueTree> rest;
+        for (auto c : chords)
+            if (const double b = c[Chords::beatID], l = c[Chords::lenID]; b < at - 1.0e-6 && b + l > at + 1.0e-6)
+            {
+                auto r = c.createCopy();
+                r.setProperty (Chords::beatID, at, nullptr); r.setProperty (Chords::lenID, b + l - at, nullptr);
+                rest.push_back (r);
+                c.setProperty (Chords::lenID, at - b, um);
+            }
+        shiftChords (ed, at, beats);
+        for (auto& r : rest) r.setProperty (Chords::beatID, 0.0, nullptr);
+        putChords (ed, rest, at + beats);
+    }
+    // (2026-12-26, arrange-27) music put into the middle of a section: the section is in two parts then, one before and one after it (it lay over the new one)
+    inline void splitSectionAt (te::Edit& ed, double beat)
+    {
+        std::vector<ValueTree> over;
+        for (auto s : list (ed, false))
+            if (const double b = s[startID], l = s[lenID]; b < beat - 1.0e-6 && b + l > beat + 1.0e-6) over.push_back (s);
+        for (auto& s : over)
+        {
+            const double b = s[startID], l = s[lenID];
+            s.setProperty (lenID, beat - b, &ed.getUndoManager());
+            add (ed, beat, b + l - beat, s[nameID].toString());
+        }
+    }
+
     inline void deleteSection (te::Edit& ed, ValueTree sec)
     {
         ed.getUndoManager().beginNewTransaction ("Delete section");
@@ -268,6 +322,7 @@ namespace Arranger
         auto chords = takeChords (ed, sb, sb + lb, false);
         shiftFrom (ed, e, lb);
         shiftChords (ed, sb + lb, lb); putChords (ed, chords, sb + lb);
+        splitSectionAt (ed, sb + lb);
         shiftSections (ed, sb + lb, lb);
         put (ed, pieces, sb + lb);
         putAutomation (ed, autos, sb + lb);
@@ -303,6 +358,7 @@ namespace Arranger
         auto d = toSec (ed, destBeat);
         shiftFrom (ed, d, lb);
         shiftChords (ed, destBeat, lb); putChords (ed, chords, destBeat);
+        splitSectionAt (ed, destBeat);
         shiftSections (ed, destBeat, lb);
         put (ed, pieces, destBeat);
         putAutomation (ed, autos, destBeat);
@@ -384,7 +440,15 @@ public:
     {
         selected = sectionAt (e.x);
         dragging = false; dropBeat = -1;
+        edge = 0;
         if (e.mods.isPopupMenu()) { showMenu (e.x); return; }
+        if (auto [s, side] = edgeAt (e.x); side != 0)       // (2026-12-26, arrange-40)
+        {
+            selected = s; edge = side;
+            project.getEdit().getUndoManager().beginNewTransaction ("Section length");
+            repaint();
+            return;
+        }
         if (! selected.isValid())
             project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
         repaint();
@@ -393,6 +457,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (! selected.isValid() || e.getDistanceFromDragStart() < 6) return;
+        if (edge != 0) { resizeTo (e.x); return; }
         dragging = true;
         copyDrag = e.mods.isAltDown();
         dropBeat = boundaryNear (e.x);
@@ -407,7 +472,40 @@ public:
             if (onStatus) onStatus (String (e.mods.isAltDown() ? "Copied" : "Moved") + " the section with everything in it");
             selected = {};
         }
-        dragging = false; dropBeat = -1;
+        dragging = false; dropBeat = -1; edge = 0;
+        repaint();
+    }
+
+    void mouseMove (const MouseEvent& e) override { setMouseCursor (edgeAt (e.x).second != 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor); }
+
+    // (2026-12-26, arrange-40) an end of a section dragged: its length to the nearest bar, up to the next section (the music stays)
+    int edge = 0;                                          // -1 the start, 1 the end is held
+    std::pair<ValueTree, int> edgeAt (int x) const
+    {
+        for (auto s : Arranger::list (project.getEdit(), false))
+        {
+            const auto r = rectFor (s);
+            if (r.getWidth() < 24.0f || (float) x < r.getX() - 1.0f || (float) x > r.getRight() + 1.0f) continue;
+            if ((float) x > r.getRight() - 6.0f) return { s, 1 };
+            if ((float) x < r.getX() + 6.0f) return { s, -1 };
+        }
+        return { {}, 0 };
+    }
+    void resizeTo (int x)
+    {
+        auto& ed = project.getEdit();
+        double b = ArrangeView::nearestLine (ed.tempoSequence, beatAt (x), 4.0);
+        const double s = selected[Arranger::startID], e = s + (double) selected[Arranger::lenID];
+        for (auto o : Arranger::list (ed, false))
+        {
+            if (o == selected) continue;
+            const double os = o[Arranger::startID], oe = os + (double) o[Arranger::lenID];
+            if (edge > 0 && os >= e - 1.0e-6) b = jmin (b, os);
+            if (edge < 0 && oe <= s + 1.0e-6) b = jmax (b, oe);
+        }
+        auto* um = &ed.getUndoManager();
+        if (edge > 0 && b > s + 0.5) selected.setProperty (Arranger::lenID, b - s, um);
+        if (edge < 0 && b < e - 0.5) { selected.setProperty (Arranger::startID, b, um); selected.setProperty (Arranger::lenID, e - b, um); }
         repaint();
     }
 
@@ -417,7 +515,7 @@ public:
     {
         auto s = sectionAt (e.x);
         if (s.isValid()) rename (s);
-        else addAtBeat (std::floor (beatAt (e.x) / beatsPerBar()) * beatsPerBar(), 8.0 * beatsPerBar(), "Verse");
+        else { const double b = barStart (beatAt (e.x)); addAtBeat (b, barsLong (b, 8), "Verse"); }
     }
 
 private:
@@ -428,7 +526,15 @@ private:
     double dropBeat = -1;
     String lastKey;
 
-    double beatsPerBar() const { return (double) project.getEdit().tempoSequence.getTimeSig (0)->numerator.get(); }
+    // (2026-12-26, arrange-40) the bars the song really has there (they were counted by the first time signature)
+    double beatsPerBar (double at) const { const auto b = ArrangeView::barOf (project.getEdit().tempoSequence, at); return b.end - b.start; }
+    double barStart (double at) const { return ArrangeView::barOf (project.getEdit().tempoSequence, at).start; }
+    double barsLong (double start, int bars) const
+    {
+        double b = start;
+        for (int i = 0; i < bars; ++i) b = ArrangeView::barOf (project.getEdit().tempoSequence, b).end;
+        return b - start;
+    }
     double beatAt (int x) const { return project.getEdit().tempoSequence.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x)))).inBeats(); }
 
     Rectangle<float> rectFor (const ValueTree& s) const
@@ -450,11 +556,12 @@ private:
     double boundaryNear (int x) const
     {
         auto b = beatAt (x);
-        double best = std::round (b / beatsPerBar()) * beatsPerBar(), bestDist = 1.0e9;
+        const double line = ArrangeView::nearestLine (project.getEdit().tempoSequence, b, 4.0);
+        double best = line, bestDist = 1.0e9;
         for (auto s : Arranger::list (project.getEdit(), false))
             for (auto edge : { (double) s[Arranger::startID], (double) s[Arranger::startID] + (double) s[Arranger::lenID] })
                 if (std::abs (edge - b) < bestDist) { bestDist = std::abs (edge - b); best = edge; }
-        if (bestDist > 2.0 * beatsPerBar()) best = std::round (b / beatsPerBar()) * beatsPerBar();
+        if (bestDist > 2.0 * beatsPerBar (b)) best = line;
         return jmax (0.0, best);
     }
 
@@ -490,14 +597,13 @@ private:
         auto cyc = tr.getLoopRange();
         auto cs = ed.tempoSequence.toBeats (cyc.getStart()).inBeats(), ce = ed.tempoSequence.toBeats (cyc.getEnd()).inBeats();
         PopupMenu fromCycle, atPlay;
-        auto bar = beatsPerBar();
-        auto play = std::floor (ed.tempoSequence.toBeats (tr.getPosition()).inBeats() / bar) * bar;
+        const double play = barStart (ed.tempoSequence.toBeats (tr.getPosition()).inBeats());
         for (auto n : names)
         {
             fromCycle.addItem (n, ce > cs, false, [this, cs, ce, n] { addAtBeat (cs, ce - cs, n); });
             PopupMenu len;
             for (int bars : { 4, 8, 16 })
-                len.addItem (String (bars) + " bars", [this, play, bars, bar, n] { addAtBeat (play, bars * bar, n); });
+                len.addItem (String (bars) + " bars", [this, play, bars, n] { addAtBeat (play, barsLong (play, bars), n); });
             atPlay.addSubMenu (n, len);
         }
         m.addSubMenu ("Add section from the cycle", fromCycle, ce > cs);

@@ -336,16 +336,10 @@ private:
 public:
     static void toggleArm (te::Edit& edit, te::AudioTrack& at)
     {
-        bool armed = false, hasInput = false;
+        bool armed = false;
         for (auto in : edit.getAllInputDevices())
-            if (te::isOnTargetTrack (*in, at, 0)) { hasInput = true; armed = armed || in->isRecordingEnabled (at.itemID); }
-        if (! hasInput)
-            for (auto in : edit.getAllInputDevices())
-                if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice)
-                {
-                    [[maybe_unused]] auto res = in->setTarget (at.itemID, true, &edit.getUndoManager(), 0);
-                    break;
-                }
+            if (te::isOnTargetTrack (*in, at, 0)) armed = armed || in->isRecordingEnabled (at.itemID);
+        if (! armed && ! TrackHelpers::giveInputForArm (at)) return;       // (2026-12-26, midi-1)
         for (auto in : edit.getAllInputDevices())
             if (te::isOnTargetTrack (*in, at, 0)) in->setRecordingEnabled (at.itemID, ! armed);
     }

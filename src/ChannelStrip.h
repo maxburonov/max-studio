@@ -188,6 +188,7 @@ public:
 
     void bind (te::AutomatableParameter* p)
     {
+        held.end();
         if (param != nullptr) param->removeListener (this);
         param = p;
         if (param == nullptr) return;
@@ -196,7 +197,8 @@ public:
         setRange (r.getStart(), r.getEnd(), 0.0);
         setValue (param->getCurrentValue(), dontSendNotification);
         onValueChange = [this] { if (param) param->setParameter ((float) getValue(), sendNotification); };
-        onDragStart = [this] { if (param) param->getEdit().getUndoManager().beginNewTransaction (param->getParameterName()); };
+        onDragStart = [this] { if (param) { param->getEdit().getUndoManager().beginNewTransaction (param->getParameterName()); held.begin (param.get()); } };
+        onDragEnd = [this] { held.end(); };       // (2026-12-26, arrange-12)
         setDoubleClickReturnValue (true, param->getDefaultValue().value_or ((r.getStart() + r.getEnd()) * 0.5f));
         setPopupDisplayEnabled (true, false, nullptr);
         textFromValueFunction = [this] (double) { return param ? param->getCurrentValueAsString() : String(); };
@@ -204,6 +206,7 @@ public:
 
 private:
     te::AutomatableParameter::Ptr param;
+    TrackHelpers::HeldParam held;
     void curveHasChanged (te::AutomatableParameter&) override {}
     void currentValueChanged (te::AutomatableParameter&) override
     {
@@ -496,6 +499,7 @@ public:
         draggingSend = nullptr;
         pressedPlugin = nullptr;
         draggedPlugin() = nullptr;
+        heldVolume.end();
         volume = nullptr;
         pan.bind (nullptr);
 
@@ -1931,6 +1935,7 @@ private:
     int dropHover = -1;
     float dragStartDb = 0;
     te::VolumeAndPanPlugin::Ptr volume;
+    TrackHelpers::HeldParam heldVolume;
 
     te::Track* track() const { return currentTrack.get(); }
     te::AudioTrack* audioTrack() const { return dynamic_cast<te::AudioTrack*> (currentTrack.get()); }
@@ -2308,7 +2313,8 @@ private:
         fader.setValue (vp.getSliderPos(), dontSendNotification);
         fader.onValueChange = [this] { if (volume) { volume->setSliderPos ((float) fader.getValue()); updateDb(); } };
         // each fader move is one undo step (Cmd+Z / Shift+Cmd+Z)
-        fader.onDragStart = [this] { if (project.getEditPtr()) project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
+        fader.onDragStart = [this] { if (project.getEditPtr()) { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); if (volume) heldVolume.begin (volume->volParam.get()); } };
+        fader.onDragEnd = [this] { heldVolume.end(); };       // (2026-12-26, arrange-12)
         fader.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
         pan.bind (vp.panParam.get());
         updateDb();
@@ -2351,21 +2357,7 @@ private:
                 if (te::isOnTargetTrack (*in, *t, 0))
                     armed = armed || in->isRecordingEnabled (t->itemID);
 
-            if (! armed)
-            {
-                // ensure a wave input targets this track
-                bool hasInput = false;
-                for (auto in : edit.getAllInputDevices())
-                    if (te::isOnTargetTrack (*in, *t, 0)) hasInput = true;
-
-                if (! hasInput)
-                    for (auto in : edit.getAllInputDevices())
-                        if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice)
-                        {
-                            [[maybe_unused]] auto res = in->setTarget (t->itemID, true, &edit.getUndoManager(), 0);
-                            break;
-                        }
-            }
+            if (auto* at = audioTrack(); ! armed && (at == nullptr || ! TrackHelpers::giveInputForArm (*at))) { refreshButtons(); return; }       // (2026-12-26, midi-1)
 
             for (auto in : edit.getAllInputDevices())
                 if (te::isOnTargetTrack (*in, *t, 0))

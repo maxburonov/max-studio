@@ -1010,8 +1010,10 @@ public:
 
     // the plug-ins' states into the edit (what a save asks every plug-in for); the first time in a run each plug-in is
     // timed on its own, so the log shows which one holds the screen
+    std::function<void()> onBeforeWrite;        // (2026-12-26, arrange-14) the arrange puts its view (heights, closed folders, zoom) into the edit
     void flushTimed (const char* what)
     {
+        if (onBeforeWrite) onBeforeWrite();
         const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-24: a copy emptied Redo)
         if (! timedPluginsOnce)
         {
@@ -1656,6 +1658,7 @@ private:
     bool writeTo (const File& f, bool markAsSaved, const Preview& preview = {})
     {
         if (edit == nullptr) return false;
+        if (onBeforeWrite) onBeforeWrite();
         { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); edit->flushState(); }
         if (editRef != nullptr) edit->state.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
         bool ok = false;
