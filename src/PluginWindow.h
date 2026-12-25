@@ -1080,7 +1080,8 @@ public:
     {
         stopTimer();
         updateStoredBounds = false;
-        plugin.edit.flushPluginStateIfNeeded (plugin);
+        { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);       // (2026-12-26, code-8: closing a window emptied Redo)
+          plugin.edit.flushPluginStateIfNeeded (plugin); }
         setEditor (nullptr);
     }
 

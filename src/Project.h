@@ -59,6 +59,17 @@ public:
         addChangeListener (&UiPulse::get());
     }
 
+    // (2026-12-26, code-18) quitting while a background job still uses the engine: what a clean quit writes and clears, nothing is taken down
+    void leave()
+    {
+        stopTimer();
+        if (edit != nullptr) edit->getTransport().stop (false, true);
+        engine.getDeviceManager().closeDevices();
+        waitForWrites();
+        releaseProjectLock();
+        if (! lastSaveFailed.load()) { lockFile.deleteFile(); recoveryFile().deleteFile(); }
+    }
+
     ~Project() override
     {
         releaseProjectLock();
@@ -269,6 +280,38 @@ public:
         if (e != nullptr && ! hadMaster) if (auto mv = e->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
         return e;
     }
+    // older projects stored the engine's Lagrange resampling on every clip: those get the sinc one (not undoable, the edit is new here)
+    static void useSincResampling (te::Edit& e)
+    {
+        for (auto t : te::getAudioTracks (e))
+            for (auto c : t->getClips())
+                if (auto a = dynamic_cast<te::AudioClipBase*> (c))
+                    if (a->state[te::IDs::resamplingQuality].toString().isEmpty() || a->getResamplingQuality() == te::ResamplingQuality::lagrange)
+                        a->state.setProperty (te::IDs::resamplingQuality, String ("sincMedium"), nullptr);
+    }
+
+    // (2026-12-26, code-5) a project's file opened only to render it (the Render Queue): as openProject does it - live readers,
+    // the stored ID (the frozen tracks), the same upgrades - beside the open project, which is not touched
+    std::unique_ptr<te::Edit> loadForRender (const File& f)
+    {
+        const auto ref = nextRef; const auto bases = nextOldBases;
+        File base = f;
+        waitForWrites();
+        // (another file with the open song's ID, a copy made in the Finder: an ID of its own, else opening it would clear away the open
+        // song's frozen files; its frozen tracks play through their plug-ins then)
+        auto id = storedID (f);
+        if (edit != nullptr && f != file && id.isValid() && id.toString() == edit->state[te::IDs::projectID].toString()) id = te::ProjectItemID::createNewID (te::ProjectID {});
+        auto state = te::loadEditFromFile (engine, f, id);
+        if (state.isValid() && isCopy (f)) if (const auto b = baseOfCopy (f, state); b != File()) base = b;
+        auto e = makeEdit (state, base);
+        nextRef = ref; nextOldBases = bases;
+        if (e == nullptr) return {};
+        useSincResampling (*e);
+        TrackHelpers::fixReturnOrder (*e);
+        relinkSamplerMedia (*e, base);
+        return e;
+    }
+
     // The file the edit's relative audio paths (and %projectdir% for recordings) are made from. It is held in a shared
     // cell that Save As moves along, so a new project saved somewhere keeps finding its audio (it used to stay the
     // temporary "untitled" file forever: collected audio was written relative to it and lost on reopening).
@@ -540,17 +583,17 @@ public:
     }
     // a sampler's file that is gone, but was collected: the copy of that name in this project's Audio folder (the folder was moved, or
     // it is another Mac: the samplers keep whole paths)
-    void relinkSamplerMedia()
+    void relinkSamplerMedia() { if (edit != nullptr && hasFile()) relinkSamplerMedia (*edit, file); }
+    static void relinkSamplerMedia (te::Edit& e, const File& projectFile)
     {
-        if (edit == nullptr || ! hasFile()) return;
-        const auto audio = file.getParentDirectory().getChildFile ("Audio");
-        const bool wasClean = ! edit->hasChangedSinceSaved();
-        eachSamplerFile (*edit, [&] (const File& f, const std::function<void (const File&)>& to)
+        const auto audio = projectFile.getParentDirectory().getChildFile ("Audio");
+        const bool wasClean = ! e.hasChangedSinceSaved();
+        eachSamplerFile (e, [&] (const File& f, const std::function<void (const File&)>& to)
         {
             if (f.existsAsFile() || f.getFileName().isEmpty()) return;
             if (auto here = audio.getChildFile (f.getFileName()); here.existsAsFile()) to (here);
         });
-        if (wasClean) edit->resetChangedStatus();
+        if (wasClean) e.resetChangedStatus();
     }
 
     // audio files the project uses that are not where it expects them (moved, renamed, a drive not plugged in):
@@ -722,7 +765,7 @@ public:
         const auto recoveryAfterSave = recoveryFile();
         // (2026-11-14, review D7) a save keeps the file it replaces as Backups/<title>_previous.maxs: a bad state that
         // was saved can be undone by one step (only the user's saves of the project itself, not backups / copies)
-        const File previous = markAsSaved && f == file && f.existsAsFile() ? backupDirForProject().getChildFile (getTitle() + "_previous.maxs") : File();
+        const File previous = markAsSaved && f == file ? previousOf (f) : File();
         if (markAsSaved) savedSinceBackup = true;
         writer.addJob ([copy, f, alsoTo, done, alive, preview, markAsSaved, recoveryAfterSave, previous, this]
         {
@@ -737,6 +780,15 @@ public:
             if (done) MessageManager::callAsync ([done, ok, alive] { if (*alive) done (ok); });
         });
         return true;
+    }
+
+    // (2026-12-26, code-17) where the file a save replaces is kept (Save As over a file and the save before closing too); File(): nothing to keep
+    static File previousOf (const File& f)
+    {
+        if (! f.existsAsFile() || f.getSize() == 0) return {};
+        const auto dir = f.getParentDirectory().getChildFile ("Backups");
+        dir.createDirectory();
+        return dir.getChildFile (f.getFileNameWithoutExtension() + "_previous.maxs");
     }
 
     void waitForWrites (int timeoutMs = 20000)
@@ -1371,14 +1423,7 @@ private:
         editRef = nextRef;
         editOldBases = nextOldBases;
         midiArmed.clear();
-        // older projects stored the engine's Lagrange resampling on every clip: those get the sinc one (not undoable,
-        // the edit is new here)
-        if (newEdit != nullptr)
-            for (auto t : te::getAudioTracks (*newEdit))
-                for (auto c : t->getClips())
-                    if (auto a = dynamic_cast<te::AudioClipBase*> (c))
-                        if (a->state[te::IDs::resamplingQuality].toString().isEmpty() || a->getResamplingQuality() == te::ResamplingQuality::lagrange)
-                            a->state.setProperty (te::IDs::resamplingQuality, String ("sincMedium"), nullptr);
+        if (newEdit != nullptr) useSincResampling (*newEdit);
         if (edit != nullptr)
         {
             edit->getTransport().stop (false, true);
@@ -1706,6 +1751,7 @@ private:
         void handleAsyncUpdate() override
         {
             if (edit.isLoading()) return;
+            if (edit.isRendering()) return;                 // (2026-12-26, code-16) the timer asks again after the render
             PerfLog::Activity act ("idle-track check");
             const bool on = Prefs::flag ("perf.sleepIdle");
             auto tracks = te::getAudioTracks (edit);
@@ -1819,6 +1865,7 @@ private:
         if (onBeforeWrite) onBeforeWrite();
         { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); edit->flushState(); }
         if (editRef != nullptr) edit->state.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
+        if (markAsSaved) if (const auto previous = previousOf (f); previous != File()) f.copyFileTo (previous);      // (code-17)
         bool ok = false;
         if (! preview.info.isEmpty())
         {

@@ -85,6 +85,22 @@ namespace Inputs
 
 inline juce::String sendTargetName (tracktion::Edit&, int bus);      // (ChannelStrip.h)
 
+// (2026-12-26, code-24) where a track goes: "Master" only when it does (none and a hardware output were called Master too)
+inline bool goesToMaster (tracktion::AudioTrack& t)
+{
+    auto& o = t.getOutput();
+    return ! o.outputsToNone() && o.getDestinationTrack() == nullptr && (o.usesDefaultAudioOut() || o.getOutputName().isEmpty());
+}
+inline juce::String outputTargetName (tracktion::AudioTrack& t)
+{
+    auto& o = t.getOutput();
+    if (auto* dest = o.getDestinationTrack()) return dest->getName();
+    if (o.outputsToNone()) return "None";
+    if (goesToMaster (t)) return "Master";
+    if (auto* d = o.getOutputDevice (false)) return d->getName();
+    return o.getOutputName();
+}
+
 // (2026-12-26) buses and sends, one place for the strip, the Routing window and the main window
 namespace Buses
 {
@@ -363,7 +379,8 @@ public:
             auto outBox = Rectangle<int> (14 + nameW, y + 3, outW - 10, rowH - 6);
             g.setColour (c.bg0); g.fillRoundedRectangle (outBox.toFloat(), 4.0f);
             g.setColour (out ? c.accent2 : c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : String ("Master"), outBox.reduced (6, 0), Justification::centredLeft, true);
+            // (2026-12-26, code-24) "Master" only for a track that goes there
+            g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : outputTargetName (*t), outBox.reduced (6, 0), Justification::centredLeft, true);
 
             for (int i = 0; i < (int) buses.size(); ++i)
             {
@@ -470,16 +487,31 @@ private:
         return false;
     }
 
+
     void showOutputMenu (te::AudioTrack& t)
     {
         PopupMenu m;
-        te::AudioTrack::Ptr keep (&t);
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); repaint(); });
+        // (code-24) a named step; the window, the track or its project may be gone when the menu answers
+        auto set = [sp = SafePointer<RoutingMatrix> (this), id = t.itemID, serial = project.editSerial] (std::function<void (te::AudioTrack&)> what)
+        {
+            if (sp == nullptr || sp->project.editSerial != serial || sp->project.getEditPtr() == nullptr) return;
+            auto* at = te::findAudioTrackForID (sp->project.getEdit(), id);
+            if (at == nullptr) return;
+            at->edit.getUndoManager().beginNewTransaction ("Track output");
+            what (*at);
+            sp->repaint();
+        };
+        const bool master = goesToMaster (t);
+        m.addItem ("Master", true, master, [set] { set ([] (te::AudioTrack& x) { x.getOutput().setOutputToDefaultDevice (false); }); });
+        if (cur == nullptr && ! master) m.addItem (outputTargetName (t), false, true, [] {});       // (none, or a hardware output: what it is now)
         m.addSeparator();
-        for (auto* o : tracks)
-            if (o != &t && ! o->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)
-                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst = te::AudioTrack::Ptr (o)] { keep->getOutput().setOutputToTrack (dst.get()); repaint(); });
+        for (auto* other : tracks)
+            if (other != &t && ! other->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)
+                m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + other->getName(), true, cur == other, [set, dst = other->itemID]
+                {
+                    set ([dst] (te::AudioTrack& x) { if (auto* d = te::findAudioTrackForID (x.edit, dst); d != nullptr && ! d->getOutput().feedsInto (&x)) x.getOutput().setOutputToTrack (d); });
+                });
         m.showMenuAsync ({});
     }
 };

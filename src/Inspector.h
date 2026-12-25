@@ -637,9 +637,7 @@ private:
             info ("Plug-ins", String (fx));
             info ("Sends", String (sends));
             info ("Clips", String (t->getClips().size()));
-            auto out = t->getOutput().getOutputName();
-            if (auto dest = t->getOutput().getDestinationTrack()) out = dest->getName();
-            info ("Output", out.isEmpty() || out.containsIgnoreCase ("default") ? String ("Master") : out);
+            info ("Output", outputTargetName (*t));         // (2026-12-26, code-24)
         }
         return rows;
     }
