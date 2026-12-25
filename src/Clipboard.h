@@ -59,6 +59,13 @@ namespace MaxClipboard
 
     inline bool hasTracks() { auto v = get(); return v.isValid() && v[kindID].toString() == "tracks"; }
 
+    // (2026-12-26, arrange-18) for a menu: only the first line is looked at (a Melodyne clip's text is long)
+    inline bool hasClips()
+    {
+        auto text = SystemClipboard::getTextFromClipboard();
+        return text.startsWith (header) && text.substring (0, 600).contains ("kind=\"clips\"");
+    }
+
     //==============================================================================
     inline int copyTracks (Project& project, const Array<te::Track*>& selected)
     {
@@ -81,7 +88,11 @@ namespace MaxClipboard
         for (auto p : te::getAllPlugins (edit, false)) edit.flushPluginStateIfNeeded (*p);   // plugin settings up to date
         for (auto* t : tops)
         {
+            // (2026-12-26, arrange-1) the clips' Melodyne edits go along (they live in the plug-in until they are asked for)
+            auto clips = TrackHelpers::clipsInside (*t);
+            for (auto& c : clips) TrackHelpers::captureARAForCopy (*c);
             auto copy = t->state.createCopy();
+            for (auto& c : clips) TrackHelpers::clearARACapture (*c);
             absolutiseSources (copy, edit);
             root.appendChild (copy, nullptr);
         }
@@ -263,10 +274,26 @@ namespace MaxClipboard
     {
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Paste clips");
-        auto tracks = te::getAudioTracks (edit);
         auto base = project.selectedAudioTrack();
-        if (base == nullptr) base = tracks.getFirst();
-        if (base == nullptr) return 0;
+        if (base == nullptr)
+        {
+            // (2026-12-26, arrange-18) a folder: its first audio track; nothing selected, or a folder without one: a new track (they landed on the
+            // project's first track, over what is there)
+            auto* folder = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get());
+            if (folder != nullptr)
+                for (auto* s : folder->getAllSubTracks (true)) if (auto* at = dynamic_cast<te::AudioTrack*> (s)) { base = at; break; }
+            if (base == nullptr)
+            {
+                auto nt = edit.insertNewAudioTrack (folder != nullptr ? te::TrackInsertPoint (*folder, false) : te::TrackInsertPoint::getEndOfTracks (edit), nullptr);
+                if (nt == nullptr) return 0;
+                const bool midi = root.getNumChildren() > 0 && root.getChild (0).hasType (te::IDs::MIDICLIP);
+                nt->setName ((midi ? "Instrument " : "Audio ") + String (te::getAudioTracks (edit).size()));
+                nt->state.setProperty ("maxKind", midi ? "instrument" : "audio", nullptr);
+                base = nt.get();
+            }
+            project.selectTrack (base);       // (the next paste goes there too)
+        }
+        auto tracks = te::getAudioTracks (edit);
         auto baseIndex = tracks.indexOf (base);
         auto at = edit.getTransport().getPosition().inSeconds();
         auto& sel = project.getSelection();

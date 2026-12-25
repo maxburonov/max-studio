@@ -363,6 +363,12 @@ public:
         top.lcd.onKeyClicked = [this] { showKeyMenu(); };
         top.lcd.getGrid = [this] { return arrange.view.gridBeats; };
         ClipView::itemMenu = [this] { return legacyMenu (4); };
+        // (2026-12-26, arrange-10) Delete and Split in a clip's menu: every selected clip, with Ripple
+        ClipView::deleteSelected = [this] { if (! frozenClips()) deleteClipsRippling (project.getSelection().getItemsOfType<te::Clip>()); };
+        ClipView::splitSelected = [this] { commands.invokeDirectly (Cmd::split, false); };
+        TrackHelpers::routeMidiForArm = [this] (te::AudioTrack& t) { project.routeMidiTo (&t); };       // (midi-1)
+        TrackHelpers::armStatus = [this] (const String& m) { setStatus (m); };
+        project.onBeforeWrite = [this] { arrange.storeView(); };                                        // (arrange-14)
         top.onToggleCycle = [this] { toggleCycle(); };
         ChannelStrip::onStream = [] { StreamWindow::show(); };
         ChannelStrip::isStreaming = [] { return StreamNet::Server::get().isRunning(); };
@@ -469,6 +475,7 @@ public:
         arrange.chordLane.onDetect = [this] { detectChords(); };
         arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
+        arrange.onExternalEdit = [this] (te::Clip& c) { if (auto* w = dynamic_cast<te::WaveAudioClip*> (&c)) ClipProperties::openInEditor (project, w, 0); };       // (2026-12-26, arrange-45)
         arrange.onClipProperties = [this] (te::Clip& c) { showClipProps (c); };
         arrange.onAddClipFx = [this] (te::Clip& c) { showClipFxSearch (c); };
         arrange.onCompTakes = [this] (te::Clip& c) { showCompEditor (&c); };
@@ -500,6 +507,7 @@ public:
             lastTouched.detach();
             regionInspector.releaseEdit();
             arrange.detach();
+            arrange.shownEdit = nullptr;
             mixer.releaseEdit();
             rack.releaseEdit();
             sideStrip.setTrack (nullptr, false);
@@ -731,6 +739,7 @@ public:
         setSize (1600, 1000);
 
         TrackLane::onPaste = [this] { pasteClipboard(); };
+        TrackLane::clipsOnClipboard = [] { return MaxClipboard::hasClips(); };       // (2026-12-26, arrange-18)
         MaxGuidePlugin::setProjectTempoHook = [] (te::Edit& e, double bpm)
         {
             if (auto* t = e.tempoSequence.getTempo (0)) { e.getUndoManager().beginNewTransaction ("Project Tempo from Max Guide"); TempoEdit::setBpm (e, *t, bpm); }
@@ -7070,6 +7079,10 @@ public:
         commands.setFirstCommandTarget (nullptr);
         BridgeSupport::SparePool::get().shutdown();
         ClipView::itemMenu = nullptr;
+        ClipView::deleteSelected = nullptr; ClipView::splitSelected = nullptr;
+        TrackHelpers::routeMidiForArm = nullptr; TrackHelpers::armStatus = nullptr;
+        project.onBeforeWrite = nullptr;
+        TrackLane::clipsOnClipboard = nullptr;
         MasterDash::get().isPlaying = nullptr;
         ThemeManager::get().removeChangeListener (this);
         project.removeChangeListener (this);
@@ -12347,7 +12360,7 @@ public:
                 if (rippleTracks.count (t->itemID)) rippleAfter (t, rippleFrom, rippleLen);
         }
         else if (rippleMode() == 2) rippleAfter (nullptr, rippleFrom, rippleLen);
-        v.clearMarquee();
+        dropMarquee (edit, v);       // (2026-12-26, arrange-20: from the project too)
         repaint();
     }
 
@@ -12412,11 +12425,12 @@ public:
         if (clips.isEmpty()) { setStatus ("Select one or more clips first (Cmd+A: all)"); return; }
         auto& e = project.getEdit(); auto& ts = e.tempoSequence;
         e.getUndoManager().beginNewTransaction ("Slip contents");
-        const double stepBeats = jmax (1.0 / 64.0, arrange.view.gridBeats) * (ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0);
+        const double part = ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0;
         int moved = 0, atStart = 0;
         for (auto c : clips)
         {
             const auto pos = c->getPosition();
+            const double stepBeats = arrange.view.stepBeats (ts, ts.toBeats (pos.getStart()).inBeats()) * part;       // (2026-12-26, arrange-11: the grid in the signature's bars)
             if (auto mc = dynamic_cast<te::MidiClip*> (c))
             {
                 // notes in the clip's own beats: all of them shift (ones that leave the clip are just out of sight)
@@ -12543,6 +12557,12 @@ public:
         if (root[MaxClipboard::kindID].toString() == "clips")
         {
             auto n = MaxClipboard::pasteClips (project, root);
+            Array<te::Clip::Ptr> pasted; double end = 0.0;
+            for (auto c : project.getSelection().getItemsOfType<te::Clip>()) { pasted.add (te::Clip::Ptr (c)); end = jmax (end, c->getPosition().getEnd().inSeconds()); }
+            arrange.cutUnder (pasted, {});                                     // (2026-12-26, arrange-19)
+            // (arrange-41) stopped: the playhead goes to the end of what was pasted, so the next paste follows it instead of lying over it
+            if (auto& tr = project.getEdit().getTransport(); n > 0 && ! tr.isPlaying() && Prefs::flag ("edit.pasteMoves")) tr.setPosition (te::TimePosition::fromSeconds (end));
+            dropMarquee (project.getEdit(), arrange.view);
             arrange.repaintClips();
             setStatus ("Pasted " + String (n) + " clip(s) at the playhead");
             return;
@@ -14671,12 +14691,20 @@ public:
     double glideFrom = 0, glideTo = 0, glideStart = 0;
     bool gliding = false;
 
-    // Z (as in Logic): the selection fills the window; pressed again, the previous view comes back
-    double zoomBackStart = -1, zoomBackPx = 0;
+    // (2026-12-26, arrange-32) not hidden in the Track Manager, itself or a folder it is in
+    static bool shownInArrange (te::Track& t)
+    {
+        for (te::Track* p = &t; p != nullptr; p = p->getParentFolderTrack()) if (! TrackVis::inArrange (*p)) return false;
+        return true;
+    }
+
+    // Z: the selection fills the window; pressed again for the same place, the previous view comes back
+    // (2026-12-26, arrange-21: another clip selected, or the view moved on: it zooms there instead of going back)
+    double zoomBackStart = -1, zoomBackPx = 0, zoomedFrom = 0, zoomedTo = 0, zoomedPx = 0;
+    te::Edit* zoomBackEdit = nullptr;
     void zoomToSelection()
     {
         auto& view = arrange.view;
-        if (zoomBackStart >= 0) { view.startSec = zoomBackStart; view.pxPerSec = zoomBackPx; zoomBackStart = -1; view.changed(); return; }
         double s = 1.0e12, en = -1;
         for (auto* c : project.getSelection().getItemsOfType<te::Clip>())
         {
@@ -14689,9 +14717,16 @@ public:
             auto r = project.getEdit().getTransport().getLoopRange();
             if (r.getLength().inSeconds() > 0.01) { s = r.getStart().inSeconds(); en = r.getEnd().inSeconds(); }
         }
+        // (still at the zoom of the last Z: the view before it is kept to go back to)
+        const bool zoomed = zoomBackStart >= 0 && zoomBackEdit == project.getEditPtr() && std::abs (view.pxPerSec - zoomedPx) < 1.0e-6 * jmax (1.0, zoomedPx);
+        const auto len = jmax (0.01, en - s);
+        const bool same = en < 0 || (std::abs (s - zoomedFrom) < 1.0e-3 && std::abs (en - zoomedTo) < 1.0e-3);
+        const bool seen = en < 0 || (view.startSec <= s + 0.02 * len && view.secToX (en) <= arrange.lanesWidth() + 2);
+        if (zoomed && same && seen) { view.startSec = zoomBackStart; view.pxPerSec = zoomBackPx; zoomBackStart = -1; view.changed(); return; }
         if (en < 0) { arrange.zoomToFit(); return; }
-        zoomBackStart = view.startSec; zoomBackPx = view.pxPerSec;
+        if (! zoomed) { zoomBackStart = view.startSec; zoomBackPx = view.pxPerSec; zoomBackEdit = project.getEditPtr(); }
         arrange.zoomToRange (s, en);
+        zoomedFrom = s; zoomedTo = en; zoomedPx = view.pxPerSec;
     }
 
     // the end of the song: the end of its last clip
@@ -14762,7 +14797,13 @@ public:
                     a.pts.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), { pt.value, pt.curve } });
                 autos.push_back (std::move (a));
             }
+        // (2026-12-26, arrange-15) the sections and the chords make room too, and the range's chords come along
+        auto beatOf = [&ts] (te::TimePosition t) { return ts.toBeats (t).inBeats(); };
+        const double atBeat = beatOf (at), srcBeat = beatOf (src.getStart()), srcEnd = beatOf (src.getEnd());
+        const auto chords = Arranger::takeChords (e, srcBeat, srcEnd, false);
         te::insertSpaceIntoEdit (e, { at, len });
+        Arranger::openTime (e, atBeat, beatOf (at + len) - atBeat);
+        Arranger::putChords (e, chords, atBeat);
         // where the source lies now: moved right with everything after `at`; `at` inside it - in two parts (2026-12-24)
         struct Part { te::TimeRange src; te::TimeDuration shift; };
         std::vector<Part> parts;
@@ -14812,8 +14853,10 @@ public:
         auto r = tr.getLoopRange();
         if (r.getLength().inSeconds() < 0.01) { setStatus ("Set a loop range first (Cmd+U from a marquee selection)"); return; }
         e.getUndoManager().beginNewTransaction (cut ? "Cut Section" : "Insert Silence");
-        if (cut) te::deleteRegionOfTracks (e, r, false, te::CloseGap::yes, nullptr);
-        else     te::insertSpaceIntoEdit (e, r);
+        // (2026-12-26, arrange-15) the song sections and the chords go with the music (the beats are read before the tempo map moves)
+        const double sb = e.tempoSequence.toBeats (r.getStart()).inBeats(), eb = e.tempoSequence.toBeats (r.getEnd()).inBeats();
+        if (cut) { te::deleteRegionOfTracks (e, r, false, te::CloseGap::yes, nullptr); Arranger::closeTime (e, sb, eb); }
+        else     { te::insertSpaceIntoEdit (e, r); Arranger::openTime (e, sb, e.tempoSequence.toBeats (r.getEnd()).inBeats() - sb); }
         setStatus ((cut ? "Removed " : "Inserted ") + String (r.getLength().inSeconds(), 2) + " s "
                    + (cut ? "from every track" : "of silence on every track"));
         arrange.repaintClips();
@@ -14825,14 +14868,33 @@ public:
         auto& tr = e.getTransport();
         auto& ts = e.tempoSequence;
         auto from = gliding ? glideTo : tr.getPosition().inSeconds();
-        auto bpm = ts.getTempoAt (te::TimePosition::fromSeconds (from)).getBpm();
-        auto pxPerBeat = arrange.view.pxPerSec * 60.0 / jmax (1.0, bpm);
+        const auto b = ts.toBeats (te::TimePosition::fromSeconds (from)).inBeats();
+        // (2026-12-26, arrange-11) the lines of the signature's bars, as they are drawn: inside a bar one grid step, else whole bars
+        const double beatSec = ts.toTime (te::BeatPosition::fromBeats (b + 1.0)).inSeconds() - ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds();
+        const double pxPerBeat = arrange.view.pxPerSec * jmax (1.0e-4, beatSec);
         auto grid = arrange.view.gridBeats;
-        // (2026-12-22, the monkey test: the app hung here for ever with a zoom of 0 - a tiny window and Zoom to Fit)
         if (! (grid > 0.0)) grid = 1.0;
-        while (grid * pxPerBeat < 10.0 && grid < 4096.0) grid *= 2.0;        // lines too close together aren't drawn
-        auto b = ts.toBeats (te::TimePosition::fromSeconds (from)).inBeats();
-        auto target = dir > 0 ? (std::floor (b / grid + 1.0e-6) + 1.0) * grid : (std::ceil (b / grid - 1.0e-6) - 1.0) * grid;
+        while (grid < 4.0 && ArrangeView::stepAt (ts, b, grid) * pxPerBeat < 10.0) grid *= 2.0;        // lines too close together aren't drawn
+        double target = 0.0;
+        if (grid < 4.0)
+        {
+            const auto bar = ArrangeView::barOf (ts, dir > 0 ? b : jmax (0.0, b - 1.0e-4));
+            const double step = ArrangeView::stepAt (ts, bar.start, grid), in = (b - bar.start) / step;
+            target = dir > 0 ? jmin (bar.end, bar.start + (std::floor (in + 1.0e-5) + 1.0) * step)
+                             : bar.start + jmax (0.0, std::ceil (in - 1.0e-5) - 1.0) * step;
+        }
+        else
+        {
+            // (2026-12-22, the monkey test: the app hung here for ever with a zoom of 0 - a tiny window and Zoom to Fit)
+            const auto here = ArrangeView::barOf (ts, b);
+            int every = 1;
+            while ((here.end - here.start) * every * pxPerBeat < 10.0 && every < 4096) every *= 2;
+            const auto bb = ts.toBarsAndBeats (ts.toTime (te::BeatPosition::fromBeats (b + 1.0e-5)));
+            const bool onLine = b - here.start < 1.0e-4 && bb.bars % every == 0;
+            tracktion::tempo::BarsAndBeats to2;
+            to2.bars = jmax (0, dir > 0 ? (bb.bars / every + 1) * every : onLine ? bb.bars - every : (bb.bars / every) * every);
+            target = ts.toBeats (ts.toTime (to2)).inBeats();
+        }
         target = jmax (0.0, target);
         auto to = ts.toTime (te::BeatPosition::fromBeats (target)).inSeconds();
         if (tr.isPlaying()) { tr.setPosition (te::TimePosition::fromSeconds (to)); return; }
@@ -14984,8 +15046,9 @@ public:
                     if (needs && cur.isEmpty()) { setStatus ("Select a clip first"); return; }
                     const auto got = pick (project.getEdit(), w, cur);
                     auto& s = project.getSelection();
+                    dropMarquee (project.getEdit(), arrange.view);
                     if (take) { for (auto& c : got) s.deselect (c.get()); }
-                    else { s.deselectAll(); for (auto& c : got) s.addToSelection (c.get()); }
+                    else { s.deselectAll(); for (auto& c : got) if (c->getTrack() != nullptr && shownInArrange (*c->getTrack())) s.addToSelection (c.get()); }       // (arrange-32)
                     setStatus (String (project.getSelection().getItemsOfType<te::Clip>().size()) + " clip(s) selected");
                     arrange.repaintClips();
                 });
@@ -14995,15 +15058,17 @@ public:
             sel ("Select Overlapped Clips", Sel::overlapped, false, false); sel ("Select Same-Coloured Clips", Sel::sameColour, true, false);
             sel ("Select Similar Clips", Sel::similar, true, false); sel ("Select Equal Clips", Sel::equal, true, false);
             sel ("Deselect Outside Locators", Sel::outsideLocators, true, true); sel ("Invert Selection", Sel::invert, false, false);
-            add ("Deselect All", "Edit", [this] { project.getSelection().deselectAll(); arrange.repaintClips(); });
+            add ("Deselect All", "Edit", [this] { dropMarquee (project.getEdit(), arrange.view); project.getSelection().deselectAll(); arrange.repaintClips(); });
             auto act = [this, now, add] (const String& n, std::function<int (const Clips&)> f)
             {
                 add (n, "Edit", [this, now, n, f]
                 {
                     const auto cur = now();
                     if (cur.isEmpty()) { setStatus ("Select clips first"); return; }
+                    if (frozenClips()) return;
                     project.getEdit().getUndoManager().beginNewTransaction (n);
                     const int k = f (cur);
+                    if (n.startsWith ("Move Clips") || n.startsWith ("Shuffle") || n.startsWith ("Nudge")) arrange.cutUnder (cur, {});       // (2026-12-26, arrange-19)
                     arrange.repaintClips();
                     setStatus (n + ": " + String (k) + " clip(s)" + (k > 0 ? " (Cmd+Z undoes it)" : ""));
                 });
@@ -15112,6 +15177,44 @@ public:
         add ("Max AI: Clear the Conversation", "Max AI", [this] { aiPanel.reset(); setStatus ("Max AI: a new conversation"); });
         toggle ("Renders into the Project Folder (on/off)", "File", "render.intoProject", "Renders go into the project's Renders folder", "Renders go to the folder chosen last");
         add ("Metronome: Only While Recording (on/off)", "Transport", [this] { Prefs::S().set ("metronome.when", project.getEdit().clickTrackRecordingOnly.get() ? 0 : 1); });
+        // (2026-12-26, arrange-36; at the end of the list: an action's key is kept by its place in it)
+        add ("Nudge Clips Left (one grid step)", "Item", [this] { nudgeClips (-1, false); });
+        add ("Nudge Clips Right (one grid step)", "Item", [this] { nudgeClips (1, false); });
+        add ("Nudge Clips Left (10 ms)", "Item", [this] { nudgeClips (-1, true); });
+        add ("Nudge Clips Right (10 ms)", "Item", [this] { nudgeClips (1, true); });
+    }
+
+    // (2026-12-26, arrange-43) a frozen track plays its render: a change of its clips would not be heard. True (and said) when a selected clip is on one
+    bool frozenClips()
+    {
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>())
+            if (auto* t = c->getTrack(); t != nullptr && t->isFrozen (te::Track::anyFreeze)) { setStatus ("The track is frozen: unfreeze it to edit (" + t->getName() + ")"); return true; }
+        return false;
+    }
+
+    // the selected clips a little earlier / later, all by the same time (none before the song's start)
+    void nudgeClips (int dir, bool fine)
+    {
+        Array<te::Clip::Ptr> clips;
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>()) clips.add (te::Clip::Ptr (c));
+        if (clips.isEmpty()) { setStatus ("Select one or more clips first"); return; }
+        if (frozenClips()) return;
+        auto& e = project.getEdit(); auto& ts = e.tempoSequence;
+        double first = 1.0e12;
+        for (auto& c : clips) first = jmin (first, c->getPosition().getStart().inSeconds());
+        double d = dir * 0.01;
+        if (! fine)
+        {
+            const double b = ts.toBeats (te::TimePosition::fromSeconds (first)).inBeats();
+            d = ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, b + dir * arrange.view.stepBeats (ts, dir > 0 ? b : jmax (0.0, b - 0.001))))).inSeconds() - first;
+        }
+        d = jmax (d, -first);
+        if (std::abs (d) < 1.0e-6) { setStatus ("The clips are at the song's start"); return; }
+        e.getUndoManager().beginNewTransaction ("Nudge clips");
+        for (auto& c : clips) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (d), false, true);
+        arrange.cutUnder (clips, {});
+        arrange.repaintClips();
+        setStatus ("Nudged " + String (clips.size()) + (clips.size() == 1 ? " clip " : " clips ") + String (d * 1000.0, 0) + " ms");
     }
 
     //==============================================================================
@@ -15373,6 +15476,17 @@ public:
         auto selClips = project.getSelection().getItemsOfType<te::Clip>();
         auto setGrid = [this] (double b) { arrange.view.gridBeats = b; setStatus ("Grid " + String (b == 4 ? "1 bar" : "1/" + String (roundToInt (4.0 / b)))); };
 
+        // (2026-12-26, arrange-43) commands that change the selected clips: not on a frozen track
+        switch (info.commandID)
+        {
+            case Cmd::split: case Cmd::deleteItems: case Cmd::cut: case Cmd::muteItem: case Cmd::soloItem: case Cmd::glue: case Cmd::duplicate: case Cmd::clipTrackUp: case Cmd::clipTrackDown:
+            case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipGainUp: case Cmd::clipGainDown: case Cmd::clipGainReset: case Cmd::clipPitchUp: case Cmd::clipPitchDown:
+            case Cmd::clipOctaveUp: case Cmd::clipOctaveDown: case Cmd::clipPitchReset: case Cmd::audioQuantize: case Cmd::batchFades:
+                if (frozenClips()) return true;
+                break;
+            default: break;
+        }
+
         switch (info.commandID)
         {
             case Cmd::newProject:       confirmDiscard ([this] { project.newProject (false); }); break;
@@ -15563,7 +15677,11 @@ public:
                 break;
             }
             case Cmd::toggleAutomation:
-                if (auto t = project.selectedTrack) { Automation::setShown (*t, ! Automation::isShown (*t)); arrange.view.changed(); }
+                if (auto t = project.selectedTrack)
+                {
+                    if (t->isFolderTrack()) { setStatus ("A folder has no automation lane: choose a track in it"); break; }       // (2026-12-26, arrange-25)
+                    Automation::setShown (*t, ! Automation::isShown (*t)); arrange.view.changed();
+                }
                 break;
             case Cmd::toggleInspector:  inspectorVisible = ! inspectorVisible; resized(); break;
             case Cmd::toggleLibrary:    toggleBrowser(); break;
@@ -15586,7 +15704,7 @@ public:
             case Cmd::addAudioTrack:    addTrack (false); break;
             case Cmd::addMidiTrack:     addTrack (true); break;
             case Cmd::deleteTracks:
-                if (auto t = project.selectedTrack) { project.selectTrack (nullptr); e.deleteTrack (t.get()); }
+                if (auto t = project.selectedTrack) FinderSel::deleteTracks (project, *t);       // (2026-12-26, arrange-9: every selected one)
                 break;
             case Cmd::toggleMaster:
                 Prefs::S().set ("masterVisible", ! masterVisible);         // (the listener shows / hides it)
@@ -15597,6 +15715,7 @@ public:
             {
                 const int dir = info.commandID == Cmd::nextClip || info.commandID == Cmd::extendRight ? 1 : -1;
                 const bool extend = info.commandID == Cmd::extendLeft || info.commandID == Cmd::extendRight;
+                dropMarquee (e, arrange.view);                           // (2026-12-26, arrange-2)
                 if (selClips.isEmpty()) { stepClip (dir); break; }       // nothing selected: the clip at the playhead on the selected track
                 if (auto* c = FinderSel::stepClips (project, arrange.view, dir, 0, extend)) revealClip (*c);
                 break;
@@ -15627,13 +15746,29 @@ public:
             {
                 const int dir = info.commandID == Cmd::nextTrack || info.commandID == Cmd::extendDown ? 1 : -1;
                 const bool extend = info.commandID == Cmd::extendUp || info.commandID == Cmd::extendDown;
+                dropMarquee (e, arrange.view);                           // (2026-12-26, arrange-2)
                 // clips selected: to the clip on the track above / below (the one nearest in time); else the tracks
                 if (! selClips.isEmpty()) { if (auto* c = FinderSel::stepClips (project, arrange.view, 0, dir, extend)) revealClip (*c); break; }
                 if (auto* t = FinderSel::stepTracks (project, arrange.view, dir, extend)) arrange.scrollToTrack (t);
                 break;
             }
-            case Cmd::muteTrack:        if (auto t = project.selectedTrack) t->setMute (! t->isMuted (false)); break;
-            case Cmd::soloTrack:        if (auto t = project.selectedTrack) t->setSolo (! t->isSolo (false)); break;
+            // (2026-12-26, arrange-9) every selected track takes the state the shown one gets
+            case Cmd::muteTrack:
+                if (auto t = project.selectedTrack)
+                {
+                    const bool on = ! t->isMuted (false);
+                    e.getUndoManager().beginNewTransaction (on ? "Mute" : "Unmute");
+                    for (auto& x : FinderSel::tracksFor (project, *t)) x->setMute (on);
+                }
+                break;
+            case Cmd::soloTrack:
+                if (auto t = project.selectedTrack)
+                {
+                    const bool on = ! t->isSolo (false);
+                    e.getUndoManager().beginNewTransaction (on ? "Solo" : "Unsolo");
+                    for (auto& x : FinderSel::tracksFor (project, *t)) x->setSolo (on);
+                }
+                break;
             case Cmd::split:
             {
                 auto pos = tr.getPosition();
@@ -15652,7 +15787,15 @@ public:
                 if (arrange.view.hasMarquee()) deleteMarqueeRange();
                 else deleteClipsRippling (selClips);
                 break;
-            case Cmd::muteItem:         e.getUndoManager().beginNewTransaction ("Mute Item"); for (auto c : selClips) c->setMuted (! c->isMuted()); break;
+            case Cmd::muteItem:
+            {
+                // (2026-12-26, arrange-31) all take one state: muted while any of them sounds, else unmuted (each was flipped by itself)
+                bool sounds = false;
+                for (auto c : selClips) sounds = sounds || ! c->isMuted();
+                e.getUndoManager().beginNewTransaction (sounds ? "Mute clips" : "Unmute clips");
+                for (auto c : selClips) c->setMuted (sounds);
+                break;
+            }
             case Cmd::soloItem:
             {
                 e.getUndoManager().beginNewTransaction ("Hear only this clip");
@@ -15707,6 +15850,7 @@ public:
                 auto& sel = project.getSelection();
                 sel.deselectAll();
                 for (auto* c : copies) sel.addToSelection (c);
+                { Array<te::Clip::Ptr> made; for (auto* c : copies) made.add (te::Clip::Ptr (c)); arrange.cutUnder (made, {}); }       // (2026-12-26, arrange-19)
                 arrange.repaintClips();
                 break;
             }
@@ -15719,8 +15863,11 @@ public:
             case Cmd::redo:             e.getUndoManager().redo(); break;
             case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this); break;
             case Cmd::selectAll:
+                dropMarquee (e, arrange.view);                                      // (2026-12-26, arrange-2)
                 project.getSelection().deselectAll();
-                for (auto t : te::getAudioTracks (e)) for (auto c : t->getClips()) project.getSelection().addToSelection (c);
+                for (auto t : te::getAudioTracks (e))
+                    if (shownInArrange (*t))                                        // (arrange-32: not the ones hidden in the Track Manager)
+                        for (auto c : t->getClips()) project.getSelection().addToSelection (c);
                 break;
             case Cmd::zoomFit:          arrange.zoomToFit(); break;
             case Cmd::zoomSelection:    zoomToSelection(); break;
@@ -15740,9 +15887,10 @@ public:
             case Cmd::selectFollowing:
             {
                 auto from = tr.getPosition().inSeconds() - 0.0005;
+                dropMarquee (e, arrange.view);
                 project.getSelection().deselectAll();
                 for (auto t : te::getAudioTracks (e))
-                    if (project.selectedTrack == nullptr || t == project.selectedTrack.get())
+                    if ((project.selectedTrack == nullptr && shownInArrange (*t)) || t == project.selectedTrack.get())
                         for (auto c : t->getClips())
                             if (c->getPosition().getStart().inSeconds() >= from) project.getSelection().addToSelection (c);
                 break;

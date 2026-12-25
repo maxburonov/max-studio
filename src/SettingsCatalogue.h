@@ -273,6 +273,7 @@ namespace Prefs
         add (toggle ("view.follow", "Playback", "Playhead", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
         // ("Follow style" was never read by the arrange: Scroll in Play below is the smooth way)
         add (toggle ("edit.clickLocates", "Playback", "Playhead", "Clicking in the arrange moves the playhead", "Off: a click selects; the playhead moves from the ruler or by dragging it", false));
+        add (toggle ("edit.pasteMoves", "Playback", "Playhead", "Pasting clips moves the playhead to their end", "While stopped, so pasting again puts the next copy after the last one", true));
         add (toggle ("playback.scrub", "Playback", "Playhead", "Hear the audio while dragging the playhead", "Scrubbing: drag the playhead or the ruler while stopped", false));
 
         //============================================================================== Audio

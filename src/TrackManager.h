@@ -252,12 +252,7 @@ private:
     static void setArmed (te::AudioTrack& at, bool on)
     {
         auto& edit = at.edit;
-        bool hasInput = false;
-        for (auto in : edit.getAllInputDevices()) if (te::isOnTargetTrack (*in, at, 0)) hasInput = true;
-        if (! hasInput && on)
-            for (auto in : edit.getAllInputDevices())
-                if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice)
-                { [[maybe_unused]] auto r = in->setTarget (at.itemID, true, &edit.getUndoManager(), 0); break; }
+        if (on && ! TrackHelpers::giveInputForArm (at)) return;       // (2026-12-26, midi-1)
         for (auto in : edit.getAllInputDevices())
             if (te::isOnTargetTrack (*in, at, 0)) in->setRecordingEnabled (at.itemID, on);
     }

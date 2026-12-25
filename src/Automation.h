@@ -247,7 +247,7 @@ public:
         auto hit = pointAt (*param, e.position);
         if (e.mods.isPopupMenu())
         {
-            if (hit >= 0) { curve.removePoint (hit, &um); repaint(); return; }
+            if (hit >= 0) { showPointMenu (*param, hit); return; }       // (2026-12-26, arrange-38: it deleted the point at once)
             // on a line between two points: its shape is in the menu
             int seg = -1;
             const double sec = view.xToSec (e.x);
@@ -315,6 +315,7 @@ private:
     te::Track::Ptr track;
     int dragIndex = -1, hoverIndex = -1;
     int lastPoints = -1;
+    int64 lastHash = 0;
     te::AutomatableParameter* lastParam = nullptr;
     float lastValue = 0;
 
@@ -342,7 +343,7 @@ private:
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (s)).inBeats();
             auto g = jmax (0.0625, view.gridBeats * 0.25);       // automation snaps 4x finer than the grid
-            s = ts.toTime (te::BeatPosition::fromBeats (std::round (b / g) * g)).inSeconds();
+            s = ts.toTime (te::BeatPosition::fromBeats (ArrangeView::nearestLine (ts, b, g))).inSeconds();       // (2026-12-26, arrange-11)
         }
         return te::TimePosition::fromSeconds (s);
     }
@@ -391,6 +392,45 @@ public:
         }
     }
 private:
+    // (2026-12-26, arrange-38) a point's own menu: its value typed in, or away with it
+    void showPointMenu (te::AutomatableParameter& param, int index)
+    {
+        te::AutomatableParameter::Ptr p (&param);
+        const auto time = param.getCurve().getPointTime (index);
+        Component::SafePointer<AutomationLane> safe (this);
+        // (the point is found again by its time: the curve can have changed while the menu or the window was open)
+        auto find = [safe, p, time] { if (safe != nullptr && Automation::current (*safe->track) == p.get()) for (int i = 0; i < p->getCurve().getNumPoints(); ++i) if (p->getCurve().getPointTime (i) == time) return i; return -1; };
+        PopupMenu m;
+        m.addSectionHeader (Automation::displayName (param) + ": " + param.valueToString (param.getCurve().getPointValue (index)).trim());
+        m.addItem (String (CharPointer_UTF8 ("Value\xe2\x80\xa6")), [safe, p, find]
+        {
+            const int i = find();
+            if (i < 0) return;
+            auto* w = new AlertWindow (Automation::displayName (*p), "The value of this point", MessageBoxIconType::NoIcon);
+            w->addTextEditor ("value", p->valueToString (p->getCurve().getPointValue (i)).trim());
+            w->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+            w->enterModalState (true, ModalCallbackFunction::create ([safe, p, find, w] (int r)
+            {
+                const int k = find();
+                const auto text = w->getTextEditorContents ("value").trim();
+                if (r != 1 || k < 0 || text.isEmpty()) return;
+                auto& um = safe->project.getEdit().getUndoManager();
+                um.beginNewTransaction ("Automation value");
+                p->getCurve().setPointValue (k, p->getValueRange().clipValue (p->stringToValue (text)), &um);
+                safe->repaint();
+            }), true);
+        });
+        m.addItem ("Delete", [safe, p, find]
+        {
+            const int i = find();
+            if (i < 0) return;
+            auto& um = safe->project.getEdit().getUndoManager();
+            um.beginNewTransaction ("Delete automation point");
+            p->getCurve().removePoint (i, &um);
+            safe->repaint();
+        });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
     void showMenu (te::AutomatableParameter& param, int segment = -1)
     {
         PopupMenu m;
@@ -454,8 +494,10 @@ private:
         {
             auto n = param->getCurve().getNumPoints();
             auto v = param->getCurrentValue();
-            if (param != lastParam || n != lastPoints || (n == 0 && v != lastValue))
-            { lastParam = param; lastPoints = n; lastValue = v; repaint(); }
+            // (2026-12-26, arrange-44) the points themselves too: an Undo of a moved point left the old line on the screen
+            const auto hash = UI::treeHash (param->getCurve().state);
+            if (param != lastParam || n != lastPoints || hash != lastHash || (n == 0 && v != lastValue))
+            { lastParam = param; lastPoints = n; lastHash = hash; lastValue = v; repaint(); }
         }
     }
 };

@@ -411,6 +411,15 @@ namespace TrackHelpers
         }
     }
     inline void clearARACapture (te::Clip& c) { auto v = c.state; dropARAArchive (v); }
+    // (2026-12-26, arrange-1) the clips of a track and of everything inside it: a copied track lost their Melodyne edits
+    inline Array<te::Clip::Ptr> clipsInside (te::Track& t)
+    {
+        Array<te::Clip::Ptr> out;
+        for (auto ct : te::getClipTracks (t.edit))
+            if (ct == &t || ct->isAChildOf (t))
+                for (auto c : ct->getClips()) out.add (c);
+        return out;
+    }
     // after a MOVE (not a copy) the archive taken for it is dropped once the clip plays from its new place, so a stale one
     // can never be restored over newer edits later
     inline void clearARACaptureLater (te::Clip& c)
@@ -713,6 +722,45 @@ namespace TrackHelpers
     {
         return t.state.getProperty ("maxKind").toString() == "instrument" || findInstrument (&t) != nullptr;
     }
+
+    // (2026-12-26, midi-1 / arrange-4) R on a track without an input, the one rule for the header, the mixer strip, the FaderPort and the
+    // Track Manager: an instrument gets the MIDI inputs (never an audio input), an audio track the first audio input - without taking it
+    // from the track that has it. Set by the main window: routeMidiForArm = Project::routeMidiTo, armStatus = the status line
+    inline std::function<void (te::AudioTrack&)> routeMidiForArm;
+    inline std::function<void (const String&)> armStatus;
+    inline bool hasInput (te::AudioTrack& t)
+    {
+        for (auto in : t.edit.getAllInputDevices())
+            if (te::isOnTargetTrack (*in, t, 0)) return true;
+        return false;
+    }
+    inline bool giveInputForArm (te::AudioTrack& t)
+    {
+        if (hasInput (t)) return true;
+        const bool instrument = isInstrumentTrack (t);
+        if (instrument) { if (routeMidiForArm) routeMidiForArm (t); }
+        else
+            for (auto in : t.edit.getAllInputDevices())
+                if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice)
+                {
+                    [[maybe_unused]] auto res = in->setTarget (t.itemID, false, &t.edit.getUndoManager(), 0);
+                    break;
+                }
+        if (hasInput (t)) return true;
+        if (armStatus) armStatus (t.edit.getTransport().isRecording() ? "Stop recording first, then arm " + t.getName()
+                                  : instrument ? String ("No MIDI input to record from: connect a keyboard") : String ("No audio input to record from: see Settings > Audio"));
+        return false;
+    }
+
+    // (2026-12-26, arrange-12) a fader / knob held by the mouse tells the automation when it is taken and let go: without it Touch went on
+    // writing for 2 s after the release (and stopped while a fader was held still)
+    struct HeldParam
+    {
+        ~HeldParam() { end(); }
+        void begin (te::AutomatableParameter* p) { end(); param = p; if (param != nullptr) param->parameterChangeGestureBegin(); }
+        void end() { if (auto p = std::exchange (param, nullptr)) p->parameterChangeGestureEnd(); }
+        te::AutomatableParameter::Ptr param;
+    };
 
     // (2026-12-23, the rule from the trimmed-clip fault) a note counts only when it can be heard: a clip cut or trimmed on the left (or
     // right) keeps the hidden notes in its sequence; a looped clip plays its loop only

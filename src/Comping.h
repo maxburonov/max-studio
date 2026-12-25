@@ -26,8 +26,9 @@ public:
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakes (*w, clip))
                     {
                         auto s = w->getPosition().getStart().inSeconds(), e = w->getPosition().getEnd().inSeconds();
-                        if (std::abs (e - rangeStart) < 1.0e-3 && s < rangeStart) { rangeStart = s; grew = true; }
-                        if (std::abs (s - rangeEnd) < 1.0e-3 && e > rangeEnd) { rangeEnd = e; grew = true; }
+                        // (2026-12-26, arrange-7) also over the 5 ms crossfade of an earlier comp's join
+                        if (e > rangeStart - 1.0e-3 && e < rangeStart + joinMax && s < rangeStart) { rangeStart = s; grew = true; }
+                        if (s < rangeEnd + 1.0e-3 && s > rangeEnd - joinMax && e > rangeEnd) { rangeEnd = e; grew = true; }
                     }
             }
         base = clip.getPosition().getOffset().inSeconds() - clip.getPosition().getStart().inSeconds();
@@ -132,6 +133,7 @@ public:
 
 private:
     static constexpr int headerH = 64, laneH = 64, laneLeft = 110;
+    static constexpr double joinMax = 0.0062;       // an overlap up to this is a comp's own crossfade (5 ms)
     Project& project;
     te::ClipTrack::Ptr track;
     double rangeStart = 0, rangeEnd = 1, base = 0;
@@ -167,7 +169,40 @@ private:
                 out.push_back ({ s, e, TrackHelpers::currentTake (*w) });
             }
         std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.start < b.start; });
+        // (2026-12-26, arrange-7) at a crossfaded join both pieces give the same place: the cut itself
+        for (size_t i = 1; i < out.size(); ++i)
+            if (const double o = out[i - 1].end - out[i].start; o > 0.0 && o <= joinMax) out[i].start = jmin (out[i - 1].end, out[i].end);
         return out;
+    }
+
+    // (2026-12-26, arrange-7) before a new edit the 5 ms overlaps of the joins go back to their cuts (each split left a 5 ms clip lying over its
+    // neighbour); the slivers earlier versions left there go too. The joins get their crossfades again at the end of apply
+    void foldJoins()
+    {
+        Array<te::WaveAudioClip::Ptr> cs;
+        for (auto c : track->getClips())
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w))) cs.add (w);
+        std::sort (cs.begin(), cs.end(), [] (auto& x, auto& y)
+        {
+            const auto a = x->getPosition().time, b = y->getPosition().time;
+            return a.getStart() != b.getStart() ? a.getStart() < b.getStart() : a.getEnd() < b.getEnd();
+        });
+        te::WaveAudioClip::Ptr l;
+        for (auto& r : cs)
+        {
+            if (l != nullptr)
+            {
+                const auto cut = l->getPosition().getEnd();
+                const double o = (cut - r->getPosition().getStart()).inSeconds();
+                if (o > 0.0 && o <= joinMax)
+                {
+                    if ((r->getPosition().getEnd() - cut).inSeconds() < 0.001) { r->removeFromParent(); continue; }
+                    r->setStart (cut, true, false);
+                    l->setFadeOut (te::TimeDuration()); r->setFadeIn (te::TimeDuration());
+                }
+            }
+            l = r;
+        }
     }
 
     bool sameTakesTree (const ValueTree& t) const
@@ -196,6 +231,7 @@ private:
         if (track == nullptr || b - a < 0.01) return;
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Comp");
+        foldJoins();
         for (auto t : { a, b })
             for (auto c : track->getClips())
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w)))
