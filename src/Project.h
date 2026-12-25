@@ -233,6 +233,23 @@ public:
         return n;
     }
 
+    // (2026-12-26, main-3, main-18) what was only there for a moment when a copy of the project was written: a track muted for a
+    // preview is on again, the track of "Learn my sounds" goes. Returns how many
+    static inline const Identifier previewMuted { "maxPreviewMute" }, temporaryTrack { "maxTemporary" };
+    static int dropLeftovers (ValueTree v)
+    {
+        int n = 0;
+        for (int i = v.getNumChildren(); --i >= 0;)
+        {
+            auto c = v.getChild (i);
+            if (! te::TrackList::isTrack (c)) continue;
+            if ((bool) c.getProperty (temporaryTrack, false)) { v.removeChild (i, nullptr); ++n; continue; }
+            if (c.hasProperty (previewMuted)) { c.setProperty (te::IDs::mute, false, nullptr); c.removeProperty (previewMuted, nullptr); ++n; }
+            n += dropLeftovers (c);
+        }
+        return n;
+    }
+
     // the Intel plug-ins a project will ask for, in its order (Bridge.h: Preload)
     int lastLoadedAhead = 0;                     // (tests)
     void preloadBridged (const ValueTree& state)
@@ -257,6 +274,7 @@ public:
     std::unique_ptr<te::Edit> makeEdit (const ValueTree& state, const File& f)
     {
         if (! state.isValid()) return {};
+        dropLeftovers (state);
         if (const int n = wakePlugins (state); n > 0) PerfLog::write ("OPEN " + String (n) + " plug-ins were marked off on tracks that are on: marked on again");
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
@@ -611,6 +629,7 @@ public:
         waitForWrites();
         auto state = te::loadEditFromFile (engine, f, storedID (f));
         if (! state.isValid()) return -1;
+        dropLeftovers (state);
         auto removed = stripExternalPlugins (state);
         wakePlugins (state);
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);

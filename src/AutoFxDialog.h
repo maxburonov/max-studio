@@ -115,6 +115,24 @@ namespace AutoFxUI
         String name, tempoText;
     };
 
+    // (2026-12-26, main-27) another FX for one phrase and place than the one named `was` (any thread; none: nothing else fits)
+    inline std::optional<af::Event> another (const Source& s, af::Settings st, int phrase, int slot, const String& was, std::function<bool()> stop = {})
+    {
+        st.onlyPhrase = phrase;
+        st.density = slot == 0 ? 1.0 : 0.0; st.underDensity = slot == 1 ? 1.0 : 0.0; st.startDensity = slot == 2 ? 1.0 : 0.0; st.fillDensity = slot == 3 ? 1.0 : 0.0;
+        if (slot == 0) st.variety = 7;
+        if (slot == 1) st.underVariety = 6;
+        if (slot >= 4) { st.washDensity = slot == 4 ? 1.0 : 0.0; st.pumpDensity = slot == 5 ? 1.0 : 0.0; }
+        Random rnd (Time::getHighResolutionTicks());
+        for (int tryN = 0; tryN < 40 && ! (stop && stop()); ++tryN)
+        {
+            st.seed = (uint32_t) rnd.nextInt (999999) + 1;
+            for (auto& x : af::generate (s.mono.data(), s.mono.size(), s.sampleRate, s.phrases, s.tempo, st, s.sectionEnd, s.sectionDensity))
+                if (x.phrase == phrase && x.slot() == slot && String (x.label) != was) return x;
+        }
+        return {};
+    }
+
     // the settings as JSON (remembered, and the presets of "My Styles")
     inline var toVar (const af::Settings& s, bool liveBus)
     {
@@ -449,19 +467,31 @@ namespace AutoFxUI
         void anotherHere (size_t i)
         {
             if (source == nullptr || i >= events.size()) return;
-            const auto old = events[i]; const int slot = old.slot();
-            auto st = settings; st.duck = ! liveBus; st.onlyPhrase = old.phrase;
-            st.density = slot == 0 ? 1.0 : 0.0; st.underDensity = slot == 1 ? 1.0 : 0.0; st.startDensity = slot == 2 ? 1.0 : 0.0; st.fillDensity = slot == 3 ? 1.0 : 0.0;
-            if (slot == 0) st.variety = 7;
-            if (slot == 1) st.underVariety = 6;
-            if (slot >= 4) { st.washDensity = slot == 4 ? 1.0 : 0.0; st.pumpDensity = slot == 5 ? 1.0 : 0.0; }
-            for (int tryN = 0; tryN < 40; ++tryN)
+            // (2026-12-26, main-27) looked for on its own thread; when nothing else fits, the header says so
+            if (computing) return;
+            auto st = settings; st.duck = ! liveBus;
+            const int id = genId, phrase = events[i].phrase, slot = events[i].slot(); const double start = events[i].start; const String was (events[i].label);
+            computing = true; create.setEnabled (false); repaint();
+            Thread::launch ([src = source, st, id, phrase, slot, start, was, alive_ = alive, w = work, safe = Component::SafePointer<Dialog> (this)]
             {
-                st.seed = (uint32_t) Random::getSystemRandom().nextInt (999999) + 1;
-                for (auto& x : af::generate (source->mono.data(), source->mono.size(), source->sampleRate, source->phrases, source->tempo, st, source->sectionEnd, source->sectionDensity))
-                    if (x.phrase == old.phrase && x.slot() == slot && x.label != old.label) { replaceFx (i, x); return; }
-            }
+                std::lock_guard<std::mutex> one (w->lock);
+                auto pick = another (*src, st, phrase, slot, was, [w] { return w->latest < 0; });
+                MessageManager::callAsync ([safe, id, phrase, slot, start, was, alive_, pick = std::move (pick)]
+                {
+                    if (! *alive_ || safe == nullptr || id != safe->genId) return;          // (made anew meanwhile: that ends "making")
+                    safe->computing = false; safe->create.setEnabled (true); safe->repaint();
+                    if (! pick)
+                    {
+                        safe->headNote = "no other FX fits there";
+                        Timer::callAfterDelay (4000, [safe] { if (safe != nullptr) { safe->headNote = {}; safe->repaint(); } });
+                        return;
+                    }
+                    for (size_t k = 0; k < safe->events.size(); ++k)
+                        if (auto& e = safe->events[k]; e.phrase == phrase && e.slot() == slot && e.start == start && was == String (e.label)) { safe->replaceFx (k, *pick); return; }
+                });
+            });
         }
+        String headNote;
         // the FX i is `e` now (locked, so it stays), or gone; nothing else is made again
         void replaceFx (size_t i, const af::Event& e)
         {
@@ -646,7 +676,7 @@ namespace AutoFxUI
             {
                 const String dot (CharPointer_UTF8 ("  \xc2\xb7  "));
                 String info; info << "AI listened:  \"" << (source ? source->name : String()) << "\"" << dot << (source ? (int) source->phrases.size() : 0) << (source && source->phrases.size() == 1 ? " phrase" : " phrases") << dot
-                                  << (computing ? String (CharPointer_UTF8 ("making\xe2\x80\xa6")) : String ((int) events.size()) + " FX" + (restored ? "  (as made)" : ""))
+                                  << (headNote.isNotEmpty() ? headNote : computing ?String (CharPointer_UTF8 ("making\xe2\x80\xa6")) : String ((int) events.size()) + " FX" + (restored ? "  (as made)" : ""))
                                   << dot << (source ? source->tempoText : String());
                 const int w = GlyphArrangement::getStringWidthInt (FontOptions (12.5f), info) + 50;
                 auto chip = Rectangle<float> (160, (float) headerH / 2 - 14, (float) std::min (w, modeBtn[0].getX() - 180), 28);
@@ -1262,6 +1292,7 @@ namespace AutoFxUI
             if (! v.hasProperty (name)) return false;
             const auto seed = settings.seed;
             settings = fromVar (v[Identifier (name)], &liveBus); settings.seed = seed;
+            if (source != nullptr) { settings.keyTonic = source->key.tonic; settings.keyMinor = source->key.minor; }       // (2026-12-26, main-6: a preset has no key, the song's one stays)
             live.setToggleState (liveBus, dontSendNotification);
             syncKnobs();
             regenerate();
