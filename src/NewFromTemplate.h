@@ -84,11 +84,12 @@ struct NewFromTemplatePanel : public Component
     void mouseExit (const MouseEvent&) override { setHover (-1); }
     void mouseDown (const MouseEvent& e) override { if (auto i = cardAt (e.getPosition()); i >= 0) { selected = i; repaint(); } }
     void mouseDoubleClick (const MouseEvent& e) override { if (auto i = cardAt (e.getPosition()); i >= 0) { selected = i; make(); } }
+    Wheel::Pixels wheelY;           // (2026-12-26, control-3)
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
     {
         const int total = contentHeight(), view = gridArea().getHeight();
         if (total <= view) return;
-        scroll = jlimit (0, total - view, scroll - (int) (w.deltaY * 260.0f));
+        scroll = jlimit (0, total - view, scroll - wheelY.take (w.deltaY * 260.0));
         repaint();
     }
     bool keyPressed (const KeyPress& k) override

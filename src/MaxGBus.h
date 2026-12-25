@@ -299,7 +299,7 @@ public:
         // a stepped knob moves a step per 18 px; a continuous one 0.5 % per px (Shift: fine)
         const float dy = drag.startY - e.position.y;
         float v = drag.steps > 0 ? drag.start + std::round (dy / 18.0f) / (float) (drag.steps - 1)
-                                 : drag.start + dy * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+                                 : drag.start + FineDrag::up (e) * 0.005f;
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, v), sendNotification);
         repaint();
     }
@@ -320,9 +320,12 @@ public:
         {
             auto* p = paramOf (knobs()[(size_t) i].param);
             const int steps = stepsOf (knobs()[(size_t) i].param);
-            if (w.deltaY == 0.0f) return;           // (a sideways scroll turned them down)
+            if (w.deltaY == 0.0f || w.isInertial) return;           // (a sideways scroll turned them down; 2026-12-26, control-18: and the momentum of a swipe)
+            static Wheel::Steps notch;
+            const int notches = steps > 0 ? notch.take (w) : 0;     // (a stepped knob flew through its places on a trackpad)
+            if (steps > 0 && notches == 0) return;
             MaxWheel::step (plugin.edit.getUndoManager(), p, "Max G-Bus");
-            const float d = steps > 0 ? (w.deltaY > 0 ? 1.0f : -1.0f) / (float) (steps - 1) : w.deltaY * 0.05f;
+            const float d = steps > 0 ? (float) notches / (float) (steps - 1) : w.deltaY * 0.05f;
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + d), sendNotification);
             repaint();
         }

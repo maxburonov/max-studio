@@ -524,7 +524,7 @@ public:
         auto cells = getCells();
         dragStartBpm = TempoEdit::bpmHere (project.getEdit());
         auto at = [&] (int i) { return ! cells[i].isEmpty() && cells[i].contains (e.getPosition()); };
-        draggingBpm = at (1);
+        draggingBpm = at (1) && ! e.mods.isPopupMenu();
         dragTempo = nullptr;
         if (draggingBpm) project.getEdit().getUndoManager().beginNewTransaction ("Tempo");
         if (at (0) && e.mods.isPopupMenu()) { showPositionMenu(); return; }
@@ -537,7 +537,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (! draggingBpm) return;
-        auto bpm = jlimit (20.0, 300.0, dragStartBpm - e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.05 : 0.5));
+        auto bpm = jlimit (20.0, 300.0, dragStartBpm + FineDrag::up (e, 0.1f) * 0.5);
         // (2026-12-26, commands-12) one drag changes one tempo point, the one under the playhead when it began (playing, every
         // mouse move made a new point where the playhead was by then)
         auto& ed = project.getEdit();
@@ -571,11 +571,11 @@ public:
             auto v = ed->getText().getDoubleValue();
             if (ed->getText().trim() != before && v >= 20 && v <= 300)      // (nothing typed: nothing changed)
                 { project.getEdit().getUndoManager().beginNewTransaction ("Tempo"); TempoEdit::set (project.getEdit(), v, where); }
-            MessageManager::callAsync ([ed] { delete ed; });
+            MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); });
         };
         ed->onReturnKey = commit;
         ed->onFocusLost = commit;
-        ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
+        ed->onEscapeKey = [ed] { MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); }); };
     }
 
     // Tap tempo: average of the last taps
@@ -661,11 +661,11 @@ public:
                 auto beats = ts.toBeats (te::tempo::BarsAndBeats { bar - 1, te::BeatDuration::fromBeats (beat - 1 + (six - 1) * 0.25 + (tick - 1) / 960.0) });
                 e.getTransport().setPosition (ts.toTime (beats));
             }
-            MessageManager::callAsync ([ed] { delete ed; });
+            MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); });
         };
         ed->onReturnKey = commit;
-        ed->onFocusLost = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
-        ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
+        ed->onFocusLost = [ed] { MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); }); };
+        ed->onEscapeKey = [ed] { MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); }); };
     }
 
 private:

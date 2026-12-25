@@ -311,6 +311,13 @@ public:
         autoSpecial = r.special;
         if (autoSpecial == MouseActions::nothing) { dragIndex = -1; return; }
         mouseDownStd (MouseActions::withMods (e0, r.mods));
+        if (dragIndex >= 0 || rangeMode != RangeMode::none)
+            HeldDrag::begin (*this, [this]              // (2026-12-26, control-11) Esc: the line as it was at the press
+            {
+                if (rangeMode == RangeMode::draw) dropMarquee (project.getEdit(), view);
+                else if (dragIndex >= 0 || ! rangeIndex.empty()) project.getEdit().getUndoManager().undoCurrentTransactionOnly();
+                rangeMode = RangeMode::none; rangeIndex.clear(); rangeValue.clear(); rangeParam = nullptr; dragIndex = -1; repaint();
+            });
     }
 
     void mouseDownStd (const MouseEvent& e)
@@ -347,8 +354,12 @@ public:
         }
         if (view.marqueeAuto) dropMarquee (project.getEdit(), view);
         dragIndex = hit < 0 ? addPointAt (*param, e.x, e.position.y) : hit;
+        grab = hit < 0 ? Point<float>() : pointPos (*param, hit) - e.position;
+        timeToo = false;
         repaint();
     }
+    bool timeToo = false;
+    Point<float> grab;          // (2026-12-26, control-13) a point is moved from where it is; it jumped to the mouse, also with a click alone
 
     int addPointAt (te::AutomatableParameter& param, int x, float y)
     {
@@ -393,12 +404,13 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (rangeMode != RangeMode::none) { rangeDrag (e); return; }
-        if (dragIndex < 0) return;
+        if (dragIndex < 0 || ! reallyDragged (e)) return;
         auto* param = Automation::current (*track);
         if (param == nullptr) return;
         auto& curve = param->getCurve();
-        auto t = timeAt (e.x);
-        auto v = yToValue (*param, e.position.y);
+        timeToo = timeToo || std::abs (e.getDistanceFromDragStartX()) >= 4;       // (straight up or down: the value only, the time does not go onto the grid)
+        auto t = timeToo ? timeAt (roundToInt (e.position.x + grab.x)) : curve.getPointTime (dragIndex);
+        auto v = yToValue (*param, e.position.y + grab.y);
         if (MouseActions::resolve ("automation", e.mods).mods.isShiftDown())     // shift = value only
             t = curve.getPointTime (dragIndex);
         if (autoSpecial == MouseActions::timeOnly)        // (307) time only: the value stays
@@ -409,6 +421,7 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
+        HeldDrag::end();
         if (rangeMode == RangeMode::move && rangeIndex.empty())
             if (auto* param = Automation::current (*track); param != nullptr && param == rangeParam) addPointAt (*param, e.getMouseDownX(), e.mouseDownPosition.y);
         rangeMode = RangeMode::none; rangeIndex.clear(); rangeValue.clear(); rangeParam = nullptr;

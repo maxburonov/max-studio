@@ -1646,7 +1646,7 @@ public:
                 drag.band = best; drag.qMode = e.mods.isAltDown(); drag.startY = pos.y;
                 auto& pr = plugin.params[(size_t) best];
                 drag.startNorm = pr.q->getCurrentNormalisedValue();
-                if (pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
+                drag.from = { (float) freqToX (pr.freq->getCurrentValue()), (float) dbToY (pr.gain->getCurrentValue() / (plugin.values[(size_t) best].shape.get() == ChannelEQ::tiltShelf ? 2.0f : 1.0f)) };
                 for (auto* x : { pr.freq.get(), pr.gain.get(), pr.q.get() }) x->parameterChangeGestureBegin();
             }
             repaint();
@@ -1655,22 +1655,31 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
-        const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
+        const float up = FineDrag::up (e), right = FineDrag::right (e);         // (2026-12-26, control-15)
         if (drag.param != nullptr)
         {
-            drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.005f * fine), sendNotification);
+            drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + up * 0.005f), sendNotification);
             repaint(); return;
         }
         if (drag.band < 0) return;
         auto& pr = plugin.params[(size_t) drag.band];
         const int shape = plugin.values[(size_t) drag.band].shape.get();
+        // (2026-12-26, control-16) a press alone changes nothing (it moved the point under the mouse and switched a band that is off on, so a
+        // double-click could never switch it on); the point is moved from where it stands, Shift = fine
+        if (! drag.moved)
+        {
+            if (! reallyDragged (e)) return;
+            drag.moved = true;
+            if (pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
+        }
         if (drag.qMode)
-            pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.004f * fine), sendNotification);
+            pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + up * 0.004f), sendNotification);
         else
         {
-            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (jlimit ((float) graph.getX(), (float) graph.getRight(), e.position.x))), sendNotification);
+            const Point<float> at = drag.from + Point<float> (right, -up);
+            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (jlimit ((float) graph.getX(), (float) graph.getRight(), at.x))), sendNotification);
             if (ChannelEQ::hasGain (shape))
-                pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (e.position.y) * (shape == ChannelEQ::tiltShelf ? 2.0 : 1.0)), sendNotification);
+                pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (at.y) * (shape == ChannelEQ::tiltShelf ? 2.0 : 1.0)), sendNotification);
         }
         repaint();
     }
@@ -1725,6 +1734,7 @@ public:
 
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
+        if (w.isInertial) return;               // (2026-12-26, control-18: the momentum of a swipe turned it on after the fingers had left)
         te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
@@ -1748,6 +1758,7 @@ public:
             const bool fine = k.getModifiers().isShiftDown();
             auto& pr = plugin.params[(size_t) selected];
             const int kc = k.getKeyCode();
+            if (kc == KeyPress::leftKey || kc == KeyPress::rightKey || kc == KeyPress::upKey || kc == KeyPress::downKey) MaxWheel::step (plugin.edit.getUndoManager(), &pr, "Max EQ Nudge");      // (2026-12-26, control-17: it went into the undo step before)
             if (kc == KeyPress::leftKey || kc == KeyPress::rightKey)
             {
                 const float st = (kc == KeyPress::rightKey ? 1.0f : -1.0f) * (fine ? 0.1f : 1.0f);
@@ -1830,7 +1841,7 @@ private:
     struct BarItem { Rectangle<float> area; int id; };
     std::vector<BarItem> barItems;
     static constexpr int range = 18;
-    struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
+    struct Drag { int band = -1; bool qMode = false, moved = false; Point<float> from; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;

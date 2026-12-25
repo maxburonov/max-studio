@@ -601,11 +601,12 @@ private:
         void mouseDown (const MouseEvent&) override { startValue = value; if (onStart) onStart(); }
         void mouseDrag (const MouseEvent& e) override
         {
-            auto d = (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) / (e.mods.isShiftDown() ? 600.0f : 150.0f);
+            auto d = (FineDrag::right (e) + FineDrag::up (e)) / 150.0f;
             set (startValue + d);
         }
         void mouseDoubleClick (const MouseEvent&) override { if (onStart) onStart(); set (1.0f); }
-        void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { set (value + (w.deltaY > 0 ? 0.05f : -0.05f)); }
+        void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { if (const int n = notch.take (w); n != 0) { if (onStart) onStart(); set (value + 0.05f * (float) n); } }       // (2026-12-26, control-18)
+        Wheel::Steps notch;
     } mix;
     int latencySamples = -1;
     String presetName { "Default" };

@@ -308,7 +308,7 @@ public:
         if (drag.p == nullptr) return;
         const float dy = drag.startY - e.position.y;
         const float v = drag.steps > 0 ? drag.start + std::round (dy / 18.0f) / (float) (drag.steps - 1)
-                                       : drag.start + dy * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+                                       : drag.start + FineDrag::up (e) * 0.005f;
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, v), sendNotification);
         repaint();
     }

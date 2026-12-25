@@ -504,7 +504,7 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
-        if (dragIdx < 0) return;
+        if (dragIdx < 0 || (! dragStarted && ! reallyDragged (e))) return;       // (2026-12-26, control-13)
         auto& edit = project.getEdit();
         auto& ts = edit.tempoSequence;
         auto l = Chords::list (edit, false);
@@ -533,6 +533,7 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
+        HeldDrag::end();
         if (dragIdx >= 0 && dragStarted) Players::refreshAll (project.getEdit());
         dragIdx = -1; dragStarted = false; repaint();
     }
@@ -543,7 +544,12 @@ public:
         auto idx = chordAt (e.x);
         selected = idx;
         if (e.mods.isPopupMenu()) { showMenu (idx); return; }
-        if (auto edge = edgeAt (e.x); edge >= 0) { dragIdx = edge; dragStarted = false; dragX = e.x; return; }
+        if (auto edge = edgeAt (e.x); edge >= 0)
+        {
+            dragIdx = edge; dragStarted = false; dragX = e.x;
+            HeldDrag::begin (*this, [this] { if (dragStarted) project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragIdx = -1; dragStarted = false; repaint(); });       // (control-11)
+            return;
+        }
         if (idx >= 0 && e.mods.isAltDown())
         {
             edit.getUndoManager().beginNewTransaction ("Delete chord");

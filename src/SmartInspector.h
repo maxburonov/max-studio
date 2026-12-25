@@ -158,14 +158,14 @@ public:
                 // half a step a pixel at most (the bar is short: 56 px were 124 dB); Shift = fine
                 const double px = jmin ((it.max - it.min) / (double) jmax (1, it.valueR.getWidth()), it.step > 0 ? it.step * 0.5 : 1.0e9);
                 const double unit = e.mods.isShiftDown() ? it.step / 5.0 : it.step;
-                double v = dragCtlStart + e.getDistanceFromDragStartX() * (e.mods.isShiftDown() ? px / 5.0 : px);
+                double v = dragCtlStart + FineDrag::right (e) * px;
                 if (unit > 0) v = std::round (v / unit) * unit;
                 it.set (jlimit (it.min, it.max, v));
             }
             else
             {
                 // up / right = more; Shift = fine
-                const double steps = std::round ((e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) / (e.mods.isShiftDown() ? 12.0 : 4.0));
+                const double steps = std::round ((FineDrag::right (e, 1.0f / 3.0f) + FineDrag::up (e, 1.0f / 3.0f)) / 4.0);
                 it.set (jlimit (it.min, it.max, dragCtlStart + steps * it.step));
             }
             repaint();
@@ -173,7 +173,7 @@ public:
         }
         if (dragSend != nullptr)
         {
-            const float db = jlimit (-60.0f, 6.0f, dragSendStart + (float) e.getDistanceFromDragStartX() * (e.mods.isShiftDown() ? 0.05f : 0.25f));
+            const float db = jlimit (-60.0f, 6.0f, dragSendStart + FineDrag::right (e) * 0.25f);
             dragSend->setGainDb (db);
             repaint();
             return;
@@ -185,7 +185,7 @@ public:
             return;
         }
         if (dragParam == nullptr) return;
-        dragParam->setNormalisedParameter (jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / 150.0f), sendNotification);
+        dragParam->setNormalisedParameter (jlimit (0.0f, 1.0f, dragStart + FineDrag::up (e) / 150.0f), sendNotification);
         repaint();
     }
     void mouseUp (const MouseEvent& e) override
@@ -258,9 +258,10 @@ public:
                 repaint();
             }
     }
+    Wheel::Pixels wheelY;           // (2026-12-26, control-3: a slow swipe did nothing; as fast as the other panels)
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
     {
-        scroll = jlimit (0, jmax (0, contentH - getHeight()), scroll - roundToInt (w.deltaY * 120.0f));
+        scroll = jlimit (0, jmax (0, contentH - getHeight()), scroll - wheelY.take (w.deltaY * 224.0));
         repaint();
     }
 

@@ -229,7 +229,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
-        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
+        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + FineDrag::up (e) * 0.005f), sendNotification);
         repaint();
     }
     void mouseUp (const MouseEvent&) override { if (drag.p != nullptr) drag.p->parameterChangeGestureEnd(); drag = {}; }
@@ -243,7 +243,7 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        if (auto* p = paramAt (e.position))
+        if (auto* p = paramAt (e.position); p != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Breath " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }

@@ -285,21 +285,25 @@ public:
             return;
         }
         dragMarker = m;
-        if (m >= 0) project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
-        else if (viewArea().contains (e.getPosition()) && e.y > viewArea().getY() + rulerH)
+        if (m >= 0)
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
+            HeldDrag::begin (*this, [this] { project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragMarker = -1; repaint(); });      // (2026-12-26, control-11)
+        }
+        else if (viewArea().contains (e.getPosition()))         // (control-19: a click on its ruler too - it did nothing)
             project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, xToTime (e.x))));
     }
 
     void mouseDrag (const MouseEvent& e) override
     {
-        if (clip == nullptr || dragMarker < 0) return;
+        if (clip == nullptr || dragMarker < 0 || ! reallyDragged (e)) return;       // (2026-12-26, control-13)
         auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
         auto t = snap (xToTime (e.x), MouseActions::resolve ("marker", e.mods).mods.isShiftDown());
         clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds ((t - cs + off) * Tools::fileRate (*clip)));
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragMarker = -1; repaint(); }
+    void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragMarker = -1; repaint(); }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -324,22 +328,32 @@ public:
         if (e.mods.isCommandDown() || e.mods.isCtrlDown())
         {
             auto at = xToTime (e.x);
-            auto f = std::pow (0.85, w.deltaY * 4.0);
+            auto f = std::exp (-(double) Wheel::amount (w) * ArrangeView::zoomSpeed());      // (2026-12-26, control-3: as in the arrange)
             auto ns = jlimit (0.05, 3600.0, span * f);
             viewStart = jmax (0.0, at - (at - viewStart) * ns / span);
             viewEnd = viewStart + ns;
         }
         else
         {
-            auto d = -(w.deltaX != 0 ? w.deltaX : w.deltaY) * span * 0.3;
+            auto d = -Wheel::amount (w) * span * 0.3;           // (the stronger direction: a hair of the other one took over)
             viewStart = jmax (0.0, viewStart + d); viewEnd = viewStart + span;
         }
         repaint();
     }
 
+    void mouseMagnify (const MouseEvent& e, float scale) override       // (2026-12-26, control-6)
+    {
+        if (! (scale > 0.0f)) return;
+        const auto span = viewEnd - viewStart, at = xToTime (e.x), ns = jlimit (0.05, 3600.0, span / scale);
+        viewStart = jmax (0.0, at - (at - viewStart) * ns / span);
+        viewEnd = viewStart + ns;
+        repaint();
+    }
+
     bool keyPressed (const KeyPress& k) override
     {
-        if (k == KeyPress::escapeKey) { if (onClose) onClose(); return true; }
+        if (k == KeyPress::escapeKey) { if (HeldDrag::escape()) return true; if (onClose) onClose(); return true; }
+        if (HeldDrag::active() && k != KeyPress::spaceKey) return true;
         return false;
     }
 

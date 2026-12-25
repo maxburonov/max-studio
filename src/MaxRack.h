@@ -1071,7 +1071,7 @@ public:
         if (knobDrag.on && faderDrag != nullptr)
         {
             const auto& c = knobDrag.c; const double per = (c.hi - c.lo) / jmax (1.0f, faderDrag->h * slotW / 214.0f);
-            plugin.setKnob (knobDrag.slot, c, jlimit (c.lo, c.hi, knobDrag.start + (knobDrag.startY - e.position.y) * per)); repaint(); return;
+            plugin.setKnob (knobDrag.slot, c, jlimit (c.lo, c.hi, knobDrag.start + FineDrag::up (e) * per)); repaint(); return;
         }
         if (sliderDrag != nullptr)
         {
@@ -1082,14 +1082,14 @@ public:
         if (knobDrag.on && angDrag != nullptr)
         {
             const float a = jlimit (angDrag->stops.front().angle, angDrag->stops.back().angle,
-                                    (float) knobDrag.start + (knobDrag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.27f : 1.35f));
+                                    (float) knobDrag.start + FineDrag::up (e) * 1.35f);
             plugin.setKnob (knobDrag.slot, knobDrag.c, valueOfAngle (*angDrag, a)); repaint(); return;
         }
         if (knobDrag.on)
         {
             const auto& c = knobDrag.c;
-            const double per = (c.hi - c.lo) * (e.mods.isShiftDown() ? 0.001 : 0.005);
-            plugin.setKnob (knobDrag.slot, c, knobDrag.start + (knobDrag.startY - e.position.y) * per);
+            const double per = (c.hi - c.lo) * 0.005;
+            plugin.setKnob (knobDrag.slot, c, knobDrag.start + FineDrag::up (e) * per);
             repaint();
         }
     }
@@ -1128,21 +1128,23 @@ public:
             for (auto& it : layout (i)) if (! it.c.isSwitch && it.r.contains (e.position)) { plugin.edit.getUndoManager().beginNewTransaction ("Rack Default"); plugin.setKnob (i, it.c, it.c.def); return; }
         }
     }
+    Wheel::Pixels wheelList; Wheel::Steps wheelSlots, wheelSelector;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (side.contains (e.position) && e.position.y > 150)
         {
-            const float d = w.deltaY != 0 ? w.deltaY : -w.deltaX; if (d == 0) return;
-            listFirst = jlimit (0, jmax (0, (int) shown().size() - listRows), listTop() + (d < 0 ? 1 : -1)); repaint(); return;
+            const int n = wheelList.take (Wheel::amount (w) * 12.0); if (n == 0) return;        // (2026-12-26, control-18: a line per tiny move of a trackpad)
+            listFirst = jlimit (0, jmax (0, (int) shown().size() - listRows), listTop() - n); repaint(); return;
         }
         if (slotsArea().contains (e.position) && std::abs (w.deltaX) > std::abs (w.deltaY))
-        { first = jlimit (0, MaxRackPlugin::numSlots - 5, first + (w.deltaX < 0 ? 1 : -1)); repaint(); return; }
+        { if (const int n = wheelSlots.take (w); n != 0) { first = jlimit (0, MaxRackPlugin::numSlots - 5, first - n); repaint(); } return; }
+        if (w.isInertial) return;                                    // (no turning on by momentum)
         for (int i = first; i < first + 5; ++i)
             if (const auto* fk = faceKnobAt (i, e.position))
             {
                 const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin.edit.getUndoManager(), this, "Rack " + MaxRackInfo::label (c->name));
                 const float dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
-                if (fk->kind == MaxRackFaces::Kind::selector) { if (std::abs (dy) > 0.01f) stepSelector (i, *fk, selectorIndex (i, *fk) + (dy > 0 ? 1 : -1)); }
+                if (fk->kind == MaxRackFaces::Kind::selector) { if (const int n = wheelSelector.take (w); n != 0) stepSelector (i, *fk, selectorIndex (i, *fk) + n); }
                 else if (! fk->stops.empty())
                     plugin.setKnob (i, *c, valueOfAngle (*fk, jlimit (fk->stops.front().angle, fk->stops.back().angle, angleOfValue (*fk, plugin.knobOf (i, *c)) + dy * (e.mods.isShiftDown() ? 3.0f : 14.0f))));
                 else plugin.setKnob (i, *c, plugin.knobOf (i, *c) + dy * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05));

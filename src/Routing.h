@@ -423,7 +423,7 @@ public:
         if (dragSend == nullptr) return;
         if (! moved && std::abs (e.getDistanceFromDragStartY()) <= 3) return;
         if (! moved) { moved = true; project.getEdit().getUndoManager().beginNewTransaction ("Send level"); }
-        dragSend->setGainDb (Buses::sendDb (dragStartDb - e.getDistanceFromDragStartY() * 0.3f));
+        dragSend->setGainDb (Buses::sendDb (dragStartDb + FineDrag::up (e) * 0.3f));
         repaint();
     }
 

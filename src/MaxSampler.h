@@ -738,7 +738,7 @@ public:
             if (dragKnob >= (int) ks.size()) return;
             auto& k = ks[(size_t) dragKnob];
             const float range = k.hi - k.lo;
-            setKnob (k, dragStart - e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 800.0f : 200.0f) * range);
+            setKnob (k, dragStart + FineDrag::up (e) / 200.0f * range);
             repaint(); return;
         }
         if (dragTrim > 0)

@@ -526,7 +526,7 @@ namespace GridToAudio
             if (a == nullptr) return;
             if (e.mods.isCommandDown()) { zoomBy (std::pow (1.6, (double) w.deltaY * 4.0), e.position.x); return; }
             const float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
-            viewStart -= (double) d * viewLen * 0.5 * (w.isReversed ? -1.0 : 1.0);
+            viewStart -= (double) d * viewLen * 0.5;              // (2026-12-26, control-3: the same way round as the arrange)
             update();
         }
         void mouseMagnify (const MouseEvent& e, float scale) override { zoomBy ((double) scale, e.position.x); }

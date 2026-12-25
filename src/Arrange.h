@@ -41,6 +41,21 @@ struct ArrangeView : public ChangeBroadcaster
     // (2026-12-26, arrange-25) a folder has no automation lane: it opened an empty strip
     static int automationHeight (te::Track& t) { return ! t.isFolderTrack() && (bool) t.state.getProperty ("maxAutoShown", false) ? 74 : 0; }
     int heightOf (te::Track& t) const { return baseHeightOf (t) + automationHeight (t); }
+    // (2026-12-26, control-10) the vertical zoom: a track made taller by hand stays taller by the same ratio (its height was lost at the first swipe)
+    std::map<te::EditItemID, double> ratios;
+    void setAllHeights (int h, int most)
+    {
+        const int was = jmax (1, defaultTrackH);
+        defaultTrackH = jlimit (28, most, h);
+        for (auto& [id, own] : heights)
+        {
+            auto r = ratios.find (id);
+            if (r == ratios.end() || jlimit (28, most, roundToInt (r->second * was)) != own) r = ratios.insert_or_assign (id, own / (double) was).first;
+            own = jlimit (28, most, roundToInt (r->second * defaultTrackH));
+        }
+    }
+    static double zoomSpeed() { const int c = Prefs::choice ("view.zoomSpeed"); return c == 0 ? 1.1 : c == 2 ? 4.0 : 2.2; }
+    bool followHeld = false;        // (control-7) set by the arrange: the user looks elsewhere while playing
     // (review B1, 2026-12-22) the one place the view's numbers are made sane, whoever wrote them: the zoom never 0,
     // negative or not a number (that hung the app), the start never before 0
     void sanitise()
@@ -719,6 +734,12 @@ public:
             loopDrag = zoneAt (e.x);
             startLoop = tr.getLoopRange();
             project.getEdit().getUndoManager().beginNewTransaction ("Cycle");
+            HeldDrag::begin (*this, [this, on = tr.looping.get()]        // (2026-12-26, control-11) Esc: the cycle as it was
+            {
+                auto& t = project.getEdit().getTransport();
+                if (dragged) { t.setLoopRange (startLoop); t.looping = on; }
+                loopDrag = LoopDrag::none; dragged = false; ignoreUp = true; repaint();
+            });
             return;
         }
         loopDrag = LoopDrag::none;
@@ -729,7 +750,7 @@ public:
     void mouseDrag (const MouseEvent& e0) override
     {
         if (ignoreUp) return;          // (a right-click menu is open)
-        const auto e = view.edgeScrolled (e0, *this, loopDrag != LoopDrag::none, false);       // (2026-12-26, arrange-35)
+        const auto e = view.edgeScrolled (e0, *this, true, false);       // (2026-12-26, arrange-35; control-2: the playhead too)
         auto& tr = project.getEdit().getTransport();
         if (loopDrag == LoopDrag::none) { tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))); return; }
         if (e.getDistanceFromDragStart() < 3) return;
@@ -760,6 +781,7 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
+        HeldDrag::end();
         // a click on the cycle = on / off
         if (loopDrag == LoopDrag::move && ! dragged && e.getDistanceFromDragStart() < 3)
         {
@@ -1133,6 +1155,7 @@ public:
         // the wheel scrolls / zooms the tracks (Option + up / down = track height), it never turns these (as in Logic)
         volume.setScrollWheelEnabled (false);
         pan.setScrollWheelEnabled (false);
+        volume.mousePlace = "fader"; pan.mousePlace = "pan";
         volume.setSliderStyle (Slider::LinearHorizontal);
         volume.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
@@ -1430,9 +1453,17 @@ public:
     bool ignoreDrag = false, plainPress = false;        // (2026-12-26, arrange-6 / arrange-8)
     void mouseDownStd (const MouseEvent& e)
     {
+        resizing = false;
         dragStartH = getHeight();            // (first: a press on the triangle left it 0, and the smallest movement made the row 28 px high)
         ignoreDrag = false;
         plainPress = e.mods.isLeftButtonDown() && ! e.mods.isPopupMenu() && ! e.mods.isShiftDown() && ! e.mods.isCommandDown();
+        if (! e.mods.isPopupMenu())
+            HeldDrag::begin (*this, [this, h = view.heights.count (track->itemID) != 0 ? view.heights[track->itemID] : 0]        // (2026-12-26, control-11) Esc: the track stays where, and as high as, it was
+            {
+                if (resizing) { if (h > 0) view.heights[track->itemID] = h; else view.heights.erase (track->itemID); view.changed(); }
+                if (reordering) { setAlpha (1.0f); setMouseCursor (MouseCursor::NormalCursor); if (onReorder) onReorder (*this, -1000000, true); }
+                reordering = resizing = plainPress = false; ignoreDrag = true;
+            });
         if (! e.mods.isPopupMenu()) dropMarquee (project.getEdit(), view);       // (arrange-2)
         // as in the Finder (FinderSel): click = only this, Cmd = in / out, Shift = the anchor .. this
         if (e.mods.isPopupMenu() && project.getSelection().isSelected (track.get())) project.selectTrack (track.get());   // (the menu works on the selection)
@@ -1456,14 +1487,16 @@ public:
 
     // drag the header up / down to move the track (and the other selected tracks with it)
     std::function<void (TrackHeader&, int screenY, bool finished)> onReorder;
-    bool reordering = false;
+    bool reordering = false, resizing = false;
 
     void mouseDrag (const MouseEvent& e) override
     {
         if (headerNothing || ignoreDrag) return;
         // drag the bottom edge to resize the track
-        if (e.getMouseDownY() > dragStartH - 8)
+        if (e.getMouseDownY() > dragStartH - 8 && ! e.mods.isPopupMenu())
         {
+            if (! resizing && ! reallyDragged (e)) return;      // (2026-12-26, control-12: a click near the edge changed the height)
+            resizing = true;
             // up to a whole screen tall
             auto maxH = jmax (300, (getParentComponent() != nullptr ? getParentComponent()->getHeight() : 600) - 8);
             view.heights[track->itemID] = jlimit (28, maxH, dragStartH - ArrangeView::automationHeight (*track) + e.getDistanceFromDragStartY());
@@ -1486,6 +1519,7 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
+        HeldDrag::end();
         if (! reordering)
         {
             // (arrange-8) a plain click without a drag on one of several selected tracks: only this one now
@@ -1506,10 +1540,15 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
-        setMouseCursor (e.y > getHeight() - 6 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+        setMouseCursor (e.y > getHeight() - 8 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
     }
 
-    void mouseDoubleClick (const MouseEvent&) override { rename(); }
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        // (2026-12-26, control-12) not on the triangle, the colour column or the edge that changes the height: a folder opened and closed quickly asked for a name
+        if (e.x < depthOf (*track) * 14 + numberW || e.getMouseDownY() > getHeight() - 8 || e.mods.isPopupMenu()) return;
+        rename();
+    }
 
     // (2026-12-26, commands-35) Tab / Shift+Tab while naming: this name is kept and the next / previous track's opens
     struct RenameTab : public KeyListener
@@ -2018,7 +2057,7 @@ private:
     StringArray boxKeys;
     TrackHelpers::HeldParam heldParam;
     FaderGang gang;
-    Slider volume, pan;
+    MouseActions::TableSlider<Slider> volume, pan;       // (2026-12-26, control-14: handled as the mixer's fader and knob, also with the user's mouse actions)
 
     // live lights
     te::LevelMeasurer* measurer = nullptr;
@@ -2749,6 +2788,35 @@ public:
         maSpecial = r.special;
         if (maSpecial == MouseActions::nothing) { mode = Mode::none; return; }
         mouseDownStd (MouseActions::withMods (e0, r.mods));
+        if (mode != Mode::none) HeldDrag::begin (*this, [this] { giveUpDrag(); });
+    }
+    // (2026-12-26, control-11) Esc during a drag: everything back to where it was at the press, no undo step left behind
+    void giveUpDrag()
+    {
+        auto& um = project.getEdit().getUndoManager();
+        for (auto& u : upbeats)                                    // (what was moved live past the undo manager goes back by hand)
+            if (auto* mc = dynamic_cast<te::MidiClip*> (u.clip.get()); mc != nullptr && u.shifted > 0.0)
+                mc->getSequence().moveAllBeatPositions (te::BeatDuration::fromBeats (-u.shifted), nullptr);
+        upbeats.clear();
+        for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start), te::BeatDuration::fromBeats (sn.length), nullptr);
+        slipNotes.clear(); slipBeats = 0.0;
+        if (mode == Mode::stretchEnd)
+            if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
+            {
+                auto notes = mc->getSequence().getNotes();
+                for (int i = 0; i < notes.size() && i < (int) stretchNotes.size(); ++i)
+                    notes[i]->setStartAndLength (te::BeatPosition::fromBeats (stretchNotes[(size_t) i].first), te::BeatDuration::fromBeats (stretchNotes[(size_t) i].second), nullptr);
+            }
+        const bool step = mode == Mode::move ? moved : mode == Mode::select ? false
+                        : (mode == Mode::slip || mode == Mode::stretchEnd || mode == Mode::stretchStart || mode == Mode::warp || mode == Mode::envelope) ? true : editStepOpen;
+        if (step) um.undoCurrentTransactionOnly();
+        if (mode == Mode::select) dropMarquee (project.getEdit(), view);
+        if (mode == Mode::move && onTrackPreview) onTrackPreview ({}, 0);
+        if (globalHover >= 0) { globalHover = -1; if (GlobalDrop::hover) GlobalDrop::hover (-1); }
+        slipping = altCutPending = flexCreated = moved = editStepOpen = false;
+        mode = Mode::none; envDrag = -1; warpDrag = -1; neighbour = nullptr; group.clear(); trackDelta = 0;
+        if (auto* lane = getParentComponent()) lane->repaint();
+        repaint();
     }
     void mouseDrag (const MouseEvent& e0) override
     {
@@ -2757,6 +2825,7 @@ public:
     }
     void mouseUp (const MouseEvent& e0) override
     {
+        HeldDrag::end();
         if (maSpecial == MouseActions::nothing) { maSpecial = 0; maPlace = {}; return; }
         // copy and move: copies are left where the clips were (made before the clips change track, which is also async)
         if (maSpecial == MouseActions::copyMove && mode == Mode::move && moved && globalHover < 0)
@@ -2961,6 +3030,7 @@ public:
         {
             case Mode::warp:
             {
+                if (! reallyDragged (e0)) return;       // (2026-12-26, control-13: a click with a shaking hand put the marker onto the grid)
                 if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
                 {
                     auto start = wac->getPosition().getStart().inSeconds();
@@ -3253,7 +3323,7 @@ public:
                 tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x))));
             }
         }
-        if (mode == Mode::warp && flexCreated && e.getDistanceFromDragStart() < 3 && ! e.mods.isShiftDown() && view.snap)
+        if (mode == Mode::warp && flexCreated && ! reallyDragged (e) && ! e.mods.isShiftDown() && view.snap)
             flexPullToGrid();
         if (mode == Mode::warp)
             if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()))
@@ -4157,7 +4227,7 @@ private:
 
     void envelopeDrag (const MouseEvent& e)
     {
-        if (envDrag < 0) return;
+        if (envDrag < 0 || ! reallyDragged (e)) return;       // (2026-12-26, control-13)
         auto kind = Take::shown (*clip);
         if (auto m = Take::modifierFor (*clip, kind, false))
         {
@@ -4776,11 +4846,13 @@ public:
     bool canDrawMidi() const { return dynamic_cast<te::AudioTrack*> (track.get()) != nullptr && TrackHelpers::roleOf (*track) != "bus" && TrackHelpers::isInstrumentTrack (*track); }
 
     std::function<void (Rectangle<int>, bool additive, bool done)> onBand;
-    bool banding = false;
+    bool banding = false, gaveUp = false;
 
     int laneSpecial = 0;            // (307) the mouse action of this click / drag
     void mouseUp (const MouseEvent&) override
     {
+        HeldDrag::end();
+        if (gaveUp) { gaveUp = false; laneSpecial = 0; return; }
         if (laneSpecial != 0) { laneSpecial = 0; return; }
         if (banding) { banding = false; if (onBand) onBand ({}, false, true); return; }
         if (drawA < 0) return;
@@ -4799,7 +4871,7 @@ public:
 
     void mouseDrag (const MouseEvent& e0) override
     {
-        if (laneSpecial != 0) return;
+        if (laneSpecial != 0 || gaveUp) return;
         if (e0.mods.isPopupMenu()) return;
         // (2026-12-26, arrange-35) the lanes scroll at their edges; the press is a time and a row, not a pixel
         const auto e = view.edgeScrolled (MouseActions::withMods (e0, MouseActions::resolve ("lane", e0.mods).mods), *this, true, ! (e0.mods.isCommandDown() && canDrawMidi()));
@@ -4900,6 +4972,15 @@ public:
     {
         auto r = MouseActions::resolve ("lane", e0.mods);
         laneSpecial = r.special;
+        gaveUp = false;
+        if (! e0.mods.isPopupMenu())
+            HeldDrag::begin (*this, [this, add = r.mods.isShiftDown() || r.mods.isCommandDown()]        // (2026-12-26, control-11) Esc: no rubber band, range or MIDI clip
+            {
+                gaveUp = true; drawA = drawB = -1;
+                if (banding) { banding = false; if (onBand) onBand ({}, false, true); if (! add) project.getSelection().deselectAll(); }
+                else dropMarquee (project.getEdit(), view);
+                repaint();
+            });
         if (r.special == MouseActions::nothing) return;
         if (r.special == MouseActions::playFromHere)
         {
@@ -5045,15 +5126,26 @@ public:
     // the playhead's x in Scroll in Play: the middle of the lanes once the song gets there
     std::function<void (double)> onScrollInPlay;
 
-    bool hitTest (int x, int) override
+    bool hitTest (int x, int y) override
     {
         auto px = view.secToX (project.getEdit().getTransport().getPosition().inSeconds());
-        return std::abs ((double) x - px) <= 4.0;
+        return std::abs ((double) x - px) <= 4.0 && ! (yields && yields (x, y));
     }
-    void mouseDown (const MouseEvent& e) override { mouseDrag (e); Playback::scrub (project.getEdit().getTransport(), true); }
-    void mouseDrag (const MouseEvent& e) override
+    // (2026-12-26, control-2) what lies right under the line and is worked on there goes first: a clip's edge (after a split at the playhead, after
+    // Return: the trim moved the playhead instead), an automation point. Set by the arrange
+    std::function<bool (int, int)> yields;
+    double grab = 0.0;              // px between the mouse and the line at the press: it is moved from where it is, a click alone does not move it
+    void mouseDown (const MouseEvent& e) override
     {
-        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        auto& tr = project.getEdit().getTransport();
+        grab = view.secToX (tr.getPosition().inSeconds()) - e.x;
+        Playback::scrub (tr, true);
+    }
+    void mouseDrag (const MouseEvent& e0) override
+    {
+        if (! reallyDragged (e0)) return;
+        const auto e = view.edgeScrolled (e0, *this, true, false);
+        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x + grab))));
         repaint();
     }
     void mouseUp (const MouseEvent&) override { Playback::scrub (project.getEdit().getTransport(), false); }
@@ -5093,6 +5185,7 @@ private:
     {
         auto& tr = project.getEdit().getTransport();
         if (tr.isPlaying()) { if (! view.scrollInPlay) followPage(); return; }     // (playing: frame() moves it)
+        view.followHeld = false;
         shownPos = tr.getPosition().inSeconds();
         estTime = 0.0;
         auto x = (float) view.secToX (shownPos);
@@ -5106,7 +5199,10 @@ private:
     void followPage()
     {
         auto x = (float) view.secToX (shownPos);
-        if (view.autoScroll && onFollow && (x > getWidth() * 0.85f || x < 0)) onFollow (shownPos);
+        const bool out = x > getWidth() * 0.85f || x < 0;
+        if (! out) view.followHeld = false;                                          // (control-7: it is back in the view)
+        // (control-7) not while the mouse holds something: the page turned away under a trim or a fade
+        if (view.autoScroll && ! view.followHeld && onFollow && out && ! ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) onFollow (shownPos);
     }
 };
 
@@ -5222,6 +5318,16 @@ public:
             view.startSec = jmax (0.0, t - jmin (2.0, laneArea.getWidth() * 0.1 / view.pxPerSec));       // (2026-12-26, arrange-5: zoomed in, 2 s were wider than the window)
             view.changed();
         };
+        playhead.yields = [this] (int x, int y)
+        {
+            auto* c = laneArea.getComponentAt (x, y);
+            for (auto* p = c; p != nullptr && p != &laneArea; p = p->getParentComponent())
+            {
+                if (dynamic_cast<AutomationLane*> (p) != nullptr) return true;
+                if (dynamic_cast<ClipView*> (p) != nullptr) { const int in = p->getLocalPoint (&laneArea, Point<int> (x, y)).x; return in < 9 || in > p->getWidth() - 9; }
+            }
+            return false;
+        };
         // Scroll in Play: the playhead in the middle of the lanes, the song under it moves every frame; until the
         // song gets to the middle the view stays at its start (the playhead walks to the middle first)
         playhead.onScrollInPlay = [this] (double t)
@@ -5330,12 +5436,17 @@ public:
     }
 
     float trackHAccum = 0.0f;
+    Wheel::Swipe swipe;             // (2026-12-26, control-3 / 4 / 5)
+    Wheel::Pixels wheelY;
+    static constexpr double pxMost = 2000.0;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         // Settings > Editing > Mouse wheel: "Zoom" swaps the plain wheel and Cmd + wheel
         const bool wheelZooms = Settings::get().getIntValue ("view.wheel", 0) == 1;
-        const bool alt = e.mods.isAltDown(), cmd = e.mods.isCommandDown();
-        const bool vertical = std::abs (w.deltaY) >= std::abs (w.deltaX);
+        swipe.next (e, w);
+        const bool alt = swipe.mods.isAltDown(), cmd = swipe.mods.isCommandDown(), shift = swipe.mods.isShiftDown();
+        const bool vertical = swipe.vertical;
+        const float way = swipe.along (w);
         if (alt && vertical)
         {
             // Option + swipe up / down: track height (vertical zoom), in fine steps (Magic Mouse sends tiny deltas)
@@ -5343,9 +5454,8 @@ public:
             if (std::abs (trackHAccum) >= 1.0f)
             {
                 const int oldH = view.defaultTrackH;
-                view.defaultTrackH = jlimit (28, 220, view.defaultTrackH + (int) trackHAccum);
+                view.setAllHeights (view.defaultTrackH + (int) trackHAccum, jmax (220, laneArea.getHeight()));
                 trackHAccum -= (float) (int) trackHAccum;
-                view.heights.clear();
                 // the track under the mouse stays under the mouse
                 auto my = e.getEventRelativeTo (&laneArea).y;
                 view.scrollY = jmax (0, (int) std::round ((view.scrollY + my) * (double) view.defaultTrackH / (double) oldH) - my);
@@ -5355,25 +5465,59 @@ public:
                 view.scrollY = jlimit (0, jmax (0, total + 70 - laneArea.getHeight()), view.scrollY);
             }
         }
-        else if (alt || cmd != (wheelZooms && ! e.mods.isShiftDown() && vertical))
+        else if (alt || cmd != (wheelZooms && ! shift && vertical))
         {
             // Option + swipe left / right, or Cmd + wheel: horizontal zoom around the mouse, continuous — every small
             // Magic Mouse / trackpad delta zooms a little (exponential, so in and out feel the same at any zoom)
             auto mx = (double) e.getEventRelativeTo (&laneArea).x;
             auto anchor = view.xToSec (mx);
-            auto d = std::abs (w.deltaY) >= std::abs (w.deltaX) ? w.deltaY : w.deltaX;
-            view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * std::exp ((double) d * (Prefs::choice ("view.zoomSpeed") == 0 ? 1.1 : Prefs::choice ("view.zoomSpeed") == 2 ? 4.0 : 2.2)));
+            view.pxPerSec = jlimit (0.5, pxMost, view.pxPerSec * std::exp ((double) way * ArrangeView::zoomSpeed()));
             view.startSec = jmax (0.0, anchor - mx / view.pxPerSec);
+            holdFollow();
         }
-        else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
+        else if (shift || ! vertical)
         {
-            auto d = std::abs (w.deltaX) > 0 ? w.deltaX : w.deltaY;
-            view.startSec = jmax (0.0, view.startSec - d * 400.0 / view.pxPerSec);
+            view.startSec = jmax (0.0, view.startSec - (std::abs (way) > 0.0f ? way : Wheel::amount (w)) * 400.0 / view.pxPerSec);
+            holdFollow();
         }
         else
         {
-            view.scrollY = jlimit (0, jmax (0, totalHeight + vScrollExtra - laneArea.getHeight()), view.scrollY - (int) (w.deltaY * 300));       // (2026-12-26, arrange-23: to the "+" under the last track, as the scroll bar)
+            const int by = wheelY.take (w.deltaY * 300.0);          // (control-3: each move was cut to whole pixels by itself, a slow swipe did nothing)
+            if (by == 0) return;
+            view.scrollY = jlimit (0, jmax (0, totalHeight + vScrollExtra - laneArea.getHeight()), view.scrollY - by);       // (2026-12-26, arrange-23: to the "+" under the last track, as the scroll bar)
         }
+        view.changed();
+    }
+    // (2026-12-26, control-6) two fingers apart / together on the trackpad: the time zoom around the mouse (it did nothing)
+    void mouseMagnify (const MouseEvent& e, float scale) override
+    {
+        if (! (scale > 0.0f)) return;
+        const auto mx = (double) e.getEventRelativeTo (&laneArea).x;
+        const auto anchor = view.xToSec (mx);
+        view.pxPerSec = jlimit (0.5, pxMost, view.pxPerSec * scale);
+        view.startSec = jmax (0.0, anchor - mx / view.pxPerSec);
+        holdFollow();
+        view.changed();
+    }
+    // (2026-12-26, control-7) playing with Follow on, the user looks somewhere else: the view stays there until the playhead is back in it,
+    // the song is stopped, or a key moves the playhead (it was pulled back at once)
+    void holdFollow()
+    {
+        auto& tr = project.getEdit().getTransport();
+        if (! view.autoScroll || view.scrollInPlay || ! tr.isPlaying() || view.followHeld) return;
+        const double x = view.secToX (tr.getPosition().inSeconds());
+        if (x >= 0.0 && x <= laneArea.getWidth() * 0.85) return;
+        view.followHeld = true;
+        if (onStatus) onStatus ("The view stays here while playing; it follows again when the playhead is back in it");
+    }
+    // (2026-12-26, control-8) a key moved the playhead, or picked a clip, out of sight: the view goes there
+    void revealTime (double sec, double endSec = -1.0)
+    {
+        view.followHeld = false;
+        const double w = laneArea.getWidth(), x = view.secToX (sec), x2 = endSec > sec ? view.secToX (endSec) : x;
+        if (w < 10.0 || (view.scrollInPlay && project.getEdit().getTransport().isPlaying())) return;
+        if (x2 >= (endSec > sec ? 8.0 : 0.0) && x <= w - 8.0) return;       // (some of it shows)
+        view.startSec = jmax (0.0, sec - w * 0.1 / view.pxPerSec);
         view.changed();
     }
 
@@ -5468,8 +5612,9 @@ public:
         auto x = view.secToX (play);
         if (x < 0 || x > laneArea.getWidth()) x = laneArea.getWidth() * 0.5;
         auto anchor = view.xToSec (x);
-        view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * factor);
+        view.pxPerSec = jlimit (0.5, pxMost, view.pxPerSec * factor);
         view.startSec = jmax (0.0, anchor - x / view.pxPerSec);
+        holdFollow();
         view.changed();
     }
 
@@ -5501,8 +5646,7 @@ public:
 
     void zoomTracks (double factor)
     {
-        view.defaultTrackH = jlimit (28, jmax (220, laneArea.getHeight()), (int) std::round (view.defaultTrackH * factor));
-        view.heights.clear();
+        view.setAllHeights ((int) std::round (view.defaultTrackH * factor), jmax (220, laneArea.getHeight()));
         view.changed();
     }
 
@@ -5521,7 +5665,7 @@ public:
     {
         auto len = jmax (0.25, end - start);
         auto pad = len * 0.04;
-        view.pxPerSec = jlimit (2.0, 4000.0, (laneArea.getWidth() - 20) / (len + 2 * pad));
+        view.pxPerSec = jlimit (0.5, pxMost, (laneArea.getWidth() - 20) / (len + 2 * pad));       // (2026-12-26, control-9: the same limits as every other zoom; a long song did not fit, and the next wheel jumped)
         view.startSec = jmax (0.0, start - pad);
         view.changed();
     }
@@ -5600,7 +5744,7 @@ private:
                 if (it.r.contains (e.getPosition()))
                 {
                     if (it.isMenu) { if (menu) menu (it.id).showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (it.r))); }
-                    else if (run) run (it.id);
+                    else if (run && ! e.mods.isPopupMenu()) run (it.id);
                     repaint();
                     return;
                 }
@@ -5730,8 +5874,7 @@ private:
             }
             else
             {
-                view.defaultTrackH = (int) std::round (28.0 * std::pow (maxH() / 28.0, v));
-                view.heights.clear();
+                view.setAllHeights ((int) std::round (28.0 * std::pow (maxH() / 28.0, v)), maxH());
                 view.changed();
             }
         }
@@ -6552,6 +6695,7 @@ public:
             return;
         }
         headerArea.removeChildComponent (&dropLine);
+        if (screenY <= -1000000) return;                                    // (control-11: given up with Esc)
         if (target == nullptr || target == &hd) return;
         auto* dest = target->getTrack();
         // the tracks to move: the selection if the dragged one is in it, in arrange order
@@ -6615,7 +6759,7 @@ public:
 
     void scrollBarMoved (ScrollBar* sb, double start) override
     {
-        if (sb == &hScroll) view.startSec = start;
+        if (sb == &hScroll) { view.startSec = start; holdFollow(); }
         else view.scrollY = (int) start;
         layoutTracks();
     }

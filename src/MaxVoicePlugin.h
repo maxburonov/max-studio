@@ -1127,7 +1127,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragKind == 0) return;
-        const double d = -e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.1 : 0.5);
+        const double d = FineDrag::up (e) * 0.5;
         if (dragKind == 1) plugin.set ("intensity", jlimit (0.0, 150.0, std::round (dragStart + d)), {});
         if (dragKind == 2) plugin.set ("match", jlimit (0.0, 100.0, std::round (dragStart + d)), {});
         if (dragKind == 3) plugin.set ("inDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});

@@ -206,10 +206,23 @@ public:
             maSpecial = r.special;
             if (maSpecial == MouseActions::nothing) { drag = {}; return; }
             mouseDownStd (MouseActions::withMods (e0, r.mods));
+            holdDrag();
             return;
         }
         maPlace = {};
         mouseDownStd (e0);
+        holdDrag();
+    }
+    // (2026-12-26, control-11) Esc during a drag: the notes as they were at the press
+    void holdDrag()
+    {
+        if (drag.mode == DragMode::none) return;
+        HeldDrag::begin (*this, [this]
+        {
+            if (drag.mode != DragMode::lasso) edit().getUndoManager().undoCurrentTransactionOnly();
+            lasso.reset(); selected.removeIf ([this] (const juce::ValueTree& s) { return noteFor (s) == nullptr; });
+            drag = {}; repaint();
+        });
     }
 
     void mouseDownStd (const MouseEvent& e)
@@ -328,6 +341,10 @@ public:
             return;
         }
 
+        // (2026-12-26, control-13) a click with a shaking hand put a note played off the grid onto it, or on the next pitch
+        if ((drag.mode == DragMode::move || drag.mode == DragMode::resize) && ! reallyDragged (e)) return;
+        if (drag.mode == DragMode::move || drag.mode == DragMode::resize || drag.mode == DragMode::lasso) edgeScroll (e);
+
         switch (drag.mode)
         {
             case DragMode::velocity: velocityDrag (e); break;
@@ -391,8 +408,29 @@ public:
         }
     }
 
+    // (2026-12-26, control-20) notes or the lasso held at the edge of the grid: it scrolls, as the arrange does; the place of the press goes with it
+    void edgeScroll (const MouseEvent& e)
+    {
+        auto past = [] (int p, int from, int lo, int hi) { return p > hi - 16 && p - from > 8 ? p - (hi - 16) : p < lo + 16 && from - p > 8 ? p - (lo + 16) : 0; };
+        const auto down = e.getMouseDownPosition();
+        const int px = past (e.x, down.x, grid.getX(), grid.getRight()), py = drag.mode == DragMode::resize ? 0 : past (e.y, down.y, grid.getY(), grid.getBottom());
+        if (px == 0 && py == 0) return;
+        const auto ms = Time::getMillisecondCounter();
+        const double dt = ms - lastEdgeMs > 100 ? 0.016 : (double) (ms - lastEdgeMs) * 0.001;
+        lastEdgeMs = ms;
+        auto speed = [] (int p) { return (p > 0 ? 1.0 : -1.0) * jmin (1600.0, 100.0 + 15.0 * std::abs (p)); };        // px a second
+        const double was = startBeat; const int wasY = scrollY;
+        if (px != 0) startBeat = jmax (0.0, startBeat + speed (px) * dt / pxPerBeat);
+        if (py != 0) scrollY = jlimit (0, jmax (0, 128 * noteH - grid.getHeight()), scrollY + edgeRest.take (speed (py) * dt));
+        dragStart.x -= roundToInt ((startBeat - was) * pxPerBeat); dragStart.y -= scrollY - wasY;
+        beginDragAutoRepeat (33);
+    }
+    uint32 lastEdgeMs = 0;
+    Wheel::Pixels edgeRest;
+
     void mouseUp (const MouseEvent&) override
     {
+        HeldDrag::end();
         maSpecial = 0; maPlace = {};
         if (heldKey >= 0) { if (auto t = audioTrack()) t->turnOffGuideNotes(); heldKey = -1; }
         lasso.reset();
@@ -415,25 +453,43 @@ public:
 
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        if (e.mods.isCommandDown())
+        // (2026-12-26, control-3 / 5) as in the arrange: by how far the fingers went (every tiny move of a trackpad was a whole 15 % step), the zoom at
+        // the mouse, one swipe one thing to its end, and the setting "Mouse wheel: Zoom"
+        swipe.next (e, w);
+        const bool alt = swipe.mods.isAltDown(), cmd = swipe.mods.isCommandDown(), shift = swipe.mods.isShiftDown();
+        const bool wheelZooms = Settings::get().getIntValue ("view.wheel", 0) == 1;
+        const float way = swipe.along (w);
+        if (alt || cmd || shift || wheelZooms || ! swipe.vertical) followHeld = lastPlayBeat >= 0;       // (control-7: he looks elsewhere while it plays; let go as soon as the playhead is in view)
+        if (alt && swipe.vertical)
         {
-            auto beatAtMouse = xToBeat (e.x);
-            pxPerBeat = jlimit (12.0, 600.0, pxPerBeat * (w.deltaY > 0 ? 1.15 : 1.0 / 1.15));
-            startBeat = jmax (0.0, beatAtMouse - (e.x - grid.getX()) / pxPerBeat);
+            const int by = wheelH.take (w.deltaY * 30.0);
+            if (by == 0) return;
+            const int my = jlimit (0, jmax (0, grid.getHeight()), e.y - grid.getY());
+            const double row = (scrollY + my) / (double) noteH;
+            noteH = jlimit (6, 30, noteH + by);
+            scrollY = jlimit (0, jmax (0, 128 * noteH - grid.getHeight()), roundToInt (row * noteH) - my);
         }
-        else if (e.mods.isAltDown())
-        {
-            noteH = jlimit (6, 30, noteH + (w.deltaY > 0 ? 1 : -1));
-        }
-        else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
-        {
-            auto d = std::abs (w.deltaX) > 0 ? w.deltaX : w.deltaY;
-            startBeat = jmax (0.0, startBeat - d * 8.0);
-        }
+        else if (alt || cmd != (wheelZooms && ! shift && swipe.vertical)) zoomAtMouse (e.x, std::exp ((double) way * ArrangeView::zoomSpeed()));
+        else if (shift || ! swipe.vertical)
+            startBeat = jmax (0.0, startBeat - (std::abs (way) > 0.0f ? way : Wheel::amount (w)) * 400.0 / pxPerBeat);
         else
-            scrollY = jlimit (0, jmax (0, 128 * noteH - grid.getHeight()), scrollY - roundToInt (w.deltaY * 300.0));
+        {
+            const int by = wheelY.take (w.deltaY * 300.0);
+            if (by == 0) return;
+            scrollY = jlimit (0, jmax (0, 128 * noteH - grid.getHeight()), scrollY - by);
+        }
         repaint();
     }
+    Wheel::Swipe swipe;
+    bool followHeld = false;
+    Wheel::Pixels wheelY, wheelH;
+    void zoomAtMouse (int x, double factor)
+    {
+        const auto beatAtMouse = xToBeat (x);
+        pxPerBeat = jlimit (12.0, 600.0, pxPerBeat * factor);
+        startBeat = jmax (0.0, beatAtMouse - (x - grid.getX()) / pxPerBeat);
+    }
+    void mouseMagnify (const MouseEvent& e, float scale) override { if (scale > 0.0f) { followHeld = lastPlayBeat >= 0; zoomAtMouse (e.x, scale); repaint(); } }      // (control-6)
 
     // zoom around the playhead (time) and the middle of the view (notes)
     void zoomBy (double timeFactor, double heightFactor)
@@ -460,6 +516,8 @@ public:
     bool keyPressed (const KeyPress& k) override
     {
         if (clip == nullptr) return false;
+        if (k == KeyPress::escapeKey && HeldDrag::escape()) return true;            // (2026-12-26, control-11)
+        if (HeldDrag::active() && k != KeyPress::spaceKey) return true;             // (the notes under the mouse are not deleted or quantized in the middle of a drag)
         auto& um = edit().getUndoManager();
         auto mods = k.getModifiers();
         auto code = k.getKeyCode();
@@ -1151,12 +1209,15 @@ private:
         {
             auto pb = edit().tempoSequence.toBeats (tc.getPosition()).inBeats();
             // follow playhead page-wise
-            if (beatToX (pb) > grid.getRight() - 20 || beatToX (pb) < grid.getX())
+            // (2026-12-26, control-7) as in the arrange: only with Follow on, not while the mouse holds something, and not when the user has scrolled away
+            const bool out = beatToX (pb) > grid.getRight() - 20 || beatToX (pb) < grid.getX();
+            if (! out) followHeld = false;
+            if (out && ! followHeld && Prefs::flag ("view.follow") && ! ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown())
                 startBeat = jmax (0.0, pb - 0.5);
             repaint (grid.withTrimmedLeft (-1)); repaint (rulerArea);
             lastPlayBeat = pb;
         }
-        else if (lastPlayBeat >= 0) { lastPlayBeat = -1; repaint(); }
+        else if (lastPlayBeat >= 0) { lastPlayBeat = -1; followHeld = false; repaint(); }
     }
 
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override        { repaint(); }

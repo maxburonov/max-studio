@@ -11,6 +11,7 @@
 namespace te = tracktion;
 using namespace juce;
 using namespace std::literals;
+#include "Handling.h"
 
 // (TODO 370) glass pop-ups: `on` mirrors the setting "ui.glass" (Mac only; set at start and when the setting changes), so the
 // look and feel can ask without reading settings. attachPane puts the system's blur under a see-through pop-up window.

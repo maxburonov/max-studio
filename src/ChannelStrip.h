@@ -1494,7 +1494,7 @@ public:
         }
         if (draggingSend != nullptr)
         {
-            draggingSend->setGainDb (Buses::sendDb (dragStartDb - e.getDistanceFromDragStartY() * 0.25f));      // (2026-12-26, mixer-31: the lower end is off)
+            draggingSend->setGainDb (Buses::sendDb (dragStartDb + FineDrag::up (e) * 0.25f));      // (2026-12-26, mixer-31: the lower end is off)
             triggerAsyncUpdate();
         }
     }

@@ -78,6 +78,7 @@ public:
     // the app's commands: "playStop", "record", "goStart", "toggleLoop", "toggleClick", "tapTempo", "undo", "redo",
     // "prevMarker", "nextMarker", "quantize", "deleteItems", "selectTrack" (the project selection changed)
     std::function<void (const char*)> action;
+    std::function<void()> moved;                 // (2026-12-26, control-8) the playhead was moved from here: the view goes along
     // shows a short message (status line)
     std::function<void (const String&)> notify;
     // tests: every message that would go to the keyboard
@@ -349,10 +350,11 @@ private:
     // one knob step = 1/200 of the fader's travel (about 0.3 dB around 0 dB, coarser lower down)
     void changeVolume (te::Track& t, int step)
     {
+        ControllerStep::next (t.edit.getUndoManager(), (int64) t.itemID.getRawID(), "Fader");       // (2026-12-26, control-25)
         if (auto* ft = dynamic_cast<te::FolderTrack*> (&t)) { TrackHelpers::setFolderSliderPos (*ft, jlimit (0.0f, 1.0f, TrackHelpers::folderSliderPos (*ft) + (float) step / 200.0f)); return; }
         if (auto* v = volOf (t)) v->setSliderPos (jlimit (0.0f, 1.0f, v->getSliderPos() + (float) step / 200.0f));
     }
-    void changePan (te::Track& t, int step) { if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
+    void changePan (te::Track& t, int step) { ControllerStep::next (t.edit.getUndoManager(), -(int64) t.itemID.getRawID(), "Pan"); if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
 
     void nudgeBeats (double beats)
     {
@@ -360,6 +362,7 @@ private:
         auto& tr = edit.getTransport();
         auto b = edit.tempoSequence.toBeats (tr.getPosition()).inBeats() + beats;
         tr.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (jmax (0.0, b))));
+        if (moved) moved();
     }
     void shiftLoop (int dir)
     {

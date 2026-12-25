@@ -275,6 +275,16 @@ private:
         clicked = false;
     }
 
+public:
+    // (2026-12-26, control-21) the arrows in the mixer: the strip beside the selected one (nullptr: none on that side)
+    te::Track* stripBeside (int dir)
+    {
+        int at = -1;
+        for (int i = 0; i < strips.size(); ++i) if (strips[i]->getTrack() != nullptr && strips[i]->getTrack() == project.selectedTrack.get()) at = i;
+        auto* s = strips[at < 0 ? (dir > 0 ? 0 : strips.size() - 1) : at + dir];
+        return s != nullptr ? s->getTrack() : nullptr;
+    }
+private:
     // (mixer-26) the selected track, and every other one in the selection
     bool isLit (te::Track* t) { return t != nullptr && (t == project.selectedTrack.get() || project.getSelection().isSelected (t)); }
     bool clicked = false;               // the selection comes from a click here: nothing moves under the mouse

@@ -121,6 +121,16 @@ public:
         }
         dragIndex = hit;
         lockedRange = true;
+        HeldDrag::begin (*this, [this]              // (2026-12-26, control-11) Esc: the tempo as it was at the press
+        {
+            const auto kept = std::move (dragSnap);
+            dragIndex = -1; dragging = false; lockedRange = false;
+            auto& ed = project.getEdit();
+            ed.getUndoManager().undoCurrentTransactionOnly();
+            if (kept != nullptr && kept->haveLoop)             // (the cycle is not in the undo step)
+                ed.getTransport().setLoopRange ({ ed.tempoSequence.toTime (te::BeatPosition::fromBeats (kept->loopStart)), ed.tempoSequence.toTime (te::BeatPosition::fromBeats (kept->loopEnd)) });
+            repaint();
+        });
         repaint();
     }
 
@@ -146,7 +156,7 @@ public:
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragIndex = -1; dragging = false; dragSnap.reset(); lockedRange = false; repaint(); }
+    void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragIndex = -1; dragging = false; dragSnap.reset(); lockedRange = false; repaint(); }
     std::unique_ptr<TempoEdit::Snapshot> dragSnap;
 
     void mouseDoubleClick (const MouseEvent& e) override

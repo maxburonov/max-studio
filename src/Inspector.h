@@ -147,7 +147,7 @@ public:
         auto rows = dragTrack ? trackRows() : rowsFor (dragMore);
         if (! isPositiveAndBelow (dragRow, (int) rows.size())) return;
         auto& rw = rows[(size_t) dragRow];
-        auto steps = std::round ((e.getMouseDownY() - e.y) / (e.mods.isShiftDown() ? 12.0 : 4.0));
+        auto steps = std::round (FineDrag::up (e, 1.0f / 3.0f) / 4.0);
         auto v = jlimit (rw.min, rw.max, dragStartValue + steps * rw.step);
         if (v != rw.get()) { rw.set (v); repaint(); }
     }
@@ -190,19 +190,19 @@ public:
         ed->setText (String (rw.get(), rw.step < 1.0 ? 1 : 0));
         ed->selectAll(); ed->grabKeyboardFocus();
         auto label = rw.label;
-        auto commit = [this, ed, label, more, row, track]
+        auto commit = [this, ed, label, more, row, track, before = ed->getText()]
         {
             auto rs = track ? trackRows() : rowsFor (more);
-            if (isPositiveAndBelow (row, (int) rs.size()) && rs[(size_t) row].label == label)
+            if (ed->getText() != before && isPositiveAndBelow (row, (int) rs.size()) && rs[(size_t) row].label == label)       // (2026-12-26, control-26: opened and left again, the shown rounding became the value)
             {
                 begin (label);
                 rs[(size_t) row].set (jlimit (rs[(size_t) row].min, rs[(size_t) row].max, ed->getText().getDoubleValue()));
             }
-            MessageManager::callAsync ([ed] { delete ed; });
+            MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); });
             repaint();
         };
         ed->onReturnKey = commit; ed->onFocusLost = commit;
-        ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
+        ed->onEscapeKey = [ed] { MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); }); };
     }
 
     void mouseMove (const MouseEvent&) override { repaint(); }

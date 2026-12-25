@@ -64,7 +64,7 @@ public:
         auto markers = sorted();
         if (markers.isEmpty())
         {
-            GlobalLook::hint (g, *this, "Double-click: add a marker (or Option+M at the playhead)");
+            GlobalLook::hint (g, *this, "Double-click: add a marker (or Cmd+Option+M at the playhead)");
             return;
         }
         g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
@@ -95,9 +95,11 @@ public:
     {
         auto* m = markerAt (e.x);
         if (e.mods.isPopupMenu()) { showMenu (m, e.x); return; }
-        dragging = m;
+        dragging = m; moved = false;
         if (m != nullptr)
         {
+            grab = view.secToX (m->getPosition().getStart().inSeconds()) - e.position.x;
+            HeldDrag::begin (*this, [this] { if (moved) project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragging = nullptr; repaint(); });
             project.getEdit().getUndoManager().beginNewTransaction ("Move marker");
             project.getEdit().getTransport().setPosition (m->getPosition().getStart());
         }
@@ -105,12 +107,14 @@ public:
     }
     void mouseDrag (const MouseEvent& e) override
     {
-        if (dragging == nullptr || e.getDistanceFromDragStart() < 4) return;
-        const auto t = snap (e.x, e.mods.isCommandDown());
+        if (dragging == nullptr || ! reallyDragged (e)) return;
+        moved = true;
+        const auto t = snap (roundToInt (e.position.x + grab), e.mods.isCommandDown() || e.mods.isShiftDown());       // (2026-12-26, control-13: held where it was taken; Shift is free here too)
         dragging->setStart (te::TimePosition::fromSeconds (t), false, true);
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { dragging = nullptr; repaint(); }
+    void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragging = nullptr; repaint(); }
+    double grab = 0.0; bool moved = false;
     void mouseDoubleClick (const MouseEvent& e) override
     {
         if (auto* m = markerAt (e.x)) rename (m);
