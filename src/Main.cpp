@@ -6785,7 +6785,7 @@ public:
                 if (auto at = dynamic_cast<te::AudioTrack*> (sub))
                 {
                     Array<te::Clip::Ptr> old;
-                    for (auto* c : at->getClips()) if (c->state.hasProperty ("maxAfxPhrase")) old.add (c);          // (a clip of his own stays)
+                    for (auto* c : at->getClips()) if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr && (int) c->state.getProperty ("maxAfxKind", at->state.getProperty ("maxAfxKind", -1)) >= 0) old.add (c);   // (the ones the window read; another clip stays)
                     for (auto& c : old) c->removeFromParent();
                 }
         }
@@ -16873,6 +16873,8 @@ private:
         {
             rack.refresh();
             browser.followProject();
+            // (2026-12-26, tools-62) clips open in the external editor follow its saves after the project is opened again, too
+            if (project.getEditPtr() != nullptr && std::exchange (watchedSerial, project.editSerial) != project.editSerial) ClipProperties::ExternalEditWatcher::resume (project);
             if (auto* now = project.getEditPtr(); now != nullptr && now != boundEdit) Groove::fitToSignature (*now);       // (the grooves in this song's signature)
             if (piano.getClip() != nullptr && &piano.getClip()->edit != project.getEditPtr()) piano.setClip (nullptr);
         }
@@ -16884,6 +16886,7 @@ private:
         rebindStrips();
         if (src != &project.selectionChanged) repaint();
     }
+    uint64 watchedSerial = 0;
     te::Edit* boundEdit = nullptr;
     te::EditItemID boundTrack;
     te::EditItemID selectedTrackID() const { return project.selectedTrack != nullptr ? project.selectedTrack->itemID : te::EditItemID(); }

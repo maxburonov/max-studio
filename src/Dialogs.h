@@ -288,6 +288,19 @@ public:
            #endif
         }
 
+        // (2026-12-26, tools-62) a project opened again: the clips that play a file of the "Edits" folder follow its saves too (looked at
+        // every 3 s; one watcher a file and clip)
+        static void resume (Project& p)
+        {
+            if (p.getEditPtr() == nullptr) return;
+            int n = 0;
+            for (auto* t : te::getClipTracks (p.getEdit()))
+                for (auto* c : t->getClips())
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && n < 100)
+                        if (const auto f = w->getSourceFileReference().getFile(); f.getParentDirectory().getFileName() == "Edits" && f.getFileNameWithoutExtension().contains ("_edit") && f.existsAsFile())
+                        { (new ExternalEditWatcher (p, *w, f))->startTimer (3000); ++n; }
+        }
+
         ExternalEditWatcher (Project& p, te::WaveAudioClip& c, const File& f) : project (p), clip (&c), file (f)
         {
             lastMod = file.getLastModificationTime();
@@ -373,7 +386,8 @@ public:
         half.onClick = [this] { scaleSelected (0.5); };
         dbl.onClick  = [this] { scaleSelected (2.0); };
         cancel.onClick = [this] { close(); };
-        apply.onClick = [this] { doApply(); close(); };
+        apply.onClick = [this] { if (std::exchange (applied, true)) return; doApply(); close(); };
+        apply.addShortcut (KeyPress (KeyPress::returnKey));           // (2026-12-26, tools-61: as its label says)
         setSize (760, 420);
     }
 
@@ -385,7 +399,7 @@ public:
         const char* cols[] = { "CLIP", "SOURCE BPM", "DETECTED FROM", "LENGTH", "\xe2\x86\x92 TARGET", "RATE" };
         int xs[] = { 0, 260, 360, 500, 590, 670 };
         for (int i = 0; i < 6; ++i) g.drawText (String (juce::CharPointer_UTF8 (cols[i])), h.getX() + xs[i], h.getY(), 120, 18, Justification::centredLeft);
-        g.drawText (String (juce::CharPointer_UTF8 ("Each clip is detected on its own: filename \xe2\x86\x92 whole-bar length \xe2\x86\x92 guess. \xe2\x9a\xa0 = check it, fix with \xc3\xb7" "2 / \xc3\x97" "2.")),
+        g.drawText (String (juce::CharPointer_UTF8 ("Each clip is detected on its own: filename \xe2\x86\x92 whole-bar length \xe2\x86\x92 guess. \xe2\x9a\xa0 = check it: \xc3\xb7" "2 / \xc3\x97" "2, or double-click to type the tempo.")),
                     16, list.getBottom() + 4, getWidth() - 32, 16, Justification::centredLeft);
     }
 
@@ -409,6 +423,20 @@ public:
 
     int getNumRows() override { return rows.size(); }
 
+    void returnKeyPressed (int) override { apply.triggerClick(); }
+    // (2026-12-26, tools-67) the tempo typed in: a detected 93 of a 92 loop could not be put right
+    void listBoxItemDoubleClicked (int i, const MouseEvent&) override
+    {
+        if (! isPositiveAndBelow (i, rows.size())) return;
+        auto area = list.localAreaToGlobal (list.getRowPosition (i, true).withTrimmedLeft (260).withWidth (80));
+        UI::askValue (area, "Source tempo (BPM)", String (rows[i].bpm, 2), "92 = set   +1 / --1 = up / down by 1", [sp = Component::SafePointer<TempoMatch> (this), i] (const String& t)
+        {
+            if (sp == nullptr || ! isPositiveAndBelow (i, sp->rows.size())) return;
+            auto& r = sp->rows.getReference (i);
+            if (auto v = UI::parseValueEdit (t, r.bpm, 20.0, 400.0)) { r.bars *= *v / jmax (1.0, r.bpm); r.bpm = *v; r.from = "typed"; r.sure = true; sp->list.repaint(); }
+        });
+    }
+
     void paintListBoxItem (int i, Graphics& g, int w, int h, bool sel) override
     {
         auto& r = rows.getReference (i);
@@ -431,6 +459,7 @@ public:
 
 private:
     Project& project;
+    bool applied = false;
     Array<Row> rows;
     ListBox list;
     UI::FlatButton half { juce::CharPointer_UTF8 ("\xc3\xb7" "2") }, dbl { juce::CharPointer_UTF8 ("\xc3\x97" "2") }, apply { juce::CharPointer_UTF8 ("Apply \xe2\x86\xb5") }, cancel { "Cancel" };
@@ -482,6 +511,9 @@ private:
             }
             if (r.bars == 0) r.bars = len * r.bpm / 60.0 / beatsPerBar;
             if (r.from == "filename" && std::abs (r.bars - std::round (r.bars)) < 0.02) r.from = "filename + length";
+            else if (r.from == "filename" && std::abs (r.bars - std::round (r.bars)) > 0.06) r.sure = false;        // (tools-67: a number in the name that the length does not bear out)
+            // what the clip shows of it (a trimmed loop, a piece of a recording)
+            if (const double used = r.clip->getPosition().getLength().inSeconds() * Tools::fileRate (*r.clip); used > 0 && used < len - 0.02) r.bars = used * r.bpm / 60.0 / beatsPerBar;
         }
     }
 
@@ -510,10 +542,12 @@ private:
             auto target = ts.getTempoAt (c->getPosition().getStart()).getBpm();
             auto ratio = target / r.bpm;
             te::AudioFile af (edit.engine, c->getOriginalFile());
-            auto srcLen = af.getLength() - c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
+            // (2026-12-26, tools-42) the part of the file the clip plays, not all that is left of the file: a trimmed clip grew over what follows it
+            const double speed = Tools::fileRate (*c), srcOff = c->getPosition().getOffset().inSeconds() * speed;
+            const double srcLen = jmin (c->getPosition().getLength().inSeconds() * speed, c->isLooping() ? 1.0e9 : jmax (0.01, af.getLength() - srcOff));
+            if (c->getAutoTempo()) c->setAutoTempo (false);
             if (resample.getToggleState()) c->setTimeStretchMode (te::TimeStretcher::disabled);
             else if (c->getTimeStretchMode() == te::TimeStretcher::disabled) c->setTimeStretchMode (StretchModes::preferredFor (*c));
-            const double srcOff = c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
             c->setSpeedRatio (ratio);
             c->setOffset (te::TimeDuration::fromSeconds (srcOff / ratio));
             if (resample.getToggleState()) c->setPitchChange (0.0f);      // (without the stretcher the pitch goes with the speed; a pitch change here brought the stretcher back)
