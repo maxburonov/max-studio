@@ -85,7 +85,7 @@ private:
 };
 
 // the mouse has gone at least 4 px since the press (it stays so when it comes back): a click with a shaking hand moves nothing
-inline bool reallyDragged (const MouseEvent& e) { return e.source.hasMovedSignificantlySincePressed(); }
+inline bool reallyDragged (const MouseEvent& e) { return e.source.hasMovedSignificantlySincePressed() || e.getDistanceFromDragStart() >= 4; }
 
 // The drag under way (a clip, a range, notes, a section ...): Esc gives it up and puts everything back; until the mouse is let go, no command
 // changes the project under it (Undo or Delete in the middle of a drag)

@@ -7788,6 +7788,7 @@ public:
                 for (int i = 0; i < x.getNumProperties(); ++i)
                 {
                     const auto n = x.getPropertyName (i);
+                    if (n == te::IDs::lastSignificantChange) continue;          // (2026-12-26: the engine's time stamp of the last change)
                     if (! y.hasProperty (n)) return here + ": property " + n.toString() + " gone (was " + x[n].toString().substring (0, 60) + ")";
                     if (x[n] != y[n]) return here + ": " + n.toString() + " " + x[n].toString().substring (0, 60) + " -> " + y[n].toString().substring (0, 60);
                 }
