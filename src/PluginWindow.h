@@ -14,16 +14,32 @@ inline std::function<std::unique_ptr<te::Plugin::EditorComponent> (te::Plugin&)>
     return f;
 }
 
-struct InternalPluginEditor : public te::Plugin::EditorComponent
+struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
 {
     InternalPluginEditor (te::Plugin& p) : plugin (p)
     {
+        makeRows();
+        startTimer (500);
+    }
+
+    // (2026-12-26, dsp-20) a rack module changed or the plug-in reloaded while this is open: the sliders are made again, for the new parameters
+    void makeRows()
+    {
+        rows.clear(); made.clear();
         for (auto param : plugin.getAutomatableParameters())
         {
-            auto* row = rows.add (new Row (*param));
-            addAndMakeVisible (row);
+            made.add (param);
+            addAndMakeVisible (rows.add (new Row (*param)));
         }
-        setSize (380, jmax (60, rows.size() * 34 + 16));
+        setSize (jmax (380, getWidth()), jmax (60, rows.size() * 34 + 16));
+        resized();
+    }
+    void timerCallback() override
+    {
+        if (isMouseButtonDown (true)) return;
+        const auto now = plugin.getAutomatableParameters(); bool same = now.size() == made.size();
+        for (int i = 0; same && i < now.size(); ++i) same = now[i] == made[i].get();
+        if (! same) makeRows();
     }
 
     bool allowWindowResizing() override                 { return true; }
@@ -78,6 +94,7 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent
 
     te::Plugin& plugin;
     OwnedArray<Row> rows;
+    ReferenceCountedArray<te::AutomatableParameter> made;
 };
 
 //==============================================================================

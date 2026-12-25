@@ -420,7 +420,7 @@ public:
         if (mv.latency() != latency.load()) { latency = mv.latency(); needRestart = true; triggerAsyncUpdate(); }
         for (auto* p : params) static_cast<KeyParam*> (p)->rendered = std::numeric_limits<float>::quiet_NaN();
         mixS = -1.0f;
-        dry[0].assign (8192, 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;   // the bypass delay: the longest latency
+        dry[0].assign ((size_t) jmax (8192, (int) (sr * 0.18)), 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;   // the bypass delay: the longest latency (dsp-35: at 192 kHz too)
     }
     void deinitialise() override {}
     void reset() override { pendingReset = true; }
@@ -927,7 +927,7 @@ public:
         });
         m.addSeparator();
         m.addItem ("Latency " + String (roundToInt (plugin.getLatencySeconds() * 1000.0)) + " ms", false, false, [] {});
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (gearR().toNearestInt())));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (gearR().toNearestInt())));
     }
     // Analysis: what Max Voice heard and learnt (over the page; a click closes it)
     bool showAnalysis = false;
@@ -1051,7 +1051,7 @@ public:
             { const float y = yOf ((float) k); if (y < pr.getY() || y > pr.getBottom()) continue;
               g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (pr.getX(), y, pr.getWidth() - 30, 1.0f);
               if (pr.getHeight() / (2 * span) >= 13.0f || (k % 12 + 12) % 12 == 0 || (k % 3) == 0)   // names only where they fit
-              { g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 1), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); } }
+              { g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 5 + Prefs::middleC()), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); } }
         for (int pass = 0; pass < 2; ++pass)
         {
             Path p; bool pen = false;
@@ -1111,8 +1111,13 @@ public:
             plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.state.removeProperty ("tuneKey", plugin.getUndoManager()); plugin.applyStateNow(); repaint();
         });
-        m.addItem ("Auto key (from what is sung)", true, plugin.tuneAuto(), [this] { plugin.state.removeProperty ("tuneMask", nullptr); plugin.set ("tuneAuto", true, "Max Voice Auto key"); repaint(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (tuneChipR (0).toNearestInt())));
+        m.addItem ("Auto key (from what is sung)", true, plugin.tuneAuto(), [this]
+        {
+            MaxUndo::begin (plugin, "Max Voice Auto key");        // (2026-12-26, dsp-15: the own scale was not in the undo step)
+            plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
+            plugin.state.setProperty ("tuneAuto", true, plugin.getUndoManager()); plugin.applyStateNow(); repaint();
+        });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (tuneChipR (0).toNearestInt())));
     }
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
     void mouseDown (const MouseEvent& e) override
@@ -1508,7 +1513,7 @@ private:
             {
                 static const char* nn[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
                 const int k = (int) std::lround (sung); const int c = (int) std::lround ((sung - k) * 100);
-                v = String (nn[(k % 12 + 12) % 12]) + String (k / 12 - 1) + " " + (c >= 0 ? "+" : String::fromUTF8 ("\xe2\x88\x92")) + String (std::abs (c)) + String::fromUTF8 ("\xc2\xa2");
+                v = String (nn[(k % 12 + 12) % 12]) + String (k / 12 - 5 + Prefs::middleC()) + " " + (c >= 0 ? "+" : String::fromUTF8 ("\xe2\x88\x92")) + String (std::abs (c)) + String::fromUTF8 ("\xc2\xa2");
             }
             footer (g, r, v, plugin.tuneKeyName().toUpperCase(), on);
         }
@@ -2115,7 +2120,7 @@ private:
             });
         });
         m.addItem ("Use the built-in target", plugin.referenceName().isNotEmpty(), false, [this] { plugin.clearReference(); repaint(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (colorModeR (1).toNearestInt())));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (colorModeR (1).toNearestInt())));
     }
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxVoiceEditor)
 };

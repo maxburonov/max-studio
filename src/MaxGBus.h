@@ -351,7 +351,7 @@ private:
     MaxGBusPlugin& plugin;
     Image back;
     Point<float> mousePos { -100, -100 }, powerC, pivot;
-    MaxUndo::Watch undoWatch; bool changedShown = false; Rectangle<float> aR, bR;
+    MaxUndo::Watch undoWatch; bool changedShown = false; int64 knobsShown = 0; Rectangle<float> aR, bR;
     Rectangle<float> prevR, nextR, presetR, undoR, redoR, faceR, inR, fadeR;
     float pivotLen = 100;
     MaxHW::Needle needle;
@@ -370,8 +370,8 @@ private:
     {
         needle.step (plugin.isEnabled() ? plugin.grShown.load() : 0.0f, 1.0f / 30.0f);
         repaint (faceR.toNearestInt().expanded (2));
-        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin);
-        if (undo || changed != changedShown) { changedShown = changed; repaint(); }
+        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin); const auto knobs = MaxState::shown (plugin);
+        if (undo || changed != changedShown || knobs != knobsShown) { changedShown = changed; knobsShown = knobs; repaint(); }      // (dsp-16: automation)
     }
 
     // a square push button in a well: lit warm (IN) or a dim grey cap

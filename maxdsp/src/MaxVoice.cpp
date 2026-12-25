@@ -443,6 +443,13 @@ namespace maxdsp
                 for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) presB.run (bodyB.run (ch[c][i], c), c);
         }
         const bool dl = delta && deltaAllowed && tameOn && n <= (int) pre[0].size();
+        // (2026-12-26, dsp-26) a stage that was off starts clean: its lines still held the sound of the moment it was switched off
+        const bool spaceRuns = ! dl && spaceOn && (cardsAlone || toneOn || dynOn), dblRuns = ! dl && nc == 2 && ! dbuf.empty() && airOn && (cardsAlone || toneOn || dynOn);
+        if (dl && ! dlWas) for (auto& d : dlyBuf) std::fill (d.begin(), d.end(), 0.0f);
+        if (spaceRuns && ! spaceWas) space.reset();
+        if (dblRuns && ! dblWas) { std::fill (dbuf.begin(), dbuf.end(), 0.0f); for (auto* f : { &sideHp, &dblHp }) for (int c = 0; c < 2; ++c) f->z1[c] = f->z2[c] = 0; }
+        if (airOn && ! airWas) air.z1[0] = air.z1[1] = air.z2[0] = air.z2[1] = 0;
+        airWas = airOn; dlWas = dl; spaceWas = spaceRuns; dblWas = dblRuns;
         if (dl) for (int c = 0; c < nc; ++c) std::copy (ch[c], ch[c] + n, pre[c].begin());
         if (tameOn) res.process (ch, nc, n);                                  // the learnt resonances (static / dynamic)
         if (tameMode == TameMode::spectral) { spec.setAmount (tameOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
@@ -485,7 +492,7 @@ namespace maxdsp
             }
         }
         // AIR: width and the mono-safe doubler (stereo only)
-        if (nc == 2 && ! dbuf.empty() && airOn && alone)
+        if (dblRuns)
         {
             const int L = (int) dbuf.size();
             const double w = std::clamp (widthPct_, 0.0, 200.0) / 100.0, dg = std::clamp (doublerPct_, 0.0, 100.0) / 100.0 * 0.11;
@@ -508,7 +515,7 @@ namespace maxdsp
                 ch[0][i] = (float) (m + s); ch[1][i] = (float) (m - s);
             }
         }
-        if (spaceOn && alone) space.process (ch, nc, n);           // SPACE: echo and reverb, in parallel
+        if (spaceRuns) space.process (ch, nc, n);           // SPACE: echo and reverb, in parallel
         level (gout0, gout);
     }
 

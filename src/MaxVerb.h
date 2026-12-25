@@ -888,7 +888,7 @@ public:
         StringArray modes; for (int m = 0; m < MaxVerb::numModes; ++m) modes.add (String (MaxVerb::modeName (m)).toUpperCase());
         advanced = (bool) plugin.state.getProperty ("shotMore", false);      // screenshots only
         plugin.state.removeProperty ("shotMore", nullptr);
-        addSegment ({ 41, 339, 619, 33 }, modes, [this] { return plugin.modeV.get(); }, [this] (int m) { plugin.setMode (m); });
+        addSegment ({ 41, 339, 619, 33 }, modes, [this] { return plugin.modeV.get(); }, [this] (int m) { if (m != plugin.modeV.get()) plugin.setMode (m); });
     }
 
     void mouseDown (const MouseEvent& e) override

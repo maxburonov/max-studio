@@ -346,13 +346,22 @@ private:
         if (auto* v = volOf (t)) return v->getVolumeDb();
         return 0.0f;
     }
+    // (2026-12-26, dsp-33) a run of turns on one knob is one undo step with a name; still for half a second = the next step
+    void turn (te::Track& t, const char* what)
+    {
+        const auto key = t.itemID.toString() + what; const auto now = Time::getMillisecondCounter();
+        if (key != turnKey || now - turnAt > 500) project.getEdit().getUndoManager().beginNewTransaction (what);
+        turnKey = key; turnAt = now;
+    }
+    String turnKey; uint32 turnAt = 0;
     // one knob step = 1/200 of the fader's travel (about 0.3 dB around 0 dB, coarser lower down)
     void changeVolume (te::Track& t, int step)
     {
+        turn (t, "Volume (keyboard)");
         if (auto* ft = dynamic_cast<te::FolderTrack*> (&t)) { TrackHelpers::setFolderSliderPos (*ft, jlimit (0.0f, 1.0f, TrackHelpers::folderSliderPos (*ft) + (float) step / 200.0f)); return; }
         if (auto* v = volOf (t)) v->setSliderPos (jlimit (0.0f, 1.0f, v->getSliderPos() + (float) step / 200.0f));
     }
-    void changePan (te::Track& t, int step) { if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
+    void changePan (te::Track& t, int step) { turn (t, "Pan (keyboard)"); if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
 
     void nudgeBeats (double beats)
     {

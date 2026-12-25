@@ -23,7 +23,7 @@ namespace MaxVoiceHeard
         if (hz <= 0) return {};
         const int n = (int) std::lround (69.0 + 12.0 * std::log2 (hz / 440.0));
         static const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-        return String (names[((n % 12) + 12) % 12]) + String (n / 12 - 1);
+        return String (names[((n % 12) + 12) % 12]) + String (n / 12 - 5 + Prefs::middleC());      // (2026-12-26, dsp-13)
     }
 
     inline String keyOf (const std::array<double, 12>& pc)

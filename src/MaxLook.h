@@ -209,8 +209,11 @@ namespace MaxLook
 
 //==============================================================================
 // (2026-12-26) the sound version of one of our plug-ins: a new instance has "maxVersion" (PluginManager writes it); a
-// project, chain or preset saved before has none and keeps its old sound
-namespace MaxState { inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; } }
+// project, chain or preset saved before has none and keeps its old sound. 2 (dsp-21): the rack compressors' Mix is a real blend
+namespace MaxState { inline int version (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0); }
+                     inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; }
+                     // (2026-12-26, dsp-16) what a window's knobs show, as one number: its timer draws them again when automation moves them
+                     inline int64 shown (te::Plugin& p) { int64 h = p.isEnabled() ? 1 : 0; for (auto* a : p.getAutomatableParameters()) h = h * 31 + (int64) roundToInt (a->getCurrentNormalisedValue() * 2000.0f); return h; } }
 
 // (2026-12-26, plugins-12) whose an undo step is: the arrows in a plug-in's window take back only that plug-in's steps.
 // begin() opens the step and remembers the plug-in; the step on top is found again by its name and time.
@@ -380,6 +383,15 @@ namespace MaxAB
         }
         state.setProperty ("abSlot", to, nullptr);
     }
+    // the "A | B" key of the icon windows: a click goes to the other one (2026-12-26, dsp-19: Sampler and Remix FX too)
+    inline void flip (te::Plugin& p) { switchTo (p, (int) p.state.getProperty ("abSlot", 0) == 0 ? 1 : 0); }
+    inline void key (Graphics& g, te::Plugin& p, Rectangle<float> r)
+    {
+        const bool b = (int) p.state.getProperty ("abSlot", 0) == 1;
+        MaxLook::cardFill (g, r, 9.0f, MaxLook::card2); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+        g.setColour (b ? MaxLook::faint : MaxLook::text); g.drawText ("A", r.withTrimmedRight (r.getWidth() * 0.5f).translated (3.0f, 0.0f), Justification::centred);
+        g.setColour (b ? MaxLook::text : MaxLook::faint); g.drawText ("B", r.withTrimmedLeft (r.getWidth() * 0.5f).translated (-3.0f, 0.0f), Justification::centred);
+    }
 }
 
 //==============================================================================
@@ -401,7 +413,7 @@ namespace MaxPresets
         for (int i = 0; i < p.state.getNumProperties(); ++i) if (const auto n = p.state.getPropertyName (i).toString(); kept (n)) ids.add (n);
         ids.sort (false);
         for (auto& n : ids) v.setProperty (n, p.state.getProperty (n), nullptr);
-        for (auto c : p.state) if (c.hasType ("SLOT")) v.appendChild (c.createCopy(), nullptr);         // (the rack's slots)
+        for (auto c : p.state) if (c.hasType ("SLOT") && ! v.getChildWithProperty ("index", c.getProperty ("index")).isValid()) v.appendChild (c.createCopy(), nullptr);         // (the rack's slots)
         return v;
     }
     inline String sum (te::Plugin& p) { return String::toHexString (snapshot (p).toXmlString().hashCode64()); }
@@ -442,8 +454,8 @@ namespace MaxPresets
         for (int i = 0; i < p.state.getNumProperties(); ++i) if (const auto n = p.state.getPropertyName (i).toString(); kept (n) && ! v.hasProperty (n)) gone.add (n);
         for (auto& n : gone) p.state.removeProperty (Identifier (n), um);
         for (int i = 0; i < v.getNumProperties(); ++i) if (const auto n = v.getPropertyName (i); kept (n.toString())) p.state.setProperty (n, v.getProperty (n), um);
-        for (auto c : v) if (auto s = p.state.getChildWithProperty ("index", c.getProperty ("index")); s.isValid())
-        {
+        for (auto c : v) if (auto s = p.state.getChildWithProperty ("index", c.getProperty ("index")); s.isValid() && v.getChildWithProperty ("index", c.getProperty ("index")) == c)
+        {                                                    // (2026-12-26, dsp-2: a chain saved with an empty second slot of the same place - the first one is the real one)
             auto from = c.createCopy(); if (s.hasProperty ("uid")) from.setProperty ("uid", s.getProperty ("uid"), nullptr);   // (the slot's own number: its automation)
             s.copyPropertiesFrom (from, um);
         }

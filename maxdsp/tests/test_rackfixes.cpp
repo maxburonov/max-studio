@@ -128,3 +128,37 @@ TEST_CASE ("The rack's audio side neither allocates nor waits while knobs move o
         CHECK (allocations == 0); CHECK (fin); CHECK (top < 200.0);
     }
 }
+
+TEST_CASE ("The rack compressors' Mix is a dry / wet blend of the whole unit; sounds 0 and 1 keep the old one", "[rack][rackfix][dsp21]")
+{
+    const double sr = 48000; const int n = 48000;
+    std::vector<float> in ((size_t) n);
+    for (int i = 0; i < n; ++i) in[(size_t) i] = (float) ((i % 24000 < 12000 ? 0.4 : 0.05) * std::sin (2 * pi * 440 * i / sr));
+    int seen = 0;
+    for (auto& name : RackModule::names())
+    {
+        if (RackModule::engineOf (name) != RackModule::Engine::dyn) continue;
+        const auto cs = RackModule::controlsOf (name); bool has = false; for (auto& c : cs) has |= c.name == "Mix";
+        if (! has) continue;
+        ++seen;
+        auto run = [&] (double mix, int sound)      // every other knob at its top, one after the other is not needed: Mix has the last word
+        {
+            RackModule m; REQUIRE (m.create (name, sr, sound));
+            for (auto& c : cs) if (! c.isSwitch && c.name != "Mix") m.setKnob (c.name, c.def + 0.6 * (c.hi - c.def));
+            m.setKnob ("Mix", mix); m.reset();
+            auto l = in, r = in; for (int i = 0; i < n; i += 480) { float* p[2] = { l.data() + i, r.data() + i }; m.process (p, 2, 480); }
+            return l;
+        };
+        const auto dry = run (0, 2), half = run (50, 2), wet = run (100, 2), old0 = run (0, 1), older = run (0, 0);
+        double d = 0, h = 0, e = 0, o = 0; bool same = true;
+        for (int i = 0; i < n; ++i)
+        {
+            const size_t k = (size_t) i;
+            d = std::max (d, (double) std::abs (dry[k] - in[k])); h = std::max (h, (double) std::abs (half[k] - 0.5f * (in[k] + wet[k])));
+            e = std::max (e, (double) std::abs (wet[k] - in[k])); o = std::max (o, (double) std::abs (old0[k] - in[k])); same &= old0[k] == older[k];
+        }
+        INFO (name << ": Mix 0 off the input by " << d << ", Mix 50 off the average by " << h << ", wet by " << e << ", the old Mix 0 by " << o);
+        CHECK (d == 0.0); CHECK (h < 1e-5); CHECK (e > 0.01); CHECK (o > 0.01); CHECK (same);
+    }
+    CHECK (seen == 8);
+}

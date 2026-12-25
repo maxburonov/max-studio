@@ -899,7 +899,7 @@ private:
                     fi.seconds = r->lengthInSamples / jmax (1.0, r->sampleRate);
                     fi.channels = (int) r->numChannels;
                 }
-                Warp::Info wi; Warp::fromName (f.getFileNameWithoutExtension(), wi);
+                Warp::Info wi; wi.length = fi.seconds; Warp::fromName (f.getFileNameWithoutExtension(), wi);
                 fi.bpm = wi.bpm;
                 {
                     const ScopedLock sl (owner->infoLock);

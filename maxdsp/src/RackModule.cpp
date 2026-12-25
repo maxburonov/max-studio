@@ -267,7 +267,7 @@ namespace maxdsp
         variantsWanted.setKnob (c, value);
         for (auto& e : subs) if (e->controls (c)) { e->knob (c, value); e->pickCurve(); return; }
         if (c == "Output" || c == "Output_Gain" || c == "Trim") { if (eng != Engine::dyn) want.outGain = std::pow (10.0, value / 20.0); }
-        if (c == "Mix" && eng != Engine::dyn) want.mix = std::clamp (value / 100.0, 0.0, 1.0);
+        if (c == "Mix" && (eng != Engine::dyn || sound >= 2)) want.mix = std::clamp (value / 100.0, 0.0, 1.0);
         if (eng == Engine::eq) for (size_t k = 0; k < bands.size(); ++k) if (bands[k].first == c) want.band[k].value = value;
         if (eng == Engine::eq)
             for (int i = 0; i < rackeq::numShapes(); ++i)
@@ -474,7 +474,7 @@ namespace maxdsp
     {
         if (dData == nullptr) return;
         std::vector<std::pair<std::string, double>> kv;
-        for (auto& [c, v] : knobs) kv.push_back ({ c, v });
+        for (auto& [c, v] : knobs) if (sound < 2 || c != "Mix") kv.push_back ({ c, v });   // (2026-12-26, dsp-21) from sound 2 Mix is a real dry / wet blend, see process()
         auto p = rackdyn::params (*dData, kv);
         // switches: the measured setting with that word adds its difference from the default
         for (auto& [c, word] : choices)
@@ -533,7 +533,24 @@ namespace maxdsp
         const int nc = std::min (2, numChannels);
         if (eng == Engine::dyn)
         {
-            if (dData != nullptr && dData->isGate) gate.process (ch, nc, numSamples); else comp.process (ch, nc, numSamples);
+            if (dData != nullptr && dData->isGate) gate.process (ch, nc, numSamples);
+            else if (sound < 2 || (mix >= 1.0 && mixS > 0.99999)) { comp.process (ch, nc, numSamples); mixS = mix; }
+            else
+            {
+                // (2026-12-26, dsp-21) the measured Mix steps are a linear blend of the input and the whole compressor
+                const double k = 1.0 - std::exp (-1.0 / (0.02 * sr));
+                for (int at = 0; at < numSamples; at += 64)
+                {
+                    const int n = std::min (64, numSamples - at); float dry[2][64]; float* p[2] {};
+                    for (int c = 0; c < nc; ++c) { p[c] = ch[c] + at; std::copy (p[c], p[c] + n, dry[c]); }
+                    comp.process (p, nc, n);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        mixS += (mix - mixS) * k;
+                        for (int c = 0; c < nc; ++c) if (std::isfinite (dry[c][i])) p[c][i] = (float) (dry[c][i] + (p[c][i] - dry[c][i]) * mixS);
+                    }
+                }
+            }
             if (! variants.empty()) for (int i = 0; i < numSamples; ++i) for (int c = 0; c < nc; ++c) ch[c][i] = variants.process (ch[c][i], c);
             return;
         }
