@@ -7384,7 +7384,6 @@ public:
         applyTips();
         for (auto k : { "tooltips.show", "tooltips.delay" }) st.listen (k, applyTips);
         st.listen ("masterVisible", [this] { masterVisible = Prefs::flag ("masterVisible"); resized(); commands.commandStatusChanged(); });
-        st.listen ("tempoAtBottom", [this] { arrange.resized(); });
         st.listen ("clips.layer", [this] { arrange.resized(); arrange.repaintClips(); commands.commandStatusChanged(); });
         st.listen ("flexView", [this] { arrange.syncFlexButton(); arrange.repaintClips(); });
         st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
@@ -12710,7 +12709,7 @@ public:
         m.addSectionHeader ("Project key");
         const char* keys[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         // (2026-12-26, commands-28) one undo step, and the present key is ticked
-        const auto now = project.getEdit().state.getProperty ("maxKey", top.lcd.keyName).toString();
+        const auto now = GlobalLanes::keyOf (project.getEdit());         // (2026-12-26, ui-21: nothing ticked when none was set)
         auto item = [this, &m, now] (const String& k)
         {
             m.addItem (k, true, k == now, [this, k]
@@ -13110,6 +13109,7 @@ public:
         if (root[MaxClipboard::kindID].toString() == "clips")
         {
             auto n = MaxClipboard::pasteClips (project, root);
+            if (n < 0) return;             // (a frozen track: said there)
             Array<te::Clip::Ptr> pasted; double end = 0.0;
             for (auto c : project.getSelection().getItemsOfType<te::Clip>()) { pasted.add (te::Clip::Ptr (c)); end = jmax (end, c->getPosition().getEnd().inSeconds()); }
             arrange.cutUnder (pasted, {});                                     // (2026-12-26, arrange-19)
@@ -13214,7 +13214,7 @@ public:
                 if (n == 0) { self.setStatus ("No chords found there - the chord track is as it was"); return; }
                 auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
                 auto k = self.project.getEdit().state.getProperty ("maxKey").toString();
-                self.top.lcd.keyName = k; self.top.lcd.repaint();
+                self.top.lcd.repaint();
                 if (! (self.arrange.showChords && GlobalLanes::isOpen())) self.arrange.setShowChords (true);
                 self.arrange.chordLane.repaint();
                 self.setStatus (String (n) + " chords found, key " + k + (heardKey.isNotEmpty() && heardKey != k ? " (the audio sounds like " + heardKey + ")" : String()) + (std::abs (result->tuningCents) >= 10
@@ -17684,8 +17684,7 @@ private:
             resized();
         }
         masterStrip.setTrack (nullptr, true);
-        auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
-        top.lcd.keyName = key;
+        top.lcd.repaint();             // (it reads the project's key itself)
     }
 
     void changeListenerCallback (ChangeBroadcaster* src) override

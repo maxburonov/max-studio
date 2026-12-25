@@ -6366,6 +6366,7 @@ public:
         {
             auto* t = clips.size() > 1 ? audio[audioIndex (c->getTrack()) + step] : landingTrack (c->getTrack(), delta);
             if (t == nullptr) return {};
+            if (t != c->getTrack() && t->isFrozen (te::Track::anyFreeze)) return {};       // (2026-12-26, ui-17: it would not be heard there)
             plan.push_back ({ c, t });
         }
         return plan;
@@ -6437,7 +6438,12 @@ public:
         const int delta = groupDelta (clips, deltaAsked);
         if (delta == 0) return;
         const auto plan = planTracks (clips, delta);
-        if (plan.empty()) return;
+        if (plan.empty())
+        {
+            if (clips.size() == 1) frozenSaid (landingTrack (clips[0]->getTrack(), delta));
+            else if (onStatus) onStatus ("The clips stay on their tracks: there is no free row of tracks there (a frozen track takes none)");
+            return;
+        }
         // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
         // one restores them (a reused reader drops the archive as stale)
         for (auto& [c, t] : plan)

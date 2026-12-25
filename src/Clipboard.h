@@ -462,6 +462,9 @@ namespace MaxClipboard
         }
         auto tracks = te::getAudioTracks (edit);
         auto baseIndex = tracks.indexOf (base);
+        // (2026-12-26, ui-17) onto a frozen track: nothing is pasted, and it is said (-1)
+        for (auto c : root)
+            if (frozenSaid (tracks[baseIndex + (int) c[trackIndexID]])) return -1;
         auto at = edit.getTransport().getPosition().inSeconds();
         auto& sel = project.getSelection();
         sel.deselectAll();

@@ -21,6 +21,7 @@ public:
         float corr = 0, width = 0, bal = 0;
         std::vector<float> sx, sy;          // sound field points, -1 .. 1
         std::vector<float> hist;            // short-term LUFS, 10 per second, last 5 minutes
+        int histTotal = 0;                  // (2026-12-26, ui-27) all values since the reset: the radar's angle (it stood still after 5 minutes)
         std::vector<float> db, dbHold;      // detailed spectrum
         std::array<HQSpectrum::Peak, 3> peaks {};
         int frame = 0;
@@ -96,7 +97,7 @@ public:
     {
         LoudnessMeter::get().reset();
         const std::scoped_lock sl (lock);
-        snap.hist.clear(); snap.mMax = -100; snap.TP = -100; snap.sMax = -100;
+        snap.hist.clear(); snap.histTotal = 0; snap.mMax = -100; snap.TP = -100; snap.sMax = -100;
         holdTime[0] = holdTime[1] = 0; snap.hold[0] = snap.hold[1] = -100;
         tpTime[0] = tpTime[1] = 0; snap.tpHold[0] = snap.tpHold[1] = -100;
     }
@@ -188,11 +189,12 @@ private:
             snap.sy[(size_t) i] = jlimit (-1.0f, 1.0f, ps.py[(size_t) k] / g);
         }
         // loudness history for the radar (10 values a second)
-        if (lm.seconds < lastSecs) { snap.hist.clear(); lastSecs = lm.seconds; }      // (2026-12-26: a new measurement may have started while this window was closed)
+        if (lm.seconds < lastSecs) { snap.hist.clear(); snap.histTotal = 0; lastSecs = lm.seconds; }      // (2026-12-26: a new measurement may have started while this window was closed)
         while (lastSecs + 0.1 <= lm.seconds)
         {
             lastSecs += 0.1;
             snap.hist.push_back (lm.shortTerm > -99 ? lm.shortTerm : lm.momentary);
+            ++snap.histTotal;
             if (snap.hist.size() > 3000) snap.hist.erase (snap.hist.begin());
         }
         if (lm.seconds < 0.05) lastSecs = 0;
@@ -308,16 +310,17 @@ namespace DashDraw
         const int perTurn = 2400;                       // 4 minutes at 10 values a second
         auto n = (int) s.hist.size();
         auto start = jmax (0, n - perTurn);
+        const int gone = jmax (0, s.histTotal - n);      // (ui-27: values that are no longer kept)
         for (int i = start; i < n; ++i)
         {
             auto v = s.hist[(size_t) i];
             if (v < -99) continue;
-            auto a0 = MathConstants<float>::twoPi * (float) (i % perTurn) / perTurn, a1 = a0 + MathConstants<float>::twoPi / perTurn * 1.6f;
+            auto a0 = MathConstants<float>::twoPi * (float) ((gone + i) % perTurn) / perTurn, a1 = a0 + MathConstants<float>::twoPi / perTurn * 1.6f;
             Path p; p.addPieSegment (Rectangle<float> (rad (v) * 2, rad (v) * 2).withCentre (c), a0, a1, inner / rad (v));
             g.setColour (lufsColour (v, target).withAlpha (0.85f)); g.fillPath (p);
         }
         // the sweep line
-        auto now = MathConstants<float>::twoPi * (float) (n % perTurn) / perTurn;
+        auto now = MathConstants<float>::twoPi * (float) ((gone + n) % perTurn) / perTurn;
         g.setColour (Colours::white.withAlpha (0.5f));
         g.drawLine (c.x, c.y, c.x + R * 0.9f * std::sin (now), c.y - R * 0.9f * std::cos (now), 1.2f);
         // momentary on the outer ring

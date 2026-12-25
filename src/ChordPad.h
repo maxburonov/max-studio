@@ -173,7 +173,7 @@ namespace ChordPad
         }
         void sustainOff() { sustain = false; for (auto n : heldKeys) noteOff (n); heldKeys.clear(); padUp(); }
 
-        String keyName() const { return project.getEdit().state.getProperty ("maxKey", "Cm").toString(); }   // (the top bar's default)
+        String keyName() const { return GlobalLanes::keyOf (project.getEdit()); }   // (2026-12-26, ui-21: empty = none was set)
         int keyRoot() const { int r, q, b; if (ChordAI::parseChord (keyName().toStdString(), r, q, b)) return r; return -1; }
         bool keyMinor() const { return keyName().endsWith ("m"); }
 

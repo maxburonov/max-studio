@@ -842,7 +842,8 @@ public:
                 g.setColour (tap == tapPreFX ? UI::vivid (Colour (0xff1fc8f0)) : tap == tapPreFader ? c.yellow : P().text.withAlpha (0.75f));
             }
             g.setFont (FontOptions (UI::fs (9.5f)));
-            g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
+            const auto letter = Buses::letter (sr.plugin->getBusNumber());         // (2026-12-26, ui-28: the bus's, as in the Routing window)
+            g.drawText (letter, rr.removeFromLeft (letter.length() > 1 ? 16 : 11), Justification::centredLeft);
             if (! kr.isEmpty()) drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
             if (hot || hover)
             {
@@ -2400,7 +2401,7 @@ private:
         PopupMenu m;
         for (auto& p : list)
             if (auto* s = dynamic_cast<te::AuxSendPlugin*> (p.get()))
-                m.addItem (sendTargetName (s->edit, s->getBusNumber()) + "   " + UI::dbToString (s->getGainDb()) + " dB", [p, sp = SafePointer<ChannelStrip> (this)]
+                m.addItem (Buses::letter (s->getBusNumber()) + "  " + sendTargetName (s->edit, s->getBusNumber()) + "   " + UI::dbToString (s->getGainDb()) + " dB", [p, sp = SafePointer<ChannelStrip> (this)]
                 { if (auto* s2 = dynamic_cast<te::AuxSendPlugin*> (p.get()); s2 != nullptr && sp != nullptr) sp->showSendMenu (s2); });
         m.addSeparator();
         m.addItem (String (CharPointer_UTF8 ("Add a send\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->showAddSendMenu(); });

@@ -115,7 +115,7 @@ public:
         if (hit < 0)
         {
             auto beat = snapBeat (e.x);
-            if (auto t = ts.insertTempo (te::BeatPosition::fromBeats (beat), yToBpm ((float) e.y), 1.0f))
+            if (auto t = ts.insertTempo (te::BeatPosition::fromBeats (beat), std::round (yToBpm ((float) e.y) * 10.0) / 10.0, 1.0f))      // (2026-12-26, ui-33: to 0.1, as the drag)
                 for (int i = 0; i < ts.getNumTempos(); ++i) if (ts.getTempo (i) == t.get()) hit = i;
             TempoEdit::restore (project.getEdit(), *dragSnap);
         }

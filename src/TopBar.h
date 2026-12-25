@@ -453,7 +453,9 @@ public:
                       groove.isEmpty() ? gridTxt : gridTxt + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + groove.fromFirstOccurrenceOf ("MPC ", false, false).upToFirstOccurrenceOf (" ", false, false).substring (0, 8));
         }
         // key
-        keyName = project.getEdit().state.getProperty ("maxKey", keyName).toString();   // follows key detection / clip menus
+        // follows key detection / clip menus (2026-12-26, ui-21: "-" while none is set, it said Cm or the last project's)
+        auto keyName = project.getEdit().state.getProperty ("maxKey").toString();
+        if (keyName.isEmpty()) keyName = "-";
         if (! cells[3].isEmpty() && g.clipRegionIntersects (cells[3])) drawCell (g, cells[3], keyName, "Key");
         // cycle locators (click toggles the cycle)
         if (! cells[4].isEmpty() && g.clipRegionIntersects (cells[4]))
@@ -614,7 +616,6 @@ public:
         repaint();
     }
 
-    String keyName = "Cm";
     std::function<void()> onCustomize, onToggleCycle;
     std::function<double()> getGrid;                 // beats per grid step (4 = bar ... 1/32 = 0.03125)
     std::function<void (double)> setGrid;

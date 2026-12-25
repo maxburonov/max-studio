@@ -540,7 +540,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                                 j << ",\"h\":[";
                                 auto from = (int) snap.hist.size() - jmin ((int) snap.hist.size(), 2400);
                                 for (int i = from; i < (int) snap.hist.size(); ++i) j << (i > from ? "," : "") << String (snap.hist[(size_t) i], 1);
-                                j << "],\"hn\":" << (int) snap.hist.size();
+                                j << "],\"hn\":" << jmax (snap.histTotal, (int) snap.hist.size());        // (2026-12-26, ui-27: all since the reset)
                             }
                             j << "}";
                             dashMsg = j.toStdString();

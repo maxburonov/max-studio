@@ -454,7 +454,7 @@ private:
 
     // the loudness of a clip, measured in the background (cached by its file, range and gain)
     struct Req { File file; double offset = 0, length = 0, speed = 1; bool reversed = false; float gain = 1; String key; };
-    struct Loud { double lufs = -200, peak = -200; bool done = false; };
+    struct Loud { double lufs = -200, peak = -200; bool done = false, tooShort = false; };
     static std::map<String, Loud>& loudCache() { static std::map<String, Loud> m; return m; }
     static std::map<String, Warp::Info>& keyCache() { static std::map<String, Warp::Info> m; return m; }
     std::set<String> pending;
@@ -516,6 +516,13 @@ private:
                 }
             stepPow.push_back (p / (double) step);
         }
+        // (2026-12-26, ui-26) the last part under 100 ms: its peak counts too
+        if (const int rest = (int) (n % step); rest > 0)
+        {
+            r->read (&buf, 0, rest, a + n - rest, true, ch > 1);
+            peak = std::max (peak, (double) buf.getMagnitude (0, rest) * q.gain);
+        }
+        out.tooShort = stepPow.size() < 4;
         std::vector<double> blocks;
         for (size_t i = 0; i + 4 <= stepPow.size(); ++i) blocks.push_back ((stepPow[i] + stepPow[i + 1] + stepPow[i + 2] + stepPow[i + 3]) / 4.0);
         auto lk = [] (double z) { return -0.691 + 10.0 * std::log10 (z + 1e-30); };
@@ -732,7 +739,9 @@ private:
                 if (auto it = loudCache().find (q.key); it != loudCache().end())
                 {
                     const auto& m = it->second;
-                    row ("Loudness", m.lufs > -100 ? String (m.lufs, 1) + u8 (" LUFS  \xc2\xb7  peak ") + String (m.peak, 1) : String ("silent"));
+                    // (2026-12-26, ui-26) under 0.4 s there is no loudness, but it is not silent
+                    row ("Loudness", m.lufs > -100 ? String (m.lufs, 1) + u8 (" LUFS  \xc2\xb7  peak ") + String (m.peak, 1)
+                                     : m.tooShort && m.peak > -100 ? u8 ("too short for LUFS  \xc2\xb7  peak ") + String (m.peak, 1) : String ("silent"));
                     Item mt; mt.type = Item::meter; mt.amount = (float) jlimit (0.0, 1.0, (m.lufs + 40.0) / 34.0); add (mt, 10);
                 }
                 else { if (facts.known) startMeasure (q); row ("Loudness", u8 ("measuring\xe2\x80\xa6")); }
@@ -877,8 +886,10 @@ private:
                 {
                     Item it; it.type = Item::ctl; it.text = "Input monitoring"; it.kind = RegionInspector::Kind::choice;
                     it.choices = { "Auto", "On", "Off" };
-                    it.get = [ins] { auto m = ins.getFirst()->getMonitorMode(); return m == te::InputDevice::MonitorMode::automatic ? 0.0 : m == te::InputDevice::MonitorMode::on ? 1.0 : 2.0; };
-                    it.set = [ins] (double v) { for (auto* d : ins) d->setMonitorMode (v < 0.5 ? te::InputDevice::MonitorMode::automatic : v < 1.5 ? te::InputDevice::MonitorMode::on : te::InputDevice::MonitorMode::off); };
+                    // (2026-12-26, ui-19) looked up at every use: a device restart deletes the devices and makes new ones
+                    auto now = [keep = te::AudioTrack::Ptr (at)] { return keep->state.getParent().isValid() ? inputsOf (keep->edit, *keep) : Array<te::InputDevice*>(); };
+                    it.get = [now] { auto list = now(); if (list.isEmpty()) return 0.0; auto m = list.getFirst()->getMonitorMode(); return m == te::InputDevice::MonitorMode::automatic ? 0.0 : m == te::InputDevice::MonitorMode::on ? 1.0 : 2.0; };
+                    it.set = [now] (double v) { for (auto* d : now()) d->setMonitorMode (v < 0.5 ? te::InputDevice::MonitorMode::automatic : v < 1.5 ? te::InputDevice::MonitorMode::on : te::InputDevice::MonitorMode::off); };
                     it.textOf = [it] { return it.choices[(int) it.get()]; };
                     add (it, 24);
                     auto& b = items.back();
@@ -954,6 +965,7 @@ private:
             }
         }
         contentH = y + 10;
+        scroll = jlimit (0, jmax (0, contentH - getHeight()), scroll);         // (2026-12-26, ui-13: another, shorter selection stood scrolled out of sight)
     }
 
     void paintItem (Graphics& g, const Item& it)

@@ -375,7 +375,6 @@ namespace Prefs
         add (toggle ("animateWindows", "Appearance", "Windows", "Windows fade in", "Off: windows and dialogs appear at once (snappiest)", false));
         add (toggle ("ui.slidePanels", "Appearance", "Windows", "Slide panels in", "Mixer, browser, editors slide in instead of appearing at once", false));
         add (toggle ("masterVisible", "Appearance", "Windows", "Show the master channel (F4)", "Hide it e.g. while its analyser is on another device", true));
-        add (toggle ("tempoAtBottom", "Appearance", "Windows", "Tempo lane under the tracks", "Off: above the tracks", true));
         add (action ("ui.resetLayout", "Appearance", "Windows", "Panel sizes", "The inspector, master, library and editor sizes back to where they started",
                      "Reset", [] { if (ctx().resetLayout) ctx().resetLayout(); }));
 
@@ -602,7 +601,6 @@ namespace Prefs
         s.markInPlace ("view.follow", "View > Follow Playhead (F)");
         s.markInPlace ("view.scrollInPlay", "View > Scroll in Play");
         s.markInPlace ("masterVisible", "View > Master (F4)");
-        s.markInPlace ("tempoAtBottom", "View > Tempo Track: Top / Bottom");
         s.markInPlace ("tooltips.show", "Help > Quick Help (Shift+/)");
         s.markInPlace ("quickFxSort", "the Quick FX window");
     }

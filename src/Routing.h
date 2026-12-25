@@ -100,9 +100,11 @@ namespace Buses
         }
         return m;
     }
+    // (2026-12-26, ui-28) a bus's letter, the same everywhere: A .. Z, AA .. AF
+    inline String letter (int bus) { return (bus >= 26 ? "A" : "") + String::charToString ((juce_wchar) ('A' + jmax (0, bus) % 26)); }
     inline String label (te::Edit& edit, int bus, bool hasReturn)
     {
-        return String::charToString ((juce_wchar) ('A' + bus)) + "  " + sendTargetName (edit, bus) + (hasReturn ? String() : String ("  (no return)"));
+        return letter (bus) +"  " + sendTargetName (edit, bus) + (hasReturn ? String() : String ("  (no return)"));
     }
     // a bus nothing uses: without a name first, then one whose name was left behind by a deleted track; -1 = all 32 are taken (mixer-5)
     inline int freeBus (te::Edit& edit)
@@ -307,8 +309,7 @@ public:
 
     void refresh()
     {
-        tracks.clear();
-        for (auto t : te::getAudioTracks (project.getEdit())) tracks.add (t);
+        tracks = rowTracks();
         buses = Buses::inUse (project.getEdit());
         heads = headNames();
         setSize (jmax (minWidth, fullWidth()), jmax (rowH, tracks.size() * rowH + 6));
@@ -316,10 +317,19 @@ public:
         if (onHead) onHead();
     }
 
+    // (2026-12-26, ui-35) the audio tracks and the folder buses (they have sends too), in the song's order
+    Array<te::Track*> rowTracks() const
+    {
+        Array<te::Track*> out;
+        for (auto t : te::getAllTracks (project.getEdit()))
+            if (auto* f = dynamic_cast<te::FolderTrack*> (t); dynamic_cast<te::AudioTrack*> (t) != nullptr || (f != nullptr && f->isSubmixFolder())) out.add (t);
+        return out;
+    }
+
     // (2026-12-24) the window stays open while tracks come and go: its list is checked before every use (deleted tracks crashed it)
     bool upToDate()
     {
-        const auto now = te::getAudioTracks (project.getEdit());
+        const auto now = rowTracks();
         bool same = now.size() == tracks.size();
         for (int i = 0; same && i < now.size(); ++i) same = now[i] == tracks[i];
         return same && buses == Buses::inUse (project.getEdit());
@@ -363,7 +373,9 @@ public:
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (t->getName(), 18, y, nameW - 8, rowH, Justification::centredLeft, true);
 
-            auto out = t->getOutput().getDestinationTrack();
+            // (a folder bus: fixed - the folder it is in, or the master)
+            auto* audio = dynamic_cast<te::AudioTrack*> (t);
+            te::Track* out = audio != nullptr ? (te::Track*) audio->getOutput().getDestinationTrack() : (te::Track*) t->getParentFolderTrack();
             auto outBox = Rectangle<int> (14 + nameW, y + 3, outW - 10, rowH - 6);
             g.setColour (c.bg0); g.fillRoundedRectangle (outBox.toFloat(), 4.0f);
             g.setColour (out ? c.accent2 : c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
@@ -399,7 +411,7 @@ public:
         auto r = rowAt (e.y);
         if (! isPositiveAndBelow (r, tracks.size())) return;
         auto* t = tracks[r];
-        if (e.x >= 14 + nameW && e.x < 14 + nameW + outW) { showOutputMenu (*t); return; }
+        if (e.x >= 14 + nameW && e.x < 14 + nameW + outW) { if (auto* at = dynamic_cast<te::AudioTrack*> (t)) showOutputMenu (*at); return; }
         for (int i = 0; i < (int) buses.size(); ++i)
             if (e.x >= colX (i) && e.x < colX (i) + colW - 10)
             {
@@ -444,8 +456,8 @@ public:
 
 private:
     Project& project;
-    Array<te::AudioTrack*> tracks;
-    std::map<int, bool> buses;          // number, has a return (Buses::inUse)
+    Array<te::Track*> tracks;
+    std::map<int, bool> buses;         // number, has a return (Buses::inUse)
     StringArray heads;
     int minWidth = 0;
     int busAt (int i) const { auto it = buses.begin(); std::advance (it, i); return it->first; }
@@ -460,14 +472,14 @@ private:
     int rowY (int r) const { return r * rowH; }
     int rowAt (int y) const { return y < 0 ? -1 : y / rowH; }
 
-    static te::AuxSendPlugin* sendFor (te::AudioTrack& t, int bus)
+    static te::AuxSendPlugin* sendFor (te::Track& t, int bus)
     {
         for (auto p : t.pluginList)
             if (auto s = dynamic_cast<te::AuxSendPlugin*> (p)) if (s->getBusNumber() == bus) return s;
         return nullptr;
     }
 
-    static bool isBusReturn (te::AudioTrack& t, int bus)
+    static bool isBusReturn (te::Track& t, int bus)
     {
         for (auto p : t.pluginList)
             if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p)) if (r->busNumber == bus) return true;
@@ -481,7 +493,7 @@ private:
         auto* cur = t.getOutput().getDestinationTrack();
         m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); repaint(); });
         m.addSeparator();
-        for (auto* o : tracks)
+        for (auto* o : te::getAudioTracks (project.getEdit()))
             if (o != &t && ! o->getOutput().feedsInto (&t))         // (2026-12-24: also not in a longer circle)
                 m.addItem (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst = te::AudioTrack::Ptr (o)] { keep->getOutput().setOutputToTrack (dst.get()); repaint(); });
         m.showMenuAsync ({});
