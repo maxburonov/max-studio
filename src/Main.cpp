@@ -7053,6 +7053,7 @@ public:
         auto applySnap   = [this] { arrange.view.snap = Prefs::flag ("edit.snap"); arrange.view.changed(); };
         auto applyGrid   = [this] { arrange.view.gridBeats = Prefs::gridBeatsFor (Prefs::choice ("edit.grid")); arrange.view.changed(); };
         applyFollow(); applyHeight(); applySnap(); applyGrid();
+        st.listen ("rec.midiOver", [this] { project.applyMidiRecordMode(); });      // (midi-44)
         st.listen ("view.follow", applyFollow); st.listen ("track.height", applyHeight);
         st.listen ("edit.snap", applySnap); st.listen ("edit.grid", applyGrid);
         auto applyTips = [this]

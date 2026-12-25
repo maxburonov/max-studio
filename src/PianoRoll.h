@@ -705,6 +705,19 @@ private:
             for (auto n : sp->clip->getSequence().getNotes()) if (pitches.count (n->getNoteNumber()) > 0) sp->selected.addIfNotAlreadyThere (n->state);
             sp->repaint();
         });
+        if (clip->hasAnyTakes())                 // (midi-44: a cycle recorded with "New take")
+        {
+            PopupMenu takes;
+            for (int i = 0; i < clip->getNumTakes (true); ++i)
+                takes.addItem ("Take " + String (i + 1), true, i == clip->getCurrentTake(), [sp, i]
+                {
+                    if (sp == nullptr || sp->clip == nullptr) return;
+                    sp->edit().getUndoManager().beginNewTransaction ("Choose take " + String (i + 1));
+                    sp->selected.clear(); sp->drag = {};
+                    sp->clip->setCurrentTake (i); sp->repaint();
+                });
+            m.addSubMenu ("Takes", takes);
+        }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&editBtn));
     }
     void editNotes (int what)

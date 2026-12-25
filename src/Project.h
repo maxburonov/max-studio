@@ -1045,9 +1045,23 @@ public:
         for (int i = 0; i < dm.getNumMidiInDevices(); ++i)
             if (auto mi = dm.getMidiInDevice (i))
             {
+                if (mi->getName() == chordPadsInput() && ! chordPadsOpen()) continue;       // (2026-12-26, midi-22: only while its window is open)
                 mi->setEnabled (true);
                 mi->setMonitorMode (te::InputDevice::MonitorMode::on);   // keyboard is always heard on the selected instrument
             }
+        applyMidiRecordMode();
+    }
+    // (2026-12-26, midi-22) the Chord Pads window as a MIDI input of its own: what is played there is recorded like a keyboard
+    static String chordPadsInput() { return "Max Chord Pads"; }
+    static bool& chordPadsOpen()   { static bool b = false; return b; }
+
+    // (2026-12-26, midi-44) MIDI recorded in a cycle or over a clip: merged (as before), a take of its own for every pass, or in its place
+    void applyMidiRecordMode()
+    {
+        const int mode = Prefs::choice ("rec.midiOver");
+        auto& dm = engine.getDeviceManager();
+        for (int i = 0; i < dm.getNumMidiInDevices(); ++i)
+            if (auto mi = dm.getMidiInDevice (i)) { mi->mergeRecordings = mode == 0; mi->replaceExistingClips = mode == 2; }
     }
 
     // Route all MIDI inputs to the given track (so playing the keyboard plays the selected instrument)
@@ -1063,7 +1077,7 @@ public:
         bool changed = false;
         for (auto instance : edit->getAllInputDevices())
         {
-            if (instance->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice)
+            if (instance->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice || (chordPadsOpen() && instance->getInputDevice().getName() == chordPadsInput()))
             {
                 const auto targets = instance->getTargets();
                 if ((surfacePort().isNotEmpty() && instance->getInputDevice().getName() == surfacePort())
