@@ -3095,3 +3095,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-25 08:21 User on Ring My Bells slap house 2: "yaxshi, umuman yomon emas. Ozgina mehr bersam ancha zo'r bo'ladi yana" -> the way of working (composed in the chat, his own drums, stems + MIDI into the DAW) is right. Next: compare his finished version with mine and note what he changes.
 - 2026-12-26 00:42 User: "MaxDAV tuzilishini butkul kodlari bilan mustaqil testerlar jamoasiga tekshirishga topshirish kerak. Mantiq, dizayn va barcha kamchiliklarini ko'rib, bartaraf qilish kerak." -> independent reviewers per area (read only), findings verified by me, then fixed.
 - 2026-12-26 00:43 User: "Dastur kodini yuzaki tekshirish kerak emas. Har bir oynadan tortib, har bir elementgacha tekshirish kerak. Katta tekshiruv bo'lishini xohlayman. DAV haligacha meni talabimga javob beradigan darajaga chiqmadi." -> element by element: every window, every control
+
+- 2026-12-26 01:21 Big test: 9 reports in, fixers per area in own worktrees (/home/claude/wt), commands merged into main. User: fix all of it, LOW and GAP too.

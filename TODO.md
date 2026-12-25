@@ -1336,3 +1336,4 @@
 - [ ] (2026-12-25 07:59) DIRECTION: rebuild work on Max AI stopped (the "after multik" list above is on hold). Songs: stems on T9 -> Claude arranges in the chat -> stems + MIDI back on T9. Proposed, waiting for his OK: a set of his own favourite sounds and 3-5 finished songs as taste references
 - [ ] (2026-12-25 08:02) A direct link chat -> Max Studio (commands through a folder on T9, a switch "Claude link" in the app) so that songs are put in and changed without the mouse; not built, his OK asked
 - [ ] (2026-12-26 00:42) The whole DAW checked by a team of independent testers (logic, design, every fault), faults fixed
+- [ ] (2026-12-26 01:21) User: ALL found faults are to be fixed completely, not only the heaviest ("Hozir topilgan barcha xatolarni tuzatish kerak, faqat eng og'irlarini emas, butunlay tuzatish kerak"). Rest of commands: 3 (copy the content itself), 11 (undo of a stored mix snapshot), 39 (menu entries)

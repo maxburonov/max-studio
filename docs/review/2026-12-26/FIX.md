@@ -4,7 +4,7 @@ You have your own git worktree: /home/claude/wt/<name> (branch fix-<name>). Chan
 Other fixers work at the same time in their own worktrees; everything is merged by git afterwards. So: small, local edits; no reformatting, no moving or renaming of code that is not part of a fix, no drive-by changes.
 
 For every finding given to you: open the code, check that the fault is real (the tester can be wrong) and that the proposed fix is right and complete (look for sibling places with the same fault), then fix it.
-- Order: HIGH, MEDIUM, LOW, then GAP. A GAP only when it is a contained change (up to about 80 lines) that needs no new design; else leave it and say why.
+- Order: HIGH, MEDIUM, LOW, then GAP. Everything is fixed (user, 2026-12-26 01:21: not only the heaviest, all of it): LOW and GAP too, partly fixed ones finished. Left is only what needs a new design of a main view, his decision, or the real device; say which.
 - Nothing that changes how existing projects of the user sound or load without a migration that keeps them as they were. Nothing that deletes a user's file. No question boxes added where a status line is enough.
 - Undo: one user action = one named, complete undo step. Message thread stays free. No allocation or lock on the audio thread. Raw pointers never kept over async work (IDs, SafePointer).
 - No other makers' names in the interface. Colours by the house rules. Texts in English, short, plain. Comments short, with the date (2026-12-26) and the finding's number.
