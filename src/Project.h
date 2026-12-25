@@ -420,6 +420,51 @@ public:
         });
     }
 
+    // (2026-12-26, midi-8) the sounds of Max Sampler and of the sampler under the Drum Kit: fn (file, point it to another file).
+    // Pointing is no undo step, as for the clips' files
+    static void eachSamplerFile (te::Edit& e, const std::function<void (const File&, const std::function<void (const File&)>&)>& fn)
+    {
+        for (auto p : te::getAllPlugins (e, false))
+        {
+            if (auto* ms = dynamic_cast<MaxSamplerPlugin*> (p))
+            {
+                for (int i = 0; i < MaxSamp::numLayers; ++i)
+                    if (const auto path = ms->get (i, "file", String()).toString(); path.isNotEmpty())
+                        fn (File (path), [ms, i] (const File& to) { ms->state.setProperty (MaxSamplerPlugin::key (i, "file"), to.getFullPathName(), nullptr); });
+            }
+            else if (auto* sp = dynamic_cast<te::SamplerPlugin*> (p))
+            {
+                int i = 0;
+                for (auto v : sp->state)
+                {
+                    if (! v.hasType (te::IDs::SOUND)) continue;
+                    const int index = i++;
+                    const auto src = v[te::IDs::source].toString();
+                    if (src.isEmpty()) continue;
+                    fn (te::SourceFileReference::findFileFromString (e, src), [sp, v, index] (const File& to) mutable
+                    {
+                        v.setProperty (te::IDs::source, to.getFullPathName(), nullptr);
+                        sp->setSoundMedia (index, to.getFullPathName());       // (the same path: only loads it)
+                    });
+                }
+            }
+        }
+    }
+    // a sampler's file that is gone, but was collected: the copy of that name in this project's Audio folder (the folder was moved, or
+    // it is another Mac: the samplers keep whole paths)
+    void relinkSamplerMedia()
+    {
+        if (edit == nullptr || ! hasFile()) return;
+        const auto audio = file.getParentDirectory().getChildFile ("Audio");
+        const bool wasClean = ! edit->hasChangedSinceSaved();
+        eachSamplerFile (*edit, [&] (const File& f, const std::function<void (const File&)>& to)
+        {
+            if (f.existsAsFile() || f.getFileName().isEmpty()) return;
+            if (auto here = audio.getChildFile (f.getFileName()); here.existsAsFile()) to (here);
+        });
+        if (wasClean) edit->resetChangedStatus();
+    }
+
     // audio files the project uses that are not where it expects them (moved, renamed, a drive not plugged in):
     // said once when it opens, with the first few names - the clips stay (silent) and play again once the files are back
     StringArray missingMedia() const
@@ -433,10 +478,12 @@ public:
                     auto f = w->getOriginalFile();
                     if (! f.existsAsFile()) out.addIfNotAlreadyThere (f == File() ? w->getName() : f.getFullPathName());
                 }
+        eachSamplerFile (*edit, [&] (const File& f, const std::function<void (const File&)>&) { if (f != File() && ! f.existsAsFile()) out.addIfNotAlreadyThere (f.getFullPathName()); });      // (midi-8)
         return out;
     }
     void warnMissingMedia()
     {
+        relinkSamplerMedia();
         if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty()) return;     // (test runs)
         auto miss = missingMedia();
         if (miss.isEmpty()) return;

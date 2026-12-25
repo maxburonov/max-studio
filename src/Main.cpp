@@ -392,6 +392,13 @@ public:
         TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
         Tools::background() = [sp = Component::SafePointer<MainComponent> (this)] (const String& what, std::function<void()> work, std::function<void()> done)
         { if (sp != nullptr) sp->runInBackground (what, std::move (work), std::move (done)); };
+        // (2026-12-26, midi-27) Max Sampler's "Sync to tempo" for a loop without a tempo in its name
+        MaxSamp::tempoFinder() = [sp = Component::SafePointer<MainComponent> (this)] (const File& f, std::function<void (double)> done)
+        {
+            if (sp == nullptr) { done (0); return; }
+            auto bpm = std::make_shared<double> (0.0);
+            sp->runInBackground ("Finding the tempo of " + f.getFileName(), [bpm, f, &engine = sp->project.engine] { const auto i = Warp::analyse (engine, f); *bpm = i.oneShot ? 0.0 : i.bpm; }, [bpm, done] { done (*bpm); });
+        };
         arrange.runInBackground = [this] (const String& what, std::function<void()> work, std::function<void()> done) { runInBackground (what, std::move (work), std::move (done)); };
         arrange.listenTo = [&engine = project.engine] (const File& f) { AI::classify (engine, f); };
         arrange.onTrackFromDrop = [this] (te::AudioTrack& t)
@@ -6062,6 +6069,12 @@ public:
                                 if (auto dest = copyIn (tf); dest != File()) sfr.setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
                         }
                 }
+        // (2026-12-26, midi-8) the samplers' sounds too: they were left on the other drive, and the track was silent without it
+        Project::eachSamplerFile (e, [&] (const File& f, const std::function<void (const File&)>& to)
+        {
+            if (f.existsAsFile() && ! f.isAChildOf (folder))
+                if (auto dest = copyIn (f); dest != File()) to (dest);
+        });
         return n;
     }
 
