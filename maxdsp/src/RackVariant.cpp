@@ -21,7 +21,7 @@ namespace maxdsp
     {
         all = rackvariant::of (module); sr = sampleRate; words.clear(); amounts.clear(); off.clear();
         for (auto* d : all) if (std::find_if (amounts.begin(), amounts.end(), [&] (auto& a) { return a.first == d->amount; }) == amounts.end()) amounts.push_back ({ d->amount, d->measuredAmount });
-        rebuild(); secs = next; dirty = false;
+        rebuild(); secs.reserve (maxSections); next.reserve (maxSections); secs = next; dirty = false;
     }
 
     bool RackVariants::setChoice (const std::string& c, const std::string& w)

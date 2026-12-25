@@ -87,6 +87,7 @@ private:
                 {
                     plugin.latencySamples = pi->getLatencySamples();
                     plugin.latencySeconds = plugin.latencySamples / plugin.sampleRate;
+                    plugin.prepareDryLines (false);     // [Max Studio]
                 }
 
                 plugin.edit.restartPlayback(); // Restart playback to rebuild audio graph for the new latency to take effect
@@ -715,6 +716,8 @@ juce::ValueTree ExternalPlugin::create (Engine&, const juce::PluginDescription& 
                               IDs::name, desc.name,
                               IDs::manufacturer, desc.manufacturerName);
 
+    v.setProperty ("maxVersion", 1, nullptr);   // [Max Studio] (2026-12-26) new instances: the dry part of MIX is in time
+
     return v;
 }
 
@@ -770,6 +773,7 @@ bool ExternalPlugin::refreshLatencyFromInstance (int* samplesBefore, int* sample
         if (samplesAfter != nullptr)  *samplesAfter = now;
         latencySamples = now;
         latencySeconds = now / sampleRate;
+        prepareDryLines (false);
         edit.restartPlayback();
         return true;
     }
@@ -1286,6 +1290,7 @@ void ExternalPlugin::initialise (const PluginInitialisationInfo& info)
 
         latencySamples = pi->getLatencySamples();
         latencySeconds = latencySamples / info.sampleRate;
+        prepareDryLines (true);     // [Max Studio]
 
         if (! desc.hasSharedContainer)
         {
@@ -1330,6 +1335,7 @@ void ExternalPlugin::reset()
         const juce::ScopedLock sl (processMutex);
         pi->reset();
         if (dualMonoR != nullptr) dualMonoR->reset();
+        for (auto& line : dryLines) line.buffer.clear();     // [Max Studio]
     }
 }
 
@@ -1611,6 +1617,36 @@ void ExternalPlugin::applyToBuffer (const PluginRenderContext& fc)
     }
 }
 
+// [Max Studio] (2026-12-26, plugins-2) @see the header. Message thread.
+void ExternalPlugin::prepareDryLines (bool clear)
+{
+    const juce::ScopedLock sl (processMutex);
+    auto pi = getAudioPluginInstance();
+    const bool inTime = pi != nullptr && latencySamples > 0 && (int) state.getProperty ("maxVersion", 0) >= 1;
+    const int size = inTime ? latencySamples + std::max (16, lastBlockSizeSamples) : 0;
+    const int chans = inTime ? std::max (1, std::max (pi->getTotalNumInputChannels(), pi->getTotalNumOutputChannels())) : 0;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& line = dryLines[i];
+        const bool used = i == 0 || dualMonoR != nullptr;
+
+        if (line.buffer.getNumSamples() != (used ? size : 0) || line.buffer.getNumChannels() != (used ? chans : 0))
+        {
+            line.buffer.setSize (used ? chans : 0, used ? size : 0);
+            line.buffer.clear();
+            line.pos = 0;
+        }
+        else if (clear)
+        {
+            line.buffer.clear();
+        }
+
+        if (clear)
+            line.dry = line.wet = -1.0f;
+    }
+}
+
 void ExternalPlugin::syncDualMono()
 {
     auto pi = getAudioPluginInstance();
@@ -1633,42 +1669,65 @@ void ExternalPlugin::processPluginBlock (juce::AudioPluginInstance& pluginInstan
     juce::AudioBuffer<float> asb (fc.destBuffer->getArrayOfWritePointers(), fc.destBuffer->getNumChannels(),
                                   fc.bufferStartSample, fc.bufferNumSamples);
 
+    // [Max Studio] (2026-12-26, plugins-2) the dry part comes out of a delay line as long as the plug-in's latency (it was
+    // added undelayed: a comb filter), and both levels glide from the last block's values (they stepped per block)
     auto dry = dryGain->getCurrentValue();
     auto wet = wetGain->getCurrentValue();
+    if (dry <= 0.00004f) dry = 0.0f;
+    if (wet >= 0.999f)   wet = 1.0f;
 
-    if (dry <= 0.00004f)
+    auto& line = dryLines[&pluginInstance == dualMonoR.get() ? 1 : 0];
+    if (line.dry < 0.0f) line.dry = dry;
+    if (line.wet < 0.0f) line.wet = wet;
+
+    const int num = fc.bufferNumSamples, numChans = asb.getNumChannels(), size = line.buffer.getNumSamples();
+    const int delay = line.buffer.getNumChannels() >= numChans ? std::min (latencySamples, size - num) : 0;
+    const bool useLine = delay > 0, dryHeard = dry > 0.0f || line.dry > 0.0f;
+
+    if (useLine)
     {
-        if (processedBypass)
-            pluginInstance.processBlockBypassed (asb, midiBuffer);
-        else
-            pluginInstance.processBlock (asb, midiBuffer);
+        const int first = std::min (num, size - line.pos);
 
-        zeroDenormalisedValuesIfNeeded (asb);
-
-        if (wet < 0.999f)
-            asb.applyGain (0, fc.bufferNumSamples, wet);
+        for (int i = 0; i < numChans; ++i)
+        {
+            line.buffer.copyFrom (i, line.pos, asb, i, 0, first);
+            if (num > first) line.buffer.copyFrom (i, 0, asb, i, first, num - first);
+        }
     }
+
+    AudioScratchBuffer dryAudio (dryHeard ? numChans : 1, num);
+
+    if (dryHeard)
+    {
+        const int from = useLine ? (line.pos - delay + size) % size : 0;
+        const int first = useLine ? std::min (num, size - from) : num;
+
+        for (int i = 0; i < numChans; ++i)
+        {
+            dryAudio.buffer.copyFrom (i, 0, useLine ? line.buffer : asb, i, from, first);
+            if (num > first) dryAudio.buffer.copyFrom (i, first, line.buffer, i, 0, num - first);
+        }
+    }
+
+    if (useLine)
+        line.pos = (line.pos + num) % size;
+
+    if (processedBypass)
+        pluginInstance.processBlockBypassed (asb, midiBuffer);
     else
-    {
-        auto numChans = asb.getNumChannels();
-        AudioScratchBuffer dryAudio (numChans, fc.bufferNumSamples);
+        pluginInstance.processBlock (asb, midiBuffer);
 
+    zeroDenormalisedValuesIfNeeded (asb);
+
+    if (wet < 1.0f || line.wet < 1.0f)
+        asb.applyGainRamp (0, num, line.wet, wet);
+
+    if (dryHeard)
         for (int i = 0; i < numChans; ++i)
-            dryAudio.buffer.copyFrom (i, 0, asb, i, 0, fc.bufferNumSamples);
+            asb.addFromWithRamp (i, 0, dryAudio.buffer.getReadPointer (i), num, line.dry, dry);
 
-        if (processedBypass)
-            pluginInstance.processBlockBypassed (asb, midiBuffer);
-        else
-            pluginInstance.processBlock (asb, midiBuffer);
-
-        zeroDenormalisedValuesIfNeeded (asb);
-
-        if (wet < 0.999f)
-            asb.applyGain (0, fc.bufferNumSamples, wet);
-
-        for (int i = 0; i < numChans; ++i)
-            asb.addFrom (i, 0, dryAudio.buffer.getReadPointer (i), fc.bufferNumSamples, dry);
-    }
+    line.dry = dry;
+    line.wet = wet;
 }
 
 //==============================================================================
@@ -2076,6 +2135,7 @@ void ExternalPlugin::completePluginInstanceCreation (std::unique_ptr<juce::Audio
                 const juce::ScopedLock sl (ep->processMutex);
                 ep->dualMonoR = std::move (r);
             }
+            ep->prepareDryLines (false);
             ep->syncDualMono();
         };
 
@@ -2257,6 +2317,9 @@ void ExternalPlugin::valueTreePropertyChanged (juce::ValueTree& v, const juce::I
     }
     else
     {
+        if (v == state && id.toString() == "maxVersion")     // [Max Studio] an old preset with its MIX (@see DryLine)
+            prepareDryLines (false);
+
         Plugin::valueTreePropertyChanged (v, id);
     }
 }
