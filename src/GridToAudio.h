@@ -291,19 +291,21 @@ namespace GridToAudio
             const double endBeat = b0 + step * (double) (lines.size() - 1);
             const double prevTime = fromZero ? 0.0 : ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
             // (2026-12-26, main-13) the song's own tempo changes after the recording stay on their bars
-            struct Later { double beat, bpm; float curve; };
+            struct Later { double beat, bpm; float curve; var steps; };
             std::vector<Later> later;
             int gone = 0;
             const double endBpm = ts.getBpmAt (ts.toTime (te::BeatPosition::fromBeats (endBeat)));       // (the song's own tempo there)
             for (int i = 1; i < ts.getNumTempos(); ++i)
                 if (auto* t = ts.getTempo (i); t != nullptr && t->getStartTime().inSeconds() > lines.back() + 1.0e-3)
                 {
-                    if (t->getStartBeat().inBeats() > endBeat + 1.0e-3 && pickup == 0) later.push_back ({ t->getStartBeat().inBeats(), t->getBpm(), t->getCurve() });
+                    if (t->getStartBeat().inBeats() > endBeat + 1.0e-3 && pickup == 0) later.push_back ({ t->getStartBeat().inBeats(), t->getBpm(), t->getCurve(), t->state["maxRampSteps"] });
                     else ++gone;
                 }
             if (gone > 0) r.note << (r.note.isNotEmpty() ? "; " : "") << String (gone) << (gone == 1 ? " later tempo change was" : " later tempo changes were") << " removed";
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (prevTime + 1.0e-4), te::TimePosition::fromSeconds (1.0e7) }, false);
-            for (auto& t : later) ts.insertTempo (te::BeatPosition::fromBeats (t.beat), t.bpm, t.curve);
+            for (auto& t : later)
+                if (auto p = ts.insertTempo (te::BeatPosition::fromBeats (t.beat), t.bpm, t.curve); p != nullptr && ! t.steps.isVoid())
+                    p->state.setProperty ("maxRampSteps", t.steps, &e.getUndoManager());         // (app10-4)
             if (pickup > 0)
             {
                 ts.getTimeSig (0)->setStringTimeSig (String (pickup) + "/" + String (den));
@@ -329,6 +331,7 @@ namespace GridToAudio
     // the line nearest the playhead (of this step) moves onto the playhead; the lines before and after stay
     inline String lineToPlayhead (te::Edit& e, double lineWhole)
     {
+        if (e.getTransport().isRecording()) return "stop the recording first";       // (2026-12-26, app-1-16)
         auto& ts = e.tempoSequence;
         auto* sig = ts.getTimeSig (0);
         const double step = lineWhole * (sig != nullptr ? sig->denominator.get() : 4);

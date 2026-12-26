@@ -144,7 +144,7 @@ namespace Arranger
             for (auto c : ct->getClips()) if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6) later.add (c);
             // move from the far end first when opening a gap, from the near end when closing one
             if (deltaBeats > 0) std::reverse (later.begin(), later.end());
-            for (auto c : later) c->setStart (te::TimePosition::fromSeconds (moved (c->getPosition().getStart().inSeconds())), false, true);
+            for (auto c : later) TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (moved (c->getPosition().getStart().inSeconds())));
         }
         // automation: take the points after `from` out and put them back moved (no reordering problems)
         for (auto& ap : automated (ed))

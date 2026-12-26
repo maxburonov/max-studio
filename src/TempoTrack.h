@@ -84,6 +84,7 @@ public:
 
         if (hit > 0 && e.mods.isAltDown()) { TempoEdit::change (project.getEdit(), [&] { ts.removeTempo (hit, false); }); repaint(); return; }
 
+        if (TempoEdit::lockedByTake (project.getEdit())) return;       // (2026-12-26, app-1-16)
         // (review Q1) the content's bars / beats as they are now: every step of the drag puts the content back on them
         dragSnap = std::make_unique<TempoEdit::Snapshot> (TempoEdit::take (project.getEdit()));
         // (2026-12-26, arrange-16) a tempo stands on this beat already: that one is taken (a second one on the same beat replaced it unseen)
@@ -113,7 +114,7 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
-        if (dragIndex < 0) return;
+        if (dragIndex < 0 || project.getEdit().getTransport().isRecording()) return;
         if (! dragging && ! reallyDragged (e)) return;       // (arrange-16: a click with a shaking hand changes nothing)
         dragging = true;
         auto& ts = project.getEdit().tempoSequence;

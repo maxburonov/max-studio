@@ -27,7 +27,7 @@ namespace Automation
         {
             auto* plug = p->getPlugin();
             if (dynamic_cast<te::LevelMeterPlugin*> (plug) != nullptr) continue;
-            if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr) out.add (p);
+            if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr || dynamic_cast<te::VCAPlugin*> (plug) != nullptr) out.add (p);
             else rest.add (p);
         }
         out.addArray (rest);
@@ -46,6 +46,7 @@ namespace Automation
     {
         if (dynamic_cast<te::VolumeAndPanPlugin*> (p.getPlugin()) != nullptr)
             return p.getParameterName();                        // "Volume", "Pan"
+        if (dynamic_cast<te::VCAPlugin*> (p.getPlugin()) != nullptr) return "Volume";      // (a plain folder's fader)
         return p.getPluginAndParamName();
     }
 
@@ -746,6 +747,14 @@ namespace Take
             if (m->getDestID().paramID == param->paramID && owner != nullptr && m->getDestID().automatableEditItemID == owner->itemID)
                 return m;
         return create ? list->addCurve (*param) : nullptr;
+    }
+
+    // (2026-12-26, app-2-2) the line a clip has ("Take Volume"), or nothing: Glue and Merge to stereo would lose it
+    inline String lineOf (te::Clip& c)
+    {
+        for (auto k : { Kind::vol, Kind::pan, Kind::pitch })
+            if (auto m = modifierFor (c, k, false); m != nullptr && m->getCurve (typeOf (k)).curve.getNumPoints() > 0) return nameOf (k);
+        return {};
     }
 
     // default (no points) value, normalised 0..1 for drawing

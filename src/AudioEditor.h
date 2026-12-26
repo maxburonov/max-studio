@@ -628,6 +628,14 @@ private:
         const double off = clip->getPosition().getOffset().inSeconds(), ll = clip->isLooping() ? clip->getLoopRange().getLength().inSeconds() : 0.0;
         return ll < 0.02 ? off : clip->getLoopRange().getStart().inSeconds() + std::fmod (jmax (0.0, off), ll);
     }
+    te::EditItemID shownTrack; double shownMid = 0;       // (app-2-7) the track and the middle of the clip last seen here
+    te::WaveAudioClip* clipShownAt() const
+    {
+        if (auto* t = dynamic_cast<te::ClipTrack*> (te::findTrackForID (project.getEdit(), shownTrack)))
+            for (auto* c : t->getClips())
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w->getPosition().time.contains (te::TimePosition::fromSeconds (shownMid))) return w;
+        return nullptr;
+    }
     int64 lastSeen = 0;                          // (midi-19 / 41) the state the window was last drawn from
     double viewStart = 0, viewEnd = 10;
     int dragMarker = -1, hoverMarker = -1;
@@ -698,7 +706,11 @@ private:
 
     void timerCallback() override
     {
-        if (clip != nullptr && clip->getTrack() == nullptr) setClip (nullptr);        // deleted
+        if (clip != nullptr)
+        {
+            if (auto* t = clip->getTrack()) { shownTrack = t->itemID; shownMid = (clip->getPosition().getStart() + clip->getPosition().getLength() / 2.0).inSeconds(); }
+            else setClip (clipShownAt(), true);        // deleted: (2026-12-26, app-2-7) what plays there now (Undo joins the parts again), else nothing
+        }
         if (isShowing())
         {   // the button names the external editor chosen in the settings
             auto n = ExternalEditors::shortName (0);

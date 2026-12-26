@@ -107,6 +107,8 @@ namespace MagicComp
             pointLevel = -90.0f; pointGr = 0; pointCount = 0;
             makeupNow = 0; outNow = Decibels::decibelsToGain (target.outputDb); mixNow = target.mix; amountNow = target.amount;
         }
+        // (2026-12-26, app5-17) Play: the make-up learned in the last pass is forgotten, as in a render; all of the state when nothing sounded
+        void playStarts (bool silentBefore) { if (silentBefore) reset(); else avgGr = 0; }
         void set (const Settings& s) { target = s; }
         History& history() { return hist; }
         std::atomic<float> grMeter { 0 }, inMeter { 0 }, outMeter { 0 }, thrMeter { 0 }, ratioMeter { 2 }, makeupMeter { 0 };
@@ -279,6 +281,9 @@ public:
         const int nch = jmin (2, buf.getNumChannels());
         if (nch <= 0) return;
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
+        if (rc.isPlaying && ! wasPlaying) core.playStarts (silentBefore);
+        wasPlaying = rc.isPlaying;
+        silentBefore = buf.getMagnitude (rc.bufferStartSample, rc.bufferNumSamples) < 1.0e-5f;
         const bool keyed = keySource.load() && buf.getNumChannels() > 2;
         core.process (ch, nch, rc.bufferNumSamples, keyed ? buf.getReadPointer (2, rc.bufferStartSample) : nullptr,
                       keyed && buf.getNumChannels() > 3 ? buf.getReadPointer (3, rc.bufferStartSample) : nullptr);
@@ -290,6 +295,7 @@ public:
         if (ins != nullptr) { ins->add ("Side Chain L"); ins->add ("Side Chain R"); }
     }
     std::atomic<bool> keySource { false };
+    bool wasPlaying = false, silentBefore = true;       // (audio thread)
     void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
     { te::Plugin::valueTreePropertyChanged (v, i); if (v == state && i == te::IDs::sidechainSourceID) keySource = te::EditItemID::fromVar (state[i]).isValid(); }
 

@@ -99,12 +99,21 @@ namespace RegionTools
         return n;
     }
 
+    // (2026-12-26, app-2-12) how long two clips that follow each other are crossfaded (both fades are about as long as the overlap); 0: they are not
+    inline double crossfaded (te::Clip& l, te::Clip& r)
+    {
+        auto *a = dynamic_cast<te::AudioClipBase*> (&l), *b = dynamic_cast<te::AudioClipBase*> (&r);
+        const double lap = s1 (l) - s0 (r);
+        if (a == nullptr || b == nullptr || lap <= 1.0e-4 || s0 (r) <= s0 (l) || s1 (r) <= s1 (l)) return 0.0;
+        return jmin (a->getFadeOut().inSeconds(), b->getFadeIn().inSeconds()) >= lap * 0.5 ? lap : 0.0;
+    }
+
     enum class Move { toPlayhead, shuffleLeft, shuffleRight, toTrack };
     inline int move (te::Edit& e, Move what, const Clips& clips, te::Track* target = nullptr)
     {
         if (clips.isEmpty()) return 0;
         int n = 0;
-        auto put = [&n] (te::Clip& c, double t) { t = jmax (0.0, t); if (std::abs (t - s0 (c)) > 1.0e-6) { c.setStart (te::TimePosition::fromSeconds (t), false, true); ++n; } };
+        auto put = [&n] (te::Clip& c, double t) { t = jmax (0.0, t); if (std::abs (t - s0 (c)) > 1.0e-6) { TempoEdit::moveTo (c, te::TimePosition::fromSeconds (t)); ++n; } };
         if (what == Move::toPlayhead)                          // the first one to the playhead, the others keep their distances
         {
             double first = 1.0e12; for (auto& c : clips) first = jmin (first, s0 (*c));
@@ -128,16 +137,16 @@ namespace RegionTools
                 if (what == Move::shuffleLeft)
                 {
                     double at = -1.0;
-                    for (auto o : ct->getClips()) if (! chosen (o) && s0 (*o) <= s0 (*cs.front())) at = jmax (at, s1 (*o));
+                    for (auto o : ct->getClips()) if (! chosen (o) && s0 (*o) <= s0 (*cs.front())) at = jmax (at, s1 (*o) - crossfaded (*o, *cs.front()));
                     if (at < 0) at = s0 (*cs.front());          // nothing before: the first one stays, the others close up to it
-                    for (auto& c : cs) { const double len = s1 (*c) - s0 (*c); put (*c, at); at += len; }
+                    for (size_t i = 0; i < cs.size(); ++i) { const double next = s1 (*cs[i]) - s0 (*cs[i]) - (i + 1 < cs.size() ? crossfaded (*cs[i], *cs[i + 1]) : 0.0); put (*cs[i], at); at += next; }
                 }
                 else
                 {
                     double at = 1.0e12;
-                    for (auto o : ct->getClips()) if (! chosen (o) && s1 (*o) >= s1 (*cs.back())) at = jmin (at, s0 (*o));
+                    for (auto o : ct->getClips()) if (! chosen (o) && s1 (*o) >= s1 (*cs.back())) at = jmin (at, s0 (*o) + crossfaded (*cs.back(), *o));
                     if (at > 1.0e11) at = s1 (*cs.back());
-                    for (auto i = cs.rbegin(); i != cs.rend(); ++i) { const double len = s1 (**i) - s0 (**i); put (**i, at - len); at -= len; }
+                    for (size_t i = cs.size(); i-- > 0;) { const double len = s1 (*cs[i]) - s0 (*cs[i]), lap = i > 0 ? crossfaded (*cs[i - 1], *cs[i]) : 0.0; put (*cs[i], at - len); at += lap - len; }
                 }
             }
         }

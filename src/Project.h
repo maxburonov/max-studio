@@ -11,6 +11,87 @@
 inline StringArray missingAudioFiles (te::Edit&);      // (MissingAudio.h)
 
 //==============================================================================
+// (2026-12-26, app-2-1 / app-2-4) "Short fades on new audio clips" at a cut that opens or closes: made before a change (after its splits), settle()
+// after it, in the same undo step. Two clips that played on into each other and do not any more (the part between was deleted, one was moved,
+// trimmed or muted) get the short fade there; two that do so now lose it. An edge that stood free before is not touched.
+struct EdgeFades
+{
+    explicit EdgeFades (te::Edit& e) : edit (&e) { if (Prefs::flag ("edit.autoFades")) { live = true; joints = find (e); } }
+
+    // the second clip goes on where the first one stops: the same sound, no break
+    static bool playsOn (const ValueTree& l, const ValueTree& r)
+    {
+        auto num = [] (const ValueTree& v, const Identifier& i, double d) { return (double) v.getProperty (i, d); };
+        if (! l.hasType (te::IDs::AUDIOCLIP) || ! r.hasType (te::IDs::AUDIOCLIP)) return false;
+        const double ls = num (l, te::IDs::start, 0.0), rs = num (r, te::IDs::start, 0.0);
+        if (std::abs (ls + num (l, te::IDs::length, 0.0) - rs) >= 1.0e-4) return false;
+        if (l.getProperty (te::IDs::source) != r.getProperty (te::IDs::source) || num (l, te::IDs::speed, 1.0) != num (r, te::IDs::speed, 1.0)) return false;
+        if ((bool) l.getProperty (te::IDs::mute, false) != (bool) r.getProperty (te::IDs::mute, false)) return false;
+        // (the offset is already in edit time, whatever the speed)
+        double d = std::abs ((ls - num (l, te::IDs::offset, 0.0)) - (rs - num (r, te::IDs::offset, 0.0)));
+        const double loop = num (l, te::IDs::loopLength, 0.0);              // (a split in a later round of a loop: whole rounds are taken off the offset)
+        if (loop > 0.02 && loop == num (r, te::IDs::loopLength, 0.0)) { d = std::fmod (d, loop); d = jmin (d, loop - d); }
+        return d <= 1.0e-4;
+    }
+
+    void settle()
+    {
+        auto* e = dynamic_cast<te::Edit*> (edit.get());
+        if (! live || e == nullptr) return;
+        live = false;
+        const auto now = find (*e);
+        std::set<te::Clip*> onAfter, onBefore;
+        for (auto& j : now) { onAfter.insert (j.first.get()); onBefore.insert (j.second.get()); }
+        const double fade = Prefs::number ("edit.fadeMs") / 1000.0;
+        auto secs = [] (double s) { return te::TimeDuration::fromSeconds (s); };
+        auto there = [] (te::AudioClipBase& c) { return c.getTrack() != nullptr && ! c.isMuted(); };
+        for (auto& [l, r] : joints)
+        {
+            if (there (*l) && onAfter.count (l.get()) == 0 && l->getFadeOut().inSeconds() <= 0.0)
+                l->setFadeOut (secs (jmin (fade, l->getPosition().getLength().inSeconds() * 0.25)));
+            if (there (*r) && onBefore.count (r.get()) == 0 && r->getFadeIn().inSeconds() <= 0.0)
+            {
+                // a short piece may be a drum hit: 2 ms take the click away and leave the attack (a hit from its file's start gets none)
+                const double len = r->getPosition().getLength().inSeconds();
+                if (len >= 1.5) r->setFadeIn (secs (fade));
+                else if (r->getPosition().getOffset().inSeconds() > 1.0e-4) r->setFadeIn (secs (jmin (fade, 0.002, len * 0.25)));
+            }
+        }
+        std::set<std::pair<te::Clip*, te::Clip*>> before;
+        for (auto& j : joints) before.insert ({ j.first.get(), j.second.get() });
+        for (auto& [l, r] : now)
+        {
+            if (before.count ({ l.get(), r.get() }) != 0) continue;
+            if (const double f = l->getFadeOut().inSeconds(); f > 0.0 && f <= fade + 1.0e-6) l->setFadeOut ({});
+            if (const double f = r->getFadeIn().inSeconds(); f > 0.0 && f <= fade + 1.0e-6) r->setFadeIn ({});
+        }
+    }
+
+private:
+    using Joint = std::pair<te::AudioClipBase::Ptr, te::AudioClipBase::Ptr>;
+    static std::vector<Joint> find (te::Edit& e)
+    {
+        std::vector<Joint> out;
+        for (auto* t : te::getClipTracks (e))
+        {
+            std::multimap<double, te::AudioClipBase*> starts;
+            for (auto* c : t->getClips())
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) starts.insert ({ w->getPosition().getStart().inSeconds(), w });
+            for (auto& s : starts)
+            {
+                const double end = s.second->getPosition().getEnd().inSeconds();
+                for (auto i = starts.lower_bound (end - 1.0e-4); i != starts.end() && i->first <= end + 1.0e-4; ++i)
+                    if (i->second != s.second && playsOn (s.second->state, i->second->state)) out.push_back ({ s.second, i->second });
+            }
+        }
+        return out;
+    }
+    te::Selectable::WeakRef edit;
+    std::vector<Joint> joints;
+    bool live = false;
+};
+
+//==============================================================================
 // Owns the engine and the current Edit (project). Handles new/open/save,
 // templates, backups and crash recovery.
 class Project : public ChangeBroadcaster,
@@ -1605,19 +1686,13 @@ private:
                 // cut point gets no fade (a fade out + in there was a short dip at every cut - heard as a tiny pause)
                 bool joinedBefore = false, joinedAfter = false;
                 {
-                    auto startOf  = [] (const ValueTree& v) { return (double) v.getProperty (te::IDs::start, 0.0); };
-                    auto endOf    = [&] (const ValueTree& v) { return startOf (v) + (double) v.getProperty (te::IDs::length, 0.0); };
-                    auto originOf = [&] (const ValueTree& v) { return startOf (v) - (double) v.getProperty (te::IDs::offset, 0.0); };   // (the offset is already in edit time, whatever the speed)
                     auto parent = clip.getParent();
                     for (int i = 0; i < parent.getNumChildren(); ++i)
                     {
                         auto o = parent.getChild (i);
-                        if (o == clip || ! o.hasType (te::IDs::AUDIOCLIP)) continue;
-                        if (o.getProperty (te::IDs::source) != clip.getProperty (te::IDs::source)) continue;
-                        if ((double) o.getProperty (te::IDs::speed, 1.0) != (double) clip.getProperty (te::IDs::speed, 1.0)) continue;
-                        if (std::abs (originOf (o) - originOf (clip)) > 1.0e-4) continue;
-                        if (std::abs (endOf (o) - startOf (clip)) < 1.0e-4) joinedBefore = true;
-                        if (std::abs (startOf (o) - endOf (clip)) < 1.0e-4) joinedAfter = true;
+                        if (o == clip) continue;
+                        if (EdgeFades::playsOn (o, clip)) joinedBefore = true;
+                        if (EdgeFades::playsOn (clip, o)) joinedAfter = true;
                     }
                 }
                 // a one-shot (a drum hit, under 1.5 s) keeps its attack: no fade in (user 2026-12-14 05:53: a kick softened by the 5 ms)

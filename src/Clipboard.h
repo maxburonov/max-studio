@@ -406,9 +406,11 @@ namespace MaxClipboard
                 auto& ts = edit.tempoSequence;
                 if (! empty || ts.getNumTempos() != 1 || ts.getNumTimeSigs() != 1) return;
                 const auto map = root.getChildWithName (te::IDs::TEMPOSEQUENCE);
+                if (const auto c = map.getChildWithName (te::IDs::TEMPO); c.hasProperty ("maxRampSteps")) ts.getTempo (0)->state.setProperty ("maxRampSteps", c["maxRampSteps"], &edit.getUndoManager());
                 for (auto c : map)
                     if (const double b = c[te::IDs::startBeat]; b > 0.0 && c.hasType (te::IDs::TEMPO))
-                        ts.insertTempo (te::BeatPosition::fromBeats (b), (double) c.getProperty (te::IDs::bpm, 120.0), (float) c[te::IDs::curve]);
+                        if (auto t = ts.insertTempo (te::BeatPosition::fromBeats (b), (double) c.getProperty (te::IDs::bpm, 120.0), (float) c[te::IDs::curve]); t != nullptr && c.hasProperty ("maxRampSteps"))
+                            t->state.setProperty ("maxRampSteps", c["maxRampSteps"], &edit.getUndoManager());          // (app10-4: a ramp keeps its steps)
                 for (auto c : map)
                     if (const double b = c[te::IDs::startBeat]; b > 0.0 && c.hasType (te::IDs::TIMESIG))
                         if (auto sig = ts.insertTimeSig (te::BeatPosition::fromBeats (b)))
@@ -509,6 +511,7 @@ namespace MaxClipboard
         auto at = edit.getTransport().getPosition().inSeconds();
         auto& sel = project.getSelection();
         sel.deselectAll();
+        EdgeFades edges (edit);          // (2026-12-26, app-2-4) pasted back where it was cut: the short fades of the cut go
         int n = 0;
         for (auto c : root)
         {
@@ -545,6 +548,7 @@ namespace MaxClipboard
                 ++n;
             }
         }
+        edges.settle();
         return n;
     }
 }

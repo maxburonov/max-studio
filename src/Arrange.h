@@ -38,8 +38,13 @@ struct ArrangeView : public ChangeBroadcaster
         auto it = heights.find (t.itemID);
         return it != heights.end() ? it->second : defaultTrackH;
     }
-    // (2026-12-26, arrange-25) a folder has no automation lane: it opened an empty strip
-    static int automationHeight (te::Track& t) { return ! t.isFolderTrack() && (bool) t.state.getProperty ("maxAutoShown", false) ? 74 : 0; }
+    // (user 2026-12-26 10:54) a bus folder has its automation line too: its own fader, pan and effects
+    static bool canAutomate (te::Track& t)
+    {
+        if (auto* f = dynamic_cast<te::FolderTrack*> (&t)) return f->getVolumePlugin() != nullptr || f->getVCAPlugin() != nullptr;
+        return dynamic_cast<te::AudioTrack*> (&t) != nullptr;
+    }
+    static int automationHeight (te::Track& t) { return canAutomate (t) && (bool) t.state.getProperty ("maxAutoShown", false) ? 74 : 0; }
     int heightOf (te::Track& t) const { return baseHeightOf (t) + automationHeight (t); }
     // (2026-12-26, control-10) the vertical zoom: a track made taller by hand stays taller by the same ratio (its height was lost at the first swipe)
     std::map<te::EditItemID, double> ratios;
@@ -1165,7 +1170,7 @@ public:
         modeB.setTooltip ("Automation mode: Read / Touch / Latch / Write (click to choose)");
         modeB.onClick = [this]
         {
-            auto at = dynamic_cast<te::AudioTrack*> (track.get());
+            auto at = track.get();
             if (at == nullptr) return;
             PopupMenu m;
             const te::AutomationMode modes[] = { te::AutomationMode::read, te::AutomationMode::touch, te::AutomationMode::latch, te::AutomationMode::write };
@@ -1239,7 +1244,7 @@ public:
         volume.setPopupDisplayEnabled (true, false, nullptr);
         for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB, &phaseB }) b->quiet = true;   // they sit in pill groups (painted by the header)
         configHash = HeaderConfig::hash();
-        if (isFolder()) { recB.setVisible (false); autoB.setVisible (false); }
+        if (isFolder()) { recB.setVisible (false); autoB.setVisible (ArrangeView::canAutomate (*track)); }
         update();
         attachMeter();
         startTimerHz (30);
@@ -1414,7 +1419,7 @@ public:
         {
             refreshParamBox();
             auto row = autoArea.withTrimmedLeft (indent + numberW + 10).reduced (0, 8).withTrimmedRight (10).withHeight (24);
-            modeB.setVisible (dynamic_cast<te::AudioTrack*> (track.get()) != nullptr);
+            modeB.setVisible (true);
             if (modeB.isVisible()) { modeB.setBounds (row.removeFromLeft (52).reduced (0, 2)); row.removeFromLeft (6); updateModeButton(); }
             paramBox.setBounds (row);
         }
@@ -1458,7 +1463,7 @@ public:
         freezeB.setVisible (audio && on ("th.freeze"));
         phaseB.setVisible (audio && on ("th.phase"));
         recB.setVisible (audio && on ("th.record")); inputB.setVisible (audio && on ("th.input"));
-        autoB.setVisible (! isFolder() && on ("th.automation"));
+        autoB.setVisible (ArrangeView::canAutomate (*track) && on ("th.automation"));
         volume.setVisible (on ("th.volume"));
         r.removeFromTop (4);
         // (2026-11-14, review DS8, design/ds_fixes_2026-11-14.png) each button 26 x 24 px (was 21 x 18 in shared pills):
@@ -1980,7 +1985,7 @@ public:
             item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
             item ("Bounce in place", "bounce", "bounce", act ("bounce"));
         }
-        if (! track->isFolderTrack()) item ("Show automation", "auto", "automation", act ("automation"));       // (2026-12-26, arrange-25)
+        if (ArrangeView::canAutomate (*track)) item ("Show automation", "auto", "automation", act ("automation"));       // (2026-12-26, arrange-25)
         item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
         m.addSeparator();
@@ -2071,7 +2076,7 @@ private:
     // the automation mode button: Read green, Touch / Latch orange, Write red (2026-12-26, design-20: violet belongs to the transport)
     void updateModeButton()
     {
-        auto at = dynamic_cast<te::AudioTrack*> (track.get());
+        auto at = track.get();
         if (at == nullptr) return;
         auto m = at->automationMode.get();
         modeB.setButtonText (m == te::AutomationMode::read ? "Read" : m == te::AutomationMode::touch ? "Touch" : m == te::AutomationMode::latch ? "Latch" : "Write");
@@ -2422,9 +2427,9 @@ public:
     {
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
-            te::AudioFile af (wac->getAudioFile());
+            te::AudioFile af (wac->getIsReversed() ? te::AudioFile (wac->edit.engine, wac->getOriginalFile()) : wac->getAudioFile());
             if (af.isValid())
-                thumbnail = std::make_unique<te::SmartThumbnail> (wac->edit.engine, wac->getPlaybackFile(), *this, &wac->edit);
+                thumbnail = std::make_unique<te::SmartThumbnail> (wac->edit.engine, wac->getIsReversed() ? te::AudioFile (wac->edit.engine, wac->getOriginalFile()) : wac->getPlaybackFile(), *this, &wac->edit);
         }
     }
 
@@ -2435,10 +2440,13 @@ public:
     void setEdges (const Edges& e) { if (! (e == edges)) { edges = e; repaint(); } }
     Edges edges;
 
+    // (2026-12-26, app5-8) a reversed clip is drawn from its recording, mirrored (the playback file is reversed already: it was turned round twice)
+    static File waveFile (te::WaveAudioClip& w) { return w.getIsReversed() ? w.getOriginalFile() : w.getPlaybackFile().getFile(); }
+
     // the clip's file, for the exact waveform when zoomed far in (opened the first time it is needed)
     AudioFormatReader* peakReader (te::WaveAudioClip& w)
     {
-        auto f = w.getPlaybackFile().getFile();
+        auto f = waveFile (w);
         if (f != peakFile)
         {
             peakFile = f;
@@ -2451,7 +2459,7 @@ public:
     // the clip's peak file (made once in the background, then kept on disk)
     const Peaks::Data* peaksOf (te::WaveAudioClip& w)
     {
-        auto f = w.getPlaybackFile().getFile();
+        auto f = waveFile (w);
         if (f != peaksFileNow || (peaksNow == nullptr && peaksGen != Peaks::Cache::get().generation.load()))
         {
             peaksFileNow = f; peaksGen = Peaks::Cache::get().generation.load();
@@ -2788,6 +2796,8 @@ public:
         maSpecial = r.special;
         if (maSpecial == MouseActions::nothing) { mode = Mode::none; return; }
         mouseDownStd (MouseActions::withMods (e0, r.mods));
+        fadeEdges.reset();
+        if (mode == Mode::move || mode == Mode::trimStart || mode == Mode::trimEnd) fadeEdges.emplace (project.getEdit());        // (2026-12-26, app-2-1)
         if (mode != Mode::none) HeldDrag::begin (*this, [this] { giveUpDrag(); });
     }
     // (2026-12-26, control-11) Esc during a drag: everything back to where it was at the press, no undo step left behind
@@ -2840,7 +2850,7 @@ public:
                     TrackHelpers::captureARAForCopy (*c);
                     auto copy = te::duplicateClip (*c);
                     TrackHelpers::clearARACapture (*c);
-                    if (copy != nullptr) copy->setStart (at, false, true);
+                    if (copy != nullptr) TempoEdit::moveTo (*copy, at);
                 }
             });
         }
@@ -3094,9 +3104,9 @@ public:
                 auto shift = newStart - startPos.getStart().inSeconds();
                 for (auto& g : group) shift = jmax (shift, -g.second.getStart().inSeconds());
                 if (maSpecial == MouseActions::verticalOnly) shift = 0;
-                clip->setStart (te::TimePosition::fromSeconds (startPos.getStart().inSeconds() + shift), false, true);
+                TempoEdit::moveTo (*clip, te::TimePosition::fromSeconds (startPos.getStart().inSeconds() + shift));
                 for (auto& g : group)
-                    if (g.first != nullptr) g.first->setStart (te::TimePosition::fromSeconds (g.second.getStart().inSeconds() + shift), false, true);
+                    if (g.first != nullptr) TempoEdit::moveTo (*g.first, te::TimePosition::fromSeconds (g.second.getStart().inSeconds() + shift));
                 // vertical: which track it lands on is shown while dragging; the clips change track on release
                 // (moving them during the drag took the clip view away under the mouse and the drag stopped)
                 if (onTrackDelta) trackDelta = maSpecial == MouseActions::timeOnly ? 0 : onTrackDelta (*clip, e.getScreenY());
@@ -3198,6 +3208,17 @@ public:
         if (onChanged) onChanged();
     }
 
+    // (2026-12-26, app-2-10) a cut in the middle of a longer fade: the engine keeps the fade on one side of it only, so the level at the cut changes. Said
+    static bool cutsFade (te::Clip& c, double t)
+    {
+        auto* a = dynamic_cast<te::AudioClipBase*> (&c);
+        if (a == nullptr) return false;
+        const auto p = a->getPosition();
+        const double s = p.getStart().inSeconds(), e = p.getEnd().inSeconds();
+        return t > s + 0.001 && t < e - 0.001 && (s + a->getFadeIn().inSeconds() - t > 0.02 || t - (e - a->getFadeOut().inSeconds()) > 0.02);
+    }
+    static constexpr const char* cutsFadeText = "Cut inside a fade: one side keeps it, the level at the cut changes";
+
     // ⌥-click without a drag: cut the clip at the mouse (on the grid when close to a line)
     void altCut (int x)
     {
@@ -3213,7 +3234,12 @@ public:
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Split");
             auto c = clip;
-            MessageManager::callAsync ([ct, c, t] { SplitHold::begin (ct->edit); ct->splitClip (*c, te::TimePosition::fromSeconds (t)); });
+            MessageManager::callAsync ([ct, c, t]
+            {
+                const bool said = cutsFade (*c, t);
+                SplitHold::begin (ct->edit); ct->splitClip (*c, te::TimePosition::fromSeconds (t));
+                if (said && Prefs::ctx().status) Prefs::ctx().status (cutsFadeText);
+            });
         }
     }
 
@@ -3306,8 +3332,9 @@ public:
                 };
                 laidOver (*clip, startPos.time);
                 for (auto& g : group) if (g.first != nullptr) laidOver (*g.first, g.second.time);
-                if (rows) MessageManager::callAsync ([f = onMoveByTracks, clips, keep, d = trackDelta] { f (clips, keep, d); });      // (2026-12-26, c3-5)
-                else MessageManager::callAsync ([f = onMovedInTime, clips, keep] { f (clips, keep); });
+                auto after = [ed = fadeEdges]() mutable { if (ed) ed->settle(); };       // (app-2-1)
+                if (rows) MessageManager::callAsync ([f = onMoveByTracks, clips, keep, d = trackDelta, after]() mutable { f (clips, keep, d); after(); });      // (2026-12-26, c3-5)
+                else MessageManager::callAsync ([f = onMovedInTime, clips, keep, after]() mutable { f (clips, keep); after(); });
             }
         }
         // Cmd + click on a clip that was selected: out of the selection (Shift makes a range: nothing more here)
@@ -3360,6 +3387,8 @@ public:
                 put (1.0, nullptr); put (stretchRatio, um2);
             }
         if (mode == Mode::trimStart) keepUpbeats();
+        if ((mode == Mode::trimStart || mode == Mode::trimEnd) && editStepOpen && fadeEdges) fadeEdges->settle();       // (app-2-1)
+        fadeEdges.reset();
         slipNotes.clear(); slipBeats = 0.0;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
@@ -3457,6 +3486,7 @@ private:
     te::ClipPosition startPos;
     std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> group;     // the other selected clips, moved along
     int trackDelta = 0;
+    std::optional<EdgeFades> fadeEdges;     // (2026-12-26, app-2-1) what played on into what when the drag began
     bool editStepOpen = false;          // this drag began its undo step (trim / fade / crossfade)
     int globalHover = -1;           // the global lane under a dragged clip
     bool moved = false, wasSelectedAtDown = false;
@@ -4698,6 +4728,7 @@ public:
         {
             // summary of child clips
             // (overlapping child clips are merged first, so the summary stays one soft tone)
+            const float ownH = (float) (getHeight() - ArrangeView::automationHeight (*track));
             if (auto f = dynamic_cast<te::FolderTrack*> (track.get()))
             {
                 std::vector<std::pair<double, double>> spans;
@@ -4715,12 +4746,12 @@ public:
                 {
                     const float x1 = std::round ((float) view.secToX (a)), x2 = std::round ((float) view.secToX (b));
                     g.setColour (col.interpolatedWith (c.lane, 0.72f));
-                    g.fillRoundedRectangle (x1, 2.0f, x2 - x1 - 1.0f, (float) getHeight() - 5.0f, 4.0f);
+                    g.fillRoundedRectangle (x1, 2.0f, x2 - x1 - 1.0f, ownH - 5.0f, 4.0f);
                 }
                 // (2026-12-22) what is inside: a thin row for every track of the folder, its clips in their own colours
                 std::vector<te::ClipTrack*> subs;
                 for (auto sub : f->getAllSubTracks (true)) if (auto ct = dynamic_cast<te::ClipTrack*> (sub); ct != nullptr && ! ct->getClips().isEmpty()) subs.push_back (ct);
-                const float room = (float) getHeight() - 13.0f;
+                const float room = ownH - 13.0f;
                 const int n = jmin ((int) subs.size(), (int) (room / 3.0f));
                 for (int i = 0; i < n; ++i)
                 {
@@ -4773,7 +4804,7 @@ public:
         }
 
         // automation lane under the clips
-        bool shown = Automation::isShown (*track) && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr;
+        bool shown = ArrangeView::automationHeight (*track) > 0;
         if (shown && autoLane == nullptr) { autoLane = std::make_unique<AutomationLane> (project, view, *track); addAndMakeVisible (*autoLane); }
         if (! shown) autoLane = nullptr;
         if (autoLane != nullptr) { autoLane->setBounds (0, baseH, getWidth(), getHeight() - baseH); autoLane->repaint(); }
@@ -6608,11 +6639,23 @@ public:
                         auto right = t->splitClip (*o, edge);
                         if (edge == range.getStart() && right != nullptr) o = right;     // the part from the cut on
                     }
+            EdgeFades edgesHere (project.getEdit());        // (2026-12-26, app-2-1)
             Array<te::Clip::Ptr> covered;
             for (auto* o : t->getClips())
                 if (! spared (o) && o->getPosition().getStart().inSeconds() >= range.getStart().inSeconds() - eps && o->getPosition().getEnd().inSeconds() <= range.getEnd().inSeconds() + eps) covered.add (o);
             for (auto& o : covered) o->removeFromParent();
+            if (! covered.isEmpty()) edgesHere.settle();
         }
+    }
+    // (2026-12-26, app-2-8) the clips that lie over the given ones now: cutUnder's `keep` for a move that follows (a crossfade stays, as in a drag)
+    static Array<te::Clip::Ptr> laidOver (const Array<te::Clip::Ptr>& clips)
+    {
+        Array<te::Clip::Ptr> keep;
+        for (auto& c : clips)
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
+                for (auto* o : ct->getClips())
+                    if (! clips.contains (te::Clip::Ptr (o)) && o->getPosition().time.overlaps (c->getPosition().time)) keep.addIfNotAlreadyThere (te::Clip::Ptr (o));
+        return keep;
     }
 
     // movedKeep: the clips were moved in time just before (those that lay over them then); (2026-12-26, c3-5) that move cuts what is under it
@@ -6633,6 +6676,7 @@ public:
         }
         // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
         // one restores them (a reused reader drops the archive as stale)
+        EdgeFades edgesHere (project.getEdit());        // (2026-12-26, app-2-1)
         for (auto& [c, t] : plan)
             if (t != c->getTrack())
             {
@@ -6641,6 +6685,7 @@ public:
                 TrackHelpers::clearARACaptureLater (*c);       // (review H7: a move leaves no stale archive behind)
             }
         cutUnder (clips, {});
+        edgesHere.settle();
         auto& sel = project.getSelection();
         sel.deselectAll();
         for (auto& c : clips) sel.addToSelection (c.get());

@@ -3784,6 +3784,17 @@ void WaveNodeRealTime::replaceStateIfPossible (NodeGraph* nodeGraphToReplace)
     if (auto oldWaveNode = findNodeWithID<WaveNodeRealTime> (*nodeGraphToReplace, (size_t) editItemID.getRawID()))
     {
         replaceStateIfPossible (*oldWaveNode);
+
+        // Max Studio (2026-12-26, app10-1): changed, and what sounds there may be another clip of the old graph (Undo of a cut, a trim over it)
+        if (oldWaveNode->stateHash != stateHash && ! isOfflineRender)
+            for (auto& n : nodeGraphToReplace->sortedNodes)
+                if (auto other = dynamic_cast<WaveNodeRealTime*> (n.node))
+                    if (other != this && other != oldWaveNode && other->preparedStretch != nullptr && other->audioFile.getHash() == audioFile.getHash()
+                         && std::abs (other->speedRatio - speedRatio) < 1.0e-9
+                         && (std::abs (((other->editPositionTime.getStart() - other->offsetTime) - (editPositionTime.getStart() - offsetTime)).inSeconds()) < 1.0e-4
+                              && std::abs (((other->editPositionBeats.getStart() - other->offsetBeats) - (editPositionBeats.getStart() - offsetBeats)).inBeats()) < 1.0e-6))
+                        voicesBefore.push_back (other->preparedStretch->getVoices());
+
         return;
     }
 

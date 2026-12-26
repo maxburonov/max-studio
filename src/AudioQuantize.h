@@ -308,7 +308,7 @@ namespace AudioQuantize
         {
             std::vector<Tools::ClipPart> v;
             const bool cut = methodB[1]->getToggleState();
-            for (auto& c : clips) if (c != nullptr) { v.push_back (Tools::partOf (*c)); if (! cut) v.back().warp.clear(); }      // (c3-1: as Warp::warpToGrid)
+            for (auto& c : clips) if (c != nullptr) { v.push_back (cut ? Tools::heardPart (*c) : Tools::partOf (*c)); if (! cut) v.back().warp.clear(); }      // (c3-1: as Warp::warpToGrid)
             return v;
         }
         static Hits search (const std::vector<Tools::ClipPart>& ps, float sens, const std::function<bool()>& stop)

@@ -140,7 +140,7 @@ bool AudioFile::isRexFile() const               { return file.hasFileExtension (
 
 
 //==============================================================================
-const int numSamplesPerFlush = 48000 * 6;
+static constexpr int numSamplesPerFlush = AudioFileWriter::defaultSamplesPerFlush;
 
 AudioFileWriter::AudioFileWriter (const AudioFile& f,
                                   juce::AudioFormat* formatToUse,
@@ -217,7 +217,7 @@ bool AudioFileWriter::appendBuffer (juce::AudioBuffer<float>& buffer, int num)
 
         if (samplesUntilFlush <= 0)
         {
-            samplesUntilFlush = numSamplesPerFlush;
+            samplesUntilFlush = samplesPerFlush;
             writer->flush();
         }
 

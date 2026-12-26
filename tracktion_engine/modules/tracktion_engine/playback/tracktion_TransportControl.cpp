@@ -1472,7 +1472,8 @@ std::optional<std::pair<SyncPoint, std::optional<TimeRange>>> TransportControl::
                 const auto punchInTime = edit.recordingPunchInOut ? getLoopRange().getStart() : currentPos;
 
                 // Max Studio (2026-12-26, session-2): a take begun behind the punch range ended hidden behind a silent clip
-                if (edit.recordingPunchInOut && currentPos >= getLoopRange().getEnd() - 0.1s)
+                // (app-1-15: with less than half a second left it recorded behind the range)
+                if (edit.recordingPunchInOut && currentPos > getLoopRange().getStart() && currentPos >= getLoopRange().getEnd() - 0.5s)
                 {
                     engine.getUIBehaviour().showWarningMessage (TRANS("Punch is on and the song is already past the punch range. Start before it, or switch Punch off."));
                     return std::nullopt;
@@ -1521,7 +1522,8 @@ std::optional<std::pair<SyncPoint, std::optional<TimeRange>>> TransportControl::
                 }
                 else if (edit.recordingPunchInOut)
                 {
-                    if ((loopRange.getEnd() + 0.1s) <= transportState->startTime)
+                    // Max Studio (2026-12-26, app-1-15): less than half a second before the end counts as past the range (it recorded behind it)
+                    if (transportState->startTime.get() > loopRange.getStart() && transportState->startTime.get() >= loopRange.getEnd() - 0.5s)
                         transportState->startTime = (loopRange.getStart() - 1.0s);
                 }
                 else
@@ -1644,7 +1646,7 @@ std::optional<std::pair<SyncPoint, std::optional<TimeRange>>> TransportControl::
         else
         {
             engine.getUIBehaviour().showWarningMessage (
-                TRANS("Recording is only possible  when at least one active input device is assigned to a track"));
+                TRANS("Nothing is armed: click R on the track you want to record."));
 
             return std::nullopt;
         }

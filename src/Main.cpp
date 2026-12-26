@@ -423,8 +423,11 @@ public:
             o.content.setOwned (new MacroEditor (commands, -1, [this] { commands.registerAllCommandsForTarget (this); }));
             o.launchAsync();
         };
+        top.onTake = [this] (const Array<te::Clip::Ptr>& made) { arrange.cutUnder (made, {}); };      // (2026-12-26, app-1-12: with layers off)
+        TempoEdit::refused() = [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->setStatus ("Stop the recording first"); };      // (app-1-16)
         top.onToggleLowLatency = [this]
         {
+            if (stopRecordingFirst()) return;        // (2026-12-26, app-1-6)
             auto& e = project.getEdit();
             auto on = ! TrackHelpers::lowLatencyOn (e);
             const double limits[] = { 1.0, 3.0, 5.0, 10.0, 20.0 };
@@ -6249,7 +6252,7 @@ public:
     }
 
     // (2026-11-14, review D11) after a crash: takes recorded after the last saved / recovery copy are on disk but not in
-    // the project - offered back on new tracks (their place in the song was not saved: they start at the beginning)
+    // the project - offered back on new tracks, (2026-12-26, app-1-13) at the place where they were recorded: it stands in the file
     void offerOrphanedRecordings (Time since)
     {
         Component::SafePointer<MainComponent> safe (this);
@@ -6264,7 +6267,7 @@ public:
             AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Recordings found",
                 String (files.size()) + " audio file" + (files.size() > 1 ? "s were" : " was") + " recorded after the last saved copy and "
                 + (files.size() > 1 ? "are" : "is") + " not in the project:\n\n" + names
-                + "\nAdd them on new tracks? (Their place in the song was not saved: they start at the beginning - move them where they belong.)",
+                + "\nAdd them on new tracks, at the place in the song where they were recorded?",
                 "Add on new tracks", "Not now", nullptr,
                 ModalCallbackFunction::create ([safe, files] (int r)
                 {
@@ -6277,7 +6280,9 @@ public:
                         if (t == nullptr) continue;
                         t->setName (f.getFileNameWithoutExtension());
                         te::AudioFile af (e.engine, f);
-                        t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { te::TimePosition(), te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
+                        const double rate = af.getSampleRate(), at = rate > 0 ? af.getMetadata()[WavAudioFormat::bwavTimeReference].getDoubleValue() / rate : 0.0;
+                        const auto start = te::TimePosition::fromSeconds (at > 0.0 && at < 6.0 * 3600.0 ? at : 0.0);        // (more: a clock time of another recorder)
+                        t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { start, te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
                     }
                     safe->setStatus (String (files.size()) + " recovered recording(s) added on new tracks");
                 }));
@@ -6534,8 +6539,10 @@ public:
             ok.setColour (TextButton::buttonColourId, P().accent); ok.setColour (TextButton::textColourOffId, Colours::white);
             ok.onClick = [this, several] { auto f = go; auto n = several ? String() : nameEd.getText().trim(); close(); if (f) f (n); };
             cancel.onClick = [this] { close(); };
-            setSize (560, 293);
+            setSize (560, 293); setWantsKeyboardFocus (true);
         }
+        bool keyPressed (const KeyPress& k) override { if (k != KeyPress::returnKey) return false; ok.triggerClick(); return true; }      // (2026-12-26, app5-14)
+        void parentHierarchyChanged() override { if (isShowing() && ! nameEd.isEnabled()) MessageManager::callAsync ([s = SafePointer<BounceWindow> (this)] { if (s != nullptr) s->grabKeyboardFocus(); }); }
         void close() { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); }
         void paint (Graphics& g) override
         {
@@ -6566,7 +6573,7 @@ public:
     te::Track* bounceInPlace (const String& asName = {})
     {
         const int source = Prefs::choice ("bounce.source"), tail = Prefs::choice ("bounce.tail"), norm = Prefs::choice ("bounce.norm");
-        const bool withFx = Prefs::flag ("bounce.fx"), withVol = Prefs::flag ("bounce.vol");
+        const bool withFx = Prefs::flag ("bounce.fx"), volWanted = Prefs::flag ("bounce.vol");
         auto& e = project.getEdit();
         std::vector<std::pair<te::ClipTrack*, te::TimeRange>> jobs;
         bool clipsChosen = false;
@@ -6593,14 +6600,25 @@ public:
         te::Track* lastNew = nullptr;
         int done = 0;
         // (2026-12-24) every file is made first, then the project is changed in one step: one Undo for all the tracks
-        struct Piece { te::ClipTrack* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; };
+        struct Piece { te::ClipTrack* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; bool withVol; };
         std::vector<Piece> pieces;
         for (auto& [src, range] : jobs)
         {
+            // (2026-12-26, app5-6) a send in front of the fader takes its sound from the file: then the fader, the pan and the rides go to the new
+            // track and not into the file, or that send came out quieter by the fader
+            bool withVol = volWanted, sendFirst = false;
+            if (volWanted && Prefs::flag ("bounce.sends"))
+                if (auto* at = dynamic_cast<te::AudioTrack*> (src))
+                    for (auto* pl : src->pluginList)
+                    {
+                        if (pl == at->getVolumePlugin()) break;
+                        if (dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr && pl->isEnabled()) sendFirst = true;
+                    }
+            if (sendFirst) withVol = false;
             te::Renderer::Parameters p (e);
             p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (asName.isNotEmpty() ? asName : src->getName() + " bounce"), ".wav");
             p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
-            p.bitDepth = norm == 1 ? 32 : 24;
+            p.bitDepth = norm == 1 || sendFirst ? 32 : 24;         // (before the fader it may be over 0 dB)
             if (norm == 2) { p.shouldNormalise = true; p.normaliseToLevelDb = -0.1f; }
             p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
             // (2026-12-26, render-settings-13) 10 s more, the silent end cut off after: the engine's own allowance stopped at the first quiet gap between two echoes
@@ -6645,11 +6663,11 @@ public:
             if (tail > 0 && out.existsAsFile()) RenderView::offWindow ([&out = out, keep = range.getLength().inSeconds()] { RenderDialog::cutSilentEnd (out, keep); });
             off.putBack();
             if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
-            pieces.push_back ({ src, range, out, done2 });
+            pieces.push_back ({ src, range, out, done2, withVol });
         }
         auto& um = e.getUndoManager();
         if (! pieces.empty()) um.beginNewTransaction ("Bounce in place");
-        for (auto& [src, range, out, done2] : pieces)
+        for (auto& [src, range, out, done2, withVol] : pieces)
         {
             auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
             if (nt == nullptr) continue;
@@ -8000,7 +8018,7 @@ public:
             auto* c = clips[(size_t) uni (0, (int) clips.size() - 1)];
             e.getUndoManager().beginNewTransaction ("Monkey move");
             const double d = uni (-8, 8) * 0.25;
-            c->setStart (te::TimePosition::fromSeconds (jmax (0.0, c->getPosition().getStart().inSeconds() + d)), false, true);
+            TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (jmax (0.0, c->getPosition().getStart().inSeconds() + d)));
         }
         else if (r < 93)
         {
@@ -8430,13 +8448,18 @@ public:
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) audio.add (w);
                 else if (auto m = dynamic_cast<te::MidiClip*> (c)) midi.add (m);
             }
+            // (2026-12-26, app-2-2) the line is the track's own volume / pan moving with the clip: it is not in the file Glue writes, and went with the clips
+            String line;
+            for (auto* c : midi) if (midi.size() >= 2 && line.isEmpty()) line = Take::lineOf (*c);
+            for (auto* c : audio) if (audio.size() >= 2 && line.isEmpty() && ! c->isMuted()) line = Take::lineOf (*c);
+            if (line.isNotEmpty()) { problem = "a clip has a " + line + " line - use Bounce in Place"; continue; }
             if (midi.size() >= 2) parts.push_back ({ ct, midi });
             if (audio.size() >= 2) { GluedAudio g; auto r = renderGlue (*ct, audio, g); if (r.isEmpty()) rendered.push_back (g); else problem = r; }
         }
         if (! parts.empty() || ! rendered.empty()) edit.getUndoManager().beginNewTransaction ("Glue");
         for (auto& [ct, midi] : parts) if (glueMidi (*ct, midi)) ++glued;
         for (auto& g : rendered) { auto r = placeGlue (g); if (r.isEmpty()) ++glued; else problem = r; }
-        if (glued > 0) setStatus ("Glued into " + String (glued) + " clip" + (glued > 1 ? "s" : ""));
+        if (glued > 0) setStatus ("Glued into " + String (glued) + " clip" + (glued > 1 ? "s" : "") + (problem.isNotEmpty() ? "; not all: " + problem : String()));
         else setStatus (problem.isNotEmpty() ? "Glue: " + problem : String ("Glue: select two or more clips on the same track"));
         arrange.repaintClips();
     }
@@ -8563,7 +8586,7 @@ public:
         return r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
     }
     // monoPart: the mono clips' own render; File(): `out` is mono clips only
-    static bool fixMonoGlue (const File& out, const File& monoPart)
+    static bool fixMonoGlue (const File& out, const File& monoPart, float monoGain = 1.0f)
     {
         AudioBuffer<float> buf, result; double sr = 44100.0;
         if (! readGlue (out, buf, sr)) return false;
@@ -8579,7 +8602,7 @@ public:
             if (! readGlue (monoPart, mono, monoRate)) return false;
             result.makeCopyOf (buf);
             for (int c = 0; c < jmin (2, result.getNumChannels()); ++c)
-                result.addFrom (c, 0, mono, 0, 0, jmin (mono.getNumSamples(), result.getNumSamples()));
+                result.addFrom (c, 0, mono, 0, 0, jmin (mono.getNumSamples(), result.getNumSamples()), monoGain);
         }
         auto tmp = out.getSiblingFile (out.getFileNameWithoutExtension() + ".tmp.wav");
         bool ok = false;
@@ -8662,7 +8685,9 @@ public:
         if (! out.existsAsFile()) return "the render failed";
         if (! mono.isEmpty())
         {
-            const bool ok = (! mixed || monoPart.existsAsFile()) && fixMonoGlue (out, monoPart);
+            float monoGain = 1.0f;                           // (2026-12-26, app-1-1) the glued file is stereo and leaves the pan law: the mono clips take its centre with them
+            for (auto v : ct.pluginList.getPluginsOfType<te::VolumeAndPanPlugin>()) monoGain *= v->getMonoClipCentreGain();
+            const bool ok = (! mixed || monoPart.existsAsFile()) && fixMonoGlue (out, monoPart, monoGain);
             if (mixed) monoPart.deleteFile();                // (the temporary render made just above)
             if (! ok) { out.deleteFile(); return "the glued file could not be written"; }
         }
@@ -12041,6 +12066,7 @@ public:
                 // (user 2026-11-19 02:37) an audio clip let go on the tempo lane: Grid to Audio at once, on the beats
                 // (Follow 100 %, the first hit = the first downbeat); the clip stays where it is; one undo
                 if (w == nullptr) { setStatus ("Tempo: let go an audio clip here (a MIDI clip has no tempo of its own)"); return; }
+                if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
                 MouseCursor::showWaitCursor();
                 auto an = GridToAudio::analyse (e, *w);
                 MouseCursor::hideWaitCursor();
@@ -12154,7 +12180,7 @@ public:
         auto first = clipStart + hits[0];
         auto barLen = period * bpb;
         auto target = std::ceil ((first - 1.0e-6) / barLen) * barLen;
-        c->setStart (te::TimePosition::fromSeconds (clipStart + (target - first)), false, true);
+        TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (clipStart + (target - first)));
         auto shift = target - first;
         // beat tracking along the hits
         std::vector<double> abs;
@@ -12175,6 +12201,7 @@ public:
         // write the tempo
         auto startStep = std::round (target / period);    // bars before the recording keep the average tempo
         int points = 0;
+        if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
         TempoEdit::change (project.getEdit(), [&]          // (review Q1: the one rule)
         {
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (0.001), te::TimePosition::fromSeconds (1.0e6) }, false);
@@ -12839,6 +12866,7 @@ public:
         Jobs::Scoped wait (frozen ? "Unfreezing " + t->getName() : "Freezing " + t->getName(),
                            frozen ? "Putting the plug-ins back" : "Rendering the track with its plug-ins to audio");
         jobsOverlay.refreshNow();
+        if (! frozen) RenderView::waitForClips (project.getEdit());        // (2026-12-26, app5-1)
         auto r = t->setFrozen (! frozen, te::Track::individualFreeze);
         if (r.failed()) setStatus ("Freeze: " + r.getErrorMessage());
         else setStatus (t->getName() + (frozen ? " unfrozen" : " frozen (plug-ins bypassed, CPU freed)"));
@@ -13154,17 +13182,21 @@ public:
             // on each track the clips after the gap move left by the gap - but never into a clip that stays (one
             // spanning or starting inside the gap on another track): then only as far as the free space allows
             double stays = -1.0e9, firstMoving = 1.0e9;
+            te::Clip *last = nullptr, *first = nullptr;
             for (auto c : t->getClips())
             {
-                const double st = c->getPosition().getStart().inSeconds();
-                if (st >= from - 1.0e-6) firstMoving = jmin (firstMoving, st);
-                else stays = jmax (stays, c->getPosition().getEnd().inSeconds());
+                const double st = c->getPosition().getStart().inSeconds(), en = c->getPosition().getEnd().inSeconds();
+                if (st >= from - 1.0e-6) { if (st < firstMoving) { firstMoving = st; first = c; } }
+                else if (en > stays) { stays = en; last = c; }
             }
+            // (2026-12-26, app-2-3) what stays reaches into the gap only with its crossfade: the next clip's fade in goes over it, the crossfade is made again
+            if (auto *l = dynamic_cast<te::AudioClipBase*> (last), *f = dynamic_cast<te::AudioClipBase*> (first); l != nullptr && f != nullptr)
+                if (const double over = stays - (from - amount); over > 1.0e-6 && over <= l->getFadeOut().inSeconds() + 1.0e-4) stays -= jmin (over, f->getFadeIn().inSeconds());
             const double shift = jlimit (0.0, amount, firstMoving - jmax (stays, from - amount));
             if (shift <= 1.0e-9) continue;
             for (auto c : t->getClips())
                 if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6)
-                    c->setStart (c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift), false, true);
+                    TempoEdit::moveTo (*c, c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift));
             // (2026-11-14, review Q5) the track's automation closes the same gap, so it stays with the clips that moved
             // (2026-12-24) a clip that stays over the gap keeps its automation: closed right before the first clip that moved
             const bool covered = stays > from - shift + 1.0e-6;
@@ -13186,8 +13218,15 @@ public:
         struct Gap { te::Track* track; double start, len; };
         std::vector<Gap> gaps;
         for (auto c : clips) gaps.push_back ({ c->getTrack(), c->getPosition().getStart().inSeconds(), c->getPosition().getLength().inSeconds() });
+        EdgeFades edges (edit);                 // (2026-12-26, app-2-1)
         for (auto c : clips) c->removeFromParent();
-        if (rippleMode() == 0) return;
+        if (rippleMode() == 0) { edges.settle(); return; }
+        // (2026-12-26, app-2-3) the next clip starts before the deleted one ends (their crossfade): the gap goes to its start
+        for (auto& g : gaps)
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (g.track))
+                for (auto* o : ct->getClips())
+                    if (const double s = o->getPosition().getStart().inSeconds(); s > g.start + 1.0e-6 && s < g.start + g.len && o->getPosition().getEnd().inSeconds() > g.start + g.len + 1.0e-6)
+                        g.len = s - g.start;
         if (rippleMode() == 2)
         {
             // all tracks: the gaps are joined where they overlap (each stretch of time is closed once), right to left
@@ -13197,6 +13236,7 @@ public:
                 if (! spans.empty() && g.start <= spans.back().second + 1.0e-6) spans.back().second = jmax (spans.back().second, g.start + g.len);
                 else spans.push_back ({ g.start, g.start + g.len });
             for (auto it = spans.rbegin(); it != spans.rend(); ++it) rippleAfter (nullptr, it->second, it->second - it->first);
+            edges.settle();
             return;
         }
         // per track: joined in the same way, then right to left
@@ -13207,6 +13247,7 @@ public:
                 joined.back().len = jmax (joined.back().len, g.start + g.len - joined.back().start);
             else joined.push_back (g);
         for (auto it = joined.rbegin(); it != joined.rend(); ++it) rippleAfter (it->track, it->start + it->len, it->len);
+        edges.settle();
     }
 
     // (2026-12-26, arrange-38) the range is on an automation line: Cut, Copy and Delete take its points. False: it is an ordinary range
@@ -13270,6 +13311,11 @@ public:
                     if (c->getPosition().time.contains (edge) && c->getPosition().getStart() != edge) across.add (c);
                 for (auto& c : across) t->splitClip (*c, edge);
             }
+        }
+        EdgeFades edges (edit);                 // (2026-12-26, app-2-1: after the splits, before the hole)
+        for (auto t : te::getClipTracks (edit))
+        {
+            if (v.marqueeTracks.count (t->itemID) == 0) continue;
             Array<te::Clip::Ptr> doomed;
             for (auto c : t->getClips())
                 if (c->getPosition().getStart().inSeconds() >= s.inSeconds() - 1.0e-6 && c->getPosition().getEnd().inSeconds() <= e.inSeconds() + 1.0e-6)     // (a split's rounding)
@@ -13282,6 +13328,7 @@ public:
                 if (rippleTracks.count (t->itemID)) rippleAfter (t, rippleFrom, rippleLen);
         }
         else if (rippleMode() == 2) rippleAfter (nullptr, rippleFrom, rippleLen);
+        edges.settle();
         dropMarquee (edit, v);       // (2026-12-26, arrange-20: from the project too)
         repaint();
     }
@@ -13510,7 +13557,7 @@ public:
         if (root[MaxClipboard::kindID].toString() == "automation")       // (2026-12-26, arrange-38)
         {
             auto* t = project.selectedTrack.get();
-            auto* p = t != nullptr && ! t->isFolderTrack() ? Automation::current (*t) : nullptr;
+            auto* p = t != nullptr && ArrangeView::canAutomate (*t) ? Automation::current (*t) : nullptr;
             if (p == nullptr) { setStatus ("Select the track whose automation line gets the points"); return; }
             auto& e = project.getEdit(); auto& tr = e.getTransport();
             e.getUndoManager().beginNewTransaction ("Paste automation");
@@ -13648,6 +13695,34 @@ public:
         if (frozenClips()) return;                          // (2026-12-26, main-19: nothing of it was heard)
         for (auto c : clips) fn (*c);
         setStatus (what + ": " + String (clips.size()) + " clip(s)");
+    }
+
+    // (2026-12-26, app-2-11) one undo step for all the clips, and the status says what was done
+    void stripSelected()
+    {
+        int n = 0, removed = 0;
+        project.getEdit().getUndoManager().beginNewTransaction ("Strip silence");
+        forSelectedAudio ([&] (te::WaveAudioClip& c) { ++n; removed += Tools::stripSilence (c, -45.0f, 0.25, 0.03, false); }, "Strip silence");
+        if (n > 0) setStatus (removed == 0 ? String ("Strip silence: no silence of 0.25 s found (under -45 dB)") : "Strip silence: " + String (removed) + (removed == 1 ? " silence" : " silences") + " taken out");
+        arrange.repaintClips();
+    }
+    void normaliseSelected (float db, bool rms, const String& what)
+    {
+        int n = 0, silent = 0, under = 0; float worst = 0;
+        project.getEdit().getUndoManager().beginNewTransaction (what);
+        forSelectedAudio ([&] (te::WaveAudioClip& c)
+        {
+            float missing = 0; ++n;
+            if (! Tools::normaliseClip (c, db, rms, &missing)) ++silent;
+            else if (missing > 0.05f) { ++under; worst = jmax (worst, missing); }
+        }, what);
+        const String level = rms ? "RMS" : "peak";
+        String s;
+        if (under > 0) s = n == 1 ? "+24 dB is the most a clip can have (" + level + " " + String (db - worst, 1) + " dB)"
+                                  : String (under) + " of " + String (n) + " stopped at +24 dB, the most (" + level + " " + String (db - worst, 1) + " dB)";
+        if (silent > 0) s << (s.isEmpty() ? "" : "; ") << (n == 1 ? String ("the clip is silent, nothing changed") : String (silent) + " silent");
+        if (s.isNotEmpty()) setStatus (what + ": " + s);
+        arrange.repaintClips();
     }
 
     void saveChainDialog()
@@ -14327,7 +14402,7 @@ public:
             const double bar = e.tempoSequence.toTime (te::BeatPosition::fromBeats (T::beatsPerBar (e))).inSeconds(), by = -err; const bool later = first + by < -1e-6;
             if (Arranger::anyFrozen (e, 0.0)) return "a track is frozen: it would go on playing from its old place. Unfreeze it first";       // (2026-12-26, c6-4)
             if (later) te::insertSpaceIntoEdit (e, { te::TimePosition(), te::TimePosition::fromSeconds (bar) });
-            for (auto* c : all) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (by), false, true);
+            for (auto* c : all) TempoEdit::moveTo (*c, c->getPosition().getStart() + te::TimeDuration::fromSeconds (by));
             const double went = by + (later ? bar : 0.0); for (auto& r : kept->stems) for (auto& b : r.clips) b.at += went; kept->t0 += went;
             done.label = "Stems on the grid"; done.kind = "track"; done.to = String (roundToInt (by * 1000)) + " ms, " + String (all.size()) + " clips";
             done.info = "All the audio clips (vocals too) moved together by " + String (by * 1000, 1) + " ms" + (later ? String (". There was no room in front, so one bar was put in at the start of the whole project (MIDI, automation, markers and song parts moved with it): every bar number is now one higher") : String()) + ". Left over: " + String (T::gridErrorMs (e, *kept), 1) + " ms.\n" + T::report (e, *kept);
@@ -14399,6 +14474,7 @@ public:
         const auto d = st.getProperty ("do", var()).toString();
         auto num = [&] (const char* k, double def) { const auto v = st.getProperty (k, var()); return v.isVoid() ? def : (double) v; };
         auto onOff = [&] { const auto v = st.getProperty ("on", var()); return v.isVoid() ? true : (bool) v; };
+        if ((d == "tempo" || d == "timeSig") && e.getTransport().isRecording()) return "stop the recording first";       // (2026-12-26, app-1-16)
         if (d == "tempo")
         {
             const double bpm = num ("bpm", 0);
@@ -14603,14 +14679,14 @@ public:
                 for (auto* c : cl) if (c->getPosition().getStart() < atTime) { ct->splitClip (*c, atTime); ++n; }
                 done.to = "cut at bar " + String (num ("bar", 1)); arrange.repaintClips(); return n > 0 ? String() : String ("the cut is at the clip's start");
             }
-            if (op == "delete") { for (auto* c : cl) c->removeFromParent(); done.to = String (cl.size()) + " clip(s) removed"; arrange.repaintClips(); return {}; }
+            if (op == "delete") { EdgeFades edges (e); for (auto* c : cl) c->removeFromParent(); edges.settle(); done.to = String (cl.size()) + " clip(s) removed"; arrange.repaintClips(); return {}; }
             if (op == "mute") { for (auto* c : cl) c->setMuted (onOff()); done.to = onOff() ? "muted" : "unmuted"; arrange.repaintClips(); return {}; }
             if (op == "move")
             {
                 if (st.getProperty ("toBar", var()).isVoid()) return "move needs toBar";
                 const auto delta = barToTime (num ("toBar", 1)) - cl.getFirst()->getPosition().getStart();
                 Array<te::Clip::Ptr> made;
-                for (auto* c : cl) { c->setStart (c->getPosition().getStart() + delta, false, true); made.add (c); }
+                for (auto* c : cl) { TempoEdit::moveTo (*c, c->getPosition().getStart() + delta); made.add (c); }
                 arrange.cutUnder (made, {});                 // (2026-12-26, c2-15: as after every other move)
                 done.to = "to bar " + String (num ("toBar", 1)); arrange.repaintClips(); return {};
             }
@@ -14623,7 +14699,7 @@ public:
                 for (auto* c : cl)
                 {
                     const auto at = c->getPosition().getStart() + (last - first);
-                    if (auto copy = te::duplicateClip (*c)) { copy->setStart (at, false, true); made.add (copy); }
+                    if (auto copy = te::duplicateClip (*c)) { TempoEdit::moveTo (*copy, at); made.add (copy); }
                 }
                 arrange.cutUnder (made, {});
                 done.to = String (cl.size()) + " copy(ies)"; arrange.repaintClips(); return {};
@@ -15530,6 +15606,7 @@ public:
             if (w == nullptr || w->getTrack() == nullptr) return;
             gridLineWhole = GridToAudio::lineWholeFor (project.getEdit(), L.stepBeats);
             project.getEdit().getUndoManager().beginNewTransaction ("Grid to Audio");
+            if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
             const auto r = GridToAudio::apply (project.getEdit(), *w, *an, L);
             setStatus (r.error.isNotEmpty() ? "Grid to Audio: " + r.error
                        : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + ", "
@@ -16129,9 +16206,9 @@ public:
             extras.push_back ({ n, c, [this, f] { f(); commands.commandStatusChanged(); }, std::move (on) });
         };
         auto audio = [this] (const String& what, std::function<void (te::WaveAudioClip&)> fn) { return [this, what, fn] { forSelectedAudio (fn, what); arrange.repaintClips(); }; };
-        add ("Strip Silence", "Item", audio ("Strip silence", [] (te::WaveAudioClip& c) { Tools::stripSilence (c); }));
-        add ("Normalize Clip (peak -1 dB)", "Item", audio ("Normalize", [] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }));
-        add ("Gain Staging (RMS -18 dBFS)", "Item", audio ("Gain staging", [] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -18.0f, true); }));
+        add ("Strip Silence", "Item", [this] { stripSelected(); });
+        add ("Normalize Clip (peak -1 dB)", "Item", [this] { normaliseSelected (-1.0f, false, "Normalize"); });
+        add ("Gain Staging (RMS -18 dBFS)", "Item", [this] { normaliseSelected (-18.0f, true, "Gain staging"); });
         add ("Audio Quantize 100%", "Item", audio ("Audio quantize", [this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 1.0f); }));
         add ("Audio Quantize 50%", "Item", audio ("Audio quantize", [this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 0.5f); }));
         add ("Warp Transients to Grid", "Item", audio ("Warp to grid", [this] (te::WaveAudioClip& c) { Warp::warpToGrid (c, arrange.view.gridBeats, 1.0f); }));
@@ -16287,8 +16364,11 @@ public:
                     if (cur.isEmpty()) { setStatus ("Select clips first"); return; }
                     if (frozenClips()) return;
                     project.getEdit().getUndoManager().beginNewTransaction (n);
+                    const auto keep = arrange.laidOver (cur);        // (2026-12-26, app-2-8)
+                    EdgeFades edges (project.getEdit());             // (app-2-1)
                     const int k = f (cur);
-                    if (n.startsWith ("Move Clips") || n.startsWith ("Shuffle") || n.startsWith ("Nudge")) arrange.cutUnder (cur, {});       // (2026-12-26, arrange-19)
+                    if (n.startsWith ("Move Clips") || n.startsWith ("Shuffle") || n.startsWith ("Nudge")) arrange.cutUnder (cur, keep);       // (2026-12-26, arrange-19)
+                    edges.settle();
                     arrange.repaintClips();
                     setStatus (n + ": " + String (k) + " clip(s)" + (k > 0 ? " (Cmd+Z undoes it)" : ""));
                 });
@@ -16451,8 +16531,11 @@ public:
         d = jmax (d, -first);
         if (std::abs (d) < 1.0e-6) { setStatus ("The clips are at the song's start"); return; }
         e.getUndoManager().beginNewTransaction ("Nudge clips");
-        for (auto& c : clips) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (d), false, true);
-        arrange.cutUnder (clips, {});
+        const auto keep = arrange.laidOver (clips);         // (2026-12-26, app-2-8: a crossfade stays, as in a drag)
+        EdgeFades edges (e);                                // (app-2-1)
+        for (auto& c : clips) TempoEdit::moveTo (*c, c->getPosition().getStart() + te::TimeDuration::fromSeconds (d));
+        arrange.cutUnder (clips, keep);
+        edges.settle();
         arrange.repaintClips();
         setStatus ("Nudged " + String (clips.size()) + (clips.size() == 1 ? " clip " : " clips ") + String (d * 1000.0, 0) + " ms");
     }
@@ -16912,6 +16995,9 @@ public:
                     if (a != nullptr && b != nullptr && (changed (*a) || changed (*b)))
                     { setStatus ("Merge to stereo: a clip is reversed, warped or transposed - glue or bounce it first, then merge"); break; }
                     if (a != nullptr && b != nullptr)
+                        if (const auto line = Take::lineOf (*a).isNotEmpty() ? Take::lineOf (*a) : Take::lineOf (*b); line.isNotEmpty())       // (app-2-2)
+                        { setStatus ("Merge to stereo: a clip has a " + line + " line - bounce it first"); break; }
+                    if (a != nullptr && b != nullptr)
                     {
                         e.getUndoManager().beginNewTransaction ("Merge to stereo");
                         auto folder = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio") : Settings::userDir().getChildFile ("Audio");
@@ -17028,7 +17114,7 @@ public:
             case Cmd::toggleAutomation:
                 if (auto t = project.selectedTrack)
                 {
-                    if (t->isFolderTrack()) { setStatus ("A folder has no automation lane: choose a track in it"); break; }       // (2026-12-26, arrange-25)
+                    if (! ArrangeView::canAutomate (*t)) { setStatus ("This track has no automation"); break; }
                     Automation::setShown (*t, ! Automation::isShown (*t)); arrange.view.changed();
                 }
                 else setStatus ("Select a track first");
@@ -17132,9 +17218,12 @@ public:
                 targets.removeIf ([pos] (te::Clip* c) { return ! c->getPosition().time.contains (pos); });
                 if (targets.isEmpty()) setStatus (selClips.isEmpty() ? "No clip of the selected track is under the playhead" : "No selected clip is under the playhead");
                 if (! targets.isEmpty()) { e.getUndoManager().beginNewTransaction ("Split"); SplitHold::begin (e); }   // (review C5: its own undo step)
+                bool inFade = false;
+                for (auto c : targets) inFade = inFade || ClipView::cutsFade (*c, pos.inSeconds());
                 for (auto c : targets)
                     if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
                         if (c->getPosition().time.contains (pos)) ct->splitClip (*c, pos);
+                if (inFade) setStatus (ClipView::cutsFadeText);          // (2026-12-26, app-2-10)
                 break;
             }
             case Cmd::deleteItems:
@@ -17151,7 +17240,9 @@ public:
                 bool sounds = false;
                 for (auto c : selClips) sounds = sounds || ! c->isMuted();
                 e.getUndoManager().beginNewTransaction (sounds ? "Mute clips" : "Unmute clips");
+                EdgeFades edges (e);              // (2026-12-26, app-2-1: a muted part leaves the same hole)
                 for (auto c : selClips) c->setMuted (sounds);
+                edges.settle();
                 break;
             }
             case Cmd::soloItem:
@@ -17202,7 +17293,7 @@ public:
                     if (copy != nullptr)
                     {
                         auto b = ts.toBeats (c->getPosition().getStart()).inBeats() + step;
-                        copy->setStart (ts.toTime (te::BeatPosition::fromBeats (b)), false, true);
+                        TempoEdit::moveTo (*copy, ts.toTime (te::BeatPosition::fromBeats (b)));
                         copies.add (copy.get());
                     }
                 }
@@ -17770,8 +17861,8 @@ public:
                     m.addSubMenu ("Clip Gain & Pitch", gp);
                     m.addCommandItem (&commands, Cmd::slipLeft); m.addCommandItem (&commands, Cmd::slipRight);
                 }
-                m.addItem ("Strip Silence (selected audio clips)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::stripSilence (c); }, "Strip silence"); });
-                m.addItem ("Normalize Clip Gain (peak -1 dB)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }, "Normalize"); });
+                m.addItem ("Strip Silence (selected audio clips)", anyAudio, false, [this] { stripSelected(); });
+                m.addItem ("Normalize Clip Gain (peak -1 dB)", anyAudio, false, [this] { normaliseSelected (-1.0f, false, "Normalize"); });
                 m.addItem ("Chop Sample to Step Rack (one channel per hit)", anyAudio, false, [this] { chopToRack(); });
                 {
                     PopupMenu am;
@@ -17790,7 +17881,7 @@ public:
                     m.addSubMenu ("Tempo Detect (recorded without a click)", st, anyAudio);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Add Clip FX\xe2\x80\xa6")), [this] { for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) { showClipFxSearch (*c); break; } });
-                m.addItem ("Gain staging: clip RMS to -18 dBFS", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -18.0f, true); }, "Gain staging"); });
+                m.addItem ("Gain staging: clip RMS to -18 dBFS", anyAudio, false, [this] { normaliseSelected (-18.0f, true, "Gain staging"); });
                 addExtra (m, "Gain Staging: Every Audio Clip in the Project (RMS -18 dBFS)");
                 break;
             case 5: add (Cmd::trackManager); m.addSeparator(); add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::duplicateTracks); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);

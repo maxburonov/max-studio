@@ -1237,6 +1237,7 @@ public:
         }
 
         auto startOfRIFFChunk = input->getPosition();
+        bool roomForRF64 = isRF64;      // [Max Studio] (app-1-2)
 
         if (input->readInt() == chunkName ("WAVE"))
         {
@@ -1259,6 +1260,10 @@ public:
                 auto chunkType = input->readInt();
                 auto length = (uint32) input->readInt();
                 auto chunkEnd = input->getPosition() + length + (length & 1);
+
+                // [Max Studio] (app-1-2) the first chunk of a file that was written by a recorder like ours (room for a ds64)
+                if (chunkType == chunkName ("JUNK") && length >= 28 && input->getPosition() == startOfRIFFChunk + 12)
+                    roomForRF64 = true;
 
                 if (chunkType == chunkName ("fmt "))
                 {
@@ -1348,6 +1353,19 @@ public:
                     // a broken header) is read as long as the file really is - not hours of silence
                     if (const auto total = input->getTotalLength(); total > 0 && dataChunkStart + dataLength > total)
                         dataLength = jmax ((int64) 0, total - dataChunkStart);
+
+                    // [Max Studio] (2026-12-26, app-1-2) the other way: the recorder was killed before it brought the header up to date.
+                    // By its own header the sound is the last thing in the file, yet more follows that is no chunk: it is the rest of the take
+                    if (roomForRF64 && std::abs ((int64) end - chunkEnd) <= 2 && bytesPerFrame > 0)
+                    {
+                        const auto total = input->getTotalLength();
+
+                        if (total - chunkEnd >= bytesPerFrame && ! isChunkAt (chunkEnd, total))
+                        {
+                            dataLength = total - dataChunkStart;
+                            chunkEnd = total;
+                        }
+                    }
 
                     lengthInSamples = (bytesPerFrame > 0) ? (dataLength / bytesPerFrame) : 0;
                 }
@@ -1544,6 +1562,19 @@ public:
             return channelLayout;
 
         return WavFileHelpers::canonicalWavChannelSet (static_cast<int> (numChannels));
+    }
+
+    // [Max Studio] (app-1-2) is there something that looks like a chunk (a name in letters and a length that fits)?
+    bool isChunkAt (int64 pos, int64 total)
+    {
+        const auto before = input->getPosition();
+        char name[4] {};
+        input->setPosition (pos);
+        const bool isName = input->read (name, 4) == 4
+                             && std::all_of (name, name + 4, [] (char c) { return c == ' ' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); });
+        const auto length = (int64) (uint32) input->readInt();
+        input->setPosition (before);
+        return isName && (total - pos < 8 || pos + 8 + length <= total);
     }
 
     static AudioChannelSet getChannelLayoutFromMask (int dwChannelMask, size_t totalNumChannels)

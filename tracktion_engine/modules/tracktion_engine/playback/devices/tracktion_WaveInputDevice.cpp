@@ -335,6 +335,14 @@ public:
     static tl::expected<juce::File, juce::String> getDestinationRecordingFile (Edit& ed, EditItemID targetID,
                                                                                const juce::AudioFormat& format, juce::String filenameMask)
     {
+        // Max Studio (2026-12-26, app-1-11): the project's folder went away (a drive was pulled): the take was written to the program's
+        // current folder, and its clip looked for it beside the project
+        if (getProjectForEdit (ed) == nullptr && ed.editFileRetriever)
+            if (const auto editFile = ed.editFileRetriever(); editFile != juce::File() && ! editFile.getParentDirectory().isDirectory()
+                 // (a project that was never saved lives in the temporary folder: that one is made again)
+                 && ! (editFile.isAChildOf (ed.engine.getTemporaryFileManager().getTempDirectory()) && editFile.getParentDirectory().createDirectory().wasOk()))
+                return tl::unexpected (TRANS("The project's folder is not there:") + "\n" + editFile.getParentDirectory().getFullPathName());
+
         auto targetFile = getDestinationRecordingFileToTry (ed, targetID, format, filenameMask);
 
         if (! targetFile.getParentDirectory().createDirectory())
@@ -405,13 +413,14 @@ public:
             if (rc->fileWriter->isOpen())
             {
                 CRASH_TRACER
+                rc->fileWriter->setSamplesPerFlush (juce::roundToInt (rc->sampleRate * 0.5));      // Max Studio (2026-12-26, app-1-2)
                 rc->firstRecCallback = true;
 
                 const auto adjustSeconds = wi.getAdjustmentSeconds();
                 rc->adjustSamples = (int) tracktion::toSamples (adjustSeconds, rc->sampleRate);
 
                 if (! owner.isTrackDevice())
-                    rc->adjustSamples += context.getLatencySamples();
+                    rc->adjustSamples += rc->graphLatency = context.getLatencySamples();
 
                 rc->adjustDurationAtStart = TimeDuration::fromSamples (rc->adjustSamples, rc->sampleRate);
 
@@ -443,11 +452,12 @@ public:
                 // for all the passes before it
                 if (rc->looped && context.isPlaying())
                 {
-                    const auto passes = std::floor ((context.getUnloopedPosition() - rc->loopAtStart.getStart()) / rc->loopAtStart.getLength());
+                    const auto loopLength = getLoopLengthPlayed (*rc);
+                    const auto passes = std::floor ((context.getUnloopedPosition() - rc->loopAtStart.getStart()) / loopLength);
 
                     if (passes > 0.0)
                         rc->recordingBlockRange = rc->recordingBlockRange.withStart (rc->recordingBlockRange.getStart()
-                                                                                       + rc->loopAtStart.getLength() * passes);
+                                                                                       + loopLength * passes);
                 }
                 rc->hasHitThreshold = (wi.recordTriggerDb <= -50.0f);
 
@@ -729,6 +739,7 @@ public:
         std::atomic<bool> hasHitThreshold { false }, isWaitingToClose { false };
         bool firstRecCallback = false, recordingWithPunch = false;
         int adjustSamples = 0;
+        int graphLatency = 0;           /**< Max Studio (2026-12-26, app-1-6): the graph's delay that is in adjustSamples. */
         bool started = false;           /**< (c9-6) handed to startRecording: from here on the file is a recording. */
         std::atomic<bool> muteTargetNow { false };
         const bool muteTrackContentsWhilstRecording = engine.getEngineBehaviour().muteTrackContentsWhilstRecording();
@@ -914,7 +925,7 @@ public:
 
         // Max Studio (2026-12-26, session-3, session-10): cut by the cycle the recording began with. When the takes cannot be
         // written (a full disk) the whole recording stays in one clip instead of no clip at all
-        const auto loopLength = rc.loopAtStart.getLength();
+        const auto loopLength = getLoopLengthPlayed (rc);
         const int firstPass = isLooping ? std::max (0, (int) std::floor (rc.silenceAtStart / loopLength)) : 0;
         const bool cutIntoTakes = isLooping
                                    && splitRecordingIntoMultipleTakes (edit, recordedFile, projectItem, recordedFileLength,
@@ -1016,6 +1027,12 @@ public:
         Clip::Array clips;
         clips.add (newClip.get());
         return clips;
+    }
+
+    // Max Studio (2026-12-26, app-1-14): the playhead goes round in whole samples: cut by the length in seconds the later takes drifted away
+    static TimeDuration getLoopLengthPlayed (const WaveRecordingContext& rc)
+    {
+        return TimeDuration::fromSamples (tracktion::toSamples (rc.loopAtStart, rc.sampleRate).getLength(), rc.sampleRate);
     }
 
     static bool splitRecordingIntoMultipleTakes (Edit& edit,
@@ -1340,6 +1357,15 @@ public:
                 const TimeRange blockRange (blockStart, TimeDuration::fromSamples (numSamples, recordingContext->sampleRate));
 
                 recordingContext->muteTargetNow = recordingContext->muteTimes.overlaps (blockRange);
+
+                // Max Studio (2026-12-26, app-1-6): a plug-in with a delay came or went during the take: the song is heard that much
+                // later (earlier) from here on, so the same number of samples is dropped (filled up)
+                if (! owner.isTrackDevice())
+                {
+                    const int latency = context.getLatencySamples();
+                    recordingContext->adjustSamples += latency - recordingContext->graphLatency;
+                    recordingContext->graphLatency = latency;
+                }
 
                 if (recordingContext->recordingBlockRange.overlaps (blockRange))
                 {

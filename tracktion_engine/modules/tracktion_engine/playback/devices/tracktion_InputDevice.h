@@ -111,6 +111,9 @@ public:
     /** Whether the track should monitor the input or not. */
     virtual bool isLivePlayEnabled (const Track&) const;
 
+    /** [Max Studio] @internal (2026-12-26, app-1-4) Told by the graph builder: whether the track plays this input in the graph now. */
+    void setLivePlayInGraph (EditItemID trackID, bool isInGraph);
+
     /** Returns true if recording is enabled and the input is connected to any target. */
     virtual bool isRecordingActive() const;
 
@@ -383,7 +386,8 @@ protected:
 
 private:
     mutable AsyncCaller trackDeviceEnabler, recordStatusUpdater;
-    bool wasLivePlayActive = false, destinationsChanged = false;
+    bool destinationsChanged = false;
+    juce::Array<EditItemID> livePlayTracks;     // Max Studio (app-1-4)
     std::vector<EditItemID> changedTargetTrackIDs;
     void updateRecordingStatus();
     void handleDestinationChange (EditItemID, bool);

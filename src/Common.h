@@ -1475,6 +1475,9 @@ namespace UI
         void paintButton (Graphics& g, bool over, bool down) override
         {
             blink.check();
+            const bool faded = ! isEnabled() && getAlpha() > 0.99f;        // (2026-12-26, app5-15) a button that is off looks off
+            if (faded) g.beginTransparencyLayer (0.45f);
+            const ScopeGuard endFade { [&] { if (faded) g.endTransparencyLayer(); } };
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             const bool dim = dimWhenOff && ! getToggleState();
             auto on = getToggleState() && ! dimWhenOff;

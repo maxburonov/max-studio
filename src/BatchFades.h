@@ -49,25 +49,34 @@ namespace BatchFades
     }
     inline StringArray shapeNames() { return { "Linear", "Fast start", "Slow start", "S-curve" }; }
 
+    // (2026-12-26, app-2-6) where the cut is while a crossfade lies before or after it (kept on the right clip, in seconds of its content, so that
+    // trimming and moving do not change it)
+    inline const Identifier cutID { "maxXfadeCut" };
+
     // a crossfade of `length` s at the joint of two touching / overlapping clips, placed before / on / after the cut;
     // each side only runs on as far as it has audio (what one side lacks, the other gives)
     inline void crossfade (te::AudioClipBase& left, te::AudioClipBase& right, double length, int place, bool equalPower)
     {
         const auto lp = left.getPosition(), rp = right.getPosition();
-        const double half0 = jmax (0.0, (lp.getEnd().inSeconds() - rp.getStart().inSeconds()) * 0.5);   // an overlap goes back to the cut
-        const double cut = rp.getStart().inSeconds() + half0;
-        const double leftLen = lp.getLength().inSeconds() - half0, rightLen = rp.getLength().inSeconds() - half0;
+        // an overlap goes back to the cut: the one kept from the last time while it lies in the overlap, else its middle
+        const double lap = jmax (0.0, lp.getEnd().inSeconds() - rp.getStart().inSeconds()), content = rp.getStart().inSeconds() - rp.getOffset().inSeconds();
+        double inRight = lap * 0.5;
+        if (lap > 0.0 && right.state.hasProperty (cutID))
+            if (const double k = content + (double) right.state.getProperty (cutID) - rp.getStart().inSeconds(); k > -1.0e-4 && k < lap + 1.0e-4) inRight = jlimit (0.0, lap, k);
+        const double cut = rp.getStart().inSeconds() + inRight;
+        const double leftLen = lp.getLength().inSeconds() - (lap - inRight), rightLen = rp.getLength().inSeconds() - inRight;
         if (leftLen <= 0.0 || rightLen <= 0.0 || rp.getEnd() <= lp.getEnd()) return;      // (2026-12-24) one clip wholly under the other: no joint
         const double want = jmin (length, jmin (leftLen, rightLen) * 0.9);
         const double speedL = Tools::fileRate (left);
         const double leftRoom  = jmax (0.0, left.getSourceLength().inSeconds() / speedL - lp.getOffset().inSeconds() - leftLen);   // audio after the left clip's end
-        const double rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);                                                   // audio before the right clip's start
+        const double rightRoom = jmax (0.0, rp.getOffset().inSeconds() + inRight);                                                 // audio before the right clip's start
         double a = place == 0 ? 0.0 : place == 2 ? want : want * 0.5;     // the left clip runs on past the cut by a
         double b = want - a;                                                // the right clip starts b before the cut
         a = jmin (a, leftRoom); b = jmin (b, rightRoom);
         if (a + b < want) { const double more = want - a - b; a = jmin (leftRoom, a + more); b = jmin (rightRoom, want - a); }
         left.setLength (te::TimeDuration::fromSeconds (leftLen + a), true);
         right.setStart (te::TimePosition::fromSeconds (cut - b), true, false);
+        right.state.setProperty (cutID, cut - content, &right.edit.getUndoManager());
         const double fade = a + b > 0.002 ? a + b : jmin (want * 0.5, 0.02);
         left.setFadeOut (te::TimeDuration::fromSeconds (fade));
         right.setFadeIn (te::TimeDuration::fromSeconds (fade));

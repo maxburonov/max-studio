@@ -264,7 +264,7 @@ private:
                     auto old = (double) c->state.getProperty ("maxDelayMs", 0.0);
                     auto start = c->getPosition().getStart().inSeconds() + (v - old) / 1000.0;
                     if (start < 0) continue;
-                    c->setStart (te::TimePosition::fromSeconds (start), false, true);
+                    TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (start));
                     c->state.setProperty ("maxDelayMs", v, &c->edit.getUndoManager());
                 }
             };
