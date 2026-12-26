@@ -441,7 +441,7 @@ namespace Prefs
                      String (juce::CharPointer_UTF8 ("Show in Finder")), [] { Settings::appDataDir().revealToUser(); }));
         add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plug-in count and settings (no personal paths), for a bug report",
                      "Copy", [] { if (ctx().diagnostics) { SystemClipboard::copyTextToClipboard (ctx().diagnostics()); if (ctx().status) ctx().status ("Diagnostics copied"); } }));
-        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Every setting, the keyboard shortcuts and your own track colours in a file (to move to another Mac). Not in it: the Claude API key",
+        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Every setting, the keyboard shortcuts, your Quick Actions and track colours in a file (to move to another Mac). Not in it: the Claude API key",
                      String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")), []
                      {
                          static std::unique_ptr<FileChooser> fc;

@@ -194,7 +194,13 @@ namespace FreezeTrail
     private:
         Array<File> dirs;
         std::atomic<uint32> beat { 0 };
-        void timerCallback() override { beat = Time::getMillisecondCounter(); }
+        std::atomic<uint32> resumed { 0 };                                      // (c1-5) when the window last answered again after a stall
+        void timerCallback() override
+        {
+            const auto now = Time::getMillisecondCounter();
+            if ((int32) (now - beat.load()) > 1500) resumed = now;
+            beat = now;
+        }
 
         void run() override
         {
@@ -208,31 +214,36 @@ namespace FreezeTrail
                 if (selfTest) { lastTick = now; inStall = false; continue; }
                 if (now - lastTick > 1500) { beat = now; inStall = false; }     // the Mac slept (or this thread starved): not a freeze
                 lastTick = now;
-                const auto gap = now - beat.load();
+                const auto gap = (int32) (now - beat.load());                  // (c1-5: signed - a beat a moment newer than `now` looked like a stall)
                 if (! inStall && gap > 1500)
                 {
                     inStall = true; stallStart = beat.load();
                     stallAction = String (CharPointer_UTF8 (CrashTrail::last));
-                    stallName = "freeze-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".txt";
+                    stallName = "no report file";
                    #if JUCE_MAC
                     if (reports < 12 && (lastReport == 0 || now - lastReport > 20000))
                     {
                         ++reports; lastReport = now;
-                        auto out = dirs[0].getChildFile (stallName);
+                        const auto fileName = "freeze-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".txt";
+                        auto out = dirs[0].getChildFile (fileName);
                         ChildProcess p;
                         if (p.start (StringArray { "/usr/bin/sample", String (::getpid()), "2", "-mayDie", "-file", out.getFullPathName() }, 0))
                         {
                             p.waitForProcessToFinish (15000);
-                            for (int i = 1; i < dirs.size(); ++i) { dirs[i].createDirectory(); out.copyFileTo (dirs[i].getChildFile (stallName)); }
+                            for (int i = 1; i < dirs.size(); ++i) { dirs[i].createDirectory(); out.copyFileTo (dirs[i].getChildFile (fileName)); }
+                            if (out.existsAsFile()) stallName = fileName;
                         }
+                        lastTick = Time::getMillisecondCounter();              // (2026-12-26, c1-5: the wait for the sampler was taken for the Mac's sleep)
                     }
                    #endif
                 }
                 else if (inStall && gap < 500)
                 {
                     inStall = false;
+                    const auto back = resumed.load();                          // (c1-5: not when this thread looked again)
+                    const auto end = (int32) (back - stallStart) > 0 ? back : now;
                     const String line = Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S") + "  Max Studio " + JUCE_APPLICATION_VERSION_STRING
-                                      + "  froze " + String ((now - stallStart) / 1000.0, 1) + " s  last action: " + stallAction + "  (" + stallName + ")\n";
+                                      + "  froze " + String ((end - stallStart) / 1000.0, 1) + " s  last action: " + stallAction + "  (" + stallName + ")\n";
                     for (auto& d : dirs) { d.createDirectory(); d.getChildFile ("freezes.log").appendText (line); }
                 }
             }
@@ -5815,14 +5826,19 @@ public:
                     const double offset = ts.toBeats (mc->getTimeOfContentBeat (te::BeatPosition())).inBeats();
                     auto& played = mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence();      // (every pass of a looped clip)
                     // (2026-12-26, midi-12) pedal, mod wheel, pitch bend, aftertouch: were left out
+                    std::map<std::pair<int, int>, MidiMessage> before;        // (c1-4) as they stand at the clip's start, as glueMidi and playback have them
+                    std::vector<MidiMessage> inside;
                     for (auto ev : played.getControllerEvents())
                     {
                         const double b = ev->getBeatPosition().inBeats() + offset;
                         MidiMessage m;
-                        if (b < clipStart - 1.0e-6 || b >= clipEnd || ! Tools::controllerMessage (*ev, ch, m)) continue;
+                        if (b >= clipEnd || ! Tools::controllerMessage (*ev, ch, m)) continue;
                         m.setTimeStamp (ticks (jmax (clipStart, b)));
-                        seq.addEvent (m);
+                        if (b < clipStart - 1.0e-6) before[{ ev->getType(), ev->getType() == te::MidiControllerEvent::aftertouchType ? ev->getMetadata() : 0 }] = m;
+                        else inside.push_back (m);
                     }
+                    for (auto& entry : before) seq.addEvent (entry.second);        // (before one that is right at the start)
+                    for (auto& m : inside) seq.addEvent (m);
                     for (auto n : played.getNotes())
                     {
                         if (n->isMute()) continue;
@@ -5908,18 +5924,27 @@ public:
     static ValueTree templateStateOf (te::Track& t)
     {
         auto v = t.state.createCopy();
+        stripClips (v);
+        return v;
+    }
+    // (2026-12-26, c1-3) the tracks inside a folder too: their clips stayed in the template
+    static void stripClips (ValueTree v)
+    {
         for (int i = v.getNumChildren(); --i >= 0;)
         {
-            auto type = v.getChild (i).getType().toString();
+            auto c = v.getChild (i);
+            if (te::TrackList::isTrack (c)) { stripClips (c); continue; }
+            auto type = c.getType().toString();
             if (type.containsIgnoreCase ("CLIP") || type == "TAKES") v.removeChild (i, nullptr);
         }
-        return v;
     }
 
     bool saveTrackTemplateTo (te::Track& t, const File& f)
     {
         const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);    // (2026-12-26, session-26: it emptied Redo)
-        for (auto* p : t.pluginList) if (p != nullptr) p->flushPluginStateToValueTree();      // (the knobs as they are now)
+        auto flush = [] (te::Track& tr) { for (auto* p : tr.pluginList) if (p != nullptr) p->flushPluginStateToValueTree(); };      // (the knobs as they are now)
+        flush (t);
+        for (auto* sub : t.getAllSubTracks (true)) if (sub != nullptr) flush (*sub);          // (2026-12-26, c1-3)
         auto v = templateStateOf (t);
         // (2026-12-26, code-6) which project its bus and track numbers belong to, and the names of its buses (as Cmd+C does)
         ValueTree from (templateSource);
@@ -5942,6 +5967,7 @@ public:
         if (! out.tree.isValid() || ! te::TrackList::isTrack (out.tree)) { out.tree = {}; setStatus ("Not a track template: " + f.getFileName()); return out; }
         auto& e = project.getEdit();
         auto& v = out.tree;
+        stripClips (v);                                            // (c1-3: a folder's template saved before this has clips in it)
         Project::wakePlugins (v);
         const auto from = v.getChildWithName (templateSource).createCopy();
         v.removeChild (v.getChildWithName (templateSource), nullptr);
@@ -6286,6 +6312,8 @@ public:
     StringArray collectFailed, collectSaid;       // (could not be copied; said so already)
     bool collectRunning = false;
     std::vector<std::function<void()>> collectWaiting;
+    bool collectAgain = false, collectAgainAsked = false;      // (2026-12-26, c1-6) asked for while another was copying: once more after it
+    uint64 collectAgainSerial = 0;
 
     // the audio of clips and takes that lies outside the project's folder
     Array<File> audioOutside()
@@ -6313,7 +6341,13 @@ public:
     {
         auto go = [then] { if (then) then(); };
         if (! project.getFile().existsAsFile() || (! asked && ! Prefs::flag ("project.collect"))) { go(); return; }
-        if (collectRunning) { if (then) collectWaiting.push_back (then); return; }
+        if (collectRunning)
+        {
+            if (then) { collectWaiting.push_back (then); return; }
+            if (collectAgainSerial != project.editSerial) collectAgainAsked = false;
+            collectAgain = true; collectAgainAsked = collectAgainAsked || asked; collectAgainSerial = project.editSerial;
+            return;
+        }
         collectFailed.clear();
         const auto from = audioOutside();
         if (from.isEmpty())
@@ -6341,6 +6375,15 @@ public:
                          [this, work, pf, then, asked]
         {
             auto waiting = std::exchange (collectWaiting, {});
+            // (c1-6) saved under another name meanwhile: whoever waits is served by a round for the new folder
+            if (project.getFile() != pf && (then != nullptr || ! waiting.empty()))
+            {
+                if (then) collectThen (then);
+                for (auto& w : waiting) collectThen (w);
+                return;
+            }
+            // (c1-6) Collect Media pressed while this one was copying: this one's answer is its answer
+            const bool answer = asked || (project.getFile() == pf && collectAgain && collectAgainSerial == project.editSerial && std::exchange (collectAgainAsked, false));
             auto all = [then, waiting] { if (then) then(); for (auto& w : waiting) w(); };
             const bool someoneWaits = then != nullptr || ! waiting.empty();
             int n = 0;
@@ -6354,13 +6397,20 @@ public:
                 collectReady.clear();
             }
             // (worked on since the save, and nobody waits: written with the next save, it was not asked for now)
-            finishCollect (n, n > 0 && (someoneWaits || ! changedMeanwhile), someoneWaits ? std::function<void()> (all) : std::function<void()>(), asked);
+            finishCollect (n, n > 0 && (someoneWaits || ! changedMeanwhile), someoneWaits ? std::function<void()> (all) : std::function<void()>(), answer);
         },
                          [this, serial = project.editSerial]
         {
             collectRunning = false;
             if (project.editSerial != serial)            // (another project now: whoever waits is served by a new round)
                 for (auto& w : std::exchange (collectWaiting, {})) collectThen (w);
+            if (collectAgain)                            // (c1-6: a message later, so the end of this one comes first)
+                MessageManager::callAsync ([safe = Component::SafePointer<MainComponent> (this)]
+                {
+                    if (safe == nullptr || ! std::exchange (safe->collectAgain, false)) return;
+                    const bool wasAsked = std::exchange (safe->collectAgainAsked, false);
+                    if (safe->collectAgainSerial == safe->project.editSerial) safe->collectThen ({}, wasAsked);
+                });
         });
     }
 
@@ -7471,7 +7521,16 @@ public:
         inputsChanged.f = [this] { applyRecordingBits(); };
         project.engine.getDeviceManager().addChangeListener (&inputsChanged);
         // (render-settings-31) after Import settings: the shortcuts of the file
-        st.listen ("keyMappings", [this] { if (auto xml = Settings::get().getXmlValue ("keyMappings")) commands.getKeyMappings()->restoreFromXml (*xml); ContextKeys::load(); });
+        st.listen ("keyMappings", [this]
+        {
+            commands.registerAllCommandsForTarget (this);      // (2026-12-26, c1-7: the file's Quick Actions are commands before they get their shortcuts)
+            if (auto xml = Settings::get().getXmlValue ("keyMappings"))
+            {
+                commands.getKeyMappings()->restoreFromXml (*xml);
+                ActionIds::ownKeysFirst (*commands.getKeyMappings(), commands, *xml);
+            }
+            ContextKeys::load();
+        });
         // (render-settings-34) both act at once while DIM / Low Latency is on
         st.listen ("mix.dimDb", [] { if (MonitorPlugin::dimGain.load() < 0.999f) MonitorPlugin::dimGain = Decibels::decibelsToGain (-(float) Prefs::number ("mix.dimDb")); });
         st.listen ("mix.busLaw", [this] { project.getEdit().restartPlayback(); });      // (2026-12-26, sound-6) the faders ask for it when the graph is made
@@ -8117,6 +8176,7 @@ public:
     };
     TestTone testTone;
     bool testToneOn = false;
+    int testToneCount = 0;
     void playTestTone()
     {
         auto& dm = project.engine.getDeviceManager().deviceManager;
@@ -8128,9 +8188,9 @@ public:
         testTone.left = testTone.total;
         if (! testToneOn) { dm.addAudioCallback (&testTone); testToneOn = true; }
         setStatus ("Test tone on " + dev->getName());
-        Timer::callAfterDelay (1300, [sp = Component::SafePointer<MainComponent> (this)]
+        Timer::callAfterDelay (1300, [sp = Component::SafePointer<MainComponent> (this), mine = ++testToneCount]
         {
-            if (sp == nullptr || ! sp->testToneOn) return;
+            if (sp == nullptr || ! sp->testToneOn || sp->testToneCount != mine) return;       // (2026-12-26, c1-8: pressed again, the last press ends it)
             sp->project.engine.getDeviceManager().deviceManager.removeAudioCallback (&sp->testTone);
             sp->testToneOn = false;
         });
@@ -8402,50 +8462,59 @@ public:
 
     // The render plays the clips without the track's fader and pan, which is where a mono file is spread over both
     // sides - so a mono clip came out on the left channel only (2026-11-08, a glued vocal). All the clips mono: the
-    // result is written mono (it plays exactly as the clips did). Mono and stereo mixed: the left side of each mono
-    // clip's stretch is copied to the right.
-    void fixMonoGlue (const File& out, const Array<te::WaveAudioClip*>& clips, te::TimePosition start, double rate)
+    // result is written mono (it plays exactly as the clips did). Mono and stereo mixed: the mono ones are rendered apart
+    // and go to both sides (2026-12-26, c1-1: overlapping ones stayed on the left).
+    // (c1-1) mono = its file and what its effects make of it: Max Voice and stereo plug-ins put out two sides, and the right one was lost
+    static bool soundsMono (te::WaveAudioClip& c)
     {
-        auto isMono = [] (te::WaveAudioClip* c) { return c->getAudioFile().getNumChannels() == 1; };
-        bool anyMono = false, allMono = true;
-        for (auto c : clips) { anyMono |= isMono (c); allMono &= isMono (c); }
-        if (! anyMono) return;
+        if (c.getAudioFile().getNumChannels() != 1) return false;
+        int ch = 1;
+        if (auto* fx = c.getPluginList())
+            for (auto* p : *fx)
+                if (p != nullptr && p->isEnabled() && ! p->isDisabled())
+                {
+                    const auto in = p->getBusses().inputs;             // (a stereo input: the engine gives it both sides, as createNodeForPlugin does)
+                    ch = jmax (ch, in.empty() ? 0 : (int) in.front().getNumChannels(), p->getNumOutputChannelsGivenInputs (ch));
+                }
+        return ch == 1;
+    }
+    static bool readGlue (const File& f, AudioBuffer<float>& buf, double& sr)
+    {
         AudioFormatManager fm; fm.registerBasicFormats();
-        AudioBuffer<float> buf; double sr = rate;
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr) return false;
+        sr = r->sampleRate;
+        buf.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+        return r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
+    }
+    // monoPart: the mono clips' own render; File(): `out` is mono clips only
+    static bool fixMonoGlue (const File& out, const File& monoPart)
+    {
+        AudioBuffer<float> buf, result; double sr = 44100.0;
+        if (! readGlue (out, buf, sr)) return false;
+        if (monoPart == File())
         {
-            std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (out));
-            if (r == nullptr || r->numChannels < 2) return;
-            sr = r->sampleRate;
-            buf.setSize ((int) r->numChannels, (int) r->lengthInSamples);
-            r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
-        }
-        AudioBuffer<float> result;
-        if (allMono)
-        {
+            if (buf.getNumChannels() < 2) return true;
             result.setSize (1, buf.getNumSamples());
             result.copyFrom (0, 0, buf, 0, 0, buf.getNumSamples());
         }
         else
         {
+            AudioBuffer<float> mono; double monoRate = sr;
+            if (! readGlue (monoPart, mono, monoRate)) return false;
             result.makeCopyOf (buf);
-            for (auto c : clips)
-                if (isMono (c))
-                {
-                    const int a = jlimit (0, buf.getNumSamples(), (int) std::round ((c->getPosition().getStart() - start).inSeconds() * sr));
-                    const int b = jlimit (a, buf.getNumSamples(), (int) std::round ((c->getPosition().getEnd() - start).inSeconds() * sr));
-                    bool stereoOverlaps = false;
-                    for (auto o : clips) if (! isMono (o) && o->getPosition().time.overlaps (c->getPosition().time)) stereoOverlaps = true;
-                    if (! stereoOverlaps && b > a) result.copyFrom (1, a, buf, 0, a, b - a);
-                }
+            for (int c = 0; c < jmin (2, result.getNumChannels()); ++c)
+                result.addFrom (c, 0, mono, 0, 0, jmin (mono.getNumSamples(), result.getNumSamples()));
         }
         auto tmp = out.getSiblingFile (out.getFileNameWithoutExtension() + ".tmp.wav");
+        bool ok = false;
         {
             WavAudioFormat wav;
             std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (tmp), sr, (unsigned int) result.getNumChannels(), 32, {}, 0));
-            if (w == nullptr) { tmp.deleteFile(); return; }
-            w->writeFromAudioSampleBuffer (result, 0, result.getNumSamples());
+            if (w != nullptr) ok = w->writeFromAudioSampleBuffer (result, 0, result.getNumSamples());
         }
-        if (! tmp.moveFileTo (out)) tmp.deleteFile();
+        if (! ok || ! tmp.moveFileTo (out)) { tmp.deleteFile(); return false; }
+        return true;
     }
 
     static bool silentFile (const File& f)
@@ -8494,20 +8563,35 @@ public:
         p.time = { start, end };
         juce::BigInteger tracks; tracks.setBit (ct.getIndexInEditTrackList());
         p.tracksToDo = tracks;
-        for (auto c : clips) p.allowedClips.add (c);
+        Array<te::WaveAudioClip*> mono, wide;
+        for (auto c : clips) (soundsMono (*c) ? mono : wide).add (c);
+        for (auto c : wide.isEmpty() ? mono : wide) p.allowedClips.add (c);
         p.usePlugins = false;           // the clips as they sound, without the track's effects or fader
         p.useClipPlugins = true;        // (2026-11-14, review W8) ...but with each clip's own effects, which the glued clip replaces
         p.useMasterPlugins = false;
         p.canRenderInMono = false;
         p.checkNodesForAudio = false;
-        File out;
+        const bool mixed = ! mono.isEmpty() && ! wide.isEmpty();
+        File out, monoPart;
         {
             TrackHelpers::HeardAlone alone (edit, ct);       // (2026-12-24) muted, not soloed or sent into another track: the file came out silent and the clips were gone
             out = te::Renderer::renderToFile ("Glue", p);
+            if (mixed && out.existsAsFile())                 // (2026-12-26, c1-1)
+            {
+                p.allowedClips.clear();
+                for (auto c : mono) p.allowedClips.add (c);
+                p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (name + " glued mono part"), ".wav", false);
+                monoPart = te::Renderer::renderToFile ("Glue", p);
+            }
         }
         if (! out.existsAsFile()) return "the render failed";
+        if (! mono.isEmpty())
+        {
+            const bool ok = (! mixed || monoPart.existsAsFile()) && fixMonoGlue (out, monoPart);
+            if (mixed) monoPart.deleteFile();                // (the temporary render made just above)
+            if (! ok) { out.deleteFile(); return "the glued file could not be written"; }
+        }
         if (silentFile (out)) { out.deleteFile(); return "the glued sound came out silent, so the clips were left as they are"; }
-        fixMonoGlue (out, clips, start, rate);
         g.track = &ct; g.start = start; g.end = end; g.file = out;
         for (auto c : clips) g.clips.add (c);
         return {};
@@ -8744,11 +8828,12 @@ public:
             return { a, b };
         }
         if (allowCurrentLoop && tr.getLoopRange().getLength().inSeconds() > 0.01) return tr.getLoopRange();
+        // (2026-12-26, c1-2) the song's own bars, also after a change of time signature
         auto& ts = edit.tempoSequence;
-        auto bpb = (double) ts.getTimeSigAt (tr.getPosition()).numerator.get();
-        auto start = std::floor (ts.toBeats (tr.getPosition()).inBeats() / bpb) * bpb;
-        auto bars = allowCurrentLoop ? 4.0 : 1.0;
-        return { ts.toTime (te::BeatPosition::fromBeats (start)), ts.toTime (te::BeatPosition::fromBeats (start + bars * bpb)) };
+        const auto bar = Tools::barAt (ts, tr.getPosition());
+        double end = bar.end;
+        if (allowCurrentLoop) for (int i = 0; i < 3; ++i) end = Tools::barAtBeat (ts, end).end;
+        return { ts.toTime (te::BeatPosition::fromBeats (bar.start)), ts.toTime (te::BeatPosition::fromBeats (end)) };
     }
 
     // P: the selection becomes the cycle (and the cycle goes on)

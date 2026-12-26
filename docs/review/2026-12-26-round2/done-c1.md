@@ -1,0 +1,13 @@
+# done-c1 - the findings of code10-1.md (8 of 8 fixed; code10-2.md belongs to fixer c2)
+"Program" = /tmp/c1t/t.cpp: the changed code cut out of this worktree's Main.cpp, linked with the engine objects. The app itself was not run.
+
+| number | state | what was changed | by hand |
+|---|---|---|---|
+| c1-1 | fixed | `soundsMono`: file and effects (input buses as the engine counts them). Mono and stereo clips mixed: the mono ones get their own render, which goes to both sides (overlapping ones stayed on the left). A file that cannot be written is said, the clips stay. Program: stereo effect on both: 2 channels, right side kept; plain mono: 1 channel; effect off: 1 channel; mixed and overlapping: both sides | mono vocal with Max Voice as Clip FX, cut, Glue: still wide |
+| c1-2 | fixed | `cycleRangeFromSelection` by `Tools::barAt`; the same count in AIGen.h `targetRange` (AI parts at the playhead). Program: 4/4 then 3/4: P bar 6.1 - 7.1, Cycle 6.1 - 10.1 | 3/4 from bar 6, playhead there, nothing selected, P |
+| c1-3 | fixed | `stripClips` goes into the tracks of a folder; the plug-ins of those tracks are flushed before saving; templates saved before are stripped when read. Program: 0 clips left, the inner track stays, the project's clip stays. The insertion was not run | folder > Save Track as Template > Insert as a New Track: no clips |
+| c1-4 | fixed | the last value of each controller / bend / pressure before the clip's start is written at its start, as in glueMidi. Program: pedal and bend of beats 2 and 2.5 come out at beat 4 | split a clip with the pedal down, export the right part |
+| c1-5 | fixed | the wait for the sampler no longer counts as sleep; the length ends when the window answered, not when the thread looked; "no report file" when none was made; signed difference (a beat a moment newer than `now` looked like a stall). Program, sampler 2.3 s: held 1.7 / 3 / 6 s, log 1.8 / 3.0 / 6.1 s | freezes.log after a freeze |
+| c1-6 | fixed, not run | a collect asked for while one is copying runs once after it; Collect Media pressed meanwhile gets its answer; whoever waits (quit after Save As) waits for the new folder's round | Save, at once Save As elsewhere: the new folder gets its Audio |
+| c1-7 | fixed, not run | Import settings: commands registered again, then `ownKeysFirst`; quickMacros exported and imported (the file's list replaces the Mac's; the backup is made first, as for all settings) | export, import on another Mac: a Quick Action's shortcut works |
+| c1-8 | fixed, not run | only the last press's timer ends the tone | Test tone twice within a second: the second one is whole |

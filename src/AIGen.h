@@ -41,8 +41,7 @@ namespace AI::Gen
             if (b - a >= 1.0) return { std::round (a), std::round (b) };
         }
         auto bpb = (double) ts.getTimeSigAt (tr.getPosition()).numerator.get();
-        auto now = ts.toBeats (tr.getPosition()).inBeats();
-        auto start = std::floor (now / bpb) * bpb;
+        const auto start = Tools::barAt (ts, tr.getPosition()).start;      // (2026-12-26, c1-2: also after a change of time signature)
         return { start, start + defaultBars * bpb };
     }
 
