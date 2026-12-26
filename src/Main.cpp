@@ -10897,7 +10897,7 @@ public:
         // Word Stretch: three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); a click on the late one pulls it onto the beat,
         // the anchors at its neighbours keep the other two exactly where they were
         {
-            const auto f = writeWords();
+            const auto f = writeWords(), dir = f.getParentDirectory();
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
             t->setName ("Lead Vocal");                                  // a voice: Soloist, as for a real vocal
             auto beat = e.tempoSequence.toTime (te::BeatPosition::fromBeats (1.0)).inSeconds();
