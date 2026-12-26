@@ -215,7 +215,7 @@ namespace MaxLook
 namespace MaxState { inline int version (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0); }
                      inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; }
                      // (2026-12-26, dsp-16) what a window's knobs show, as one number: its timer draws them again when automation moves them
-                     inline int64 shown (te::Plugin& p) { int64 h = p.isEnabled() ? 1 : 0; for (auto* a : p.getAutomatableParameters()) h = h * 31 + (int64) roundToInt (a->getCurrentNormalisedValue() * 2000.0f); return h; } }
+                     inline int64 shown (te::Plugin& p) { uint64 h = p.isEnabled() ? 1 : 0; for (auto* a : p.getAutomatableParameters()) h = h * 31 + (uint64) (int64) roundToInt (a->getCurrentNormalisedValue() * 2000.0f); return (int64) h; } }
 
 // (2026-12-26, plugins-12) whose an undo step is: the arrows in a plug-in's window take back only that plug-in's steps.
 // begin() opens the step and remembers the plug-in; the step on top is found again by its name and time.

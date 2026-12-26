@@ -1649,8 +1649,8 @@ private:
         }
         {
             // when the clip selection / the marquee last changed (the play-from rules compare it with the last locate)
-            int64 h = 0; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) h = h * 31 + (int64) (pointer_sized_int) c;
-            if (h != selHash) { selHash = h; if (h != 0) selMs = now; }
+            uint64 h = 0; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) h = h * 31 + (uint64) (pointer_sized_uint) c;
+            if ((int64) h != selHash) { selHash = (int64) h; if (h != 0) selMs = now; }
             const auto mq = project.getEdit().state.getProperty ("maxMarqueeStart").toString();
             if (mq != marqueeSeen) { marqueeSeen = mq; if (mq.isNotEmpty()) marqueeMs = now; }
         }

@@ -246,19 +246,21 @@ void VolumeAndPanPlugin::initialiseWithoutStopping (const PluginInitialisationIn
 void VolumeAndPanPlugin::deinitialise()
 {
     juce::ReferenceCountedObjectPtr<AudioTrack> deleter;
+    juce::ReferenceCountedArray<FolderTrack> folderDeleter;
 
     {
         const std::scoped_lock sl (vcaTrackLock);
         std::swap (vcaTrack, deleter);
+        vcaFolders.swapWith (folderDeleter);
     }
 }
 
 //==============================================================================
-static float getParentVcaDb (Track& track, TimePosition time)
+static float getParentVcaDb (const juce::ReferenceCountedArray<FolderTrack>& folders, TimePosition time)
 {
     float posOffset = 0.0f;
 
-    for (FolderTrack::Ptr p = track.getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack())
+    for (auto p : folders)
     {
         float db = p->getVcaDb (time);
 
@@ -277,7 +279,7 @@ float VolumeAndPanPlugin::getVCAPosDelta (TimePosition time)
     const std::scoped_lock sl (vcaTrackLock);
 
     if (vcaTrack != nullptr)
-        return decibelsToVolumeFaderPosition (getParentVcaDb (*vcaTrack, time))
+        return decibelsToVolumeFaderPosition (getParentVcaDb (vcaFolders, time))
                  - decibelsToVolumeFaderPosition (0.0f);
 
     return {};
@@ -457,10 +459,16 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
 void VolumeAndPanPlugin::refreshVCATrack()
 {
     juce::ReferenceCountedObjectPtr<AudioTrack> newVcaTrack (ignoreVca ? nullptr : dynamic_cast<AudioTrack*> (getOwnerTrack()));
+    juce::ReferenceCountedArray<FolderTrack> newFolders;
+
+    if (newVcaTrack != nullptr)
+        for (auto p = newVcaTrack->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack())
+            newFolders.add (p);
 
     {
         const std::scoped_lock sl (vcaTrackLock);
         std::swap (vcaTrack, newVcaTrack);
+        vcaFolders.swapWith (newFolders);
     }
 }
 

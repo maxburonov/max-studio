@@ -360,7 +360,7 @@ namespace MaxModule
             // the whole window only while something moves or the state changed; else just the live display
             // (the whole editor was repainted 30 times a second, at rest too)
             // (review DS4) the state is hashed 10 times a second, not 30
-            const auto h = (++hashTick % 3 == 0) ? UI::treeHash (plugin.state) * 31 + (plugin.isEnabled() ? 1 : 0) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0) : stateHash;
+            const auto h = (++hashTick % 3 == 0) ? (int64) ((uint64) UI::treeHash (plugin.state) * 31) + (plugin.isEnabled() ? 1 : 0) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0) : stateHash;
             if (moving || h != stateHash) { stateHash = h; repaint(); }
             else if (! liveArea().isEmpty()) repaint (liveArea().getSmallestIntegerContainer());
         }

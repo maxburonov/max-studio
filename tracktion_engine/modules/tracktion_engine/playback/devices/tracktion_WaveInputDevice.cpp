@@ -172,7 +172,7 @@ struct RetrospectiveRecordBuffer
     void syncToEdit (Edit& edit, EditPlaybackContext& context, double streamTime, int numSamplesIn)
     {
         const juce::SpinLock::ScopedLockType sl (editInfoLock);
-        auto& pei = editInfo[edit.getProjectItemRef()];
+        auto& pei = editInfo[&edit];
 
         if (context.isPlaying())
         {
@@ -188,7 +188,7 @@ struct RetrospectiveRecordBuffer
     bool wasRecentlyPlaying (Edit& edit)
     {
         const juce::SpinLock::ScopedLockType sl (editInfoLock);
-        auto& pei = editInfo[edit.getProjectItemRef()];
+        auto& pei = editInfo[&edit];
 
         return (pei.lastEditTime >= 0s && pei.pausedTime < 20s);
     }
@@ -196,7 +196,7 @@ struct RetrospectiveRecordBuffer
     void removeEditSync (Edit& edit)
     {
         const juce::SpinLock::ScopedLockType sl (editInfoLock);
-        auto itr = editInfo.find (edit.getProjectItemRef());
+        auto itr = editInfo.find (&edit);
 
         if (itr != editInfo.end())
             editInfo.erase (itr);
@@ -217,7 +217,8 @@ struct RetrospectiveRecordBuffer
         TimeDuration pausedTime;
     };
 
-    std::map<ProjectItemRef, PerEditInfo> editInfo;
+    // Max Studio (2026-12-26, app9-5): by the Edit itself. Its reference is two strings that Save As changes while the audio thread compares them
+    std::map<const Edit*, PerEditInfo> editInfo;
     juce::SpinLock editInfoLock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RetrospectiveRecordBuffer)
@@ -1226,7 +1227,8 @@ public:
                 }
                 else
                 {
-                    auto& pei = recordBuffer->editInfo[edit.getProjectItemRef()];
+                    const juce::SpinLock::ScopedLockType sl (recordBuffer->editInfoLock);
+                    auto& pei = recordBuffer->editInfo[&edit];
                     start = pei.lastEditTime + pei.pausedTime - recordedLength + adjust;
                     pei.lastEditTime = -1s;
                 }

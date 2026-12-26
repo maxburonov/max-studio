@@ -996,7 +996,7 @@ private:
     void timerCallback() override
     {
         // (2026-12-26, midi-32) Undo, automation or a change made elsewhere: the window follows
-        if (const auto now = UI::treeHash (plugin.state) * 4 + (MaxPresets::changed (plugin) ? 2 : 0) + (plugin.isEnabled() ? 1 : 0); now != lastSeen) { lastSeen = now; repaint(); }
+        if (const auto now = (int64) ((uint64) UI::treeHash (plugin.state) * 4) + (MaxPresets::changed (plugin) ? 2 : 0) + (plugin.isEnabled() ? 1 : 0); now != lastSeen) { lastSeen = now; repaint(); }
         if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); }
     }
     // ---- (2026-12-26, midi-46)

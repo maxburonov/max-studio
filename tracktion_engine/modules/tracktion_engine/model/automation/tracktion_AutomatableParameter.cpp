@@ -1055,6 +1055,7 @@ AutomatableParameter::~AutomatableParameter()
 
     notifyListenersOfDeletion();
 
+    readySourceList = nullptr;
     automationSourceList.reset();
 
     if (attachedValue != nullptr)
@@ -1231,14 +1232,14 @@ void AutomatableParameter::updateFromAutomationSources (TimePosition time)
                              return currentParameterValue.load();
                          }();
 
-    getAutomationSourceList()
-        .visitSources ([&newBaseValue, &newModifierValue, time] (AutomationSource& m) mutable
-                       {
-                           m.setPosition (time);
+    if (auto sources = getSourceListForThisThread())
+        sources->visitSources ([&newBaseValue, &newModifierValue, time] (AutomationSource& m) mutable
+                               {
+                                   m.setPosition (time);
 
-                           if (m.isEnabled())
-                               m.processValue (newBaseValue, newModifierValue);
-                       });
+                                   if (m.isEnabled())
+                                       m.processValue (newBaseValue, newModifierValue);
+                               });
 
     if (newModifierValue != 0.0f)
     {
@@ -1589,9 +1590,20 @@ AutomatableParameter::AutomationSourceList& AutomatableParameter::getAutomationS
     {
         automationSourceList = std::make_unique<AutomationSourceList> (*this);
         automationSourceList->initialise();
+        readySourceList.store (automationSourceList.get(), std::memory_order_release);
     }
 
     return *automationSourceList;
+}
+
+// Max Studio (2026-12-26, app9-3): the first point of a line made the audio thread and the message thread build this list at the same time.
+// Only the message thread builds it; without one there is nothing to modify the value yet, the line itself is read from curveSource
+AutomatableParameter::AutomationSourceList* AutomatableParameter::getSourceListForThisThread() const
+{
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        return &getAutomationSourceList();
+
+    return readySourceList.load (std::memory_order_acquire);
 }
 
 void AutomatableParameter::updateToFollowCurve (TimePosition time)

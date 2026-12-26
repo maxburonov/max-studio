@@ -88,6 +88,8 @@ private:
 
     RealTimeSpinLock vcaTrackLock;
     juce::ReferenceCountedObjectPtr<AudioTrack> vcaTrack;
+    // Max Studio (2026-12-26, app9-4): the folders around vcaTrack, from the inside out, collected on the message thread (every graph asks again)
+    juce::ReferenceCountedArray<FolderTrack> vcaFolders;
     const bool isMasterVolume = false;
 
     // [Max Studio] the pan law only shapes a mono source: a stereo track (a stereo file, an instrument, a folder) and

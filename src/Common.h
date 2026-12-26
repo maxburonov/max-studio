@@ -386,15 +386,15 @@ namespace UI
     inline int64 treeHash (const ValueTree& v)
     {
         if (! v.isValid()) return 0;
-        int64 h = (int64) v.getType().toString().hashCode64();
+        uint64 h = (uint64) v.getType().toString().hashCode64();          // (2026-12-26, app9-7: unsigned, it runs over on purpose)
         for (int i = 0; i < v.getNumProperties(); ++i)
         {
             auto id = v.getPropertyName (i);
-            h = h * 31 + id.toString().hashCode64();
-            h = h * 31 + v[id].toString().hashCode64();
+            h = h * 31 + (uint64) id.toString().hashCode64();
+            h = h * 31 + (uint64) v[id].toString().hashCode64();
         }
-        for (auto c : v) h = h * 131 + treeHash (c);
-        return h;
+        for (auto c : v) h = h * 131 + (uint64) treeHash (c);
+        return (int64) h;
     }
 }
 

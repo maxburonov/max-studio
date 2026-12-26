@@ -429,11 +429,11 @@ private:
         const int p = core.historyPos.load();
         if (p != lastPos) { lastPos = p; repaint (display.toNearestInt()); }
         // (2026-12-26, c7-11) whole numbers: as one float the learnt room level swallowed the knobs
-        int64 sig = MaxState::shown (plugin);
+        uint64 sig = (uint64) MaxState::shown (plugin);
         for (int part : { plugin.listenV.get() ? 1 : 0, plugin.learnV.get() ? 1 : 0, core.learned.load() ? 1 : 0, MaxPresets::changed (plugin) ? 1 : 0, undoWatch.moved (plugin) ? 1 : 0,
                           roundToInt (jlimit (-300.0f, 300.0f, core.voiceDb.load()) * 10.0f), roundToInt (jlimit (-300.0f, 300.0f, core.floorDb.load())) })
-            sig = sig * 31 + part;
-        if (sig != lastSig) { lastSig = sig; repaint(); }
+            sig = sig * 31 + (uint64) (int64) part;
+        if ((int64) sig != lastSig) { lastSig = (int64) sig; repaint(); }
     }
 };
 
