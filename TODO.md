@@ -1376,7 +1376,7 @@
 - [ ] app-9 left: 3 (first automation point of a knob: a list built on two threads), 4-7 LOW - for 0.1.185
 - [ ] Idea testers A-C (only propose; he chooses)
 
-## Ideas offered to the user, 2026-12-26 (docs/review/2026-12-26-round2/ideas-A.md, -B.md, -C.md) - he chooses, nothing is started
+## Ideas offered to the user, 2026-12-26 (docs/review/2026-12-26-round2/ideas-A.md, -B.md, -C.md) - user 20:32: start them all (first 1 2 3 7 10)
 1 new take cuts the old one under it | 2 R records on the selected audio track | 3 Match to Reference takes a vocal of several clips | 4 Next Double | 5 a send onto all selected tracks | 6 mix + instrumental + a cappella in one render
 7 a song folder from the chat dropped onto the arrange | 8 Repeat to Fill | 9 layered kick | 10 duck under the kick | 11 the whole progression in one line | 12 bounce a bus folder to one track
 Take out / simplify: Formant chip (does nothing), Rebuild Song + Learn my sounds out of the menu, AI generators in one submenu
