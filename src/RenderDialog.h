@@ -1795,7 +1795,7 @@ private:
                                                  : " samples at full scale (clipped)") + " - turn the master or the loud track down, or use Peak -1 dB");
         if (wantedLufs < 0.0f)
         {
-            const float got = LoudnessMeter::measureFile (*r);
+            const float got = LoudnessMeter::measureFile (*r, true);
             if (got > -99.0f)
             {
                 if (wantedLufs - got > 1.0f)
@@ -1868,7 +1868,7 @@ private:
         else if (normMode == 2)
         {
             float lufs = -100.0f, tp = -100.0f;
-            LoudnessMeter::measureBuffer (b, rate, lufs, tp);
+            LoudnessMeter::measureBuffer (b, rate, lufs, tp, true);
             if (lufs > -70.0f)
             {
                 float gainDb = targetDb - lufs;

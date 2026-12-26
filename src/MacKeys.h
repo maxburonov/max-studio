@@ -37,7 +37,10 @@ bool maxSendKeyToPluginViewUnderMouse (void* nsEvent);
 // screen points, top-left origin), written as PNG; false when it can't be taken. The window server's own image, so plug-in
 // views drawn with Metal / OpenGL come out too
 bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const char* pngPath);
+// (2026-12-26, app-13) the Mac does not go to sleep while a song plays, records or renders, also with another app in front
+void maxKeepAwake (bool on);
 #else
+inline void maxKeepAwake (bool) {}
 inline bool maxSnapshotWindowRect (void*, int, int, int, int, const char*) { return false; }
 inline bool maxSendKeyToPluginViewUnderMouse (void*) { return false; }
 inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}

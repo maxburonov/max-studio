@@ -892,7 +892,7 @@ public:
         {
             bool ok = false;
             auto tree = copy;
-            if (previous != File()) f.copyFileTo (previous);
+            keepPrevious (f, previous);
             putPreview (tree, preview);
             if (auto xml = tree.createXml()) { ok = xml->writeTo (f); if (alsoTo != File()) xml->writeTo (alsoTo); }
             if (markAsSaved) lastSaveFailed = ! ok;      // (2026-11-14: a quit keeps the lock + recovery copy if so)
@@ -910,6 +910,16 @@ public:
         const auto dir = f.getParentDirectory().getChildFile ("Backups");
         dir.createDirectory();
         return dir.getChildFile (f.getFileNameWithoutExtension() + "_previous.maxs");
+    }
+
+    // (2026-12-26, app-13) written beside it and then put in its place: on a full drive the older copy was overwritten with half a file
+    static void keepPrevious (const File& f, const File& previous)
+    {
+        if (previous == File()) return;
+        const auto part = previous.getSiblingFile (previous.getFileName() + ".part");
+        part.deleteFile();
+        if (f.copyFileTo (part) && part.getSize() == f.getSize() && part.replaceFileIn (previous)) return;
+        part.deleteFile();
     }
 
     void waitForWrites (int timeoutMs = 20000)
@@ -2016,7 +2026,7 @@ private:
         if (onBeforeWrite) onBeforeWrite();
         { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); edit->flushState(); }
         if (editRef != nullptr) edit->state.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
-        if (markAsSaved) if (const auto previous = previousOf (f); previous != File()) f.copyFileTo (previous);      // (code-17)
+        if (markAsSaved) keepPrevious (f, previousOf (f));      // (code-17)
         bool ok = false;
         if (! preview.info.isEmpty())
         {

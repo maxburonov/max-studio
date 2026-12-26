@@ -215,3 +215,18 @@ bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const 
     NSData* png = [rep representationUsingType: NSBitmapImageFileTypePNG properties: @{}];
     return png != nil && [png writeToFile: [NSString stringWithUTF8String: pngPath] atomically: YES];
 }
+
+// Main thread. (The screen may go dark; only the sleep of the machine, and App Nap, are held off.)
+void maxKeepAwake (bool on)
+{
+    static id<NSObject> token = nil;
+    if (on == (token != nil)) return;
+    if (on)
+        token = [[[NSProcessInfo processInfo] beginActivityWithOptions: NSActivityUserInitiated reason: @"Playing, recording or rendering"] retain];
+    else
+    {
+        [[NSProcessInfo processInfo] endActivity: token];
+        [token release];
+        token = nil;
+    }
+}
