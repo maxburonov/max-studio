@@ -450,6 +450,21 @@ public:
 
     std::function<void (const String&)> onStatus;      // a line for the status bar
 
+    // (2026-12-26, ideas-B 5) made by the main window (it needs the library and the song's key), put in here: one undo step
+    std::function<void (te::AudioTrack&)> onLayeredKick;
+    static inline const Identifier kickLayers { "maxKickLayers" };       // the library files used so far on this channel, one a line
+    void putKick (te::AudioTrack& t, const File& f, const StringArray& layers)
+    {
+        auto* um = pm().undoStep ("Layered kick");
+        // the name goes with it while it is the old sample's name; one he wrote himself stays
+        auto plain = [] (const String& s) { return s.toLowerCase().removeCharacters (" _-"); };
+        const bool named = plain (t.getName()) == plain (File (t.state[IDs::sample].toString()).getFileNameWithoutExtension());
+        project.setRackSample (t, f);
+        if (named) t.setName ("Kick");
+        t.state.setProperty (kickLayers, layers.joinIntoString ("\n"), um);
+        preview (t); repaint();
+    }
+
 private:
     void say (const String& s) { if (onStatus) onStatus (s); }
     String freeName() { for (int n = pm().numPatterns() + 1;; ++n) if (const auto s = "Pattern " + String (n); ! pm().getPatternsTree().getChildWithProperty (IDs::name, s).isValid()) return s; }
@@ -623,6 +638,8 @@ private:
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
             aw->enterModalState (true, ModalCallbackFunction::create ([aw, live] (int r) { if (r == 1) if (auto* t2 = live()) { t2->edit.getUndoManager().beginNewTransaction ("Rename Track"); t2->setName (aw->getTextEditorContents ("n")); } }), true);
         });
+        // (2026-12-26, ideas-B 5) sub + punch + click out of the library in place of this channel's sample
+        if (onLayeredKick) m.addItem (track.state.hasProperty (kickLayers) ? "Make Another Layered Kick" : "Make a Layered Kick", Project::rackSampler (track) != nullptr, false, [this, live] { if (auto* t = live()) onLayeredKick (*t); });
         m.addItem ("Clear Steps", [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;

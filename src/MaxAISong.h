@@ -241,22 +241,24 @@ namespace MaxAI::SongTools
 
     //==========================================================================
     // the kick: sub + punch + click from three of the library's kicks, tuned to the key; a WAV in Samples / Max AI
-    inline File makeKick (const String& style, int root, double bpm, String& what)
+    // avoid: files not to use again (another choice); used: the three that were taken
+    inline File makeKick (const String& style, int root, double bpm, String& what, const StringArray& avoid = {}, StringArray* used = nullptr)
     {
         const auto words = BrowserIndex::queryWords ("kick"), sw = BrowserIndex::queryWords (style); std::vector<std::pair<int, File>> named;
         for (auto& en : BrowserIndex::Index::get().snapshot())
         {
-            if (en.midi || en.size > 4000000) continue; int sc = BrowserIndex::score (en, words); if (sc <= 0 || en.hay.contains ("loop") || en.hay.contains ("fill") || en.hay.contains ("top")) continue;
+            if (en.midi || en.size > 4000000) continue; int sc = BrowserIndex::score (en, words); if (sc <= 0 || avoid.contains (en.file.getFullPathName()) || en.name.startsWith ("kick layered") || en.hay.contains ("loop") || en.hay.contains ("fill") || en.hay.contains ("top")) continue;
             for (auto& w : sw) if (w.isNotEmpty() && en.hay.contains (w)) sc += 15; named.push_back ({ sc * 1000 + (int) (std::abs (en.file.hashCode64()) % 1000), en.file });
         }
         std::sort (named.begin(), named.end(), [] (auto& a, auto& b) { return a.first > b.first; }); if (named.size() > 220) named.resize (220); if (named.size() < 3) return {};
         std::vector<std::vector<float>> x (named.size()); std::vector<S::KickInfo> k (named.size()); std::atomic<size_t> next { 0 }; std::vector<std::thread> th;
         for (int q = 0; q < jlimit (1, 6, SystemStats::getNumPhysicalCpus() - 1); ++q) th.emplace_back ([&] { AudioFormatManager fm; fm.registerBasicFormats(); for (;;) { const size_t i = next++; if (i >= named.size() || stop()) return; x[i] = sample48 (named[i].second, fm, 1.0); k[i] = S::kickInfo (x[i]); } });
         for (auto& t : th) t.join(); const auto p = S::pickKick (k, root, bpm); if (p.sub < 0 || p.punch < 0 || p.click < 0) return {};
-        const auto y = S::layerKick (x[(size_t) p.sub], x[(size_t) p.punch], x[(size_t) p.click], k[(size_t) p.sub].f0, p.target, bpm); auto dir = Settings::samplesDir().getChildFile ("Max AI"); dir.createDirectory();
+        const auto y = S::tunedKick (x[(size_t) p.sub], x[(size_t) p.punch], x[(size_t) p.click], k[(size_t) p.sub].f0, p.target, bpm); if (y.empty()) return {}; auto dir = Settings::samplesDir().getChildFile ("Max AI"); dir.createDirectory();
         const auto f = dir.getNonexistentChildFile ("Kick layered " + String (S::noteName (root)) + " " + String (roundToInt (bpm)), ".wav"); std::unique_ptr<OutputStream> os (f.createOutputStream()); if (os == nullptr) return {};
         WavAudioFormat wf; auto w = wf.createWriterFor (os, AudioFormatWriterOptions().withSampleRate (48000).withNumChannels (1).withBitsPerSample (24)); if (w == nullptr) return {};
         AudioBuffer<float> b (1, (int) y.size()); for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, y[(size_t) i] * 0.9f); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); w.reset();
+        if (used != nullptr) for (int i : { p.sub, p.punch, p.click }) used->add (named[(size_t) i].second.getFullPathName());
         what = "sub " + named[(size_t) p.sub].second.getFileNameWithoutExtension() + " (" + String (roundToInt (k[(size_t) p.sub].f0)) + " -> " + String (roundToInt (p.target)) + " Hz) + punch " + named[(size_t) p.punch].second.getFileNameWithoutExtension() + " + click " + named[(size_t) p.click].second.getFileNameWithoutExtension(); return f;
     }
 }

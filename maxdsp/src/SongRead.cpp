@@ -701,4 +701,18 @@ V layerKick (const V& s0, const V& p0, const V& c0, double f0, double target, do
     V bs (n, 0.0f); for (long i = 0; i < (long) n; ++i) if (i - sh >= 0 && i - sh < (long) n) bs[(size_t) i] = b[(size_t) (i - sh)] * sg; const double L = std::min (0.30, 0.62 * 60 / bpm); const float pa = pkOf (a, n) + 1e-9f, pb = pkOf (bs, n) + 1e-9f, pc = pkOf (c, n) + 1e-9f; V y (n);
     for (size_t i = 0; i < n; ++i) { const double t = (double) i / F48; y[i] = (float) std::tanh (1.35 * (a[i] / pa * std::exp (-std::max (0.0, t - L * 0.55) / (L * 0.38)) + bs[i] / pb * std::exp (-t / 0.085) + 0.85 * c[i] / pc * std::exp (-t / 0.018))); } const float py = pkOf (y, n) + 1e-9f; for (size_t i = 0; i < n; ++i) y[i] = y[i] / py * (i + 480 > n ? (float) (n - i) / 480.0f : 1.0f); return y;
 }
+
+double kickCents (const V& y, double hz)
+{
+    const auto s = band (y, 25, 95, F48); const size_t a = (size_t) (0.05 * F48), e = std::min (s.size(), (size_t) (0.28 * F48)); if (e < a + 2400) return 0; double best = -1, at = 0;
+    for (double c = -200; c <= 200; c += 1) { const double f = hz * std::pow (2.0, c / 1200); std::complex<double> z = 0; for (size_t i = a; i < e; i += 8) z += std::polar ((double) s[i] * (0.5 - 0.5 * std::cos (2 * pi * (double) (i - a) / (double) (e - a))), -2 * pi * f * (double) i / F48); if (std::abs (z) > best) { best = std::abs (z); at = c; } }
+    return at;
+}
+V tunedKick (const V& s, const V& p, const V& c, double f0, double target, double bpm, double* cents)
+{
+    // (2026-12-26, ideas-B 5) a sub that slides was up to 46 cents off its note: what comes out is measured and the sub moved by the rest, up to four times
+    V best; double off = 1e9, f = f0;
+    for (int i = 0; i < 4; ++i) { auto y = layerKick (s, p, c, f, target, bpm); const double d = kickCents (y, target); if (std::abs (d) < std::abs (off)) { off = d; best = std::move (y); } if (std::abs (d) <= 3) break; f *= std::pow (2.0, d / 1200); }
+    if (cents != nullptr) *cents = off; return best;
+}
 }

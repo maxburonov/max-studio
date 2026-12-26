@@ -372,6 +372,7 @@ public:
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
         piano.onStatus = [this] (const String& m) { setStatus (m); };
         rack.onStatus = [this] (const String& m) { setStatus (m); };
+        rack.onLayeredKick = [this] (te::AudioTrack& t) { layeredKick (t); };          // (2026-12-26, ideas-B 5)
         addChildComponent (audioEd);
         audioEd.onClose = [this] { closeAudioEditor(); };
         audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
@@ -17749,6 +17750,49 @@ public:
     }
 
     // an action of the Action List in a menu, with its key
+    // (2026-12-26, ideas-B 5) a layered kick for a channel of the Step Rack: sub + punch + click from the library, in phase, tuned to the
+    // song's key (asked when none is set). Again on the same channel: another choice
+    void layeredKick (te::AudioTrack& t)
+    {
+        if (! BrowserIndex::Index::get().ready()) { setStatus ("The sound library is still being read - try again in a moment"); return; }
+        if (project.getEdit().getTransport().isRecording()) { setStatus ("Stop the recording first"); return; }
+        if (const auto key = GlobalLanes::keyOf (project.getEdit()); key.isNotEmpty()) { layeredKickIn (t.itemID, MaxAI::SongTools::rootOfKey (key)); return; }
+        PopupMenu m;
+        m.addSectionHeader ("The song has no key yet. Tune the kick to:");
+        for (int k = 0; k < 12; ++k)
+            m.addItem (Warp::names[k], [sp = SafePointer<MainComponent> (this), k, id = t.itemID, serial = project.editSerial] { if (sp != nullptr && sp->project.editSerial == serial) sp->layeredKickIn (id, k); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&rack).withMousePosition());
+    }
+    bool kickRunning = false;
+    void layeredKickIn (te::EditItemID channel, int root)
+    {
+        auto& e = project.getEdit();
+        auto* t = dynamic_cast<te::AudioTrack*> (te::findTrackForID (e, channel));
+        if (t == nullptr || kickRunning) return;
+        struct Work { File file; String what; StringArray used; };
+        auto work = std::make_shared<Work>();
+        const auto before = StringArray::fromLines (t->state[ChannelRack::kickLayers].toString());
+        const double bpm = e.tempoSequence.getBpmAt (te::TimePosition());
+        kickRunning = true;
+        MaxAI::SongTools::stop() = false;
+        runInBackground ("Making a layered kick in " + String (Warp::names[root]), [work, before, bpm, root]
+        {
+            work->file = MaxAI::SongTools::makeKick ({}, root, bpm, work->what, before, &work->used);
+            work->used.addArray (before);
+            // (every kick of a small library was used once: from the start)
+            if (work->file == File() && ! before.isEmpty()) { work->used.clear(); work->file = MaxAI::SongTools::makeKick ({}, root, bpm, work->what, {}, &work->used); }
+        },
+        [this, work, channel, root]
+        {
+            auto* t2 = dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), channel));
+            if (t2 == nullptr) return;
+            if (work->file == File()) { setStatus ("No layered kick: it needs 3 kicks in the Browser's folders, one deep"); return; }
+            if (project.getEdit().getTransport().isRecording()) { setStatus ("The kick was not put in: stop the recording first"); return; }
+            rack.putKick (*t2, work->file, work->used);
+            setStatus ("Layered kick for " + String (Warp::names[root]) + " (again = another one, Cmd+Z = the old one)");
+        }, [this] { kickRunning = false; });
+    }
+
     // (2026-12-26, ideas-B 6) the selected tracks step back under the kick (KickDuck.h); which kick is asked when there is not exactly one
     void duckUnderKick (te::Track* clicked = nullptr)
     {

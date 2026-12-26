@@ -62,4 +62,6 @@ KickInfo kickInfo (const std::vector<float>& mono48);
 struct KickPick { int sub = -1, punch = -1, click = -1; double target = 0; };
 KickPick pickKick (const std::vector<KickInfo>&, int root, double bpm);
 std::vector<float> layerKick (const std::vector<float>& sub, const std::vector<float>& punch, const std::vector<float>& click, double subF0, double targetHz, double bpm);
+double kickCents (const std::vector<float>& mono48, double hz);          // how far a kick's body (50 - 280 ms) is from hz; -200 .. 200
+std::vector<float> tunedKick (const std::vector<float>& sub, const std::vector<float>& punch, const std::vector<float>& click, double subF0, double targetHz, double bpm, double* cents = nullptr);     // layerKick, tuned by what comes out
 }

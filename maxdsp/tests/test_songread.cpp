@@ -85,3 +85,16 @@ TEST_CASE ("SongRead: a shot's pitch, the nearest sound, the layered kick", "[so
     std::vector<std::vector<float>> x { kick (52, 7, 0.02), kick (110, 25, 0.05), kick (70, 40, 0.9) }; std::vector<KickInfo> k; for (auto& v : x) k.push_back (kickInfo (v)); const auto q = pickKick (k, 9, 120); REQUIRE (q.sub == 0); CHECK (k[0].f0 == Catch::Approx (52).margin (1.5));
     const auto y = layerKick (x[0], x[1], x[2], k[0].f0, q.target, 120); float pk = 0; for (auto v : y) { REQUIRE (std::isfinite (v)); pk = std::max (pk, std::abs (v)); } CHECK (pk == Catch::Approx (1).margin (0.01)); CHECK (kickInfo (y).f0 == Catch::Approx (q.target).margin (2));
 }
+
+TEST_CASE ("SongRead: a layered kick whose sub slides still lands on its note (ideas-B 5)", "[songread]")
+{
+    // the sub starts 14 Hz above and slides down for a long time: its loudest partial is not where it ends
+    auto kick = [] (double f, double slide, double fall, double dec, double click) { std::vector<float> x (40000); std::mt19937 rng (1); std::uniform_real_distribution<float> r (-1, 1); double ph = 0; for (size_t i = 0; i < x.size(); ++i) { const double t = (double) i / 48000; ph += 2 * pi * (f + slide * std::exp (-t * fall)) / 48000; x[i] = (float) (std::sin (ph) * std::exp (-t * dec) + click * r (rng) * std::exp (-t * 400)); } return x; };
+    const auto s = kick (48, 14, 9, 6, 0), p = kick (120, 200, 60, 25, 0.05), c = kick (70, 0, 1, 60, 0.9);
+    for (double target : { 41.2, 49.0, 58.27 })
+    {
+        const auto k = kickInfo (s); double cents = 99; const auto y = tunedKick (s, p, c, k.f0, target, 124, &cents);
+        CHECK (std::abs (cents) <= 5); CHECK (std::abs (kickCents (y, target) - cents) < 0.5); CHECK (kickCents (y, target * std::pow (2.0, 40.0 / 1200)) == Catch::Approx (cents - 40).margin (3));
+        const auto o = kickInfo (y); CHECK (o.ok); CHECK (o.sub > 0.45);          // (not thin)
+    }
+}
