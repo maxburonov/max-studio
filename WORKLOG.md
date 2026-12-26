@@ -3128,3 +3128,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - App tester 6 (our plug-ins): 11 of 12 fixed, one was fixed before (app3-12). New plug-ins write mark 4. Standards (app-13): the ones worth it.
 - Linux: selftest, logictest, matchref, temporule 0 failed; monkey seeds 2 17 33 42 64 x 2000 steps 0 failed; all other hooks ok; maxdsp tests passed.
 - Not tried: a Mac; mono loudness and the licence copies of build_mac.sh only checked by syntax.
+
+## 2026-12-26 20:10 - 0.1.184
+- App testers 7, 8 and the first two finds of 9: the HIGH and MEDIUM ones fixed (opening another song with a third-party plug-in in the open one; freeze at a tempo change; plug-ins reading freed memory; a save emptied Redo; text fields without the cursor; the keyboard dead after another window; piano roll keys with more modifiers).
+- Found by the monkey test on the way (seed 9): Glue used clips that had gone while its render waited - fixed; no commands while missing helper files are made.
+- Linux: tester 9's program, tempo / signature / undo while playing: 4 seeds, 192-209 changes each, no freeze (0.1.183: froze after 26-62); plug-ins added / removed with freed memory filled: no crash in 2 runs of 25 s. selftest, logictest, matchref 0 failed; monkey seeds 9 21 42 55 73 0 failed.
+- app7-1 itself (a third-party plug-in) could not be run here: by hand on the Mac.
