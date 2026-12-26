@@ -122,14 +122,15 @@ public:
         auto t = slotTree (i); auto* um = getUndoManager();
         MaxUndo::begin (*this, id.isEmpty() ? "Rack Remove" : "Rack Module");
         if (id.isEmpty()) t.removeProperty ("solo", um);          // (2026-12-26, plugins-10: an empty slot's solo silenced the rest)
-        // a new module starts at its own defaults
+        // a new module starts at its own defaults (2026-12-26, c7-15: Power and OUT GAIN too; one changed for another keeps those)
+        if (id.isEmpty() || moduleOf (i).isEmpty()) { t.removeProperty ("power", um); t.removeProperty ("outDb", um); }
         for (int p = t.getNumProperties(); --p >= 0;) { const auto n = t.getPropertyName (p).toString(); if (n.startsWith ("k_") || n.startsWith ("c_")) t.removeProperty (n, um); }
         t.setProperty ("module", id, um);
     }
     void clearAll()
     {
         MaxUndo::begin (*this, "Rack Clear"); auto* um = getUndoManager();
-        for (int i = 0; i < numSlots; ++i) { slotTree (i).removeProperty ("solo", um); slotTree (i).setProperty ("module", "", um); }
+        for (int i = 0; i < numSlots; ++i) { auto t = slotTree (i); for (auto* k : { "solo", "power", "outDb" }) t.removeProperty (k, um); t.setProperty ("module", "", um); }     // (c7-15)
     }
 
     // ---- automation: a slot's own number stays with it when it is moved (so its automation goes along) ----
@@ -1456,9 +1457,12 @@ private:
         ColourGradient mg (Colour (0xff0b9fd0), r.getX(), 0, Colour (0xffff2a3d), r.getRight(), 0, false); mg.addColour (0.75, Colour (0xff2f63e0));
         g.setGradientFill (mg); g.fillRoundedRectangle (r.withWidth (r.getWidth() * fr), 3);
     }
-    MaxUndo::Watch undoWatch; bool changedShown = false;
+    MaxUndo::Watch undoWatch; bool changedShown = false; int64 seenHash = 0; int hashTick = 0;
     void timerCallback() override
     {
+        // (2026-12-26, c7-3) Undo, automation or a change from outside: the knobs follow (10 times a second)
+        if (++hashTick % 3 == 0)
+            if (const auto h = UI::treeHash (plugin.state) * 2 + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; repaint(); }
         const bool nowChanged = MaxPresets::changed (plugin), undoMoved = undoWatch.moved (plugin);
         if (undoMoved || nowChanged != changedShown) { changedShown = nowChanged; repaint (0, 0, getWidth(), 53); }
         const float i = plugin.inPeak.exchange (0.0f), o = plugin.outPeak.exchange (0.0f);

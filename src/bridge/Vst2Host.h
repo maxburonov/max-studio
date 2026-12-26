@@ -302,7 +302,13 @@ private:
         juce::String getName (int maxLen) const override { return owner.paramString (Vst2::opGetParamName, index).substring (0, maxLen); }
         juce::String getLabel() const override { return owner.paramString (Vst2::opGetParamLabel, index); }
         juce::String getText (float, int) const override { return owner.paramString (Vst2::opGetParamDisplay, index); }
-        float getValueForText (const juce::String& t) const override { return t.getFloatValue(); }
+        // (2026-12-26, c7-10) VST2 cannot read a text: a plain number 0..1 is the value, for anything else -1 (not understood)
+        float getValueForText (const juce::String& t) const override
+        {
+            const auto s = t.trim();
+            const float v = s.containsAnyOf ("0123456789") && s.containsOnly ("0123456789.") ? s.getFloatValue() : -1.0f;
+            return v <= 1.0f ? v : -1.0f;
+        }
         bool isAutomatable() const override { return owner.call (Vst2::opCanBeAutomated, index) != 0 || true; }
         juce::String getParameterID() const override { return juce::String (index); }
         Vst2Instance& owner;

@@ -78,6 +78,7 @@ struct MissingVst3Scan : public Component, private Timer
         auto& list = engine.getPluginManager().knownPluginList;
         auto f = files[index];
         list.removeFromBlacklist (f);
+        if (BridgeSupport::isBlacklisted (f)) BridgeSupport::removeFromBlacklist (f);          // (2026-12-26, c7-16: Max Bridge has its own list)
         OwnedArray<PluginDescription> found;
         // an Intel-only bundle goes through Max Bridge (Rosetta); the rest in this process, on the message thread
         auto* fmt = (intelFormat != nullptr && MaxBridge::needsBridge (File (f))) ? intelFormat : format;
@@ -945,7 +946,7 @@ private:
             AlertWindow::showAsync (opts, [sp = Component::SafePointer<QuickFXPalette> (this), &pm] (int r)
             {
                 if (r != 1 || sp == nullptr) return;
-                pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); sp->showPluginScanner();
+                pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); BridgeSupport::blacklistFile().replaceWithText ({}); sp->showPluginScanner();
             });
         });
         m.addSeparator();

@@ -683,7 +683,8 @@ public:
     // (2026-12-26, dsp-19) the wheel: over the pad the cutoff (Option: the resonance), over MIX the mix; Shift = fine
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        const float d = (w.deltaY != 0.0f ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.12f);
+        if (w.isInertial) return;                                    // (2026-12-26, c7-6: the same way round as everywhere, not by momentum)
+        const float d = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.12f);
         auto prm = mixBar.contains (e.position) ? plugin.mixP : ! xy.contains (e.position) ? nullptr : e.mods.isAltDown() ? plugin.yP : plugin.xP;
         if (prm == nullptr || d == 0.0f) return;
         MaxWheel::step (plugin, prm.get(), "Max Remix FX: " + prm->getParameterName().toLowerCase());

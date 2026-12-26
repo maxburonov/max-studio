@@ -290,7 +290,10 @@ public:
                 MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), index, v, text]
                 {
                     if (sp == nullptr || ! isPositiveAndBelow (index, sp->params.size())) return;
-                    sp->params[index]->texts[roundToInt (v * 1000.0f)] = text;
+                    auto* prm = sp->params[index]; const int key = roundToInt (v * 1000.0f);
+                    // (2026-12-26, c7-10) VST2 tells the text of the value it has now: if that has moved on meanwhile, it is asked again
+                    if (sp->kind == MaxBridge::vst2 && std::abs (prm->value.load() - v) > 0.0011f) { prm->texts.erase (key); return; }
+                    prm->texts[key] = text;
                     if (BridgeSupport::onParamText) BridgeSupport::onParamText();
                 });
             }
@@ -612,7 +615,7 @@ private:
             {
                 const int key = roundToInt (v * 1000.0f);
                 if (auto it = texts.find (key); it != texts.end()) { if (it->second.isNotEmpty()) return it->second; }
-                else if (owner.isRunning())
+                else if (owner.isRunning() && (owner.kind != MaxBridge::vst2 || std::abs (v - value.load()) < 0.0005f))       // (2026-12-26, c7-10)
                 {
                     if (texts.size() > 4000) texts.clear();
                     texts[key] = {};
@@ -626,7 +629,10 @@ private:
             if (MessageManager::existsAndIsCurrentThread() && owner.isRunning())
                 if (auto r = owner.connection.request (MaxBridge::paramFromText, [&] (MemoryOutputStream& o) { o.writeInt (index); o.writeString (t); }, 1000))
                 { MemoryInputStream in (*r, false); if (const float v = in.readFloat(); v >= 0.0f && v <= 1.0f) return v; }
-            return jlimit (0.0f, 1.0f, t.getFloatValue());
+            // (2026-12-26, c7-10) the plug-in does not understand it: a plain number 0..1 is taken, anything else changes nothing ("-6 dB" went to 0)
+            const auto s = t.trim().replaceCharacter (',', '.');
+            if (s.containsAnyOf ("0123456789") && s.containsOnly ("0123456789.")) if (const float v = s.getFloatValue(); v <= 1.0f) return v;
+            return getValue();
         }
         mutable std::map<int, String> texts;             // (message thread) by thousandths of the value; empty: asked for
         String getParameterID() const override { return String (index); }
