@@ -377,6 +377,7 @@ public:
         addChildComponent (smart);
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
         piano.onStatus = [this] (const String& m) { setStatus (m); };
+        piano.onKeyMenu = [this] { showKeyMenu(); };
         rack.onStatus = [this] (const String& m) { setStatus (m); };
         rack.onLayeredKick = [this] (te::AudioTrack& t) { layeredKick (t); };          // (2026-12-26, ideas-B 5)
         addChildComponent (audioEd);
@@ -3254,6 +3255,31 @@ public:
                             }
                     }
                     std::cout << "HOLD DONE failed=" << failed << std::endl;
+                });
+                static bool rollDone = false; if (shot.contains ("rolltest") && ! rollDone && (rollDone = true)) Timer::callAfterDelay (1500, [this, shot]
+                {
+                    // (2026-12-27) the Piano Roll by mouse and keys on a clip of its own; "rolltestxx" ("xxs": the rows of the scale): with a chord track and a phrase, for a picture
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); if (t == nullptr) return;
+                    t->setName ("Keys"); t->setColour (Colour (0xff00a612));
+                    const auto end = e.tempoSequence.toTime (te::BeatPosition::fromBeats (16.0));
+                    auto mc = t->insertMIDIClip ({ te::TimePosition(), end }, nullptr); if (mc == nullptr) return;
+                    mc->setName ("Chords");
+                    auto cl = Chords::list (e, true); int i = 0;
+                    if (cl.isValid() && cl.getNumChildren() == 0)
+                        for (auto n : { "Cm", "G#", "D#", "A#" }) { ValueTree c ("CHORD"); c.setProperty (Chords::beatID, 4.0 * i++, nullptr); c.setProperty (Chords::lenID, 4.0, nullptr); c.setProperty (Chords::nameID, n, nullptr); cl.addChild (c, -1, nullptr); }
+                    openPianoRoll (mc.get());
+                    Timer::callAfterDelay (900, [this, mc, shot]
+                    {
+                        if (! shot.contains ("xx")) { piano.selfTest (*mc); arrange.debugReorderTest(); Timer::callAfterDelay (1200, [this] { arrange.debugReorderTest (true); }); return; }
+                        project.getEdit().state.setProperty ("maxKey", "Cm", nullptr);
+                        struct N { double b, l; int p, v; };
+                        for (auto n : { N { 0, 1.5, 60, 96 }, N { 0, 1.5, 63, 70 }, N { 0, 1.5, 67, 82 }, N { 1.5, 0.5, 72, 110 }, N { 2, 1, 70, 88 }, N { 3, 0.5, 67, 60 }, N { 3.5, 0.5, 68, 75 }, N { 4, 1.5, 72, 92 }, N { 5.5, 1, 75, 92 }, N { 6.5, 1, 74, 92 },
+                                        N { 4, 2.5, 56, 60 }, N { 8, 3, 63, 92 }, N { 8, 3, 67, 80 }, N { 8, 1, 75, 104 }, N { 9, 0.5, 74, 84 }, N { 9.5, 1.5, 70, 76 } })
+                            mc->getSequence().addNote (n.p, te::BeatPosition::fromBeats (n.b), te::BeatDuration::fromBeats (n.l), n.v, 0, nullptr);
+                        piano.chooseRows (shot.contains ("xxs") ? 1 : 0); piano.setClip (nullptr); piano.setClip (mc.get());
+                        piano.debugSelect (4.0, 7.0, 70);
+                    });
                 });
                 static bool dragDone = false; if (shot.contains ("dragtest") && ! dragDone && (dragDone = true)) Timer::callAfterDelay (1500, [this]
                 {
@@ -7669,7 +7695,7 @@ public:
         c.resetLayout = [this]
         {
             for (auto k : { "sideW", "masterW", "browserH", "browserW", "pianoH", "araH" }) Settings::get().removeValue (k);
-            sideW = 104; masterW = 250; browserH = 270; browserW = 340; pianoH = 360; araH = 380;
+            sideW = 104; masterW = 250; browserH = 270; browserW = 340; pianoH = 480; araH = 380;
             resized();
             setStatus ("Panel sizes are back to the start");
         };
@@ -18485,7 +18511,14 @@ private:
     std::unique_ptr<FolderStrip> sideFolder;      // instead of sideStrip while a plain (VCA) folder is selected
     bool mixerVisible = false, browserVisible = false, rackVisible = false, pianoVisible = false, audioEdVisible = false;
     AudioEditor audioEd { project };
-    int pianoH = Settings::get().getIntValue ("pianoH", 360);
+    int pianoH = pianoHeightNow();
+    // (2026-12-27) the new Piano Roll has more in it: a height kept from before it is raised once
+    static int pianoHeightNow()
+    {
+        int h = Settings::get().getIntValue ("pianoH", 480);
+        if (! Settings::get().getBoolValue ("pianoH.v3", false)) { h = jmax (h, 480); Settings::get().setValue ("pianoH.v3", true); }
+        return h;
+    }
     String statusMessage, statusDevice;
     static constexpr int topH = 66, statusH = 26;
     // user-resizable panel sizes (drag the thin lines between panels; remembered)

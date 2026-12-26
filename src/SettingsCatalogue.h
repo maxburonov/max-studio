@@ -495,7 +495,8 @@ namespace Prefs
         add (toggle ("view.scrollInPlay", "Playback & Playhead", "Playhead", "Scroll in Play",
                      "While playing, the playhead stays in the middle and the song glides under it. Scrolled away, the view waits until the playhead is back in it", false));
         add (toggle ("prGhost", "Editing", "Piano roll", "Ghost notes", "The notes of the other MIDI clips, greyed, to play along with", true));
-        add (toggle ("prVelColours", "Editing", "Piano roll", "Colour notes by velocity", "Quiet notes violet and blue, loud ones orange and red (off: the track colour)", true));
+        add (toggle ("prVelColours", "Editing", "Piano roll", "Colour notes by velocity", "Quiet notes blue, loud ones red; off: the track's colour, a quiet note darker", false));
+        add (toggle ("pr.bar", "Editing", "Piano roll", "Bar over the chosen notes", "-12, -1, +1, +12, length and velocity right above the notes you choose", true));
         add (toggle ("prScaleLock", "Editing", "Piano roll", "Scale lock", "New and moved notes always land on the project key's scale", false));
         add (toggle ("browserAuto", "Files & Render", "Library", "Preview files when they are clicked", "The Library plays a sound as soon as it is selected", true));
         add (toggle ("browserLoop", "Files & Render", "Library", "Loop the preview", "The Library's preview repeats until it is stopped", false));

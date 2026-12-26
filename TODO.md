@@ -1382,4 +1382,6 @@
 Take out / simplify: Formant chip (does nothing), Rebuild Song + Learn my sounds out of the menu, AI generators in one submenu
 - [x] (0.1.186) (user 22:04-22:05) Render window: new design, handy and modern (PNG first): presets, recent folders, the files listed before they are made, a second format, instrumental / a cappella, sources and ranges in one place
 - [ ] (user 22:04) Piano roll is a little awkward to work in: find what (asked), PNG first where the look changes
-- [ ] (user 23:14) Piano roll: +1 / -1 / +12 / -12 for the selected notes (the shortcut moved the whole clip); drawing made easy; PNG of a new way of working first, then code
+- [x] (user 23:14, approved 00:39: design/piano_roll_v3.png, 0.1.187) Piano roll: +1 / -1 / +12 / -12 for the selected notes (the shortcut moved the whole clip); drawing made easy; PNG of a new way of working first, then code
+- [x] (user 27.12 00:49) Two selected tracks dragged to the end of the project: one of them is zoomed instead (0.1.187)
+- [x] (user 27.12 00:50) Mixer: only 2 send slots, too few and ugly (0.1.187)

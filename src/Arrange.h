@@ -1574,6 +1574,10 @@ public:
     void mouseDownStd (const MouseEvent& e)
     {
         resizing = false;
+        // (user 2026-12-27 00:49: two tracks dragged to the end of the project, one of them grew instead) asked once, at the press: when the list scrolls under
+        // the drag, the place of the press moves along with this header and came to lie on its lower edge
+        onEdge = e.y > getHeight() - 7 && e.mods.isLeftButtonDown() && ! e.mods.isPopupMenu();
+        pressX = e.x;
         dragStartH = getHeight();            // (first: a press on the triangle left it 0, and the smallest movement made the row 28 px high)
         ignoreDrag = false;
         plainPress = e.mods.isLeftButtonDown() && ! e.mods.isPopupMenu() && ! e.mods.isShiftDown() && ! e.mods.isCommandDown();
@@ -1607,13 +1611,14 @@ public:
 
     // drag the header up / down to move the track (and the other selected tracks with it)
     std::function<void (TrackHeader&, int screenY, bool finished)> onReorder;
-    bool reordering = false, resizing = false;
+    bool reordering = false, resizing = false, onEdge = false;
+    int pressX = 0;
 
     void mouseDrag (const MouseEvent& e) override
     {
         if (headerNothing || ignoreDrag) return;
         // drag the bottom edge to resize the track
-        if (e.getMouseDownY() > dragStartH - 8 && ! e.mods.isPopupMenu())
+        if (onEdge && ! reordering)
         {
             if (! resizing && ! reallyDragged (e)) return;      // (2026-12-26, control-12: a click near the edge changed the height)
             resizing = true;
@@ -1623,7 +1628,7 @@ public:
             view.changed();
             return;
         }
-        if (e.mods.isPopupMenu() || e.getMouseDownX() < 6) return;
+        if (e.mods.isPopupMenu() || pressX < 6) return;
         if (! reordering && std::abs (e.getDistanceFromDragStartY()) > 5)
         {
             reordering = true;
@@ -1660,7 +1665,7 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
-        setMouseCursor (e.y > getHeight() - 8 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+        setMouseCursor (e.y > getHeight() - 7 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
     }
 
     void mouseDoubleClick (const MouseEvent& e) override
@@ -7003,6 +7008,35 @@ public:
     } dropLine;
 
     // test (hook dragtest): a rubber band over two lanes, then a clip dragged one track down and released
+    // (test, 2026-12-27) two chosen tracks dragged to the end while the list scrolls under the mouse
+    int debugReorderTest (bool second = false)
+    {
+        int fails = 0;
+        auto ok = [&] (bool good, const String& what) { std::cout << "REORDER " << (good ? "ok " : "FAIL ") << what << std::endl; if (! good) ++fails; };
+        auto names = [this] { StringArray n; for (auto t : te::getAudioTracks (project.getEdit())) n.add (t->getName()); return n; };
+        auto src = Desktop::getInstance().getMainMouseSource(); const auto t0 = Time::getCurrentTime();
+        auto ev = [&] (TrackHeader& h, Point<int> p, Point<int> down, bool dragged) { return MouseEvent (src, p.toFloat(), ModifierKeys (ModifierKeys::leftButtonModifier), MouseInputSource::defaultPressure, 0, 0, 0, 0, &h, &h, t0, down.toFloat(), t0, 1, dragged); };
+        auto go = [&] (int a, int b, const String& what)
+        {
+            auto all = te::getAudioTracks (project.getEdit());
+            project.getSelection().deselectAll(); project.getSelection().addToSelection (all[a]); project.getSelection().addToSelection (all[b]);
+            const StringArray two { all[a]->getName(), all[b]->getName() };
+            TrackHeader* h = nullptr; for (auto* x : headers) if (x->getTrack() == all[a]) h = x;
+            if (h == nullptr) { ok (false, "no header"); return; }
+            const auto had = view.heights; const Point<int> down (h->getWidth() / 2, h->getHeight() - 12);
+            h->mouseDown (ev (*h, down, down, false));
+            h->mouseDrag (ev (*h, down.translated (0, 12), down, true));
+            h->mouseDrag (ev (*h, down.translated (0, 60), down.translated (0, 9), true));                 // (scrolled: the press now lies on the lower edge)
+            h->mouseDrag (ev (*h, down.translated (0, 5000), down.translated (0, 400), true));
+            h->mouseUp (ev (*h, down.translated (0, 5000), down.translated (0, 400), true));
+            ok (view.heights == had, what + ": no track changed its height");
+            auto n = names(); n.removeRange (0, n.size() - 2);
+            ok (n == two, what + ": both are the last ones (" + n.joinIntoString (", ") + ")");
+        };
+        if (! second) go (0, 1, "the first two"); else go (1, te::getAudioTracks (project.getEdit()).size() - 1, "one and the last one");
+        std::cout << "REORDER done failed=" << fails << std::endl;
+        return fails;
+    }
     void debugDragTest()
     {
         if (lanes.size() < 3) { std::cout << "DRAGTEST too few tracks" << std::endl; return; }
@@ -7120,6 +7154,7 @@ public:
             auto sb = h->getScreenBounds();
             if (screenY < sb.getBottom()) { target = h; before = screenY < sb.getCentreY(); break; }
         }
+        const bool pastEnd = target == nullptr;                             // (the free space under the last track)
         if (target == nullptr && ! headers.isEmpty()) { target = headers.getLast(); before = false; }
         if (! finished)
         {
@@ -7132,7 +7167,7 @@ public:
         }
         headerArea.removeChildComponent (&dropLine);
         if (screenY <= -1000000) return;                                    // (control-11: given up with Esc)
-        if (target == nullptr || target == &hd) return;
+        if (target == nullptr) return;
         auto* dest = target->getTrack();
         // the tracks to move: the selection if the dragged one is in it, in arrange order
         Array<te::Track::Ptr> moving;
@@ -7146,11 +7181,24 @@ public:
                     for (auto* p = t->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) for (auto& m : moving) if (m.get() == p) withFolder = true;
                     if (! withFolder) moving.add (t);
                 }
-        for (auto& m : moving)
+        if (moving.size() == 1 && target == &hd && ! pastEnd) return;
+        // (user 2026-12-27 00:49) under the last track: the end of the project, also when that track is in a folder (into it: the lower half of its row)
+        if (pastEnd) for (auto* p = dest->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) dest = p;
+        // dropped on one of the tracks that move (the last one was chosen too: nothing happened): beside the nearest one that stays
+        auto moves = [&moving] (te::Track* t)
         {
-            if (m.get() == dest) return;
-            for (auto p = dest->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack())
-                if (p == m.get()) return;          // can't move a folder into itself
+            for (auto& m : moving) { if (m.get() == t) return true; for (auto* p = t->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) if (p == m.get()) return true; }
+            return false;
+        };
+        if (moves (dest))
+        {
+            int at = headers.indexOf (target);
+            TrackHeader* stays = nullptr; bool above = true;
+            for (int i = at; --i >= 0 && stays == nullptr;) if (! moves (headers[i]->getTrack())) stays = headers[i];
+            for (int i = at; ++i < headers.size() && stays == nullptr;) if (! moves (headers[i]->getTrack())) { stays = headers[i]; above = false; }
+            if (stays == nullptr) return;
+            target = stays; dest = stays->getTrack(); before = ! above;
+            if (pastEnd) for (auto* p = dest->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) dest = p;
         }
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Move tracks");
@@ -7161,7 +7209,7 @@ public:
         // (app4, gap) an empty folder has no first track: the lower half of its own row is inside, the free space below it is not
         bool empty = dest->isFolderTrack();
         for (auto* t : dest->getAllSubTracks (false)) empty = empty && ! t->isAudioTrack() && ! t->isFolderTrack();
-        const bool inside = ! before && dest->isFolderTrack() && ((empty && screenY < target->getScreenBounds().getBottom())
+        const bool inside = ! before && ! pastEnd && dest->isFolderTrack() && ((empty && screenY < target->getScreenBounds().getBottom())
                                                                   || (row + 1 < headers.size() && headers[row + 1]->getTrack()->getParentFolderTrack() == dest));
         for (auto& m : moving)
         {

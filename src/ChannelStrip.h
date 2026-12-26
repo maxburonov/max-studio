@@ -1860,9 +1860,9 @@ private:
 
     // rows every console strip shows (the same on all strips, so they line up): enough for the strip with the most
     // plugins / sends, plus one free row for the "+"
-    static std::pair<int, int> consoleRows (te::Edit& e)
+    static void usedRows (te::Edit& e, int& fx, int& sends)
     {
-        int fx = 0, sends = 0;
+        fx = sends = 0;
         for (auto t : te::getAllTracks (e))        // (2026-12-26, c4-14: the folder buses too)
         {
             if (TrackHelpers::faderOf (*t) == nullptr) continue;
@@ -1871,7 +1871,12 @@ private:
             int n = 0; for (auto p : t->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p)) ++n;
             sends = jmax (sends, n);
         }
-        return { jlimit (3, 16, fx + 1), jlimit (2, 12, sends + 1) };
+    }
+    static std::pair<int, int> consoleRows (te::Edit& e)
+    {
+        int fx = 0, sends = 0;
+        usedRows (e, fx, sends);
+        return { jlimit (3, 16, fx + 1), jlimit (5, 12, sends + 1) };       // (user 2026-12-27 00:50: two send rows were too few)
     }
     std::pair<int, int> laidRows { -1, -1 };
 public:
@@ -1927,7 +1932,7 @@ private:
         // (2026-12-22) the slots take only the rows in use (one count for all strips), the fader stays short
         // (user 20:49: "aren't the faders too long?"); the height that is left goes to the slots
         const auto wanted = consoleRows (project.getEdit());
-        const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 4) * wanted.second, between = 6 + 16 + 5 + 42 + 12 + 6 + 4 * (ctl + 2) + 6;
+        const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 2) * wanted.second, between = 6 + 16 + 5 + 42 + 12 + 6 + 4 * (ctl + 2) + 6;
         auto faderZone = r.removeFromBottom (jlimit (150, 210, r.getHeight() - between - topNeeds));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
@@ -1963,11 +1968,18 @@ private:
             if (before != laidRows && onRowsChanged) onRowsChanged();
             int fxRows = laidRows.first + moreRows, sendRows = laidRows.second;
             {
-                // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box - fewer send
-                // rows first (down to one), then fewer insert rows. (2026-12-26, mixer-39: in a low mixer window too, there the
-                // rows got no height; what does not fit is in the last row's "more")
+                // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box. (2026-12-26, mixer-39: in a
+                // low mixer window too; what does not fit is in the last row's "more") (user 2026-12-27 00:50) the empty rows go first, of the
+                // inserts and the sends by turns: the sends went alone, down to one or two
                 const int avail = r.getHeight() - 11 - 11 - 4 - (rowH + 2);
-                while (fxRows * (rowH + 2) + sendRows * (rowH + 4) > avail && fxRows + sendRows > 2) { if (sendRows > 1) --sendRows; else --fxRows; }
+                int fxUsed = 0, sendsUsed = 0;
+                usedRows (project.getEdit(), fxUsed, sendsUsed);
+                while ((fxRows + sendRows) * (rowH + 2) > avail && fxRows + sendRows > 2)
+                {
+                    const int fxSpare = fxRows - jmax (3, fxUsed + 1), sendSpare = sendRows - jmax (3, sendsUsed + 1);
+                    if (fxSpare > 0 || sendSpare > 0) { if (fxSpare >= sendSpare) --fxRows; else --sendRows; }
+                    else if (fxRows > sendRows) --fxRows; else --sendRows;
+                }
             }
             cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
             cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Inst / FX" : "Audio FX";
@@ -1997,16 +2009,16 @@ private:
                     {
                         if (total > sendRows && idx >= sendRows - 1)        // (2026-12-26, mixer-39)
                         {
-                            if (idx == sendRows - 1) { Send last; last.area = r.removeFromTop (rowH + 2); last.index = idx++; sendRects.add (last); r.removeFromTop (2); }
+                            if (idx == sendRows - 1) { Send last; last.area = r.removeFromTop (rowH); last.index = idx++; sendRects.add (last); r.removeFromTop (2); }
                             sendRects.getReference (sendRects.size() - 1).more.push_back (p);
                             continue;
                         }
-                        Send sd; sd.area = r.removeFromTop (rowH + 2); sd.plugin = send; sd.index = idx++;
+                        Send sd; sd.area = r.removeFromTop (rowH); sd.plugin = send; sd.index = idx++;
                         sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
                         sd.level = UI::dbToString (send->getGainDb());
                         sendRects.add (sd); r.removeFromTop (2);
                     }
-                while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH + 2); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
+                while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
             }
 
         }
