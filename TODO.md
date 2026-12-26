@@ -1361,3 +1361,6 @@
 - [x] Bus folders have an automation line (user 2026-12-26 10:54): A button, volume, pan, the folder's effects, Read / Touch / Latch / Write (0.1.181)
 - [x] App testers 1, 2, 5, 10: fixed in 0.1.181
 - [ ] Left by app-2: a loop that does not start at 0 of its file plays from the wrong place at another speed (engine, WaveNodeRealTime; changes old projects' sound - with a version mark); new fades also for "Hear Only This Clip", deleted sections and stretched edges; Tab to Transient, Warp to grid, Chop, Audio to MIDI and Tempo Detect read a loop as if it ran on; a cut inside a long fade jumps in level (only said now)
+- [ ] The window stands 0.4 - 1.2 s after an edit while stopped (perf.log 2026-12-26 11:35, 11:56): the stretcher at the playhead is filled on the window's thread (WaveNode fillNow) - fill it in the background, Play waits for it
+- [ ] First start after a build: 18 s in an onnx model on the window's thread (perf.log 09:36:23) - what is it, into the background
+- [ ] App testers 3, 4, 6 on 0.1.181 (started 2026-12-26 13:10), then 7, 8, 9, 13, ideas A-C

@@ -3117,3 +3117,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - App testers 1, 2, 5, 10: all findings fixed (app-2-10 only said). Bus folders have an automation line (looked at in the app; sound live = render).
 - Linux: selftest, logictest, matchref, temporule 0 failed; monkey seeds 1 3 5 7 11 42 77 x 2000 steps 0 failed (42 found: Undo + Redo of Insert Silence lost a short fade - fixed); all other hooks ok. Render window: last row seen.
 - Not tried: a Mac; Bounce with a pre-fader send in the app; the recovery window.
+- 0.1.181 written to T9 (47 files, md5 right, base unchanged). His log of 0.1.180 (09:35 - 12:13, a real session with 60 plug-ins): 1 dropped buffer in all (10:18:41, a gap of 30.5 ms between the callbacks). Window held 0.4 - 1.2 s now and then after an edit while stopped (stretchers are filled on the window's thread), 18 s at the first start (an onnx model).
