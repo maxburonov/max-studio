@@ -184,6 +184,19 @@ namespace Tools
         return jmax (0.25, bar.end - bar.start);
     }
 
+    // (2026-12-26, c3-4) a quantize grid for the hit at `beat`: its lines counted from that hit's bar line, as they are drawn. startPer: the
+    // beatsPerQuarter the grid was made with (at the clip's start; the signature may change inside the clip)
+    inline maxdsp::QuantizeGrid inBar (maxdsp::QuantizeGrid q, te::TempoSequence& ts, double beat, double startPer)
+    {
+        const auto bar = barAtBeat (ts, beat);
+        const double k = beatsPerQuarter (ts, ts.toTime (te::BeatPosition::fromBeats (bar.start + 1.0e-6))) / startPer;
+        q.gridBeats *= k; q.rangeBeats *= k;
+        q.origin = bar.start; q.barEnd = bar.end;
+        return q;
+    }
+    // ... the grid from the arrange's value (4 and more = the bar lines, whatever the bar)
+    inline double quantizeStep (te::TempoSequence& ts, te::TimePosition t, double grid) { return grid < 4.0 - 1.0e-6 ? gridInBeats (ts, t, grid) : 1.0e6; }
+
     // a beat onto the grid, counted from its own bar line; step <= 0: the bar lines themselves
     inline double snapInBar (te::TempoSequence& ts, double beat, double step, bool floorIt)
     {
@@ -283,16 +296,64 @@ namespace Tools
     struct ClipPart
     {
         File file; double offset = 0, length = 0, speed = 1; bool reversed = false;
+        std::vector<std::pair<double, double>> warp;       // (2026-12-26, c3-1) the stretch markers (source, warp: seconds of the file); empty: none moved
+        // a time through the markers (back = heard -> file); past the first and last one it runs on at its own speed, as the engine plays it
+        double through (double x, bool back) const
+        {
+            if (warp.size() < 2) return x;
+            auto in = [back] (const std::pair<double, double>& p) { return back ? p.second : p.first; };
+            auto out = [back] (const std::pair<double, double>& p) { return back ? p.first : p.second; };
+            if (x <= in (warp.front())) return out (warp.front()) + x - in (warp.front());
+            if (x >= in (warp.back())) return out (warp.back()) + x - in (warp.back());
+            size_t lo = 0, hi = warp.size() - 1;
+            while (hi - lo > 1) { const size_t m = (lo + hi) / 2; if (in (warp[m]) <= x) lo = m; else hi = m; }
+            const double span = in (warp[hi]) - in (warp[lo]);
+            return span <= 0.0 ? out (warp[lo]) : out (warp[lo]) + (x - in (warp[lo])) / span * (out (warp[hi]) - out (warp[lo]));
+        }
+        // seconds from the clip's start on the timeline <-> seconds of the file (a reversed clip: counted in the order it plays)
+        double fileAt (double t) const    { return through ((offset + t) * speed, true); }
+        double clipAt (double f) const    { return through (f, false) / speed - offset; }
+        double readFrom() const           { return jmax (0.0, fileAt (0.0)); }          // where readPlain starts in the file
         String key (float sensitivity) const
         {
-            return file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (offset, 6) + "|" + String (length, 6)
+            String w; for (auto& m : warp) w << "|" << String (m.first, 6) << ">" << String (m.second, 6);
+            return w + "|" + file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (offset, 6) + "|" + String (length, 6)
                  + "|" + String (speed, 8) + (reversed ? "|r|" : "|") + String (sensitivity, 4);
         }
     };
     inline ClipPart partOf (te::WaveAudioClip& c)
     {
         const auto pos = c.getPosition();
-        return { c.getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(), fileRate (c), c.getIsReversed() };
+        ClipPart p { c.getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(), fileRate (c), c.getIsReversed(), {} };
+        if (c.getWarpTime())
+        {
+            bool moved = false;
+            for (auto* m : c.getWarpTimeManager().getMarkers())
+            {
+                p.warp.push_back ({ m->sourceTime.inSeconds(), m->warpTime.inSeconds() });
+                moved = moved || std::abs (p.warp.back().first - p.warp.back().second) > 1.0e-7;
+            }
+            if (! moved || p.warp.size() < 2) p.warp.clear();
+        }
+        return p;
+    }
+
+    // (c3-1) the part of the file a clip plays, in the order it plays it, but not stretched (its pitch as it is: Audio to MIDI). A time in it
+    // is at clipAt (readFrom() + t) of the clip. Any thread
+    inline bool readPlain (const ClipPart& c, AudioBuffer<float>& buf, double& rate)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (c.file));
+        if (reader == nullptr) return false;
+        rate = reader->sampleRate;
+        auto start = (int64) (c.readFrom() * rate);
+        const auto len = jmin ((int64) (c.fileAt (c.length) * rate) - start, reader->lengthInSamples - start, (int64) std::numeric_limits<int>::max());
+        if (len <= 0) return false;
+        if (c.reversed) start = reader->lengthInSamples - start - len;       // (it plays the file backwards from its end)
+        buf.setSize ((int) jmax (1u, reader->numChannels), (int) len);
+        reader->read (&buf, 0, (int) len, start, true, true);
+        if (c.reversed) buf.reverse (0, (int) len);
+        return true;
     }
 
     // Reads the part of the source file a clip plays (mono-summed peak envelope)
@@ -300,28 +361,31 @@ namespace Tools
     inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return readClipAudio (partOf (c), out, rate); }
     inline bool readClipAudio (const ClipPart& c, std::vector<float>& out, double& rate)       // (any thread)
     {
-        auto f = c.file;
-        AudioFormatManager fm; fm.registerBasicFormats();
-        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
-        if (reader == nullptr) return false;
-        rate = reader->sampleRate;
-        const double speed = c.speed;
-        auto start = (int64) (c.offset * speed * rate);
-        auto len = (int64) (c.length * speed * rate);
-        // a reversed clip plays the file backwards from its end: the offset counts from the end of the file
-        const bool reversed = c.reversed;
-        if (reversed) start = jmax ((int64) 0, reader->lengthInSamples - start - len);
-        len = jmin (len, reader->lengthInSamples - start);
-        if (len <= 0) return false;
-        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), (int) len);
-        reader->read (&buf, 0, (int) len, start, true, true);
+        AudioBuffer<float> buf;
+        if (! readPlain (c, buf, rate)) return false;
+        const int len = buf.getNumSamples();
         out.assign ((size_t) len, 0.0f);
         for (int ch = 0; ch < buf.getNumChannels(); ++ch)
         {
             auto* d = buf.getReadPointer (ch);
-            for (int i = 0; i < (int) len; ++i) out[(size_t) i] = jmax (out[(size_t) i], std::abs (d[i]));
+            for (int i = 0; i < len; ++i) out[(size_t) i] = jmax (out[(size_t) i], std::abs (d[i]));
         }
-        if (reversed) std::reverse (out.begin(), out.end());      // (in the order the clip plays it)
+        if (c.warp.empty()) return true;
+        // (2026-12-26, c3-1) as it is heard: every moment from where the stretch markers take it (where it runs faster, the loudest of what it passes)
+        const auto plain = std::move (out);
+        const double first = c.offset * c.speed, from = c.readFrom();
+        const double played = jmin (c.length * c.speed, c.through (from + len / rate, false) - first);
+        const auto n = (int64) (played * rate);
+        out.clear();
+        if (n <= 0) return false;
+        out.assign ((size_t) n, 0.0f);
+        auto at = [&] (int64 i) { return (int64) std::floor ((c.through (first + (double) i / rate, true) - from) * rate); };
+        for (int64 i = 0, a = at (0); i < n; ++i)
+        {
+            const auto b = at (i + 1);
+            for (auto k = jmax ((int64) 0, a); k < jmin ((int64) len, jmax (a + 1, b)); ++k) out[(size_t) i] = jmax (out[(size_t) i], plain[(size_t) k]);
+            a = b;
+        }
         return true;
     }
 
@@ -564,7 +628,7 @@ namespace Tools
     inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)
     {
         // (2026-12-26, midi-7: the value is a note value, 4 = a bar)
-        maxdsp::QuantizeGrid q; q.gridBeats = gridInBeats (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
+        maxdsp::QuantizeGrid q; q.gridBeats = quantizeStep (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
         return quantizeAudio (c, q, sensitivity);
     }
     inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, QuantizeRange range, bool newUndoStep)
@@ -591,10 +655,11 @@ namespace Tools
         slices.insert (slices.begin(), current);
 
         auto& ts = edit.tempoSequence;
+        const double per = beatsPerQuarter (ts, te::TimePosition::fromSeconds (clipStart));
         auto targetOf = [&] (double sec)
         {
             auto b = ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats();
-            return ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds();
+            return ts.toTime (te::BeatPosition::fromBeats (inBar (q, ts, b, per).target (b))).inSeconds();      // (c3-4: from its bar line)
         };
         // the first slice holds the clip head; a hit right at the clip start counts as slice 0's hit
         double prevHit = -1.0;
