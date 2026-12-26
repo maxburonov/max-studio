@@ -206,6 +206,7 @@ namespace NeuralModels
             if (step) step ("Loading " + String (m.what));
             auto d = loadDemucs (m, &error, step);
             if (d == nullptr) { if (error.isEmpty()) error = "the model could not be loaded"; return false; }
+            error.clear();                       // (2026-12-26, c10-21: the Neural Engine failed, the CPU loaded it; a Cancel later is no failure)
             bool w[4] = { false, false, false, false };
             for (int j = 0; j < 4; ++j) w[j] = k < 0 ? wanted[j] : j == k;
             std::vector<float> got[8];
@@ -222,6 +223,7 @@ namespace NeuralModels
                 Settings::get().setValue ("neural.demucsDevice", "cpu"); Settings::get().saveIfNeeded();
                 d.reset();
                 d = loadDemucs (m, &error, step);
+                if (d != nullptr) error.clear();
                 ok = d != nullptr && d->separate (L, R, w, got, prog, overlap);
             }
             if (! ok) { if (error.isEmpty() && d != nullptr) error = d->model.error; return false; }

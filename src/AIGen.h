@@ -749,8 +749,9 @@ namespace AI::Mix
             {
                 if (auto c = AI::mainClipOf (*t))
                 {
-                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * c->getSpeedRatio(),
-                                           c->getPosition().getLength().inSeconds() * c->getSpeedRatio()) + c->getGainDB();
+                    const double rate = Tools::fileRate (*c);           // (2026-12-26, c10-21)
+                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * rate,
+                                           c->getPosition().getLength().inSeconds() * rate) + c->getGainDB();
                     kind = t->state.getProperty (IDs::trackIcon).toString();
                     if (kind.isEmpty()) kind = AI::classify (edit.engine, c->getOriginalFile()).kind;
                 }

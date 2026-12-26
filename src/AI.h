@@ -251,13 +251,13 @@ namespace AI
         return r;
     }
 
-    // the audio that tells most about a track: its longest audio clip
+    // the audio that tells most about a track: its longest audio clip (2026-12-26, c10-21: a muted one only when there is no other)
     inline te::WaveAudioClip* mainClipOf (te::AudioTrack& t)
     {
         te::WaveAudioClip* best = nullptr;
         for (auto c : t.getClips())
             if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
-                if (best == nullptr || w->getPosition().getLength() > best->getPosition().getLength()) best = w;
+                if (best == nullptr || (w->isMuted() != best->isMuted() ? best->isMuted() : w->getPosition().getLength() > best->getPosition().getLength())) best = w;
         return best;
     }
 

@@ -58,7 +58,9 @@ namespace BrowserPreview
         std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
         if (rd == nullptr || rd->sampleRate <= 0) return r;
         const double sr = rd->sampleRate;
-        const int n = (int) jmin (rd->lengthInSamples, (int64) std::llround ((isLoop ? whole * 60.0 / info.bpm : info.length) * sr));
+        // (2026-12-26, c10-4) a loop goes round over its whole beats: a file a little shorter has silence to the end of the turn
+        const int64 full = std::llround ((isLoop ? whole * 60.0 / info.bpm : info.length) * sr);
+        const int n = (int) jmin (rd->lengthInSamples, full);
         if (n < 2048) return r;
         AudioBuffer<float> in (2, n); in.clear();
         rd->read (&in, 0, n, 0, true, true);
@@ -89,7 +91,7 @@ namespace BrowserPreview
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < need; ++i)
                 {
-                    const int64 k = isLoop ? (((at + i) % n) + n) % n : at + i;
+                    const int64 k = isLoop ? (((at + i) % full) + full) % full : at + i;
                     feed.setSample (c, i, k >= 0 && k < n ? in.getSample (c, (int) k) : 0.0f);
                 }
             at += need;

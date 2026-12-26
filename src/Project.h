@@ -246,13 +246,14 @@ public:
 
     // (2026-12-26, main-3, main-18) what was only there for a moment when a copy of the project was written: a track muted for a
     // preview is on again, the track of "Learn my sounds" goes. Returns how many
-    static inline const Identifier previewMuted { "maxPreviewMute" }, temporaryTrack { "maxTemporary" };
+    static inline const Identifier previewMuted { "maxPreviewMute" }, temporaryTrack { "maxTemporary" }, previewCycle { "maxPreviewCycle" };
     static int dropLeftovers (ValueTree v)
     {
         int n = 0;
         for (int i = v.getNumChildren(); --i >= 0;)
         {
             auto c = v.getChild (i);
+            if (c.hasType (te::IDs::TRANSPORT) && c.hasProperty (previewCycle)) { c.setProperty (te::IDs::looping, true, nullptr); c.removeProperty (previewCycle, nullptr); ++n; continue; }      // (c10-2)
             if (! te::TrackList::isTrack (c)) continue;
             if ((bool) c.getProperty (temporaryTrack, false)) { v.removeChild (i, nullptr); ++n; continue; }
             if (c.hasProperty (previewMuted)) { c.setProperty (te::IDs::mute, false, nullptr); c.removeProperty (previewMuted, nullptr); ++n; }

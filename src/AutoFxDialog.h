@@ -223,7 +223,8 @@ namespace AutoFxUI
     enum Mode { automatic = 0, byHand = 1, mixed = 2 };
 
     // (2026-12-26, tools-6) the mode and the marks as JSON: kept in the AUTO FX folder, so it opens again as it was made
-    inline var handToVar (int mode, const std::vector<Mark>& marks)
+    // (2026-12-26, c10-3) and what was locked or removed
+    inline var handToVar (int mode, const std::vector<Mark>& marks, const std::vector<af::Event>& locked = {}, const std::vector<std::pair<int, int>>& removed = {})
     {
         auto* o = new DynamicObject(); o->setProperty ("mode", mode);
         Array<var> a;
@@ -233,7 +234,35 @@ namespace AutoFxUI
             i->setProperty ("recipe", recipesToVar ({ m.recipe })); a.add (var (i));
         }
         o->setProperty ("marks", a);
+        Array<var> lk, rm;
+        for (auto& l : locked)
+        {
+            auto* i = new DynamicObject(); i->setProperty ("p", l.phrase); i->setProperty ("s", l.slot()); i->setProperty ("t", l.start); i->setProperty ("l", String (l.label));
+            lk.add (var (i));
+        }
+        for (auto& r : removed) { auto* i = new DynamicObject(); i->setProperty ("p", r.first); i->setProperty ("s", r.second); rm.add (var (i)); }
+        o->setProperty ("locked", lk); o->setProperty ("removed", rm);
         return var (o);
+    }
+    // (c10-3) the FX of the folder that were locked: by phrase and place; of several there the one with the same name, then the nearest (it may have been moved)
+    inline std::vector<af::Event> lockedFromVar (const var& v, const std::vector<af::Event>& events)
+    {
+        std::vector<af::Event> out;
+        std::vector<char> used (events.size(), 0);
+        if (auto* a = v["locked"].getArray())
+            for (auto& i : *a)
+            {
+                int best = -1; double far = 0;
+                for (size_t k = 0; k < events.size(); ++k)
+                {
+                    auto& e = events[k];
+                    if (used[k] || e.phrase != (int) i["p"] || e.slot() != (int) i["s"]) continue;
+                    const double d = std::abs (e.start - (double) i["t"]) + (String (e.label) == i["l"].toString() ? 0.0 : 1.0e6);
+                    if (best < 0 || d < far) { best = (int) k; far = d; }
+                }
+                if (best >= 0) { used[(size_t) best] = 1; out.push_back (events[(size_t) best]); }
+            }
+        return out;
     }
     inline std::vector<Mark> marksFromVar (const var& v, const std::vector<af::Recipe>& recipes)
     {
@@ -342,7 +371,7 @@ namespace AutoFxUI
             create.onClick = [this]
             {
                 save (settings, liveBus);
-                auto cb = onCreate; auto s = settings; auto ev = events; auto lb = liveBus; const auto hand = handToVar (mode, marks);
+                auto cb = onCreate; auto s = settings; auto ev = events; auto lb = liveBus; const auto hand = handToVar (mode, marks, locked, removed);
                 close();
                 if (cb) cb (s, ev, lb, hand);
             };
@@ -528,6 +557,7 @@ namespace AutoFxUI
         void unlockAt (const af::Event& e) { locked.erase (std::remove_if (locked.begin(), locked.end(), [&] (const af::Event& l) { return l.phrase == e.phrase && l.slot() == e.slot() && l.start == e.start; }), locked.end()); }
         void fxChanged()
         {
+            restored = false;                       // (c10-16)
             ++eventsVersion; updateRandomText(); repaint();
             if (playing && onPlay && ! dryBtn[0].getToggleState()) onPlay (fxMix(), source->sampleRate, playAt);
         }
@@ -585,9 +615,11 @@ namespace AutoFxUI
             events = std::move (current); locked.clear(); ++eventsVersion;
             // (2026-12-26, tools-6) the marks and the mode too: without them the next change made everything from nothing. One made before
             // they were kept: its FX are locked, so none is lost
-            marks.clear(); handEvents.clear();
+            marks.clear(); handEvents.clear(); removed.clear();
             if (hand.isObject())
             {
+                locked = lockedFromVar (hand, events);          // (c10-3)
+                if (auto* a = hand["removed"].getArray()) for (auto& i : *a) removed.push_back ({ (int) i["p"], (int) i["s"] });
                 mode = jlimit (0, 2, (int) hand["mode"]);
                 for (auto& m : marksFromVar (hand, recipes)) if (source != nullptr && m.phrase >= 0 && m.phrase < (int) source->phrases.size()) marks.push_back (m);
                 if (mode != automatic) for (auto& e : events) if (std::any_of (marks.begin(), marks.end(), [&] (const Mark& m) { return m.phrase == e.phrase; })) handEvents.push_back (e);

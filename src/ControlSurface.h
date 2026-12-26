@@ -114,7 +114,13 @@ public:
         if (edit == nullptr) return;
 
         // (2026-12-24) a render runs: nothing of the project moves (a touched fader went into the file)
-        if (edit->isRendering()) { if ((m.isNoteOn() || m.isNoteOff()) && m.getNoteNumber() == FP::shift) shiftHeld = m.isNoteOn() && m.getVelocity() > 0; return; }
+        // (2026-12-26, c10-18) but a button or the fader let go meanwhile is let go: else the motor stood still or the playhead ran on after it
+        if (edit->isRendering())
+        {
+            if (! m.isNoteOnOrOff()) return;
+            const int note = m.getNoteNumber(); const bool letGo = ! (m.isNoteOn() && m.getVelocity() > 0);
+            if (note != FP::shift && ! (letGo && (note == FP::faderTouch || note == FP::rewind || note == FP::forward))) return;
+        }
         if (m.isPitchWheel())
         {
             auto pos = jlimit (0.0f, 1.0f, (float) m.getPitchWheelValue() / 16383.0f);
@@ -417,7 +423,7 @@ private:
             endGesture(); lastFaderSent = -1;
         }
         // Rewind / Fast Forward held: keep moving
-        if (held >= 0 && ++heldTicks > 10 && heldTicks % 3 == 0) nudgeBars (held == FP::forward ? 1 : -1);
+        if (held >= 0 && ! edit.isRendering() && ++heldTicks > 10 && heldTicks % 3 == 0) nudgeBars (held == FP::forward ? 1 : -1);
 
         if (output == nullptr) return;
         auto& tr = edit.getTransport();

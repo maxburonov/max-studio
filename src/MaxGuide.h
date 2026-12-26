@@ -9,6 +9,7 @@
 // it?"): the project's tempo is the one in force. The tempo found on the track is shown beside it; it goes into the
 // project only by the button here. The same for the key.
 #include "Common.h"
+#include "ClipRate.h"
 #include "maxdsp/KeyFinder.h"
 #include "maxdsp/BeatTrack.h"
 
@@ -106,7 +107,8 @@ public:
                     const auto pos = w->getPosition();
                     // (a stretched clip is read at the file's own speed: the key does not care, and the tempo found is
                     // then the FILE's - said in the window through the project's tempo beside it)
-                    out.push_back ({ w->getOriginalFile(), pos.getOffset().inSeconds() * w->getSpeedRatio(), pos.getLength().inSeconds() * w->getSpeedRatio() });
+                    const double rate = Tools::fileRate (*w);           // (2026-12-26, c10-6: also of a clip that follows the tempo)
+                    out.push_back ({ w->getOriginalFile(), pos.getOffset().inSeconds() * rate, pos.getLength().inSeconds() * rate });
                 }
         return out;
     }

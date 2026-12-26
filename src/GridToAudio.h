@@ -56,7 +56,7 @@ namespace GridToAudio
         if (reader == nullptr) return false;
         rate = reader->sampleRate;
         auto pos = c.getPosition();
-        auto speed = c.getSpeedRatio();
+        auto speed = Tools::fileRate (c);           // (2026-12-26, c10-6: also of a clip that follows the tempo)
         auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
         auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
         const bool reversed = c.getIsReversed();
@@ -84,7 +84,7 @@ namespace GridToAudio
         a->clipName = c.getName();
         a->clipStart = c.getPosition().getStart().inSeconds();
         a->clipLen = c.getPosition().getLength().inSeconds();
-        a->speed = jmax (0.001, c.getSpeedRatio());
+        a->speed = Tools::fileRate (c);
         {
             auto* sig = e.tempoSequence.getTimeSig (0);
             a->num = sig != nullptr ? jmax (1, sig->numerator.get()) : 4; a->den = sig != nullptr ? jmax (1, sig->denominator.get()) : 4;
@@ -285,7 +285,7 @@ namespace GridToAudio
                 }
             }
         }
-        c.setAutoTempo (false);                       // the audio stays as it was played: the grid moves, not the clip
+        Tools::stopFollowing (c);                     // the audio stays as it was played: the grid moves, not the clip
         TempoEdit::change (e, [&]
         {
             const double endBeat = b0 + step * (double) (lines.size() - 1);
@@ -569,7 +569,7 @@ namespace GridToAudio
             Graphics::ScopedSaveState sss (g);
             g.reduceClipRegion (body.toNearestInt());
             g.setColour (ClipLook::ink (col, w->isMuted()));
-            const double off = w->getPosition().getOffset().inSeconds(), speed = jmax (0.001, w->getSpeedRatio());
+            const double off = w->getPosition().getOffset().inSeconds(), speed = Tools::fileRate (*w);
             te::TimeRange src (te::TimePosition::fromSeconds ((off + t0) * speed), te::TimePosition::fromSeconds ((off + t1) * speed));
             const float zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (w->getGainDB(), -100.0f));
             NoThumbG nt;
