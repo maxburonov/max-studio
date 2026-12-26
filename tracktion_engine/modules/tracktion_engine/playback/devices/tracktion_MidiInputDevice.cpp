@@ -1050,8 +1050,12 @@ public:
 
         if (recording)
         {
-            auto m1 = juce::MidiMessage (message, context.globalStreamTimeToEditTime (message.getTimeStamp()).inSeconds());
-            auto m2 = juce::MidiMessage (message, context.globalStreamTimeToEditTimeUnlooped (message.getTimeStamp()).inSeconds());
+            // Max Studio (2026-12-26, c9-1): the place that was heard when the key was hit (it was 2 x the output latency - one buffer off)
+            // A track's own MIDI output comes with the place it is played at
+            const auto time = message.getTimeStamp();
+            const bool fromTrack = owner.isTrackDevice();
+            auto m1 = juce::MidiMessage (message, (fromTrack ? context.globalStreamTimeToEditTime (time) : context.getTimeHeardAtMidiTime (time, false)).inSeconds());
+            auto m2 = juce::MidiMessage (message, (fromTrack ? context.globalStreamTimeToEditTimeUnlooped (time) : context.getTimeHeardAtMidiTime (time, true)).inSeconds());
 
             for (auto& recContext : recordingContexts)
                 recContext->liveNotes->push (m1);
@@ -1410,8 +1414,8 @@ public:
 
             applyTimeAdjustment (sequence, timeAdjustMs);
 
-            auto clipStart = juce::Time::getMillisecondCounterHiRes() * 0.001
-                                - retrospective->lengthInSeconds + mi.getAdjustSecs();
+            const auto midiTimeNow = juce::Time::getMillisecondCounterHiRes() * 0.001 + mi.getAdjustSecs();
+            const auto clipStart = midiTimeNow - retrospective->lengthInSeconds;
             sequence.addTimeToMessages (-clipStart);
 
             double start;
@@ -1420,11 +1424,11 @@ public:
 
             if (context.isPlaying())
             {
-                start = std::max (TimePosition(), context.getPosition()).inSeconds() - length;
+                start = context.getTimeHeardAtMidiTime (midiTimeNow, false).inSeconds() - length;    // Max Studio (2026-12-26, c9-1)
             }
             else if (lastEditTime >= 0 && pausedTime < 20)
             {
-                start = lastEditTime + pausedTime - length;
+                start = lastEditTime + pausedTime + (midiTimeNow - lastMasterTime) - length;
                 lastEditTime = -1;
             }
             else
@@ -1482,10 +1486,12 @@ public:
 
     void masterTimeUpdate (double time)
     {
+        lastMasterTime = time;
+
         if (context.isPlaying())
         {
             pausedTime = 0;
-            lastEditTime = context.globalStreamTimeToEditTime (time).inSeconds();
+            lastEditTime = context.getTimeHeardAtMidiTime (time, false).inSeconds();
         }
         else
         {
@@ -1502,7 +1508,7 @@ private:
     juce::CriticalSection consumerLock, activeNotesLock;
     juce::Array<Consumer*> consumers;
     double lastEditTime = -1.0;
-    double pausedTime = 0;
+    double pausedTime = 0, lastMasterTime = 0;
     MPESourceID midiSourceID = createUniqueMPESourceID();
     ActiveNoteList activeNotes;
     std::unique_ptr<RecordStopper> recordStopper;

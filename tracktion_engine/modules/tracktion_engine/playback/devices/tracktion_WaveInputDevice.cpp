@@ -341,23 +341,24 @@ public:
         {
             TRACKTION_LOG_ERROR ("Record fail: can't create parent directory: " + targetFile.getFullPathName());
 
-            return TRANS("The directory\nXZZX\ndoesn't exist")
-                .replace ("XZZX", targetFile.getParentDirectory().getFullPathName());
+            // Max Studio (2026-12-26, c9-5): without "unexpected" the text became the file to record into
+            return tl::unexpected (TRANS("The directory\nXZZX\ndoesn't exist")
+                                     .replace ("XZZX", targetFile.getParentDirectory().getFullPathName()));
         }
 
         if (! targetFile.getParentDirectory().hasWriteAccess())
         {
             TRACKTION_LOG_ERROR ("Record fail: directory is read-only: " + targetFile.getFullPathName());
 
-            return TRANS("The directory\nXZZX\n doesn't have write-access")
-                .replace ("XZZX", targetFile.getParentDirectory().getFullPathName());
+            return tl::unexpected (TRANS("The directory\nXZZX\n doesn't have write-access")
+                                     .replace ("XZZX", targetFile.getParentDirectory().getFullPathName()));
         }
 
         if (! targetFile.deleteFile())
         {
             TRACKTION_LOG_ERROR ("Record fail: can't overwrite file: " + targetFile.getFullPathName());
 
-            return TRANS("Can't overwrite the existing file:") + "\n" + targetFile.getFullPathName();
+            return tl::unexpected (TRANS("Can't overwrite the existing file:") + "\n" + targetFile.getFullPathName());
         }
 
         return targetFile;
@@ -503,6 +504,7 @@ public:
             if (auto midiContext = dynamic_cast<WaveRecordingContext*> (recContext.get()))
             {
                 const auto targetID = midiContext->targetID;
+                midiContext->started = true;
 
                 {
                     const std::unique_lock sl (contextLock);
@@ -701,6 +703,16 @@ public:
               editPlaybackContext (epc), file (f)
         {}
 
+        // Max Studio (2026-12-26, c9-6): prepared but never started (another input could not record): its empty file goes
+        ~WaveRecordingContext() override
+        {
+            if (! started && fileWriter != nullptr)
+            {
+                fileWriter.reset();
+                file.deleteFile();
+            }
+        }
+
         EditPlaybackContext& editPlaybackContext;
         Engine& engine { editPlaybackContext.edit.engine };
         juce::File file;
@@ -717,6 +729,7 @@ public:
         std::atomic<bool> hasHitThreshold { false }, isWaitingToClose { false };
         bool firstRecCallback = false, recordingWithPunch = false;
         int adjustSamples = 0;
+        bool started = false;           /**< (c9-6) handed to startRecording: from here on the file is a recording. */
         std::atomic<bool> muteTargetNow { false };
         const bool muteTrackContentsWhilstRecording = engine.getEngineBehaviour().muteTrackContentsWhilstRecording();
 
@@ -1316,7 +1329,10 @@ public:
             return;
 
         {
-            const auto blockStart = context.globalStreamTimeToEditTimeUnlooped (streamTime);
+            // Max Studio (2026-12-26, c9-1): it was the block before: a take begun while playing, counted in or punched lay one buffer early
+            // (a track's output is recorded while its block is being played: that stream time is right)
+            const auto blockStart = owner.isTrackDevice() ? context.globalStreamTimeToEditTimeUnlooped (streamTime)
+                                                          : context.getUnloopedStartOfNextBlock();
             const std::shared_lock sl (contextLock);
 
             for (auto& recordingContext : recordingContexts)
@@ -1360,6 +1376,10 @@ public:
 
                         recordingContext->addBlockToRecord (silence.buffer, 0, silence.buffer.getNumSamples());
                         recordingContext->adjustSamples = 0;
+
+                        // Max Studio (2026-12-26, c9-1): the silence ends where this block begins; the block was dropped, and
+                        // all of the take came one more buffer early (REC while a cycle goes round)
+                        recordingContext->addBlockToRecord (inputBuffer, 0, numSamples);
                     }
                     else if (adjustSamples > 0)
                     {

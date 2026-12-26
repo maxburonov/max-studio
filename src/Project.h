@@ -48,6 +48,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
         engine.getPluginManager().createBuiltInType<MaxGuidePlugin>();
         auto& dm = engine.getDeviceManager();
+        dm.setCpuLimitBeforeMuting (1000.0);     // (2026-12-26, c9-2) over 98 % CPU the engine threw whole blocks away, the input too: holes in a take
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))
                            + ", " + String (engine.getPluginManager().knownPluginList.getNumTypes()) + " plug-ins known");
