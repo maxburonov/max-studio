@@ -108,6 +108,7 @@ public:
         if (! sourceState.isValid()) { info = "Could not read this project"; rebuildShown(); repaint();      // (c5-14: "Add" stayed on)
             return; }
         Project::dropLeftovers (sourceState);                 // (2026-12-26, main-3)
+        TempoEdit::keepOldOffsets (sourceState);              // (c2-1)
         int num = 0;
         std::function<void (ValueTree, int, int)> walk = [&] (ValueTree parent, int depth, int parentRow)
         {

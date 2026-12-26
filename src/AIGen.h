@@ -287,9 +287,9 @@ namespace AI::Gen
                 if (drumRole (*ct) == "kick" && pat.isValid())
                 {
                     int len = (int) pat[IDs::lengthSteps];
-                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats())
+                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats (pat))
                         for (int s = 0; s < len; ++s)
-                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats());
+                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats (pat));
                     break;
                 }
             if (hits.empty())

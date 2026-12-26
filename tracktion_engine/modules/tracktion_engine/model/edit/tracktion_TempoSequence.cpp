@@ -561,7 +561,7 @@ void TempoSequence::updateTempoData()
     // Copy change events
     {
         for (auto ts : getTempos())
-            tempoChanges.push_back ({ ts->startBeatNumber.get(), ts->bpm.get(), ts->curve.get() });
+            tempoChanges.push_back ({ ts->startBeatNumber.get(), ts->bpm.get(), ts->curve.get(), (double) ts->state.getProperty ("maxRampSteps", 0.0) });      // Max Studio (c2-1)
 
         for (auto ts : getTimeSigs())
             timeSigChanges.push_back ({ ts->startBeatNumber.get(), ts->numerator.get(), ts->denominator.get(), ts->triplets.get() });

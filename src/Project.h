@@ -4,6 +4,7 @@
  #include <sys/xattr.h>
 #endif
 #include "Session.h"
+#include "TempoEdit.h"
 #include "PeakFiles.h"
 #include "PerfLog.h"
 
@@ -81,6 +82,7 @@ public:
         *aliveFlag = false;
         soloSends = nullptr;
         idleTracks = nullptr;
+        autoFades = nullptr;            // (2026-12-26, c2-4: it listens to the edit's state, which goes below)
         engine.getDeviceManager().deviceManager.removeChangeListener (&deviceListener);
         if (edit != nullptr)
         {
@@ -287,6 +289,7 @@ public:
     {
         if (! state.isValid()) return {};
         dropLeftovers (state);
+        TempoEdit::keepOldOffsets (state);       // (2026-12-26, c2-1)
         if (const int n = wakePlugins (state); n > 0) PerfLog::write ("OPEN " + String (n) + " plug-ins were marked off on tracks that are on: marked on again");
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
@@ -435,6 +438,7 @@ public:
         {
             // the defaults for new projects (Settings > General)
             auto& ts = edit->tempoSequence;
+            edit->state.setProperty (TempoEdit::offsetsID, 1, nullptr);                  // (c2-1)
             if (auto* t = ts.getTempo (0)) t->setBpm (Prefs::number ("new.tempo"));
             // (user 2026-11-17 22:42) the master fader starts at 0 dB (the engine's own default is -3 dB)
             if (auto mv = edit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);
@@ -688,6 +692,7 @@ public:
         auto state = te::loadEditFromFile (engine, f, storedID (f));
         if (! state.isValid()) return -1;
         dropLeftovers (state);
+        TempoEdit::keepOldOffsets (state);
         auto removed = stripExternalPlugins (state);
         wakePlugins (state);
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);

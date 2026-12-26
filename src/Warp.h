@@ -255,6 +255,8 @@ namespace Warp
         const double rateBefore = Tools::fileRate (c);
         auto li = c.getLoopInfo();
         li.setBpm (info.bpm, af.getInfo());
+        // (2026-12-26, c2-1) the file is read in the song's note: a loop marked 4/4, or put in before the signature was changed, ran twice as fast in 6/8
+        li.setDenominator (jmax (1, ts.getTimeSigAt (c.getPosition().getStart()).denominator.get()));
         c.setLoopInfo (li);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
             c.setTimeStretchMode (StretchModes::preferredFor (c));

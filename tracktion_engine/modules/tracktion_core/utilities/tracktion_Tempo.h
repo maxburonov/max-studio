@@ -74,6 +74,8 @@ namespace tempo
         BeatPosition startBeat; /**< The position of the change. */
         double bpm;             /**< The tempo of the change in beats per minute. */
         float curve;            /**< The curve of the change. 0 is a straight line +- < 0.5 are bezier curves. */
+        double stepsPerQuarter = 0.0; /**< Max Studio (2026-12-26, c2-1): above 0 a ramp is worked out in quarter notes, with so many steps in each,
+                                           so it keeps its length when a time signature makes the beat another note. 0 = as before, 4 steps in a beat. */
     };
 
     //==============================================================================
@@ -504,6 +506,7 @@ inline Sequence::Sequence (std::vector<TempoChange> tempos, std::vector<TimeSigC
         hash_combine (hashCode, tempo.startBeat.inBeats());
         hash_combine (hashCode, tempo.bpm);
         hash_combine (hashCode, tempo.curve);
+        if (tempo.stepsPerQuarter > 0.0) hash_combine (hashCode, tempo.stepsPerQuarter);
     }
 
     for (const auto& timeSig : timeSigs)
@@ -543,6 +546,35 @@ inline Sequence::Sequence (std::vector<TempoChange> tempos, std::vector<TimeSigC
 
     const bool useDenominator = lengthOfOneBeat == LengthOfOneBeat::dependsOnTimeSignature;
 
+    // Max Studio (c2-1): a tempo point on the axis its ramp is worked out on
+    auto placeOf = [&] (const TempoChange& ramp, double beat)
+    {
+        if (ramp.stepsPerQuarter <= 0.0 || ! useDenominator)
+            return beat;
+
+        double quarters = 0.0;
+
+        for (size_t s = 0; s < timeSigs.size(); ++s)
+        {
+            const double start = timeSigs[s].startBeat.inBeats();
+
+            if (s + 1 < timeSigs.size() && beat > timeSigs[s + 1].startBeat.inBeats())
+                quarters += (timeSigs[s + 1].startBeat.inBeats() - start) * 4.0 / timeSigs[s].denominator;
+            else
+                return quarters + (beat - start) * 4.0 / timeSigs[s].denominator;
+        }
+
+        return quarters;
+    };
+
+    auto rampBpm = [&] (double beat, TempoChange t1, TempoChange t2)
+    {
+        const double place = placeOf (t1, beat), end = placeOf (t1, t2.startBeat.inBeats());
+        t1.startBeat = BeatPosition::fromBeats (placeOf (t1, t1.startBeat.inBeats()));
+        t2.startBeat = BeatPosition::fromBeats (end);
+        return calcCurveBpm (place, t1, t2);
+    };
+
     for (size_t i = 0; i < beatsWithChanges.size(); ++i)
     {
         const auto currentBeat = beatsWithChanges[i];
@@ -558,13 +590,14 @@ inline Sequence::Sequence (std::vector<TempoChange> tempos, std::vector<TimeSigC
             currKey = keys[keyIdx++];
 
         const bool nextTempoValid = tempoIdx < tempos.size();
-        double bpm = nextTempoValid ? calcCurveBpm (currTempo.startBeat.inBeats(), currTempo, tempos[tempoIdx])
+        double bpm = nextTempoValid ? rampBpm (currTempo.startBeat.inBeats(), currTempo, tempos[tempoIdx])
                                     : currTempo.bpm;
 
         int numSubdivisions = 1;
 
         if (nextTempoValid && (currTempo.curve != -1.0f && currTempo.curve != 1.0f))
-            numSubdivisions = static_cast<int> (std::clamp (4.0 * (tempos[tempoIdx].startBeat - currentBeat).inBeats(), 1.0, 100.0));
+            numSubdivisions = static_cast<int> (std::clamp ((currTempo.stepsPerQuarter > 0.0 ? currTempo.stepsPerQuarter : 4.0)
+                                                             * (placeOf (currTempo, tempos[tempoIdx].startBeat.inBeats()) - placeOf (currTempo, currentBeat.inBeats())), 1.0, 100.0));
 
         const auto numBeats = BeatDuration::fromBeats ((i < beatsWithChanges.size() - 1)
                                                             ? ((beatsWithChanges[i + 1] - currentBeat).inBeats() / (double) numSubdivisions)
@@ -629,7 +662,7 @@ inline Sequence::Sequence (std::vector<TempoChange> tempos, std::vector<TimeSigC
             time = time + numBeats * it.secondsPerBeat;
             beatNum = beatNum + numBeats;
 
-            bpm = nextTempoValid ? calcCurveBpm (beatNum.inBeats(), currTempo, tempos[tempoIdx])
+            bpm = nextTempoValid ? rampBpm (beatNum.inBeats(), currTempo, tempos[tempoIdx])
                                  : currTempo.bpm;
         }
     }

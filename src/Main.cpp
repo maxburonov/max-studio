@@ -433,7 +433,8 @@ public:
                           : "Low Latency off: " + String (n) + " plug-in(s) back");
         };
         toolWindowBlocker() = [] { return RenderView::busy(); };
-        TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
+        TempoEdit::afterChange() = [sp = Component::SafePointer<MainComponent> (this)] (te::Edit& e) { Groove::fitToSignature (e); if (sp != nullptr && sp->project.getEditPtr() == &e) sp->project.getPatterns().mendScale(); };
+        TempoEdit::grooveSteps() = [] (te::Edit& e, const String& name) { return name.startsWith ("Basic ") ? 0 : Groove::notesPerBeat (e, Groove::eighths (name)); };
         Tools::background() = [sp = Component::SafePointer<MainComponent> (this)] (const String& what, std::function<void()> work, std::function<void()> done)
         { if (sp != nullptr) sp->runInBackground (what, std::move (work), std::move (done)); };
         // (2026-12-26, midi-46) Max Sampler's slices at the hits
@@ -1938,8 +1939,9 @@ public:
                     expectBeat64 ("tempo point at beat 32");
                     TempoEdit::change (e, [&] { ts.removeTempo (1, false); });
                     expectBeat64 ("tempo point removed");
+                    const double before = mc->getPosition().getStart().inSeconds();        // (c2-1: everything keeps its time; beat 64 is beat 96 then)
                     TempoEdit::change (e, [&] { if (auto s = ts.insertTimeSig (te::BeatPosition::fromBeats (32.0))) s->setStringTimeSig ("6/8"); });
-                    expectBeat64 ("6/8 from beat 32");
+                    check (std::abs (mc->getPosition().getStart().inSeconds() - before) < 1.0e-9 && std::abs (mc->getStartBeat().inBeats() - 96.0) < 1.0e-6, "6/8 from beat 32: MIDI keeps its time, now beat " + String (mc->getStartBeat().inBeats(), 3));
                     std::cout << "TEMPORULE " << (failed == 0 ? "ALL PASSED" : String (failed) + " FAILED") << std::endl;
                     JUCEApplication::getInstance()->quit();
                 });
@@ -11803,6 +11805,82 @@ public:
             }
             if (t != nullptr) e.deleteTrack (t.get());
         }
+        // (2026-12-26, c2-1, c2-2, c2-11) another time signature moves the bar lines only: MIDI (looped, trimmed at its left, quantized), a loop that follows the
+        // tempo, automation, chords, sections, tempo points and the cycle keep their time and their speed; one Undo takes it all back
+        {
+            auto& ts = e.tempoSequence; auto& um = e.getUndoManager();
+            const auto keepCycle = e.getTransport().getLoopRange();
+            um.beginNewTransaction ("signature test, the material");
+            while (ts.getNumTempos() > 1) ts.removeTempo (1, false);
+            while (ts.getNumTimeSigs() > 1) ts.removeTimeSig (1);
+            const auto keepSig = ts.getTimeSig (0)->getStringTimeSig(); const double keepBpm = ts.getTempo (0)->getBpm();
+            ts.getTimeSig (0)->setStringTimeSig ("4/4"); TempoEdit::rawBpm (*ts.getTempo (0), 120.0);
+            ts.insertTempo (te::BeatPosition::fromBeats (24.0), 90.0, 1.0f);
+            auto at = [&] (double b) { return ts.toTime (te::BeatPosition::fromBeats (b)); };
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, te::getAllTracks (e).getLast()), nullptr);
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_sig.wav");
+            { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0)); AudioBuffer<float> b (1, 44100 * 8); b.clear(); if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+            auto plain = t->insertMIDIClip ({ at (16.0), at (24.0) }, nullptr); auto looped = t->insertMIDIClip ({ at (32.0), at (34.0) }, nullptr);
+            for (auto& m : { plain, looped }) for (int i = 0; i < 8; ++i) m->getSequence().addNote (50 + i, te::BeatPosition::fromBeats (i * 1.25), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+            plain->getSequence().addControllerEvent (te::BeatPosition::fromBeats (3.0), 64, 127 << 7, nullptr);
+            plain->setStart (at (17.0), true, false); plain->getQuantisation().setType ("1/2 beat");
+            looped->setLoopRangeBeats ({ te::BeatPosition(), te::BeatPosition::fromBeats (2.0) }); looped->setEnd (at (44.0), true);
+            auto wave = t->insertWaveClip ("sig", f, { { at (48.0), te::TimeDuration::fromSeconds (8.0) }, {} }, false);
+            Warp::Info info; info.bpm = 100.0; if (wave != nullptr) Warp::followTempo (*wave, info);
+            if (auto vp = t->getVolumePlugin()) vp->volParam->getCurve().addPoint (at (20.0), 0.5f, 0.0f, nullptr);
+            Chords::add (e, 1016.0, 4.0, "Am"); Arranger::add (e, 1008.0, 16.0, "Signature test");
+            e.getTransport().setLoopRange ({ at (16.0), at (32.0) });
+            auto heard = [&]
+            {
+                std::vector<double> v; auto sec = [&] (double b) { v.push_back (ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds()); };
+                for (auto* c : t->getClips())
+                {
+                    v.push_back (c->getPosition().getStart().inSeconds()); v.push_back (c->getPosition().getEnd().inSeconds());
+                    const double zero = c->getStartBeat().inBeats() - c->getOffsetInBeats().inBeats();
+                    if (auto* m = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        for (auto* n : m->getSequence().getNotes()) { const double b = m->getQuantisation().roundBeatToNearest (te::BeatPosition::fromBeats (zero + n->getStartBeat().inBeats())).inBeats(); sec (b); sec (b + n->getLengthBeats().inBeats()); }
+                        for (auto* n : m->getSequence().getControllerEvents()) sec (zero + n->getBeatPosition().inBeats());
+                        sec (zero + m->getLoopLengthBeats().inBeats());
+                    }
+                    else if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))      // where in the file it is at its end
+                        v.push_back ((w->getOffsetInBeats() + w->getLengthInBeats()).inBeats() * 240.0 / (w->getLoopInfo().getBpm (w->getWaveInfo()) * jmax (1, w->getLoopInfo().getDenominator())));
+                }
+                if (auto vp = t->getVolumePlugin()) for (int i = 0; i < vp->volParam->getCurve().getNumPoints(); ++i) v.push_back (vp->volParam->getCurve().getPointTime (i).inSeconds());
+                for (auto c : Chords::list (e, false)) if (c[Chords::nameID].toString() == "Am") { sec (c[Chords::beatID]); sec ((double) c[Chords::beatID] + (double) c[Chords::lenID]); }
+                for (auto s : Arranger::list (e, false)) { sec (s[Arranger::startID]); sec ((double) s[Arranger::startID] + (double) s[Arranger::lenID]); }
+                for (auto* p : ts.getTempos()) sec (p->getStartBeat().inBeats());
+                v.push_back (e.getTransport().getLoopRange().getStart().inSeconds()); v.push_back (e.getTransport().getLoopRange().getEnd().inSeconds());
+                return v;
+            };
+            const auto was = heard();
+            auto same = [&] (const String& what)
+            {
+                const auto now = heard(); double worst = now.size() == was.size() ? 0.0 : 1.0e6;
+                for (size_t i = 0; i < jmin (now.size(), was.size()); ++i) worst = jmax (worst, std::abs (now[i] - was[i]));
+                check (worst < 1.0e-6, "time signature " + what + ": " + String ((int) was.size()) + " places in the song stay, worst " + String (worst * 1000.0, 6) + " ms");
+            };
+            um.beginNewTransaction ("Time signature");
+            TempoEdit::change (e, [&] { ts.getTimeSig (0)->setStringTimeSig ("6/8"); });
+            same ("4/4 -> 6/8"); check (std::abs (plain->getStartBeat().inBeats() - 34.0) < 1.0e-6, "in 6/8 the beat is an eighth: beat 17 is beat " + String (plain->getStartBeat().inBeats(), 3));
+            um.undo(); same ("undone in one step"); check (ts.getTimeSig (0)->getStringTimeSig() == "4/4", "one Undo: 4/4 again");
+            um.redo(); same ("done again");
+            um.beginNewTransaction ("Time signature"); TempoEdit::change (e, [&] { ts.getTimeSig (0)->setStringTimeSig ("4/4"); }); same ("6/8 -> 4/4");
+            um.beginNewTransaction ("Time signature"); TempoEdit::change (e, [&] { if (auto s = ts.insertTimeSig (te::BeatPosition::fromBeats (28.0))) s->setStringTimeSig ("7/8"); }); same ("7/8 from bar 8 on");
+            um.beginNewTransaction ("Time signature"); MaxAI::Done done; auto* step = new DynamicObject(); step->setProperty ("do", "timeSig"); step->setProperty ("numerator", 12); step->setProperty ("denominator", 8);
+            const auto why = aiRun (var (step), done); check (why.isEmpty(), "Max AI's time signature step " + why); same ("12/8 by Max AI");
+            um.undo(); um.undo(); um.undo(); um.undo(); same ("all undone");
+            um.beginNewTransaction ("Tempo"); TempoEdit::setBpm (e, *ts.getTempo (0), 60.0);
+            check (std::abs (e.getTransport().getLoopRange().getStart().inSeconds() - 16.0) < 1.0e-6, "the cycle goes with the tempo"); um.undo(); same ("- and with its Undo");
+            // away again
+            um.beginNewTransaction ("signature test, away");
+            for (auto l : { Chords::list (e, false), Arranger::list (e, false) }) for (int i = l.getNumChildren(); --i >= 0;)
+                if ((double) l.getChild (i).getProperty (Chords::beatID, 0.0) == 1016.0 || l.getChild (i)[Arranger::nameID].toString() == "Signature test") l.removeChild (i, nullptr);
+            e.deleteTrack (t.get());
+            while (ts.getNumTempos() > 1) ts.removeTempo (1, false);
+            ts.getTimeSig (0)->setStringTimeSig (keepSig); TempoEdit::rawBpm (*ts.getTempo (0), keepBpm);
+            e.getTransport().setLoopRange (keepCycle);
+        }
         out ("SELFTEST DONE failed=" + String (failed));
         JUCEApplication::getInstance()->setApplicationReturnValue (failed == 0 ? 0 : 1);
         Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
@@ -11987,6 +12065,7 @@ public:
         te::WaveAudioClip* c = nullptr;
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Select the audio clip that was played without a click"); return; }
+        if (const auto why = frozenText (c->getTrack()); why.isNotEmpty()) { setStatus (why); return; }      // (2026-12-26, c2-6)
         auto info = Warp::analyse (project.engine, c->getOriginalFile());
         if (info.bpm <= 0) { setStatus ("No steady beat found in " + c->getName()); return; }
         auto hits = Tools::clipTransients (*c, 0.5f);
@@ -13271,6 +13350,21 @@ public:
         setStatus ("Clip gain " + (shown <= -99.9f ? String ("-inf") : String (shown > 0 ? "+" : "") + String (shown, 1)) + " dB" + (clips.size() > 1 ? " (" + String (clips.size()) + " clips)" : String()));
     }
 
+    // (2026-12-26, code-21, c2-7) the clip moves as one, as far as its highest / lowest note can: a chord at the end was squashed for good.
+    // What it is transposed by altogether is kept for Clip Pitch Reset, and returned
+    int transposeMidi (te::MidiClip& mc, int move, bool& atEnd)
+    {
+        auto* um = &mc.edit.getUndoManager();
+        int lowest = 127, highest = 0;
+        for (auto n : mc.getSequence().getNotes()) { lowest = jmin (lowest, n->getNoteNumber()); highest = jmax (highest, n->getNoteNumber()); }
+        if (lowest <= highest)
+            if (const int can = jlimit (-lowest, 127 - highest, move); can != move) { atEnd = true; move = can; }
+        if (move != 0) for (auto n : mc.getSequence().getNotes()) n->setNoteNumber (n->getNoteNumber() + move, um);
+        const int target = (int) mc.state.getProperty ("maxTranspose", 0) + move;
+        mc.state.setProperty ("maxTranspose", target, um);
+        return target;
+    }
+
     // Clip pitch in semitones (audio: stretcher, MIDI: notes are transposed)
     void clipPitch (int delta, bool reset)
     {
@@ -13290,19 +13384,8 @@ public:
             }
             else if (auto mc = dynamic_cast<te::MidiClip*> (c))
             {
-                int current = c->state.getProperty ("maxTranspose", 0);
-                int target = reset ? 0 : jlimit (-48, 48, current + delta);
-                int move = target - current;
-                // (2026-12-26, code-21) the clip moves as one, as far as its highest / lowest note can: a chord at the end was squashed for good
-                int lowest = 127, highest = 0;
-                for (auto n : mc->getSequence().getNotes()) { lowest = jmin (lowest, n->getNoteNumber()); highest = jmax (highest, n->getNoteNumber()); }
-                if (lowest <= highest)
-                    if (const int can = jlimit (-lowest, 127 - highest, move); can != move) { atEnd = true; move = can; target = current + move; }
-                if (move != 0)
-                    for (auto n : mc->getSequence().getNotes())
-                        n->setNoteNumber (n->getNoteNumber() + move, &project.getEdit().getUndoManager());
-                c->state.setProperty ("maxTranspose", target, &project.getEdit().getUndoManager());
-                shown = (float) target;
+                const int current = c->state.getProperty ("maxTranspose", 0);
+                shown = (float) transposeMidi (*mc, (reset ? 0 : jlimit (-48, 48, current + delta)) - current, atEnd);
             }
         }
         arrange.repaintClips();
@@ -14184,6 +14267,7 @@ public:
             const auto nm = st.getProperty ("name", var()).toString().trim(); auto* t = aiPartTrack (st);
             if (t == nullptr) { t = SamplerTracks::newTrack (e, nm.isNotEmpty() ? nm : String (p->name) + " (live)", nullptr); aiNewTrack = t; }
             if (t == nullptr) return "the track could not be made";
+            if (const auto frozen = frozenText (t); frozen.isNotEmpty()) return frozen;       // (2026-12-26, c2-6)
             int n = 0; String removed; const auto why = MaxAI::Rebuild::writeNotes (e, *t, T::toVar (notes, (int) num ("transpose", 0)), (bool) st.getProperty ("replace", true), n, (int) num ("fromBar", 0), (int) num ("toBar", 0), &removed); if (why.isNotEmpty()) return why;
             done.kind = "music"; done.track = t->getName(); done.label = "Part written"; done.to = String (n) + " notes"; done.info = "\"" + String (p->name) + "\" is on the track \"" + t->getName() + "\": " + String (n) + " notes" + (removed.isNotEmpty() ? " (" + removed + ")" : String()) + "\n"; arrange.repaintClips(); return {};
         }
@@ -14277,6 +14361,11 @@ public:
                         if (auto ct = dynamic_cast<te::ClipTrack*> (tt))
                             for (auto c : ct->getClips())
                                 if (c->getName().equalsIgnoreCase (part) && b0 == 0) { a = c->getPosition().getStart().inSeconds(); z = c->getPosition().getEnd().inSeconds(); b0 = -1; }
+            // (2026-12-26, c2-10) the sections of the Arranger lane, and a name that is not there is said (8 bars from the playhead were measured instead)
+            if (part.isNotEmpty())
+                for (auto s : Arranger::list (e, false))
+                    if (b0 == 0 && s[Arranger::nameID].toString().equalsIgnoreCase (part)) { const double from = s[Arranger::startID]; a = Arranger::toSec (e, from); z = Arranger::toSec (e, from + (double) s[Arranger::lenID]); b0 = -1; }
+            if (part.isNotEmpty() && b0 == 0) return "no song part \"" + part + "\"";
             if (b0 > 0) { a = barTime (b0); z = barTime (b1 >= b0 ? b1 + 1 : b0 + 8); }        // (tools-54: one bar is one bar)
             else if (b0 == 0) { const int pb = ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1; a = barTime (pb); z = barTime (pb + 8); }
             z = jmin (z, a + 60.0);
@@ -14389,11 +14478,13 @@ public:
             }
             else tr = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var())));
             if (tr == nullptr) return "no audio track \"" + tref + "\"";
+            if (const auto why = frozenText (tr); why.isNotEmpty()) return why;       // (2026-12-26, c2-6)
             auto& ts = e.tempoSequence;
             const int b0 = jmax (1, (int) num ("bar", 1)), b1 = (int) num ("toBar", 0);
             auto pos = ts.toTime (te::tempo::BarsAndBeats { b0 - 1, {} });
             const auto end = b1 > b0 ? ts.toTime (te::tempo::BarsAndBeats { b1 - 1, {} }) : te::TimePosition();
             int n = 0;
+            Array<te::Clip::Ptr> made;
             do
             {
                 auto clip = tr->insertWaveClip (f.getFileNameWithoutExtension(), f, { { pos, te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
@@ -14402,8 +14493,9 @@ public:
                 Warp::autoFollowOnInsert (*clip);
                 auto len = clip->getPosition().getLength();
                 if (end > te::TimePosition() && clip->getPosition().getEnd() > end) clip->setLength (end - pos, true);
-                pos = pos + len; ++n;
+                pos = pos + len; ++n; made.add (clip);
             } while (end > te::TimePosition() && pos < end && n < 64);
+            arrange.cutUnder (made, {});                     // (2026-12-26, c2-15)
             arrange.repaintClips();
             done.track = tr->getName(); done.label = "Sample at bar " + String (b0);
             done.to = f.getFileNameWithoutExtension() + (n > 1 ? " x" + String (n) : String()); return {};
@@ -14419,6 +14511,7 @@ public:
         {
             auto* ct = dynamic_cast<te::ClipTrack*> (aiTrack (st.getProperty ("track", var())));
             if (ct == nullptr) return "no clip track \"" + st.getProperty ("track", var()).toString() + "\"";
+            if (const auto why = frozenText (ct); why.isNotEmpty()) return why;       // (2026-12-26, c2-6)
             const auto op = st.getProperty ("op", var()).toString();
             const bool hasBar = ! st.getProperty ("bar", var()).isVoid();
             const auto atTime = barToTime (num ("bar", 1));
@@ -14442,17 +14535,23 @@ public:
             {
                 if (st.getProperty ("toBar", var()).isVoid()) return "move needs toBar";
                 const auto delta = barToTime (num ("toBar", 1)) - cl.getFirst()->getPosition().getStart();
-                for (auto* c : cl) c->setStart (c->getPosition().getStart() + delta, false, true);
+                Array<te::Clip::Ptr> made;
+                for (auto* c : cl) { c->setStart (c->getPosition().getStart() + delta, false, true); made.add (c); }
+                arrange.cutUnder (made, {});                 // (2026-12-26, c2-15: as after every other move)
                 done.to = "to bar " + String (num ("toBar", 1)); arrange.repaintClips(); return {};
             }
             if (op == "duplicate")
             {
-                // right after the clip(s) it copies
+                // right after the clip(s) it copies: several keep their places among each other (c2-15: each one went onto its neighbour)
+                auto first = cl.getFirst()->getPosition().getStart(), last = first;
+                for (auto* c : cl) { first = jmin (first, c->getPosition().getStart()); last = jmax (last, c->getPosition().getEnd()); }
+                Array<te::Clip::Ptr> made;
                 for (auto* c : cl)
                 {
-                    const auto at = c->getPosition().getEnd();
-                    if (auto copy = te::duplicateClip (*c)) copy->setStart (at, false, true);
+                    const auto at = c->getPosition().getStart() + (last - first);
+                    if (auto copy = te::duplicateClip (*c)) { copy->setStart (at, false, true); made.add (copy); }
                 }
+                arrange.cutUnder (made, {});
                 done.to = String (cl.size()) + " copy(ies)"; arrange.repaintClips(); return {};
             }
             if (op == "gain" || op == "fadeIn" || op == "fadeOut")
@@ -14476,7 +14575,7 @@ public:
             // (2026-11-27 "Xoxlaganing") pitch / speed / reverse / normalise for audio; transpose / quantize / velocity for MIDI
             if (op == "pitch" || op == "transpose")
             {
-                int n = 0; const double st2 = num ("semitones", 0);
+                int n = 0; const double st2 = num ("semitones", 0); bool atEnd = false;
                 for (auto* c : cl)
                 {
                     if (auto* ac = dynamic_cast<te::AudioClipBase*> (c))
@@ -14486,11 +14585,10 @@ public:
                     }
                     else if (auto* mc = dynamic_cast<te::MidiClip*> (c))
                     {
-                        for (auto* nt : mc->getSequence().getNotes()) nt->setNoteNumber (jlimit (0, 127, nt->getNoteNumber() + (int) std::round (st2)), &e.getUndoManager());
-                        ++n;
+                        transposeMidi (*mc, (int) std::round (st2), atEnd); ++n;        // (2026-12-26, c2-7)
                     }
                 }
-                done.to = String (st2, 1) + " semitones"; arrange.repaintClips(); return n > 0 ? String() : String ("nothing to transpose there");
+                done.to = String (st2, 1) + " semitones" + (atEnd ? ", as far as the MIDI range goes" : ""); arrange.repaintClips(); return n > 0 ? String() : String ("nothing to transpose there");
             }
             if (op == "stretch")
             {
@@ -14515,6 +14613,11 @@ public:
                     {
                         for (auto* nt : mc->getSequence().getNotes())
                             nt->setStartAndLength (te::BeatPosition::fromBeats (nt->getStartBeat().inBeats() * ratio), te::BeatDuration::fromBeats (jmax (0.01, nt->getLengthBeats().inBeats() * ratio)), &e.getUndoManager());
+                        // (2026-12-26, c2-8) pedal, bends and sysex go with the notes (copied lists: a move sorts them again)
+                        const Array<te::MidiControllerEvent*> ccs (mc->getSequence().getControllerEvents());
+                        for (auto* ev : ccs) ev->setBeatPosition (te::BeatPosition::fromBeats (ev->getBeatPosition().inBeats() * ratio), &e.getUndoManager());
+                        const Array<te::MidiSysexEvent*> sysex (mc->getSequence().getSysexEvents());
+                        for (auto* ev : sysex) ev->setBeatPosition (te::BeatPosition::fromBeats (ev->getBeatPosition().inBeats() * ratio), &e.getUndoManager());
                         c->setPosition ({ { pos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (pos.getOffset().inSeconds() * ratio) });
                     }
                 }
@@ -14576,6 +14679,7 @@ public:
             te::AudioTrack* onto = nullptr;
             if (const auto ref = st.getProperty ("onto", var()); ref.toString().isNotEmpty())
                 if (onto = dynamic_cast<te::AudioTrack*> (aiTrack (ref)); onto == nullptr) return "no track \"" + ref.toString() + "\" to put the notes on";
+            if (const auto why = frozenText (onto); why.isNotEmpty()) return why;       // (2026-12-26, c2-6)
             const auto mode = st.getProperty ("mode", var()).toString().toLowerCase();
             project.getSelection().selectOnly (wc);
             done.track = ct->getName(); done.label = "Audio to MIDI" + (others > 0 ? " (the first of " + String (others + 1) + " clips)" : String());
@@ -14607,6 +14711,7 @@ public:
             }
             else tr = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var())));
             if (tr == nullptr) return "no track \"" + tref + "\"";
+            if (const auto why = frozenText (tr); why.isNotEmpty()) return why;       // (2026-12-26, c2-6)
             const double b0 = jmax (1.0, num ("bar", 1));
             const int whole = (int) std::floor (b0);
             const double startBeat = e.tempoSequence.toBeats (e.tempoSequence.toTime (te::tempo::BarsAndBeats { whole - 1, te::BeatDuration::fromBeats ((b0 - whole) * AI::Song::beatsPerBar (e)) })).inBeats();
@@ -14631,7 +14736,8 @@ public:
             const int n = (int) num ("numerator", 4), dn = (int) num ("denominator", 4);
             if (sig == nullptr || n < 1 || n > 32 || (dn != 2 && dn != 4 && dn != 8 && dn != 16)) return "a time signature like 3/4, 4/4, 6/8";
             done.label = "Time signature"; done.from = String (sig->numerator.get()) + "/" + String (sig->denominator.get());
-            sig->numerator = n; sig->denominator = dn; done.to = String (n) + "/" + String (dn); top.repaint(); arrange.repaint(); return {};
+            TempoEdit::change (e, [&] { sig->numerator = n; sig->denominator = dn; });       // (2026-12-26, c2-2: the one rule)
+            done.to = String (n) + "/" + String (dn); top.repaint(); arrange.repaint(); return {};
         }
         if (d == "recArm")
         {
@@ -14739,7 +14845,7 @@ public:
             auto [a, b] = AI::Gen::targetBeats (e);
             done.label = "Chords"; done.to = AI::Gen::chordProgression (e, a, b, aiRandom);
             if (auto* t = aiTrack (st.getProperty ("track", var())))
-                if (auto at = dynamic_cast<te::AudioTrack*> (t); at != nullptr && TrackHelpers::findInstrument (at) != nullptr)
+                if (auto at = dynamic_cast<te::AudioTrack*> (t); at != nullptr && TrackHelpers::findInstrument (at) != nullptr && frozenText (at).isEmpty())
                     done.to << " on " << at->getName() << " (" << AI::Gen::chordsToPart (*at, a, b, aiRandom) << " chords)";
             if (! (arrange.showChords && GlobalLanes::isOpen())) arrange.setShowChords (true);
             arrange.repaint(); return {};
@@ -14850,6 +14956,7 @@ public:
             if (t == nullptr) return "which track? (\"track\": its name, or \"new\")";
             if (st.hasProperty ("notes"))
             {
+                if (const auto why = frozenText (t); why.isNotEmpty()) return why;       // (2026-12-26, c2-6)
                 int n = 0;
                 String removed;
                 const auto why = MaxAI::Rebuild::writeNotes (e, *t, st.getProperty ("notes", var()), (bool) st.getProperty ("replace", false), n, (int) num ("fromBar", 0), (int) num ("toBar", 0), &removed);
@@ -14951,6 +15058,7 @@ public:
         }
         if (d == "command")
         {
+            if (HeldDrag::active()) return "the mouse is moving something - let go of it, then again";       // (2026-12-26, c2-3)
             const auto want = st.getProperty ("name", var()).toString().trim();
             for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
             {
@@ -15164,6 +15272,7 @@ public:
         {
             auto* at = dynamic_cast<te::AudioTrack*> (t);
             if (at == nullptr || TrackHelpers::findInstrument (at) == nullptr) return name + " has no instrument (add one, e.g. Max Sampler / MS 4OSC Synth)";
+            if (const auto why = frozenText (at); why.isNotEmpty()) return why;       // (2026-12-26, c2-6)
             auto [a, b] = AI::Gen::targetBeats (e);
             if (d == "melody") { done.label = "Melody"; done.to = AI::Gen::melody (*at, a, b, aiRandom); }
             else
@@ -15291,6 +15400,7 @@ public:
         for (auto t : project.getSelection().getItemsOfType<te::AudioTrack>()) ts.add (t);
         if (ts.isEmpty()) if (auto t = project.selectedAudioTrack()) ts.add (t);
         if (ts.isEmpty()) { setStatus ("Explode: select a track with overlapping clips"); return; }
+        for (auto* t : ts) if (const auto why = frozenText (t); why.isNotEmpty()) { setStatus (why); return; }      // (2026-12-26, c2-6)
         e.getUndoManager().beginNewTransaction ("Explode overlapping clips");
         int moved = 0;
         for (auto* t : ts)
@@ -15567,30 +15677,29 @@ public:
                 c->setupARA (false);
             }
         // the editor goes into the panel under the arrange (the project stays visible above it)
-        showAraPanel (clips.getFirst(), 0);
+        showAraPanel (clips.getFirst()->itemID, project.editSerial, 0);
         setStatus (desc->name + ": " + String (clips.size()) + " clip(s)");
        #else
         setStatus ("This build has no ARA support");
        #endif
     }
 
-    void showAraPanel (te::WaveAudioClip::Ptr c, int attempt)
+    // (2026-12-26, c2-5) the clip by its ID: another project may be opened before Melodyne's panel is there
+    void showAraPanel (te::EditItemID id, uint64 serial, int attempt)
     {
-        Timer::callAfterDelay (attempt == 0 ? 150 : 300, [sp = Component::SafePointer<MainComponent> (this), c, attempt]
+        Timer::callAfterDelay (attempt == 0 ? 150 : 300, [sp = Component::SafePointer<MainComponent> (this), id, serial, attempt]
         {
-            if (sp == nullptr) return;
-            auto* self = sp.getComponent();
-            self->showAraPanelNow (c, attempt);
+            if (auto* self = sp.getComponent()) self->showAraPanelNow (id, serial, attempt);
         });
     }
-    void showAraPanelNow (te::WaveAudioClip::Ptr c, int attempt)
+    void showAraPanelNow (te::EditItemID id, uint64 serial, int attempt)
     {
-        {
-            if (c->getTrack() == nullptr) return;           // deleted meanwhile
-            if (araPanel.showFor (*c)) { araVisible = true; resized(); return; }
-            if (attempt < 10) showAraPanel (c, attempt + 1);    // the plugin finishes loading a moment later
-            else setStatus ("Melodyne did not open - try again");
-        }
+        if (project.getEditPtr() == nullptr || project.editSerial != serial) return;
+        auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), id));
+        if (c == nullptr || c->getTrack() == nullptr) return;           // deleted meanwhile
+        if (araPanel.showFor (*c)) { araVisible = true; resized(); return; }
+        if (attempt < 10) showAraPanel (id, serial, attempt + 1);    // the plugin finishes loading a moment later
+        else setStatus ("Melodyne did not open - try again");
     }
 
     void removeMelodyne()
@@ -15926,6 +16035,7 @@ public:
                 Array<te::WaveAudioClip*> clips;
                 for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) clips.add (c);
                 if (clips.isEmpty()) { setStatus ("Select one or more audio clips first"); return; }
+                if (frozenClips()) return;                  // (c2-6)
                 project.getEdit().getUndoManager().beginNewTransaction (what);
                 setStatus (what + ": " + String (clips.size()) + " clip(s)");
                 Warp::withInfo (project.getEdit(), clips, what, [this, fn] (te::WaveAudioClip& c, const Warp::Info& info) { fn (c, info); arrange.repaintClips(); });
@@ -16200,13 +16310,13 @@ public:
     {
         if (arrange.view.marqueeAuto) return false;
         for (auto t : te::getAudioTracks (project.getEdit()))
-            if (arrange.view.marqueeTracks.count (t->itemID) != 0 && t->isFrozen (te::Track::anyFreeze)) { setStatus ("The track is frozen: unfreeze it to edit (" + t->getName() + ")"); return true; }
+            if (arrange.view.marqueeTracks.count (t->itemID) != 0 && frozenText (t).isNotEmpty()) { setStatus (frozenText (t)); return true; }
         return false;
     }
     bool frozenClips()
     {
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
-            if (auto* t = c->getTrack(); t != nullptr && t->isFrozen (te::Track::anyFreeze)) { setStatus ("The track is frozen: unfreeze it to edit (" + t->getName() + ")"); return true; }
+            if (const auto why = frozenText (c->getTrack()); why.isNotEmpty()) { setStatus (why); return true; }
         return false;
     }
 
@@ -16545,6 +16655,16 @@ public:
             setStatus ("A render is running - wait until it finishes");
             return true;
         }
+        // (2026-12-26, control-22) a key held down: only what is made for it goes on (moving, zooming, gain steps, Undo). R held a moment too long started
+        // the recording and stopped it again; M, S, W, the windows and Split went on and off or on and on
+        if (info.invocationMethod == InvocationInfo::fromKeyPress && keyRepeats && ! goesOnWhileHeld (info.commandID)) return true;
+        // (2026-12-26, control-11) the mouse holds a clip, a range, notes: Esc puts them back, nothing else changes the project under it
+        if (HeldDrag::active())
+        {
+            if (info.commandID == Cmd::closePluginWindows) { if (HeldDrag::escape()) setStatus ("Back to where it was"); return true; }
+            if (! allowedInDrag (info.commandID)) { setStatus ("Let go of the mouse first (Esc puts it back)"); return true; }
+        }
+        // (2026-12-26, c2-3: after the two rules above, they hold for Quick Actions and the Action List's own actions too)
         if (info.commandID >= macroBase && info.commandID < macroBase + 1000)
         {
             auto ms = QuickMacros::load();
@@ -16556,15 +16676,6 @@ public:
         {
             x->fn();
             return true;
-        }
-        // (2026-12-26, control-22) a key held down: only what is made for it goes on (moving, zooming, gain steps, Undo). R held a moment too long started
-        // the recording and stopped it again; M, S, W, the windows and Split went on and off or on and on
-        if (info.invocationMethod == InvocationInfo::fromKeyPress && keyRepeats && ! goesOnWhileHeld (info.commandID)) return true;
-        // (2026-12-26, control-11) the mouse holds a clip, a range, notes: Esc puts them back, nothing else changes the project under it
-        if (HeldDrag::active())
-        {
-            if (info.commandID == Cmd::closePluginWindows) { if (HeldDrag::escape()) setStatus ("Back to where it was"); return true; }
-            if (! allowedInDrag (info.commandID)) { setStatus ("Let go of the mouse first (Esc puts it back)"); return true; }
         }
         // (2026-12-26, control-23) keys that change clips, while the mixer or the step rack covers them
         if (info.invocationMethod == InvocationInfo::fromKeyPress && (mixerCovers() || rackVisible) && changesClips (info.commandID)) { clipsOutOfSight (info); return true; }
@@ -16579,6 +16690,7 @@ public:
             case Cmd::split: case Cmd::deleteItems: case Cmd::cut: case Cmd::muteItem: case Cmd::soloItem: case Cmd::glue: case Cmd::duplicate: case Cmd::clipTrackUp: case Cmd::clipTrackDown:
             case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipGainUp: case Cmd::clipGainDown: case Cmd::clipGainReset: case Cmd::clipPitchUp: case Cmd::clipPitchDown:
             case Cmd::clipOctaveUp: case Cmd::clipOctaveDown: case Cmd::clipPitchReset: case Cmd::audioQuantize: case Cmd::batchFades:
+            case Cmd::nextTake: case Cmd::prevTake: case Cmd::explodeTakes: case Cmd::toggleMonoStereo: case Cmd::takeReset:       // (2026-12-26, c2-6)
                 if ((info.commandID == Cmd::deleteItems || info.commandID == Cmd::cut) && arrange.view.hasMarquee() ? frozenRange() : frozenClips()) return true;
                 break;
             default: break;
@@ -17348,7 +17460,7 @@ public:
                     auto src = legacyMenu (7);
                     for (PopupMenu::MenuItemIterator it (src); it.next();)
                         if (! it.getItem().isSeparator      // (2026-12-26, design-33: a line of its own already stands above)
-                            && (it.getItem().commandManager == nullptr || it.getItem().itemID == Cmd::actionList)) m.addItem (it.getItem());
+                            && (it.getItem().commandManager == nullptr || it.getItem().itemID == Cmd::actionList || it.getItem().itemID == Cmd::mouseActions)) m.addItem (it.getItem());
                 }
                 add (Cmd::quickActions);
                 {
@@ -18369,11 +18481,13 @@ public:
             if (window != nullptr) window->reveal();
         }); };
         a.close = [then] { then ({}); };
-        a.newProject = [this, mc, then] { crashHandled = true; then ([this, mc] { mc->confirmDiscard ([this] { project->newProject (false); }); }); };
-        a.openDialog = [this, mc, then] { crashHandled = true; then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
-        a.open = [this, mc, then] (const File& f) { crashHandled = true; then ([mc, f] { mc->confirmDiscard ([mc, f] { mc->openOrSay (f); }); }); };
-        a.fromTemplate = [this, mc, then] (const File& f) { crashHandled = true; then ([this, mc, f] { mc->confirmDiscard ([this, f]
+        // (2026-12-26, c2-13: only when it is really done; Cancel at "Save changes?" took the offer after a crash away)
+        a.newProject = [this, mc, then] { then ([this, mc] { mc->confirmDiscard ([this] { crashHandled = true; project->newProject (false); }); }); };
+        a.openDialog = [this, mc, then] { then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
+        a.open = [this, mc, then] (const File& f) { then ([this, mc, f] { mc->confirmDiscard ([this, mc, f] { crashHandled = true; mc->openOrSay (f); }); }); };
+        a.fromTemplate = [this, mc, then] (const File& f) { then ([this, mc, f] { mc->confirmDiscard ([this, f]
         {
+            crashHandled = true;
             if (f == File()) project->newProject (true);
             else if (! project->newFromTemplate (f)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Studio", "Could not open the template \"" + f.getFileNameWithoutExtension() + "\".");
         }); }); };
@@ -18383,12 +18497,12 @@ public:
             showInWindow ("New from Template", new NewFromTemplatePanel ([np, ft] (int kind, const File& f)
             { if (kind == 0) { if (np) np(); } else if (ft) ft (kind == 1 ? File() : f); }), startupWin.get(), false);
         };
-        a.dropFiles = [this, mc, then] (const StringArray& files) { crashHandled = true; then ([this, mc, files] { mc->confirmDiscard ([this, mc, files] { project->newProject (false); mc->startFromFiles (files); }); }); };
+        a.dropFiles = [this, mc, then] (const StringArray& files) { then ([this, mc, files] { mc->confirmDiscard ([this, mc, files] { crashHandled = true; project->newProject (false); mc->startFromFiles (files); }); }); };
         a.crash = [this, mc, then] (int r)
         {
-            crashHandled = true;
             then ([this, mc, r] { mc->confirmDiscard ([this, r]        // (2026-12-26, session-4: the only choice that did not ask)
             {
+                crashHandled = true;
                 auto recent = project->getRecent();
                 // (2026-11-14) Restore = the newest state (never an older recovery copy than the saved project); 2 = the last project
                 const File f = r == 1 ? project->bestRecoverySource (recent)
@@ -18678,11 +18792,11 @@ public:
             if (RenderView::busy()) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendering", "A render is running. Open the project when it has finished."); return; }
             const File f (arg);
             if (window != nullptr && window->main != nullptr && ! window->main->closeQuestionsFirst()) return;     // (session-31)
-            openedFromFinder = true; crashHandled = true;
+            openedFromFinder = true;
             startupWin = nullptr;                       // (2026-12-24) the project stayed hidden behind the Startup window
             if (window != nullptr) window->reveal();
             if (window != nullptr && window->main != nullptr)
-                window->main->confirmDiscard ([this, f] { if (window != nullptr && window->main != nullptr) window->main->openOrSay (f); });
+                window->main->confirmDiscard ([this, f] { crashHandled = true; if (window != nullptr && window->main != nullptr) window->main->openOrSay (f); });
             else
                 project->openProject (f);
         }

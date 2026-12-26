@@ -338,7 +338,7 @@ namespace
 
             {
                 for (auto ts : clip.edit.tempoSequence.getTempos())
-                    tempoChanges.push_back ({ ts->startBeatNumber.get(), ts->bpm.get(), ts->curve.get() });
+                    tempoChanges.push_back ({ ts->startBeatNumber.get(), ts->bpm.get(), ts->curve.get(), (double) ts->state.getProperty ("maxRampSteps", 0.0) });      // Max Studio (c2-1)
 
                 for (auto ts : clip.edit.tempoSequence.getTimeSigs())
                     timeSigChanges.push_back ({ ts->startBeatNumber.get(), ts->numerator.get(), ts->denominator.get(), ts->triplets.get() });
