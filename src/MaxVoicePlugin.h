@@ -441,7 +441,7 @@ public:
         if (rc.isRendering) takeAutomationNow();
         mv.setDeltaAllowed (! rc.isRendering);          // (2026-12-26, plugins-9)
         if (rc.isPlaying || rc.isRendering)       // (2026-12-24: the tempo where it plays, window open or not)
-            if (const double t = edit.tempoSequence.getBpmAt (rc.editTime.getStart()); std::abs (t - bpm.load()) > 1e-6) { bpm = t; mv.setTempo (t); }
+            if (const double t = edit.tempoSequence.getInternalSequence().getBpmAt (rc.editTime.getStart()); std::abs (t - bpm.load()) > 1e-6) { bpm = t; mv.setTempo (t); }
         // a mono voice arrives in the left channel only (the right one is empty): it goes to both sides, so the chain
         // works on the centred voice (before, AIR's mid / side kept it on the left)
         if (nch == 2 && (monoIn.load() || (! stereoSource.load() && b.getMagnitude (1, s0, n) == 0.0f && b.getMagnitude (0, s0, n) > 0.0f)))

@@ -53,7 +53,8 @@ namespace MissingAudio
             if (r.second) continue;
             const auto p = r.file.getFullPathName();
             if (there.count (p) > 0) continue;
-            if (by.count (p) == 0 && r.file.existsAsFile()) { there.insert (p); continue; }
+            if (by.count (p) == 0 && r.file.existsAsFile() && r.file.getSize() > 0)      // (app7-9: 0 bytes is missing)
+                { there.insert (p); continue; }
             auto& i = by[p];
             i.file = r.file; ++i.uses; i.needed = jmax (i.needed, r.needed);
         }
@@ -124,7 +125,7 @@ namespace MissingAudio
         const auto folder = e.editFileRetriever ? e.editFileRetriever().getParentDirectory() : File();
         for (auto& r : refs)
         {
-            if (r.file.existsAsFile()) continue;
+            if (r.file.existsAsFile() && r.file.getSize() > 0) continue;
             const auto it = to.find (r.file.getFullPathName());
             if (it == to.end() || ! it->second.existsAsFile()) continue;
             const bool clipOrTake = r.node.hasType (te::IDs::AUDIOCLIP) || r.node.getParent().hasType (te::IDs::TAKES);

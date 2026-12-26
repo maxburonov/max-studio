@@ -405,6 +405,7 @@ public:
         // click rule and its track menu
         MasterDash::linkTargets();
         Project::armToggle = [] (te::AudioTrack& at) { FaderPortDriver::toggleArm (at.edit, at); };
+        project.onSaved = [sp = SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->setStatus ("Saved"); };
         ChannelStrip::say = [sp = SafePointer<MainComponent> (this)] (const String& t) { if (sp != nullptr) sp->setStatus (t); };
         ChannelStrip::onNameMenu = [this] (te::Track& t, std::function<void()> rename) { return arrange.showTrackMenu (t, *this, std::move (rename)); };
         // (2026-12-26, c4-2) strips are not dragged together: a plain click on one of several selected strips takes only it at once (a header
@@ -15747,7 +15748,7 @@ public:
     {
         if (project.hasFile())
         {
-            if (project.save()) { setStatus ("Saved"); collectThen ({}); }
+            if (project.save()) collectThen ({});       // ("Saved" comes from project.onSaved, when it is true)
         }
         else saveAsDialog();
     }

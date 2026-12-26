@@ -596,6 +596,12 @@ void TempoSequence::updateTempoData()
 
 void TempoSequence::updateTempoDataIfNeeded() const
 {
+    // Max Studio (2026-12-26, app9-1): never on an audio thread while the song's playback is there. A plug-in that asked for the tempo right
+    // after a change did the update itself and waited for the audio callback's lock, while the callback waited for it: the app froze for good.
+    // The finished sequence is read as it is; the message thread brings the new one
+    if (! juce::MessageManager::existsAndIsCurrentThread() && edit.getTransport().isPlayContextActive())
+        return;
+
     // The check on isUpdatePending is to avoid triggering a message thread assert
     // if this is called on a background thread when no update is needed
     if (tempos->isUpdatePending())

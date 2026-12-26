@@ -397,12 +397,12 @@ public:
         ScopedNoDenormals noDenormals;
         MaxSamp::Settings s;
         { const SpinLock::ScopedLockType sl (snapLock); s = snapshot; }
-        s.bpm = edit.tempoSequence.getBpmAt (rc.editTime.getStart());
+        s.bpm = edit.tempoSequence.getInternalSequence().getBpmAt (rc.editTime.getStart());
         engine.set (s);
         // (2026-12-26, code-9) in quarters, as the tempo counts: the engine's beat is an eighth in 6/8 (Motion jumped at every block). A
         // sampler of a project saved before keeps what it had
-        auto& ts = edit.tempoSequence;
-        const double beat = rc.isPlaying ? ts.toBeats (rc.editTime.getStart()).inBeats() * (quarters.load() ? 4.0 / jmax (1, ts.getTimeSigAt (rc.editTime.getStart()).denominator.get()) : 1.0) : -1.0;
+        auto& ts = edit.tempoSequence.getInternalSequence();        // (app9-1: the finished sequence only, no waiting on the audio thread)
+        const double beat = rc.isPlaying ? ts.toBeats (rc.editTime.getStart()).inBeats() * (quarters.load() ? 4.0 / jmax (1, ts.getTimeSignatureAt (rc.editTime.getStart()).denominator) : 1.0) : -1.0;
         float* l = buf.getWritePointer (0, rc.bufferStartSample);
         const bool mono = buf.getNumChannels() < 2;
         if (mono && (int) monoR.size() < rc.bufferNumSamples) return;          // (sized in initialise)

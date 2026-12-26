@@ -1370,3 +1370,5 @@
 - [ ] His decision: plain folder's fader in dB (new projects only?); a strip for plain folders in the mixer (picture first)
 - [x] Standards (app-13): previous version on a full drive, awake while working behind another app, mono loudness, install note, licences, file maker's name, sampler's allocation: fixed for 0.1.183
 - [ ] Standards, left: contrast of red / blue words in Studio Grey and of names on bright clips (a picture first); Cmd+M / Cmd+F as on the Mac (his keys: ask); tags in AIFF / FLAC; momentary maximum up to 0.45 LU low; MIDI clock / MMC switch; MPE import; VoiceOver names
+- [x] App testers 7 and 9 (first two): crash when a song with a third-party plug-in is replaced, freeze at a tempo change while Max Sampler / Verb / Voice / Remix play, plug-ins reading freed memory, the renamed folder, a second copy beside the first: fixed in 0.1.184
+- [ ] Left from app-7: 5 (backups of a renamed song), 6 (a template's audio), 7 (each save rebuilds the views: 0.28 s in a big song)

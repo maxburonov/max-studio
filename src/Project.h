@@ -502,7 +502,9 @@ public:
     std::unique_ptr<te::Edit> loadLive (const File& f)
     {
         waitForWrites();     // a file just saved in the background is complete before it is read
-        return makeEdit (te::loadEditFromFile (engine, f, storedID (f)), f);
+        const auto state = te::loadEditFromFile (engine, f, storedID (f));
+        if (! state.hasType (te::IDs::EDIT)) return {};          // (2026-12-26, app7-8: any other XML opened as an empty song)
+        return makeEdit (state, f);
     }
 
     void newProject (bool withDefaultContent = true)
@@ -561,8 +563,10 @@ public:
     void leaveHeavyProject()
     {
         if (edit == nullptr) return;
-        for (auto* pl : te::getAllPlugins (*edit, true))
-            if (dynamic_cast<te::ExternalPlugin*> (pl) != nullptr) { newProject (false); return; }
+        // (2026-12-26, app7-1) looked for first, closed after: the list holds every plug-in, they died after their project and crashed the app
+        bool heavy = false;
+        for (auto* pl : te::getAllPlugins (*edit, true)) heavy = heavy || dynamic_cast<te::ExternalPlugin*> (pl) != nullptr;
+        if (heavy) newProject (false);
     }
 
     bool openProject (const File& f)
@@ -991,6 +995,7 @@ public:
 
     // quitting: the picture taken during the work is used (none is taken now - user 2026-11-13 23:03: on Quit the
     // arrangement was zoomed to the whole song for the picture and stayed like that on the screen until the app closed)
+    std::function<void()> onSaved;          // (2026-12-26, app7-10) the user's save is on the disk
     bool save (bool quitting = false)
     {
         if (! hasFile()) return false;
@@ -1009,6 +1014,7 @@ public:
                 AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
                                                    "The project could not be written to\n" + target.getFullPathName() + "\n\nCheck the drive, then save again (or Save As).");
             }
+            else if (onSaved) onSaved();
         }, preview);
     }
 
@@ -1223,7 +1229,8 @@ public:
 
     File backupDirForProject() const
     {
-        if (hasFile()) { auto d = file.getParentDirectory().getChildFile ("Backups"); d.createDirectory(); return d; }
+        // (2026-12-26, app7-2) not when the song's folder was moved or renamed: the old one was made again, and Cmd+S then saved into it
+        if (hasFile() && file.getParentDirectory().isDirectory()) { auto d = file.getParentDirectory().getChildFile ("Backups"); d.createDirectory(); return d; }
         return Settings::unsavedBackupDir();
     }
 
@@ -1336,7 +1343,7 @@ public:
     Time lastRecovery = Time::getCurrentTime();
 
     // Recovery: a lock file that survives only when the app crashed
-    File recoveryFile() const           { return Settings::appDataDir().getChildFile ("recovery.maxs"); }
+    File recoveryFile() const           { return Settings::appDataDir().getChildFile ("recovery" + sessionTag() + ".maxs"); }
     // (2026-11-14, review D3 / W5) what to offer after a crash: the recovery copy only when it is newer than the project it
     // belongs to (a project saved after the copy was made is the newer state); else the project, else the last recent one
     File bestRecoverySource (const StringArray& recent) const
@@ -1529,8 +1536,18 @@ private:
     File file;
     Time lastBackup = Time::getCurrentTime();
     bool savedSinceBackup = false;
-    File lockFile { Settings::appDataDir().getChildFile ("session.lock") };
-    bool previousSessionCrashed = Settings::appDataDir().getChildFile ("session.lock").existsAsFile();
+    // (2026-12-26, app7-4) a second copy of the app beside a running one: no word of a crash, and the first one's lock and recovery copy are left
+    // alone (it uses names of its own). The system lets go of this lock by itself when the app ends, also in a crash
+    struct OneSession
+    {
+        InterProcessLock lock { "MaxStudioSession" };
+        const bool first = lock.enter (0);
+        ~OneSession() { if (first) lock.exit(); }
+    };
+    static bool firstSession() { static OneSession one; return one.first; }
+    static String sessionTag() { return firstSession() ? String() : "-" + String ((int) ::getpid()); }
+    File lockFile { Settings::appDataDir().getChildFile ("session" + sessionTag() + ".lock") };
+    bool previousSessionCrashed = lockFile.existsAsFile();
 
     struct DeviceListener : public ChangeListener
     {

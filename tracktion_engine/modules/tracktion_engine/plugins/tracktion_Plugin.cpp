@@ -145,6 +145,12 @@ void Plugin::selectableAboutToBeDeleted()
     state.removeListener (this);
 
     quickControlParameter = nullptr;
+
+    // Max Studio (2026-12-26, app9-2): let go of the plug-in's values while they are still there. (The plug-ins' own loops for this ran after
+    // this call, over an empty list: a parameter then read its value's freed memory)
+    for (auto p : getAutomatableParameters())
+        p->detachFromCurrentValue();
+
     deleteAutomatableParameters();
 }
 

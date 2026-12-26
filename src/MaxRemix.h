@@ -339,7 +339,7 @@ public:
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
         double bpm = 120.0, beat = -1.0;
         const auto t0 = rc.editTime.getStart();
-        bpm = edit.tempoSequence.getBpmAt (t0);
+        bpm = edit.tempoSequence.getInternalSequence().getBpmAt (t0);        // (app9-1: the finished sequence only, no waiting on the audio thread)
         if (rc.isPlaying) beat = beatAt (t0);
         maxdsp::silenceBadSamples (ch, nch, rc.bufferNumSamples);            // (2026-12-26, app6-1)
         core.process (ch, nch, rc.bufferNumSamples, bpm, beat);
@@ -350,8 +350,8 @@ public:
     // rate and jumped at every block. An instance of a project saved before keeps what it had
     double beatAt (te::TimePosition t) const
     {
-        auto& ts = edit.tempoSequence; const double b = ts.toBeats (t).inBeats();
-        return quarters.load() ? b * 4.0 / jmax (1, ts.getTimeSigAt (t).denominator.get()) : b;
+        auto& ts = edit.tempoSequence.getInternalSequence(); const double b = ts.toBeats (t).inBeats();
+        return quarters.load() ? b * 4.0 / jmax (1, ts.getTimeSignatureAt (t).denominator) : b;
     }
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {

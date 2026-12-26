@@ -606,12 +606,12 @@ public:
         // (2026-12-24) the tempo and the beat at the place that plays (it was the cursor's tempo, and seconds x tempo: wrong
         // after a tempo change, and a render differed from playback)
         const auto at = rc.editTime.getStart();
-        auto& ts = edit.tempoSequence;
+        auto& ts = edit.tempoSequence.getInternalSequence();        // (app9-1: the finished sequence only, no waiting on the audio thread)
         bpmNow = ts.getBpmAt (at);
         auto s = settings();
         s.playing = rc.isPlaying;
         const double bpb = bpm() / 60.0;
-        s.beatPos = ts.toBeats (at).inBeats() * 4.0 / jmax (1, ts.getTimeSigAt (at).denominator.get());        // quarters
+        s.beatPos = ts.toBeats (at).inBeats() * 4.0 / jmax (1, ts.getTimeSignatureAt (at).denominator);        // quarters
         s.beatsPerSample = bpb / jmax (1.0, sampleRate);
         core.set (s);
         auto& buf = *rc.destBuffer;
@@ -782,6 +782,7 @@ private:
     // the tempo for synced pre-delay / echo, read on the message thread
     void timerCallback() override
     {
+        if (! state.getRoot().hasType (te::IDs::EDIT)) return;       // (2026-12-26, app7-11: its song is gone)
         auto& tr = edit.getTransport();
         if (! edit.isRendering()) bpmNow = edit.tempoSequence.getTempoAt (tr.getPosition()).getBpm();
         parseGateLevels();
