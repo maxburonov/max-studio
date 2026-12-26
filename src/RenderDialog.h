@@ -603,13 +603,26 @@ inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& 
 // the box (its own onChange saves the setting and updates the summary). The box itself stays hidden.
 struct RenderChoice : public Component, public SettableTooltipClient
 {
-    RenderChoice (ComboBox& b, StringArray l, bool chipsStyle = false) : box (b), labels (std::move (l)), chips (chipsStyle) {}
+    RenderChoice (ComboBox& b, StringArray l, bool chipsStyle = false, std::vector<int> itemsShown = {}) : box (b), labels (std::move (l)), chips (chipsStyle), shown (std::move (itemsShown)) {}
     ComboBox& box;
     StringArray labels;
     bool chips = false;
+    std::vector<int> shown;       // (which items of the box have a segment; the last segment then opens a menu with the others)
     int hover = -1;
     std::vector<Rectangle<float>> cells;
 
+    int chosenCell() const
+    {
+        const int sel = box.getSelectedItemIndex();
+        if (shown.empty()) return sel;
+        for (size_t i = 0; i < shown.size(); ++i) if (shown[i] == sel) return (int) i;
+        return labels.size() - 1;
+    }
+    String textOf (int i) const
+    {
+        if (shown.empty() || i < labels.size() - 1) return labels[i];
+        return (chosenCell() == i ? box.getText().replace ("Loudness ", "").upToFirstOccurrenceOf (" (", false, false).replace ("-", String (CharPointer_UTF8 ("\xe2\x88\x92"))) : labels[i]) + String (CharPointer_UTF8 ("  \xe2\x96\xbe"));
+    }
     static FontOptions font() { return FontOptions (UI::fs (12.0f), Font::bold); }
     int preferredWidth() const
     {
@@ -658,7 +671,7 @@ struct RenderChoice : public Component, public SettableTooltipClient
     {
         auto& c = P();
         if (cells.size() != (size_t) labels.size()) layout();
-        const int sel = box.getSelectedItemIndex();
+        const int sel = chosenCell();
         if (! chips)
         {
             g.setColour (c.bg1); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
@@ -684,7 +697,7 @@ struct RenderChoice : public Component, public SettableTooltipClient
                 else if (i == hover) { g.setColour (c.text.withAlpha (0.06f)); g.fillRoundedRectangle (cr, 6.0f); }
                 g.setColour (on ? P().onNeutral() : c.text2);
             }
-            g.drawText (labels[i], cr, Justification::centred, false);
+            g.drawText (textOf (i), cr, Justification::centred, ! shown.empty());
         }
     }
     int cellAt (Point<float> p) const { for (size_t i = 0; i < cells.size(); ++i) if (cells[i].contains (p)) return (int) i; return -1; }
@@ -693,12 +706,85 @@ struct RenderChoice : public Component, public SettableTooltipClient
     void mouseUp (const MouseEvent& e) override
     {
         auto i = cellAt (e.position);
+        if (! shown.empty() && i == labels.size() - 1)
+        {
+            PopupMenu m;
+            for (int k = 0; k < box.getNumItems(); ++k)
+                if (std::find (shown.begin(), shown.end(), k) == shown.end())
+                    m.addItem (box.getItemText (k), true, k == box.getSelectedItemIndex(), [sp = SafePointer<RenderChoice> (this), k] { if (sp != nullptr) { sp->box.setSelectedItemIndex (k, sendNotification); sp->repaint(); } });
+            m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (cells[(size_t) i].toNearestInt())));
+            return;
+        }
+        if (! shown.empty() && i >= 0) i = shown[(size_t) i];
         if (i >= 0 && i != box.getSelectedItemIndex()) box.setSelectedItemIndex (i, sendNotification);
         repaint();
     }
 };
 
 class RenderQueue;
+// A row of round buttons (presets, the folders used last): one click each; what does not fit goes into a menu behind the last one
+struct RenderPills : public Component, public SettableTooltipClient
+{
+    StringArray items;
+    int selected = -1, hover = -1;
+    bool small = false;
+    std::function<void (int)> onClick, onMenu;
+    std::vector<Rectangle<float>> cells;
+
+    FontOptions font (bool bold) const { return FontOptions (UI::fs (small ? 11.5f : 12.5f), bold ? Font::bold : Font::plain); }
+    void set (StringArray s, int sel) { if (s != items || sel != selected) { items = std::move (s); selected = sel; layout(); repaint(); } }
+    void layout()
+    {
+        cells.clear();
+        const float w = (float) getWidth(), h = (float) getHeight(), pad = small ? 20.0f : 26.0f;
+        float x = 0;
+        for (auto& s : items)
+        {
+            const float cw = jmin (small ? 170.0f : 210.0f, (float) GlyphArrangement::getStringWidthInt (font (true), s) + pad);
+            if (x + cw > w - (&s == &items.getReference (items.size() - 1) ? 0.0f : 40.0f)) break;
+            cells.push_back ({ x, 0, cw, h }); x += cw + (small ? 6.0f : 8.0f);
+        }
+        if ((int) cells.size() < items.size()) more = { x, 0, 34.0f, h }; else more = {};
+    }
+    void resized() override { layout(); }
+    void paint (Graphics& g) override
+    {
+        auto& c = P();
+        auto pill = [&] (Rectangle<float> r, const String& t, bool on, bool over)
+        {
+            const float rad = r.getHeight() * 0.5f;
+            if (on) { g.setColour (c.neutralOn); g.fillRoundedRectangle (r, rad); }
+            else
+            {
+                if (over) { g.setColour (c.text.withAlpha (0.07f)); g.fillRoundedRectangle (r, rad); }
+                g.setColour (c.line.brighter (0.15f)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+            }
+            g.setColour (on ? c.onNeutral() : c.text2); g.setFont (font (on));
+            g.drawText (t, r.reduced (small ? 8.0f : 10.0f, 0), Justification::centred, true);
+        };
+        for (int i = 0; i < (int) cells.size(); ++i) pill (cells[(size_t) i], items[i], i == selected, i == hover);
+        if (! more.isEmpty()) pill (more, String (CharPointer_UTF8 ("\xe2\x80\xa6")), selected >= (int) cells.size(), hover == 1000);
+    }
+    int cellAt (Point<float> p) const { for (size_t i = 0; i < cells.size(); ++i) if (cells[i].contains (p)) return (int) i; return more.contains (p) ? 1000 : -1; }
+    void mouseMove (const MouseEvent& e) override { auto h = cellAt (e.position); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDown (const MouseEvent& e) override { if (e.mods.isPopupMenu()) { menued = true; const int i = cellAt (e.position); if (i >= 0 && i < 1000 && onMenu) onMenu (i); } else menued = false; }
+    void mouseUp (const MouseEvent& e) override
+    {
+        const int i = cellAt (e.position);
+        if (menued || i < 0) return;
+        if (i < 1000) { if (onClick) onClick (i); return; }
+        PopupMenu m;
+        for (int k = (int) cells.size(); k < items.size(); ++k) m.addItem (items[k], true, k == selected, [sp = SafePointer<RenderPills> (this), k] { if (sp != nullptr && sp->onClick) sp->onClick (k); });
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (more.toNearestInt())));
+    }
+private:
+    Rectangle<float> more;
+    bool menued = false;
+};
+
+// The render window (user 2026-12-26 22:05 / 23:07, design/render_v3.png): presets; what (mix, instrumental, a cappella, stems: any of them
+// at once), range, loudness; format and a second one, name and folder, and the list of the files before they are made
 class RenderDialog : public Component, private Timer
 {
     friend class RenderQueue;           // (it renders its pieces with renderPiece)
@@ -710,27 +796,39 @@ public:
         std::function<int()> count;
         std::function<void()> open;
     };
+    enum Parts { partMix = 1, partInstrumental = 2, partACappella = 4, partStems = 8 };
 
     RenderDialog (Project& p, std::function<void (const String&)> statusFn, QueueHooks queueFn)
         : project (p), status (std::move (statusFn)), queue (std::move (queueFn))
     {
+        // (what was one list "Source" is now any of four at once; the old choice is taken over)
+        if (Settings::get().getValue ("render.parts").isEmpty())
+        {
+            const int old = jlimit (0, 3, Settings::get().getIntValue ("render.source", 0));
+            Settings::get().setValue ("render.parts", old == 0 ? (int) partMix : (int) partStems);
+            Settings::get().setValue ("render.stems", jmax (0, old - 1));
+            if (Settings::get().getBoolValue ("render.alsoMp3", false)) Settings::get().setValue ("render.second", 1);
+        }
         auto combo = [this] (ComboBox& c, const StringArray& items, const String& key, int def)
         {
             c.addItemList (items, 1);
             c.setSelectedItemIndex (jlimit (0, items.size() - 1, Settings::get().getIntValue ("render." + key, def)), dontSendNotification);
             c.onChange = [this, &c, key] { Settings::get().setValue ("render." + key, c.getSelectedItemIndex()); updateSummary(); };
             addAndMakeVisible (c);
+            combos.push_back ({ key, &c, def });
         };
-        combo (sourceBox, { "Master mix", "Stems: every track", "Stems: selected tracks", "Selected tracks as one mix" }, "source", 0);
+        combo (stemsBox, { "Every track", "Selected tracks", "Selected tracks as one file" }, "stems", 0);
         combo (rangeBox, { "Whole song", "Cycle range", "Time selection", "Each marker region", "Each selected clip" }, "range", 0);
         combo (formatBox, formatNames(), "format", 0);
         combo (bitsBox, { "16-bit", "24-bit", "32-bit float" }, "bits", 1);
-        combo (rateBox, { "Project / device rate (" + String (jmax (44100.0, p.engine.getDeviceManager().getSampleRate()) / 1000.0, 1) + " kHz)", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, "rate", 0);
+        combo (rateBox, { String (jmax (44100.0, p.engine.getDeviceManager().getSampleRate()) / 1000.0, 1) + " kHz (project)", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, "rate", 0);
         combo (chanBox, { "Stereo", "Mono" }, "channels", 0);
         combo (levelBox, { "No normalising", "Peak -0.1 dB", "Peak -1 dB", "Loudness -14 LUFS (streaming, gain only)", "Loudness -16 LUFS (Apple, gain only)",
                            "Loudness -9 LUFS (club, gain only)", "Loudness -23 LUFS (broadcast, gain only)" }, "level", 0);
-        combo (tailBox, { "No tail", "Tail 1 s", "Tail 2 s", "Tail 4 s", "Tail 8 s" }, "tail", 0);
+        combo (tailBox, { "No tail", "1 s", "2 s", "4 s", "8 s" }, "tail", 0);
         combo (qualityBox, { "320 kbps", "256 kbps", "192 kbps", "128 kbps" }, "quality", 0);
+        combo (secondBox, { "+ Second Format", "MP3", "M4A (AAC)" }, "second", 0);
+        combo (secondQBox, { "320 kbps", "256 kbps", "192 kbps", "128 kbps" }, "secondQuality", 0);
 
         auto toggle = [this] (ToggleButton& t, const String& text, const String& key, bool def)
         {
@@ -738,28 +836,54 @@ public:
             t.setToggleState (Settings::get().getBoolValue ("render." + key, def), dontSendNotification);
             t.onClick = [this, &t, key] { Settings::get().setValue ("render." + key, t.getToggleState()); updateSummary(); };
             addAndMakeVisible (t);
+            toggles.push_back ({ key, &t, def });
         };
         toggle (masterFxT, "Master effects", "masterFx", true);
-        toggle (ditherT, "Dither (16-bit)", "dither", true);
-        toggle (wrapT, "Wrap the tail to the start (seamless loop)", "wrap", false);
-        toggle (trimT, "Trim silence at both ends", "trim", false);
-        toggle (addT, "Add the result to the project", "addToProject", false);
-        toggle (revealT, "Show in Finder when done", "reveal", true);
+        toggle (ditherT, "Dither", "dither", true);
+        toggle (wrapT, "Seamless loop", "wrap", false);
+        toggle (trimT, "Trim silence", "trim", false);
         // (user 2026-11-13 23:14) as it plays: every block at real speed, the plug-ins in real-time mode exactly as in
         // playback - for plug-ins that misbehave when rendered faster than real time (Instinct crackled and came late)
-        toggle (realT, "Online render (real time, as it plays - for plug-ins that glitch)", "realTime", false);
-        toggle (mp3T, "Also an MP3 (320 kbps)", "alsoMp3", false);       // (2026-12-26, render-settings-42)
+        toggle (realT, "Real time (for plug-ins that glitch)", "realTime", false);
+        wrapT.setTooltip ("The tail is added to the start, so the file loops without a gap");
+        realT.setTooltip ("Rendered as it plays, at real speed");
+        const int parts = Settings::get().getIntValue ("render.parts", partMix);
+        for (auto [t, text, bit] : { std::tuple<ToggleButton*, const char*, int> { &mixT, "Mix", partMix }, { &instT, "Instrumental", partInstrumental },
+                                     { &acapT, "A cappella", partACappella }, { &stemsT, "Stems", partStems } })
+        {
+            t->setButtonText (text);
+            t->setToggleState ((parts & bit) != 0, dontSendNotification);
+            t->onClick = [this] { Settings::get().setValue ("render.parts", parts_()); updateSummary(); };
+            addAndMakeVisible (*t);
+        }
+        addAndMakeVisible (vocalB);
+        vocalB.onClick = [this] { chooseVocal(); };
 
-        addAndMakeVisible (nameEd);
-        nameEd.onReturnKey = [this] { renderB.triggerClick(); };
-        nameEd.setText (Settings::get().getValue ("render.pattern", "$project $region"), dontSendNotification);
-        nameEd.onTextChange = [this] { Settings::get().setValue ("render.pattern", nameEd.getText()); updateSummary(); };
+        presetPills.onClick = [this] (int i) { if (i == presetNames.size()) savePreset(); else applyPreset (presetTexts[i]); };
+        presetPills.onMenu = [this] (int i) { presetMenu (i); };
+        presetPills.setTooltip ("One click sets everything; right-click one of your own to change or delete it");
+        addAndMakeVisible (presetPills);
+
+        auto pattern = Settings::get().getValue ("render.pattern", "$project $part $region");
+        if (pattern.trim().isEmpty() || pattern == "$project $region") pattern = "$project $part $region";
+        nameF.ed.setText (pattern, dontSendNotification);
+        nameF.onChange = [this] { Settings::get().setValue ("render.pattern", nameF.ed.getText()); updateSummary(); };
+        nameF.onReturn = [this] { renderB.triggerClick(); };
+        addAndMakeVisible (nameF);
         folder = File (Settings::get().getValue ("render.folder"));
         if (! folder.isDirectory()) folder = Settings::userDir().getChildFile ("Renders");
         intoProject = Settings::get().getBoolValue ("render.intoProject", false);
         addAndMakeVisible (folderB);
         folderB.onClick = [this] { chooseFolder(); };
-        addAndMakeVisible (renderB); addAndMakeVisible (queueB); addAndMakeVisible (cancelB);
+        recentPills.small = true;
+        recentPills.onClick = [this] (int i) { if (isPositiveAndBelow (i, recentShown.size())) useFolder (File (recentShown[i])); };
+        addAndMakeVisible (recentPills);
+        filesPort.setViewedComponent (&filesList, false);
+        filesPort.setScrollBarsShown (true, false);
+        addAndMakeVisible (filesPort);
+
+        addAndMakeVisible (renderB); addAndMakeVisible (queueB); addAndMakeVisible (cancelB); addAndMakeVisible (thenB);
+        thenB.onClick = [this] { thenMenu(); };
         renderB.onClick = [this] { run(); };
         queueB.onClick = [this]
         {
@@ -774,130 +898,166 @@ public:
         startTimerHz (4);        // (the window stays open while the song is edited: the range follows the cycle / selection / clips)
         cancelB.onClick = [this] { close(); };
         queueB.setButtonText (String (CharPointer_UTF8 ("Queue\xe2\x80\xa6")));
-        renderB.setToggleState (true, dontSendNotification); renderB.onColour = P().accent;          // (the main button: drawn in the accent colour)
-        UI::styleField (nameEd);
-        folderB.setTooltip ("Click to choose the folder");
+        renderB.main = true;
+        addAndMakeVisible (secondX);
+        secondX.setTooltip ("No second format");
+        secondX.onClick = [this] { secondBox.setSelectedItemIndex (0, sendNotificationSync); };
         queueB.setEnabled (queue.add != nullptr);
         // the choices with few items are one click each (the boxes behind them stay hidden)
-        for (auto* b : { &rangeBox, &formatBox, &bitsBox, &chanBox, &levelBox, &qualityBox }) b->setVisible (false);
-        for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
+        rangeBox.setVisible (false); levelBox.setVisible (false);
+        addAndMakeVisible (rangeSeg); addAndMakeVisible (levelSeg);
         updateSummary();
         setWantsKeyboardFocus (true);
-        setSize (780, 642 + jmax (0, levelChips.heightFor (780 - 60) - 28));       // (2026-12-26, app5-7: two rows of levels pushed the last row of WHERE out)
+        setSize (1040, 690);
     }
 
     void paint (Graphics& g) override
     {
         auto& c = P();
         g.fillAll (c.bg1);
+        g.setColour (c.line); g.fillRect (0, presetLine, getWidth(), 1);
         // the cards and their headings
         for (auto& cd : cards)
         {
             auto r = cd.area.toFloat();
             g.setColour (c.bg2); g.fillRoundedRectangle (r, 12.0f);
             g.setColour (c.line); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
+            auto h = cd.area.reduced (14, 0).withHeight (34).withTrimmedTop (4);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-            g.drawText (cd.title, cd.area.reduced (14, 0).withHeight (34).withTrimmedTop (6), Justification::centredLeft);
-            if (cd.note.isNotEmpty()) { g.setFont (FontOptions (UI::fs (11.0f))); g.drawText (cd.note, cd.area.reduced (14, 0).withHeight (34).withTrimmedTop (6), Justification::centredRight); }
+            g.drawText (cd.title, h, Justification::centredLeft);
+            if (cd.note.isNotEmpty()) { g.setFont (FontOptions (UI::fs (11.5f))); g.drawText (cd.note, h.withTrimmedLeft (90), Justification::centredRight, true); }
         }
         g.setFont (FontOptions (UI::fs (12.5f)));
-        for (auto& l : labels) { g.setColour (c.text2); g.drawText (l.first, l.second, Justification::centredLeft); }
-        // the song with the range that will be rendered
+        for (auto& l : labels) { g.setColour (l.right ? c.text3 : c.text2); g.drawText (l.text, l.area, l.right ? Justification::centredRight : Justification::centredLeft, true); }
+        // the song as it is arranged (how much plays at each place), what will be rendered in it bright
         if (! rangeStrip.isEmpty())
         {
             auto r = rangeStrip.toFloat();
-            g.setColour (c.bg1); g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (c.bg0); g.fillRoundedRectangle (r, 7.0f);
             g.setColour (c.line); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+            const auto in = r.reduced (4.0f, 5.0f);
             const double len = jmax (1.0, songSeconds);
-            for (auto& rg : rangesShown)
+            auto xOf = [&] (double t) { return in.getX() + (float) (t / len) * in.getWidth(); };
+            const int n = (int) density.size();
+            for (int i = 0; i < n; ++i)
             {
-                auto x0 = r.getX() + 3.0f + (float) (rg.getStart() / len) * (r.getWidth() - 6.0f);
-                auto x1 = r.getX() + 3.0f + (float) (rg.getEnd() / len) * (r.getWidth() - 6.0f);
-                auto hr = Rectangle<float> (x0, r.getY() + 3.0f, jmax (2.0f, x1 - x0), r.getHeight() - 6.0f);
-                g.setColour (P().neutralFill.withAlpha (0.25f)); g.fillRoundedRectangle (hr, 4.0f);
-                g.setColour (P().neutralFill); g.fillRect (hr.removeFromLeft (2.0f)); g.fillRect (Rectangle<float> (x1 - 2.0f, r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f));
+                const double t = (i + 0.5) * len / n;
+                bool inside = false;
+                for (auto& rg : rangesShown) inside = inside || (t >= rg.getStart() && t < rg.getEnd());
+                const float h = jmax (1.5f, density[(size_t) i] * in.getHeight()), w = in.getWidth() / (float) n;
+                g.setColour (c.neutralFill.withAlpha (inside ? 0.62f : 0.18f));
+                g.fillRoundedRectangle (in.getX() + (float) i * w + 0.5f, in.getCentreY() - h * 0.5f, jmax (1.0f, w - 1.5f), h, 1.0f);
             }
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.5f)));
-            g.drawText (rangeText, rangeStrip.translated (0, rangeStrip.getHeight() + 2).withHeight (18), Justification::centredLeft);
+            for (auto& rg : rangesShown)
+                if (rg.getStart() > 0.01 || rg.getEnd() < len - 0.01)
+                    for (double t : { rg.getStart(), rg.getEnd() })
+                    { g.setColour (c.neutralFill); g.fillRect (jlimit (in.getX(), in.getRight() - 1.5f, xOf (t)), r.getY() + 3.0f, 1.5f, r.getHeight() - 6.0f); }
         }
         // the footer
         g.setColour (c.bg2.darker (0.15f)); g.fillRect (footer);
         g.setColour (c.line); g.fillRect (footer.withHeight (1));
         auto sr = summaryArea;
-        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
-        g.drawText (summaryTitle, sr.removeFromTop (sr.getHeight() / 2), Justification::bottomLeft, true);
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+        g.drawText (summaryTitle, sr.removeFromTop (18), Justification::centredLeft, true);
         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawText (queueMsg.isNotEmpty() ? queueMsg : summary, sr, Justification::topLeft, true);
+        g.drawText (queueMsg.isNotEmpty() ? queueMsg : summary, sr.withTrimmedLeft (thenB.getWidth() + 10), Justification::centredLeft, true);
     }
 
     void resized() override
     {
         labels.clear(); cards.clear();
         auto all = getLocalBounds();
-        footer = all.removeFromBottom (64);
+        auto left = [this] (const String& t, Rectangle<int> a) { labels.push_back ({ t, a, false }); };
+        auto right = [this] (const String& t, Rectangle<int> a) { labels.push_back ({ t, a, true }); };
+        {
+            auto pr = all.removeFromTop (50).reduced (16, 11);
+            left ("Presets", pr.removeFromLeft (62));
+            presetPills.setBounds (pr);
+            presetLine = 50;
+        }
+        footer = all.removeFromBottom (62);
         {
             auto f = footer.reduced (16, 14);
-            renderB.setBounds (f.removeFromRight (96)); f.removeFromRight (8);        // (2026-12-26, design-26)
-            cancelB.setBounds (f.removeFromRight (96)); f.removeFromRight (8);
-            queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (8);
-            f.removeFromRight (4);
-            summaryArea = f;
+            renderB.setBounds (f.removeFromRight (104)); f.removeFromRight (8);        // (2026-12-26, design-26)
+            cancelB.setBounds (f.removeFromRight (90)); f.removeFromRight (8);
+            queueB.setBounds (f.removeFromRight (104)); f.removeFromRight (12);
+            summaryArea = f.expanded (0, 3);
+            thenB.setBounds (summaryArea.withTrimmedTop (18).withWidth (thenB.wanted()));
         }
-        auto r = all.reduced (16, 14);
-        auto row = [&] (Rectangle<int>& in, const String& label, int h = 28) { auto rr = in.removeFromTop (h); in.removeFromTop (8); if (label.isNotEmpty()) labels.push_back ({ label, rr.removeFromLeft (92) }); return rr; };
-        auto card = [&] (Rectangle<int> area, const String& title, const String& note = {}) { cards.push_back ({ area, title, note }); return area.reduced (14, 0).withTrimmedTop (40).withTrimmedBottom (12); };
+        auto r = all.reduced (16, 12);
+        auto card = [&] (Rectangle<int> area, const String& title, const String& note = {}) { cards.push_back ({ area, title, note }); return area.reduced (14, 0).withTrimmedTop (36).withTrimmedBottom (10); };
+        auto a = r.removeFromLeft ((r.getWidth() - 12) / 2); r.removeFromLeft (12);
+        auto b = r;
+        const int src = parts_();
 
-        // top: WHAT | FORMAT
-        auto top = r.removeFromTop (250); r.removeFromTop (12);
-        auto what = card (top.removeFromLeft ((top.getWidth() - 12) / 2), "WHAT"); top.removeFromLeft (12);
-        auto fmtA = card (top, "FORMAT");
-        sourceBox.setBounds (row (what, "Source"));
-        rangeSeg.setBounds (row (what, {}));
-        rangeStrip = what.removeFromTop (30); what.removeFromTop (22);
+        // WHAT
         {
-            auto rr = what.removeFromTop (26); what.removeFromTop (4);
-            tailBox.setBounds (rr.removeFromRight (120));
-            trimT.setBounds (rr);
+            auto w = card (a.removeFromTop (170), "WHAT", "tick as many as you want"); a.removeFromTop (12);
+            const int rowH = 30, field = 226;
+            auto line = [&] (ToggleButton& t) { auto rr = w.removeFromTop (rowH); t.setBounds (rr.removeFromLeft (150).withSizeKeepingCentre (150, 26)); return rr; };
+            right ("everything that plays", line (mixT));
+            vocalB.setBounds (line (instT).removeFromRight (field).withSizeKeepingCentre (field, 26));
+            right (vocalText (true), line (acapT));
+            stemsBox.setBounds (line (stemsT).removeFromRight (field).withSizeKeepingCentre (field, 26));
         }
-        wrapT.setBounds (what.removeFromTop (24));
-
-        formatSeg.setBounds (row (fmtA, {}, 30));
-        const bool lossy = formatIsLossy();
-        bitsSeg.setVisible (! lossy); qualitySeg.setVisible (lossy && fmt() != ogg);
+        // RANGE
         {
-            auto rr = row (fmtA, lossy ? "Quality" : "Bit depth");
-            (lossy ? qualitySeg : bitsSeg).setBounds (rr.removeFromRight (jmin (rr.getWidth(), (lossy ? qualitySeg : bitsSeg).preferredWidth())));
+            auto w = card (a.removeFromTop (176), "RANGE", rangeText); a.removeFromTop (12);
+            rangeSeg.setBounds (w.removeFromTop (30)); w.removeFromTop (8);
+            rangeStrip = w.removeFromTop (48); w.removeFromTop (12);
+            auto rr = w.removeFromTop (28);
+            left ("Tail", rr.removeFromLeft (34));
+            tailBox.setBounds (rr.removeFromLeft (96).withSizeKeepingCentre (96, 26)); rr.removeFromLeft (16);
+            trimT.setBounds (rr.removeFromLeft (124)); wrapT.setBounds (rr.removeFromLeft (150));
         }
-        { auto rr = row (fmtA, "Sample rate"); rateBox.setBounds (rr.removeFromRight (jmin (rr.getWidth(), 200))); }
-        { auto rr = row (fmtA, "Channels"); chanSeg.setBounds (rr.removeFromRight (jmin (rr.getWidth(), chanSeg.preferredWidth()))); }
-        {
-            auto rr = fmtA.removeFromTop (24);
-            masterFxT.setBounds (rr.removeFromLeft (rr.getWidth() / 2));
-            ditherT.setBounds (rr);
-            ditherT.setVisible (! lossy);
-        }
-
         // LOUDNESS
         {
-            const int h = levelChips.heightFor (r.getWidth() - 28);
-            auto ld = card (r.removeFromTop (h + 54), "LOUDNESS"); r.removeFromTop (12);
-            levelChips.setBounds (ld.withHeight (h));
+            const bool several = (src & (partMix | partInstrumental | partACappella)) != 0 && ! isPowerOfTwo (src & 7);
+            auto w = card (a, "LOUDNESS", onlyStems() ? "stems keep their level, so they add up" : several ? "one gain for all, the balance stays" : String());
+            levelSeg.setBounds (w.removeFromTop (30)); w.removeFromTop (8);
+            auto rr = w.removeFromTop (26);
+            masterFxT.setBounds (rr.removeFromLeft (142));
+            ditherT.setVisible (! formatIsLossy() && bitsBox.getSelectedItemIndex() == 0);
+            realT.setBounds (rr.removeFromLeft (252)); ditherT.setBounds (rr);
+        }
+        // FORMAT
+        {
+            auto w = card (b.removeFromTop (112), "FORMAT"); b.removeFromTop (12);
+            const bool lossy = formatIsLossy();
+            bitsBox.setVisible (! lossy && fmt() != ogg); qualityBox.setVisible (lossy && fmt() != ogg);
+            auto r1 = w.removeFromTop (28); w.removeFromTop (8);
+            formatBox.setBounds (r1.removeFromLeft (104)); r1.removeFromLeft (8);
+            if (fmt() != ogg) { (lossy ? qualityBox : bitsBox).setBounds (r1.removeFromLeft (108)); r1.removeFromLeft (8); }
+            chanBox.setBounds (r1.removeFromRight (92)); r1.removeFromRight (8);
+            rateBox.setBounds (r1);
+            auto r2 = w.removeFromTop (28);
+            const bool two = secondBox.getSelectedItemIndex() > 0;
+            secondBox.setVisible (! lossy); secondQBox.setVisible (! lossy && two); secondX.setVisible (! lossy && two);
+            if (! lossy)
+            {
+                secondBox.setBounds (r2.removeFromLeft (two ? 104 : 160)); r2.removeFromLeft (8);
+                if (two)
+                {
+                    secondQBox.setBounds (r2.removeFromLeft (108)); r2.removeFromLeft (10);
+                    secondX.setBounds (r2.removeFromRight (28));
+                    left ("from the same render", r2);
+                }
+            }
+            else left ("A second format goes with WAV, AIFF or FLAC", r2);
         }
         // WHERE
         {
-            auto js = (int) jobsCount;
-            auto wh = card (r, "WHERE", String (js) + (js == 1 ? " file" : " files"));
-            nameEd.setBounds (wh.removeFromTop (32)); wh.removeFromTop (8);
-            folderB.setBounds (wh.removeFromTop (32)); wh.removeFromTop (8);
-            auto rr = wh.removeFromTop (24);
-            revealT.setBounds (rr.removeFromLeft (rr.getWidth() / 2));
-            addT.setBounds (rr);
-            wh.removeFromTop (4);
-            auto last = wh.removeFromTop (24);
-           #if MAXSTUDIO_LAME
-            mp3T.setBounds (last.removeFromRight (190));
-           #endif
-            realT.setBounds (last);
+            auto w = card (b.removeFromTop (recentShown.isEmpty() ? 116 : 148), "WHERE"); b.removeFromTop (12);
+            nameF.setBounds (w.removeFromTop (30)); w.removeFromTop (8);
+            folderB.setBounds (w.removeFromTop (30)); w.removeFromTop (8);
+            recentPills.setVisible (! recentShown.isEmpty());
+            if (! recentShown.isEmpty()) { auto rr = w.removeFromTop (24); left ("Last used", rr.removeFromLeft (70)); recentPills.setBounds (rr); }
+        }
+        // FILES
+        {
+            auto w = card (b, "FILES", filesList.rows.empty() ? String() : "made when you press Render");
+            filesPort.setBounds (w);
+            filesList.setSize (w.getWidth() - (filesList.wantedHeight() > w.getHeight() ? filesPort.getScrollBarThickness() + 2 : 0), jmax (w.getHeight(), filesList.wantedHeight()));
         }
     }
 
@@ -905,9 +1065,24 @@ public:
     void debugRun (const String& name)
     {
         // (test hook) the source and the format can be chosen by environment: MAXSTUDIO_RENDER_SRC / _FMT = item index
-        auto pick = [] (ComboBox& b, const char* env) { auto v = SystemStats::getEnvironmentVariable (env, {}); if (v.isNotEmpty()) b.setSelectedItemIndex (v.getIntValue(), sendNotificationSync); };
-        pick (sourceBox, "MAXSTUDIO_RENDER_SRC"); pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH"); pick (levelBox, "MAXSTUDIO_RENDER_LEVEL");
-        nameEd.setText (name, true); renderB.triggerClick();
+        auto env = [] (const char* n) { return SystemStats::getEnvironmentVariable (n, {}); };
+        auto pick = [&] (ComboBox& b, const char* n) { auto v = env (n); if (v.isNotEmpty()) b.setSelectedItemIndex (v.getIntValue(), sendNotificationSync); };
+        if (auto v = env ("MAXSTUDIO_RENDER_SRC"); v.isNotEmpty()) { const int s = v.getIntValue(); setParts (s == 0 ? partMix : partStems); if (s > 0) stemsBox.setSelectedItemIndex (s - 1, sendNotificationSync); }
+        if (auto v = env ("MAXSTUDIO_RENDER_PARTS"); v.isNotEmpty()) setParts (v.getIntValue());
+        if (auto v = env ("MAXSTUDIO_RENDER_VOCAL"); v.isNotEmpty())
+        {
+            StringArray ids;
+            for (auto* t : te::getAllTracks (project.getEdit())) if (StringArray::fromTokens (v, ",", {}).contains (t->getName())) ids.add (t->itemID.toString());
+            setVocal (ids);
+        }
+        if (auto v = env ("MAXSTUDIO_RENDER_MASTERFX"); v.isNotEmpty()) masterFxT.setToggleState (v == "1", sendNotificationSync);
+        pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH"); pick (levelBox, "MAXSTUDIO_RENDER_LEVEL"); pick (rateBox, "MAXSTUDIO_RENDER_RATE");
+        pick (bitsBox, "MAXSTUDIO_RENDER_BITS"); pick (secondBox, "MAXSTUDIO_RENDER_SECOND");
+        nameF.ed.setText (name, true);
+        updateSummary();
+        for (auto& f : filesList.rows) std::cout << "RENDERLIST " << f.name << " | " << f.kind << " | " << f.size << std::endl;
+        if (env ("MAXSTUDIO_RENDER_QUEUE").isNotEmpty()) { addPiecesToQueue(); std::cout << "RENDERQUEUE " << queueMsg << std::endl; return; }
+        renderB.triggerClick();
     }
 
     // (2026-12-26, render-settings-42) Return renders
@@ -928,44 +1103,340 @@ private:
     bool busy = false;
     String rangeKey;
     String queueMsg;               // shown in the footer in place of the usual hint (queue answers); cleared when a setting changes
-    ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
-    ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT, mp3T;
-    TextEditor nameEd;
-    struct FolderField : public UI::FlatButton      // (2026-12-26, design-38: a bare bold path; nothing said that a click changes it)
+    ComboBox stemsBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox, secondBox, secondQBox;
+    ToggleButton mixT, instT, acapT, stemsT, masterFxT, ditherT, wrapT, trimT, realT;
+    struct Bound { String key; ComboBox* box; int def; };
+    struct BoundT { String key; ToggleButton* t; bool def; };
+    std::vector<Bound> combos; std::vector<BoundT> toggles;       // (what a preset holds)
+
+    // a field that opens a menu: a dim word, the value, the two small arrows of the boxes
+    struct Field : public UI::FlatButton
+    {
+        Field (const String& labelText) : UI::FlatButton (""), label (labelText) {}
+        String label;
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            const float a = isEnabled() ? 1.0f : 0.45f;
+            g.setColour (P().bg3.brighter (over ? 0.08f : 0.0f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 7.0f);
+            if (UI::TabFocus::has (*this)) { g.setColour (P().accent2); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), 7.0f, 1.5f); }
+            auto r = getLocalBounds().reduced (10, 0);
+            const auto c = Point<float> ((float) getWidth() - 11.0f, (float) getHeight() * 0.5f);
+            Path ch; ch.startNewSubPath (c.x - 3.0f, c.y - 2.0f); ch.lineTo (c.x, c.y - 5.0f); ch.lineTo (c.x + 3.0f, c.y - 2.0f);
+            ch.startNewSubPath (c.x - 3.0f, c.y + 2.0f); ch.lineTo (c.x, c.y + 5.0f); ch.lineTo (c.x + 3.0f, c.y + 2.0f);
+            g.setColour (P().text2.withMultipliedAlpha (a)); g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+            r.removeFromRight (14);
+            const FontOptions f (UI::fs (12.5f)); g.setFont (f);
+            g.setColour (P().text3.withMultipliedAlpha (a));
+            g.drawText (label, r.removeFromLeft (GlyphArrangement::getStringWidthInt (f, label) + 8), Justification::centredLeft);
+            g.setColour (P().text.withMultipliedAlpha (a)); g.drawFittedText (getButtonText(), r, Justification::centredLeft, 1, 0.8f);
+        }
+    };
+    Field vocalB { "without" }, folderB { "Folder" };
+
+    // the file name: its parts as small plates; a click makes it a line of text, "+" adds a part
+    struct NameField : public Component, public SettableTooltipClient
+    {
+        TextEditor ed;
+        std::function<void()> onChange, onReturn;
+        struct Token { const char* code; const char* name; };
+        static const std::vector<Token>& tokens()
+        {
+            static const std::vector<Token> t { { "$project", "Song name" }, { "$part", "Part" }, { "$region", "Marker / clip" }, { "$track", "Track" }, { "$bpm", "Tempo" }, { "$key", "Key" }, { "$date", "Date" } };
+            return t;
+        }
+        NameField()
+        {
+            addChildComponent (ed);
+            UI::styleField (ed);
+            ed.onTextChange = [this] { if (onChange) onChange(); repaint(); };
+            ed.onReturnKey = [this] { finish(); if (onReturn) onReturn(); };
+            ed.onEscapeKey = [this] { finish(); };
+            ed.onFocusLost = [this] { finish(); };
+            setTooltip ("Click to type; + adds the song name, the part, the tempo, the date ...");
+            setWantsKeyboardFocus (true);
+        }
+        void finish() { ed.setVisible (false); repaint(); }
+        void edit() { ed.setVisible (true); ed.grabKeyboardFocus(); ed.setCaretPosition (ed.getText().length()); }
+        void focusGained (FocusChangeType t) override { if (t == focusChangedByTabKey) edit(); }
+        void resized() override { ed.setBounds (getLocalBounds().withTrimmedRight (32)); }
+        void paint (Graphics& g) override
+        {
+            auto& c = P();
+            auto r = getLocalBounds().toFloat();
+            g.setColour (c.bg0); g.fillRoundedRectangle (r, 6.0f);
+            g.setColour (c.line.brighter (0.1f)); g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (16.0f))); g.drawText ("+", getLocalBounds().removeFromRight (32), Justification::centred);
+            if (ed.isVisible()) return;
+            const FontOptions f (UI::fs (12.5f)); g.setFont (f);
+            float x = 7.0f; const float end = r.getRight() - 34.0f;
+            auto rest = ed.getText();
+            while (rest.isNotEmpty() && x < end)
+            {
+                int at = rest.length(); const Token* tok = nullptr;
+                for (auto& t : tokens()) if (const int i = rest.indexOf (t.code); i >= 0 && i < at) { at = i; tok = &t; }
+                if (const auto plain = rest.substring (0, at); plain.trim().isNotEmpty())
+                {
+                    const float w = (float) GlyphArrangement::getStringWidthInt (f, plain.trim()) + 4.0f;
+                    g.setColour (c.text); g.drawText (plain.trim(), Rectangle<float> (x, 0, jmin (w, end - x), r.getHeight()), Justification::centredLeft, true);
+                    x += w + 4.0f;
+                }
+                if (tok == nullptr) break;
+                const float w = (float) GlyphArrangement::getStringWidthInt (f, tok->name) + 16.0f;
+                if (x + w > end) break;
+                Rectangle<float> pr (x, 5.0f, w, r.getHeight() - 10.0f);
+                g.setColour (c.bg3.brighter (0.06f)); g.fillRoundedRectangle (pr, 4.0f);
+                g.setColour (c.text); g.drawText (tok->name, pr, Justification::centred);
+                x += w + 6.0f;
+                rest = rest.substring (at + String (tok->code).length());
+            }
+        }
+        void mouseUp (const MouseEvent& e) override
+        {
+            if (e.x < getWidth() - 32) { edit(); return; }
+            PopupMenu m;
+            for (auto& t : tokens())
+                m.addItem (t.name, ! ed.getText().contains (t.code), false, [sp = SafePointer<NameField> (this), code = String (t.code)] { if (sp != nullptr) sp->ed.setText ((sp->ed.getText().trimEnd() + " " + code).trim(), true); });
+            m.addSeparator();
+            m.addItem ("Back to the Usual Name", [sp = SafePointer<NameField> (this)] { if (sp != nullptr) sp->ed.setText ("$project $part $region", true); });
+            m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (getLocalBounds().removeFromRight (32))));
+        }
+    } nameF;
+
+    // the files that Render will make
+    struct FilesList : public Component
+    {
+        struct Row { String name, kind, size; bool replaces = false; };
+        std::vector<Row> rows; String empty;
+        static constexpr int rowH = 26;
+        int wantedHeight() const { return (int) rows.size() * rowH; }
+        void paint (Graphics& g) override
+        {
+            auto& c = P();
+            const FontOptions f (UI::fs (12.5f)), s (UI::fs (11.5f));
+            if (rows.empty()) { g.setColour (c.text3); g.setFont (f); g.drawFittedText (empty, getLocalBounds().withHeight (44), Justification::topLeft, 2); return; }
+            auto clip = g.getClipBounds();
+            for (int i = jmax (0, clip.getY() / rowH); i < (int) rows.size() && i * rowH < clip.getBottom(); ++i)
+            {
+                auto& w = rows[(size_t) i];
+                Rectangle<int> r (0, i * rowH, getWidth(), rowH);
+                if (i > 0) { g.setColour (c.line); g.fillRect (r.withHeight (1)); }
+                g.setFont (s); g.setColour (c.text3);
+                g.drawText (w.size, r.removeFromRight (62), Justification::centredRight);
+                g.drawText (w.kind, r.removeFromRight (48), Justification::centredRight);
+                if (w.replaces) { g.setColour (c.text2); g.drawText ("replaces", r.removeFromRight (62), Justification::centredRight); }
+                g.setFont (f); g.setColour (c.text);
+                g.drawText (w.name, r, Justification::centredLeft, true);
+            }
+        }
+    } filesList;
+    Viewport filesPort;
+
+    // "Then: show in Finder": what happens after the render
+    struct ThenButton : public UI::FlatButton
+    {
+        using UI::FlatButton::FlatButton;
+        int wanted() const { return GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), getButtonText()) + 16; }
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            g.setColour (over || UI::TabFocus::has (*this) ? P().text : P().text2); g.setFont (FontOptions (UI::fs (11.5f)));
+            g.drawText (getButtonText(), getLocalBounds(), Justification::centredLeft, true);
+            const float x = (float) getWidth() - 8.0f, y = (float) getHeight() * 0.5f;
+            Path p; p.startNewSubPath (x - 3.0f, y - 1.5f); p.lineTo (x, y + 1.5f); p.lineTo (x + 3.0f, y - 1.5f);
+            g.strokePath (p, PathStrokeType (1.3f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    } thenB { "" };
+    struct CrossButton : public UI::FlatButton
     {
         using UI::FlatButton::FlatButton;
         void paintButton (Graphics& g, bool over, bool) override
         {
-            g.setColour (P().bg3.brighter (over ? 0.08f : 0.0f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5.0f);
-            auto r = getLocalBounds().reduced (10, 0);
-            g.setFont (FontOptions (UI::fs (12.5f)));
-            g.setColour (P().text2);
-            g.drawText (String (CharPointer_UTF8 ("Change\xe2\x80\xa6")), r.removeFromRight (64), Justification::centredRight);
-            g.drawText ("Folder:", r.removeFromLeft (52), Justification::centredLeft);
-            g.setColour (P().text); g.drawFittedText (getButtonText(), r, Justification::centredLeft, 1, 0.8f);
+            auto r = getLocalBounds().toFloat().withSizeKeepingCentre (8.0f, 8.0f);
+            g.setColour (over ? P().text : P().text2);
+            g.drawLine ({ r.getTopLeft(), r.getBottomRight() }, 1.4f); g.drawLine ({ r.getTopRight(), r.getBottomLeft() }, 1.4f);
         }
-    } folderB { "" };
+    } secondX { "" };
+
     UI::FlatButton renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
+    RenderPills presetPills, recentPills;
+    StringArray presetNames, presetTexts, recentShown;
     File folder; bool intoProject = false;
     String summary, summaryTitle, rangeText;
     Rectangle<int> summaryArea, footer, rangeStrip;
-    std::vector<std::pair<String, Rectangle<int>>> labels;
+    int presetLine = 50;
+    struct Label { String text; Rectangle<int> area; bool right; };
+    std::vector<Label> labels;
     struct Card { Rectangle<int> area; String title, note; };
     std::vector<Card> cards;
     std::vector<Range<double>> rangesShown;
+    std::vector<float> density;
     double songSeconds = 0;
-    size_t jobsCount = 0;
-    RenderChoice rangeSeg { rangeBox, { "Song", "Cycle", "Selection", "Markers", "Clips" } },
-                 formatSeg { formatBox, { "WAV", "AIFF", "FLAC", "OGG", "MP3", "M4A" } },
-                 bitsSeg { bitsBox, { "16", "24", "32 float" } },
-                 chanSeg { chanBox, { "Stereo", "Mono" } },
-                 levelChips { levelBox, { "As it is", String (CharPointer_UTF8 ("Peak \xe2\x88\x92" "0.1 dB")), String (CharPointer_UTF8 ("Peak \xe2\x88\x92" "1 dB")),
-                                          String (CharPointer_UTF8 ("\xe2\x88\x92" "14 LUFS \xc2\xb7 streaming")), String (CharPointer_UTF8 ("\xe2\x88\x92" "16 LUFS \xc2\xb7 Apple")),
-                                          String (CharPointer_UTF8 ("\xe2\x88\x92" "9 LUFS \xc2\xb7 club")), String (CharPointer_UTF8 ("\xe2\x88\x92" "23 LUFS \xc2\xb7 broadcast")) }, true },
-                 qualitySeg { qualityBox, { "320", "256", "192", "128 kbps" } };
+    RenderChoice rangeSeg { rangeBox, { "Song", "Cycle", "Selection", "Markers", "Clips" } };
+    RenderChoice levelSeg { levelBox, { "As it is", String (CharPointer_UTF8 ("Peak \xe2\x88\x92" "1 dB")), String (CharPointer_UTF8 ("\xe2\x88\x92" "14 LUFS")),
+                                        String (CharPointer_UTF8 ("\xe2\x88\x92" "9 LUFS")), "More" }, false, { 0, 2, 3, 5 } };
     std::unique_ptr<FileChooser> chooser;
     String lastError;
     StringArray notes;             // what the read-back of the rendered files found (clipping, loudness not reached)
+
+    //============================================================================== what is ticked, and the vocal
+    int parts_() const { return (mixT.getToggleState() ? partMix : 0) | (instT.getToggleState() ? partInstrumental : 0) | (acapT.getToggleState() ? partACappella : 0) | (stemsT.getToggleState() ? partStems : 0); }
+    void setParts (int p)
+    {
+        mixT.setToggleState ((p & partMix) != 0, dontSendNotification); instT.setToggleState ((p & partInstrumental) != 0, dontSendNotification);
+        acapT.setToggleState ((p & partACappella) != 0, dontSendNotification); stemsT.setToggleState ((p & partStems) != 0, dontSendNotification);
+        Settings::get().setValue ("render.parts", parts_());
+    }
+    int stemsMode() const { return stemsT.getToggleState() ? stemsBox.getSelectedItemIndex() + 1 : 0; }     // (0 none, 1 every track, 2 selected, 3 selected as one file)
+    bool onlyStems() const { return parts_() == partStems && stemsMode() != 3; }
+
+    static bool hasReturn (te::Track& t) { for (auto* p : t.pluginList) if (dynamic_cast<te::AuxReturnPlugin*> (p) != nullptr) return true; return false; }
+    static bool looksSung (te::Track& t)
+    {
+        const auto icon = t.state.getProperty (IDs::trackIcon).toString();
+        if (icon == "vocal" || icon == "choir") return true;
+        if (icon == "sax" || icon == "trumpet") return false;
+        return StretchModes::isVoiceTrack (&t) || t.getName().containsIgnoreCase ("vokal");
+    }
+    // the vocal of the song: chosen by hand (kept in the project), otherwise found by names and icons - a vocal folder before the tracks in it
+    StringArray vocalIds()
+    {
+        auto& edit = project.getEdit();
+        if (edit.state.hasProperty ("maxRenderVocal"))
+        {
+            StringArray out;
+            for (auto& id : StringArray::fromTokens (edit.state["maxRenderVocal"].toString(), ",", {}))
+                if (te::findTrackForID (edit, te::EditItemID::fromString (id)) != nullptr) out.add (id);
+            if (! out.isEmpty()) return out;
+        }
+        StringArray out;
+        for (auto* t : te::getAllTracks (edit))
+        {
+            if (! (t->isAudioTrack() || t->isFolderTrack()) || hasReturn (*t) || ! looksSung (*t)) continue;
+            bool inside = false;
+            for (auto p = t->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) inside = inside || out.contains (p->itemID.toString());
+            if (! inside) out.add (t->itemID.toString());
+        }
+        return out;
+    }
+    void setVocal (const StringArray& ids)
+    {
+        auto& s = project.getEdit().state;
+        if (ids.isEmpty()) s.removeProperty ("maxRenderVocal", nullptr); else s.setProperty ("maxRenderVocal", ids.joinIntoString (","), nullptr);
+        updateSummary();
+    }
+    String vocalText (bool only)
+    {
+        const auto ids = vocalIds();
+        if (ids.isEmpty()) return only ? String ("choose the vocal above") : String (CharPointer_UTF8 ("choose the vocal\xe2\x80\xa6"));
+        String t;
+        if (auto* f = te::findTrackForID (project.getEdit(), te::EditItemID::fromString (ids[0]))) t = f->getName() + (f->isFolderTrack() ? " (folder)" : "");
+        if (ids.size() > 1) t = t + " + " + String (ids.size() - 1) + " more";
+        return only ? "only " + t : t;
+    }
+    void chooseVocal()
+    {
+        PopupMenu m;
+        auto& edit = project.getEdit();
+        const auto now = vocalIds();
+        const bool own = edit.state.hasProperty ("maxRenderVocal");
+        m.addSectionHeader ("Which tracks are the vocal?");
+        m.addItem ("Found by the Track Names", true, ! own, [this] { setVocal ({}); });
+        m.addSeparator();
+        for (auto* t : te::getAllTracks (edit))
+        {
+            if (! (t->isAudioTrack() || t->isFolderTrack()) || hasReturn (*t)) continue;
+            int depth = 0; bool covered = false;
+            for (auto p = t->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) { ++depth; covered = covered || now.contains (p->itemID.toString()); }
+            const auto id = t->itemID.toString();
+            m.addItem (String::repeatedString ("    ", depth) + t->getName() + (t->isFolderTrack() ? "  (folder)" : ""), ! covered, covered || now.contains (id),
+                       [this, now, id] { auto n = now; if (n.contains (id)) n.removeString (id); else n.add (id); setVocal (n); });
+        }
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&vocalB).withMinimumWidth (vocalB.getWidth()));
+    }
+
+    //============================================================================== presets
+    // everything but the name and the folder, as one line of text
+    String settingsText() const
+    {
+        StringArray s { "parts=" + String (parts_()) };
+        for (auto& b : combos) s.add (b.key + "=" + String (b.box->getSelectedItemIndex()));
+        for (auto& t : toggles) s.add (t.key + "=" + String ((int) t.t->getToggleState()));
+        return s.joinIntoString (";");
+    }
+    // a preset names only what it sets; the rest goes to its usual value
+    String fullText (const String& preset) const
+    {
+        StringPairArray p;
+        for (auto& e : StringArray::fromTokens (preset, ";", {})) p.set (e.upToFirstOccurrenceOf ("=", false, false), e.fromFirstOccurrenceOf ("=", false, false));
+        StringArray s { "parts=" + p.getValue ("parts", "1") };
+        for (auto& b : combos) s.add (b.key + "=" + String (jlimit (0, b.box->getNumItems() - 1, p.getValue (b.key, String (b.def)).getIntValue())));
+        for (auto& t : toggles) s.add (t.key + "=" + p.getValue (t.key, String ((int) t.def)));
+        return s.joinIntoString (";");
+    }
+    void applyPreset (const String& preset)
+    {
+        StringPairArray p;
+        for (auto& e : StringArray::fromTokens (fullText (preset), ";", {})) p.set (e.upToFirstOccurrenceOf ("=", false, false), e.fromFirstOccurrenceOf ("=", false, false));
+        setParts (p["parts"].getIntValue());
+        for (auto& b : combos) { b.box->setSelectedItemIndex (p[b.key].getIntValue(), dontSendNotification); Settings::get().setValue ("render." + b.key, b.box->getSelectedItemIndex()); }
+        for (auto& t : toggles) { t.t->setToggleState (p[t.key] == "1", dontSendNotification); Settings::get().setValue ("render." + t.key, t.t->getToggleState()); }
+        rangeSeg.repaint(); levelSeg.repaint();
+        updateSummary();
+    }
+    static int builtInPresets() { return 4; }
+    void loadPresets()
+    {
+        presetNames = { "Release", "Quick MP3", "Stems for Mixing", "Loop" };
+        presetTexts = { "parts=7;bits=1;second=1", "parts=1;format=4", "parts=8;stems=0;bits=1", "parts=1;range=1;tail=2;wrap=1" };
+        for (auto& l : StringArray::fromLines (Settings::get().getValue ("render.presets")))
+            if (l.contains ("\t")) { presetNames.add (l.upToFirstOccurrenceOf ("\t", false, false)); presetTexts.add (l.fromFirstOccurrenceOf ("\t", false, false)); }
+    }
+    void storePresets()
+    {
+        StringArray l;
+        for (int i = builtInPresets(); i < presetNames.size(); ++i) l.add (presetNames[i] + "\t" + presetTexts[i]);
+        Settings::get().setValue ("render.presets", l.joinIntoString ("\n"));
+        updateSummary();
+    }
+    void savePreset()
+    {
+        auto* w = new AlertWindow ("Save These Settings", "What, range, loudness and format - not the name and the folder.", MessageBoxIconType::NoIcon, this);
+        w->addTextEditor ("name", "", "Name");
+        w->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        w->enterModalState (true, ModalCallbackFunction::create ([sp = SafePointer<RenderDialog> (this), w] (int r)
+        {
+            const auto n = w->getTextEditorContents ("name").replaceCharacters ("\t\r\n", "   ").trim().substring (0, 40);
+            if (r != 1 || sp == nullptr || n.isEmpty()) return;
+            int at = -1;
+            for (int i = builtInPresets(); i < sp->presetNames.size(); ++i) if (sp->presetNames[i].equalsIgnoreCase (n)) at = i;
+            if (at >= 0) sp->presetTexts.set (at, sp->settingsText()); else { sp->presetNames.add (n); sp->presetTexts.add (sp->settingsText()); }
+            sp->storePresets();
+        }), true);
+        if (auto* e = w->getTextEditor ("name")) e->grabKeyboardFocus();
+    }
+    void presetMenu (int i)
+    {
+        if (i < builtInPresets() || i >= presetNames.size()) return;
+        PopupMenu m;
+        const auto n = presetNames[i];
+        m.addItem ("Put the Settings of Now into \"" + n + "\"", [this, n] { if (const int k = presetNames.indexOf (n); k >= builtInPresets()) { presetTexts.set (k, settingsText()); storePresets(); } });
+        m.addItem ("Delete \"" + n + "\"", [this, n] { if (const int k = presetNames.indexOf (n); k >= builtInPresets()) { presetNames.remove (k); presetTexts.remove (k); storePresets(); } });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
+
+    //============================================================================== after the render
+    static bool addsToProject() { return Settings::get().getBoolValue ("render.addToProject", false); }
+    static bool reveals() { return Settings::get().getBoolValue ("render.reveal", true); }
+    void thenMenu()
+    {
+        PopupMenu m;
+        auto item = [&] (const String& t, const char* key, bool on) { m.addItem (t, true, on, [this, key, on] { Settings::get().setValue (key, ! on); updateSummary(); }); };
+        item ("Show in Finder", "render.reveal", reveals());
+        item ("Add the Files to the Project", "render.addToProject", addsToProject());
+        m.addSeparator();
+        item ("Replace a File of the Same Name (the old one goes to the Trash)", "render.replace", replaces());
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&thenB));
+    }
 
     enum Fmt { wav, aiff, flac, ogg, mp3, m4a };
 
@@ -1058,7 +1529,7 @@ private:
     }
 
     //==============================================================================
-    struct Job { String trackName, regionName; te::TimeRange range; juce::BigInteger tracks; bool master = true; StringArray ids; };      // (ids: the tracks of a stem, for the queue)
+    struct Job { String trackName, regionName; te::TimeRange range; juce::BigInteger tracks; bool master = true; StringArray ids; int part = 0; bool stem = false; };      // (ids: the tracks of a stem, for the queue)
 
     Array<te::Track*> sourceTracks (int mode)
     {
@@ -1177,19 +1648,25 @@ private:
         return out;
     }
 
-    String fileNameFor (const String& track, const String& region) const
+    static String partName (int part) { return part == 1 ? "Instrumental" : part == 2 ? "A Cappella" : "Mix"; }
+    String fileNameFor (const Job& j) const
     {
         auto& edit = project.getEdit();
-        auto n = nameEd.getText().trim();
-        if (n.isEmpty()) n = "$project $region";
+        auto n = nameF.ed.getText().trim();
+        if (n.isEmpty()) n = "$project $part $region";
+        // (the word "Mix" only where there is something beside the mix)
+        const auto part = j.master ? (j.part == 0 && parts_() == partMix ? String() : partName (j.part)) : j.trackName;
+        const bool said = n.contains ("$part") || (n.contains ("$track") && ! j.master);
         n = n.replace ("$project", project.getTitle())
-             .replace ("$track", track)
-             .replace ("$region", region == "song" ? String() : region)
+             .replace ("$part", part)
+             .replace ("$track", j.master || n.contains ("$part") ? String() : j.trackName)
+             .replace ("$region", j.regionName == "song" ? String() : j.regionName)
              .replace ("$bpm", UI::tempoText (edit.tempoSequence.getTempo (0)->getBpm()) + "bpm")      // (2026-12-26, design-9: "127.5", never "127.49999")
              .replace ("$key", edit.state.getProperty ("maxKey").toString())
              .replace ("$date", Time::getCurrentTime().formatted ("%Y-%m-%d"));
-        if (track.isNotEmpty() && ! nameEd.getText().contains ("$track")) n << " " << track;
-        n = File::createLegalFileName (n.trim().replace ("  ", " "));
+        if (! said && part.isNotEmpty() && ! (j.master && j.part == 0)) n << " " << part;
+        while (n.contains ("  ")) n = n.replace ("  ", " ");
+        n = File::createLegalFileName (n.trim());
         return n.isEmpty() ? String ("Render") : n;
     }
 
@@ -1197,34 +1674,34 @@ private:
     {
         std::vector<Job> out;
         auto& edit = project.getEdit();
-        auto mode = sourceBox.getSelectedItemIndex();
-        auto rs = ranges();
-        for (auto& r : rs)
+        const int parts = parts_(), mode = stemsMode();
+        const bool vocal = (parts & (partInstrumental | partACappella)) != 0 && ! vocalIds().isEmpty();
+        juce::BigInteger all;
+        for (int i = 0, n = te::getAllTracks (edit).size(); i < n; ++i) all.setBit (i);
+        for (auto& r : ranges())
         {
-            if (mode == 0)
+            for (int part = 0; part < 3; ++part)
+                if ((parts & (1 << part)) != 0 && (part == 0 || vocal))
+                { Job j { {}, r.first, r.second, all, true }; j.part = part; out.push_back (j); }
+            if (mode == 3)
             {
-                juce::BigInteger all;
-                for (int i = 0; i < te::getAllTracks (edit).size(); ++i) all.setBit (i);
-                out.push_back ({ {}, r.first, r.second, all, true });
+                const auto ts = sourceTracks (3);
+                StringArray ids; for (auto* t : ts) ids.add (t->itemID.toString());
+                if (! ts.isEmpty()) out.push_back ({ "selection", r.first, r.second, bitsFor (ts), false, ids });
             }
-            else if (mode == 3)
-            {
-                StringArray ids; for (auto* t : sourceTracks (3)) ids.add (t->itemID.toString());
-                out.push_back ({ "selection", r.first, r.second, bitsFor (sourceTracks (3)), false, ids });
-            }
-            else
+            else if (mode > 0)
                 for (auto* t : sourceTracks (mode))
-                    out.push_back ({ t->getName(), r.first, r.second, bitsFor ({ t }), false, { t->itemID.toString() } });
+                { Job j { t->getName(), r.first, r.second, bitsFor ({ t }), false, { t->itemID.toString() } }; j.stem = true; out.push_back (j); }
         }
         return out;
     }
-
     // the piece(s) the window would render now: a short key, to see when the cycle / selection / clips changed under it
     String currentRangeKey()
     {
-        String k = String (rangeBox.getSelectedItemIndex()) + ":" + String (sourceBox.getSelectedItemIndex()) + ":" + String ((int) project.getSelection().getItemsOfType<te::Clip>().size()) + ":";
+        String k = String (rangeBox.getSelectedItemIndex()) + ":" + String (parts_()) + ":" + (vocalText (false) + ":") + String ((int) project.getSelection().getItemsOfType<te::Clip>().size()) + ":";
         for (auto& r : ranges()) k << r.second.getStart().inSeconds() << "-" << r.second.getEnd().inSeconds() << ";";
-        if (const int m = sourceBox.getSelectedItemIndex(); m > 0) for (auto* t : sourceTracks (m)) k << t->itemID.toString() << ",";      // (2026-12-26, render-settings-27)
+        k << project.getEdit().getLength().inSeconds();
+        if (const int m = stemsMode(); m > 0) for (auto* t : sourceTracks (m)) k << t->itemID.toString() << ",";      // (2026-12-26, render-settings-27)
         return k;
     }
 
@@ -1245,16 +1722,17 @@ private:
         const File folder = target();
         folder.createDirectory();
         const auto f = fmt();
-        auto o = options();
-        stemRules (o);
+        const auto common = options();
+        const auto group = Uuid().toString() + ":";
         int added = 0, skipped = 0;
         for (auto& j : jobs())
         {
             if (j.range.getLength().inSeconds() <= 0.001 || (! j.master && j.ids.isEmpty())) { ++skipped; continue; }
+            auto o = optionsFor (j, common, group);
             o.ids = j.master ? StringArray() : j.ids;    // (2026-12-26, render-settings-43: stems go into the queue too, by their tracks' ids)
             const auto all = o.toText();                 // (2026-12-24: every setting of the window goes with the piece)
-            auto out = folder.getChildFile (fileNameFor (j.trackName, j.regionName) + extOf (f));
-            queue.add (project.getFile(), j.master ? j.regionName : j.trackName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, all);
+            auto out = folder.getChildFile (fileNameFor (j) + extOf (f));
+            queue.add (project.getFile(), ! j.master ? j.trackName : j.part > 0 ? partName (j.part) : j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, all);
             ++added;
         }
         if (added == 0) queueMsg = "Nothing was added: there is nothing to render in this range.";
@@ -1268,67 +1746,148 @@ private:
         return added > 0;
     }
 
+    double bytesPerSecond (Fmt f, int quality) const
+    {
+        const double rates[] = { 0, 44100, 48000, 88200, 96000 }, kbps[] = { 320, 256, 192, 128 };
+        double rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
+        if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
+        const int ch = chanBox.getSelectedItemIndex() == 1 ? 1 : 2, bits[] = { 16, 24, 32 }, bit = bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())];
+        switch (f)
+        {
+            case m4a: case mp3: return kbps[jlimit (0, 3, quality)] * 125.0;
+            case ogg:  return 200.0 * 125.0;
+            case flac: return rate * ch * jmin (24, bit) / 8.0 * 0.6;
+            case aiff: return rate * ch * jmin (24, bit) / 8.0;
+            default:   return rate * ch * bit / 8.0;
+        }
+    }
+
+    // how much plays at each place of the song (0..1): the picture in the range strip
+    void measureDensity()
+    {
+        const int n = 150;
+        density.assign ((size_t) n, 0.0f);
+        for (auto* t : te::getAudioTracks (project.getEdit()))
+        {
+            if (t->isMuted (true)) continue;
+            std::vector<bool> on ((size_t) n, false);
+            for (auto* c : t->getClips())
+            {
+                if (c->isMuted()) continue;
+                const auto r = c->getPosition().time;
+                const int a = jlimit (0, n, (int) (r.getStart().inSeconds() / songSeconds * n)), b = jlimit (0, n, (int) std::ceil (r.getEnd().inSeconds() / songSeconds * n));
+                for (int i = a; i < b; ++i) on[(size_t) i] = true;
+            }
+            for (int i = 0; i < n; ++i) if (on[(size_t) i]) density[(size_t) i] += 1.0f;
+        }
+        const float top = *std::max_element (density.begin(), density.end());
+        if (top > 0) for (auto& d : density) d = d > 0 ? 0.15f + 0.85f * d / top : 0.0f;
+    }
+
     void updateSummary()
     {
         queueMsg.clear();
-        folderB.setButtonText (intoProject && projectRenders() != File() ? "Project folder  " + String::fromUTF8 ("\xc2\xb7  ") + projectRenders().getFullPathName() : folder.getFullPathName());
+        const auto pr = projectRenders();
+        auto shortName = [] (const File& f) { return f.getParentDirectory().getFileName() + " / " + f.getFileName(); };
+        folderB.setButtonText (shortName (target()));
+        folderB.setTooltip (target().getFullPathName() + "\nClick to choose another one");
+        recentShown.clear();
+        StringArray recentNames;
+        for (auto& path : recentFolders())
+            if (const File f (path); f != target() && recentShown.size() < 6) { recentShown.add (path); recentNames.add (f.getFileName() == "Renders" ? shortName (f) : f.getFileName()); }
+        recentPills.set (recentNames, -1);
+        vocalB.setButtonText (vocalText (false));
+        vocalB.setTooltip ("Which tracks are the vocal: the instrumental is made without them, the a cappella of them alone");
+
         auto js = jobs();
-        jobsCount = js.size();
-        // the strip: the song, and the part(s) that will be rendered
         songSeconds = jmax (1.0, project.getEdit().getLength().inSeconds());
         rangesShown.clear();
-        double total = 0;
-        for (auto& j : js) { rangesShown.push_back ({ j.range.getStart().inSeconds(), j.range.getEnd().inSeconds() }); songSeconds = jmax (songSeconds, j.range.getEnd().inSeconds()); }
         auto mmss = [] (double t) { return String::formatted ("%d:%02d", (int) t / 60, (int) t % 60); };
-        if (! js.empty())
+        const auto dash = String (CharPointer_UTF8 (" \xe2\x80\x93 "));
+        double inAll = 0;
+        const auto rs = ranges();
+        for (auto& r : rs)
         {
-            for (auto& j : js) total += j.range.getLength().inSeconds();
-            rangeText = js.size() == 1 ? mmss (js[0].range.getStart().inSeconds()) + String (CharPointer_UTF8 (" \xe2\x80\x93 ")) + mmss (js[0].range.getEnd().inSeconds())
-                                       : String ((int) js.size()) + " parts, " + mmss (total) + " in all";
+            const double a = r.second.getStart().inSeconds(), b = r.second.getEnd().inSeconds();
+            rangesShown.push_back ({ a, jmax (a, b) }); songSeconds = jmax (songSeconds, b); inAll += jmax (0.0, b - a);
         }
-        else rangeText = rangeBox.getSelectedItemIndex() == 4 && project.getSelection().getItemsOfType<te::Clip>().isEmpty() ? "No clip is selected" : "Nothing to render in this range";
+        measureDensity();
+        const bool noClip = rangeBox.getSelectedItemIndex() == 4 && rs.isEmpty();
+        if (rs.isEmpty() || inAll <= 0.001) rangeText = noClip ? "no clip is selected" : "nothing in this range";
+        else if (rs.size() == 1) rangeText = mmss (rangesShown[0].getStart()) + dash + mmss (rangesShown[0].getEnd());
+        else rangeText = String (rs.size()) + " parts, " + mmss (inAll) + " in all";
         // (2026-12-26, app5-16) what lies before the first marker is in no file
-        if (rangeBox.getSelectedItemIndex() == 3 && ! js.empty() && js[0].range.getStart().inSeconds() > 0.05)
-            rangeText << "; 0:00 " << String (CharPointer_UTF8 ("\xe2\x80\x93 ")) << mmss (js[0].range.getStart().inSeconds()) << " is not in";
+        if (rangeBox.getSelectedItemIndex() == 3 && ! rs.isEmpty() && rangesShown[0].getStart() > 0.05) rangeText << "; 0:00" << dash << mmss (rangesShown[0].getStart()) << " is not in";
         // (2026-12-26, render-settings-28) "Selection" without one takes the cycle: said
-        if (rangeBox.getSelectedItemIndex() == 2 && (double) project.getEdit().state.getProperty ("maxMarqueeStart", -1.0) < 0 && ! js.empty()) rangeText << "  (no time selection: the cycle)";
+        if (rangeBox.getSelectedItemIndex() == 2 && (double) project.getEdit().state.getProperty ("maxMarqueeStart", -1.0) < 0 && ! rs.isEmpty()) rangeText << "  (no time selection: the cycle)";
         // (2026-12-26, render-settings-11 / 12) what does not count for this source is off
-        const int src = sourceBox.getSelectedItemIndex();
-        masterFxT.setEnabled (src == 0);
-        const bool stems = src == 1 || src == 2;
-        trimT.setEnabled (! stems);
-        levelChips.setEnabled (! stems); levelChips.setAlpha (stems ? 0.4f : 1.0f);
-        mp3T.setEnabled (! formatIsLossy());
-        // about how big the file(s) get
+        const int parts = parts_();
+        const bool stems = onlyStems(), mixes = (parts & 7) != 0, several = mixes && ! isPowerOfTwo (parts & 7);
+        masterFxT.setEnabled (mixes);
+        trimT.setEnabled (! stems && ! several);
+        trimT.setTooltip (several ? "Off: the mix, the instrumental and the a cappella keep one length" : String());
+        levelSeg.setEnabled (! stems); levelSeg.setAlpha (stems ? 0.4f : 1.0f);
+        stemsBox.setEnabled (stemsT.getToggleState()); stemsBox.setAlpha (stemsT.getToggleState() ? 1.0f : 0.5f);
+        const bool needsVocal = (parts & (partInstrumental | partACappella)) != 0;
+        vocalB.setAlpha (needsVocal ? 1.0f : 0.6f);
+
+        // the files, by the names they will really get (2026-12-26, render-settings-41)
+        filesList.rows.clear();
+        const auto dir = target(); const bool replace = replaces() && ! addsToProject();
+        const double tails[] = { 0, 1, 2, 4, 8 }, tail = wrapT.getToggleState() ? 0.0 : tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
+        const int second = formatIsLossy() ? 0 : secondBox.getSelectedItemIndex();
+        const char* kinds[] = { "WAV", "AIFF", "FLAC", "OGG", "MP3", "M4A" };
+        StringArray taken; double bytes = 0, seconds = 0;
+        auto addRow = [&] (const String& base, Fmt f, int quality, double secs)
         {
-            const double rates[] = { 0, 44100, 48000, 88200, 96000 };
-            double rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
-            if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
-            const int ch = chanBox.getSelectedItemIndex() == 1 ? 1 : 2;
-            const int bitsArr[] = { 16, 24, 32 };
-            const double kbpsArr[] = { 320, 256, 192, 128 };
-            double bytesPerSec = 0;
-            switch (fmt())
-            {
-                case m4a:
-                case mp3: bytesPerSec = kbpsArr[jlimit (0, 3, qualityBox.getSelectedItemIndex())] * 125.0; break;
-                case ogg: bytesPerSec = 200.0 * 125.0; break;
-                case flac: bytesPerSec = rate * ch * jmin (24, bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())]) / 8.0 * 0.6; break;
-                case aiff: bytesPerSec = rate * ch * jmin (24, bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())]) / 8.0; break;
-                default: bytesPerSec = rate * ch * bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())] / 8.0; break;
-            }
-            const double mb = bytesPerSec * total / (1024.0 * 1024.0);
-            summaryTitle = js.empty() ? String ("Nothing to render")
-                                      : (js.size() == 1 ? nameOnDisk (fileNameFor (js[0].trackName, js[0].regionName)) : String ((int) js.size()) + " files")
-                                        + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + mmss (total) + String (CharPointer_UTF8 ("  \xc2\xb7  about ")) + (mb < 10 ? String (mb, 1) : String (roundToInt (mb))) + " MB";
+            FilesList::Row w;
+            auto file = dir.getChildFile (base + extOf (f));
+            w.replaces = replace && file.existsAsFile() && ! taken.contains (file.getFileName(), true);
+            for (int n = 2; ! w.replaces && (taken.contains (file.getFileName(), true) || file.exists()); ++n) file = dir.getChildFile (base + " (" + String (n) + ")" + extOf (f));       // (as getNonexistentChildFile names them)
+            taken.add (file.getFileName());
+            const double b = bytesPerSecond (f, quality) * secs, mb = b / 1.0e6;
+            bytes += b;
+            w.name = file.getFileName(); w.kind = kinds[f]; w.size = (mb < 10 ? String (mb, 1) : String (roundToInt (mb))) + " MB";
+            filesList.rows.push_back (w);
+        };
+        for (auto& j : js)
+        {
+            const double secs = j.range.getLength().inSeconds() + tail;
+            const auto base = fileNameFor (j);
+            addRow (base, fmt(), qualityBox.getSelectedItemIndex(), secs);
+            if (second > 0) addRow (base, second == 1 ? mp3 : m4a, secondQBox.getSelectedItemIndex(), secs);
+            seconds = jmax (seconds, secs);
         }
-        summary = stems ? "Stems keep their level and start, so they line up." : "The render window closes by itself when it is done.";
-        if ((fmt() == aiff || fmt() == flac) && bitsBox.getSelectedItemIndex() == 2) summary << "  AIFF / FLAC: 24-bit.";      // (2026-12-26, render-settings-26)
+        const bool noVocal = needsVocal && vocalIds().isEmpty();
+        filesList.empty = parts == 0 ? "Tick what to render: the mix, the instrumental, the a cappella or stems."
+                        : noVocal ? "Choose which tracks are the vocal: none was found by its name."
+                        : noClip ? "No clip is selected: select one, or take another range."
+                        : (parts & partStems) != 0 && stemsMode() >= 2 ? "No track is selected."
+                        : "Nothing to render: check the range and the tracks.";
+        filesList.repaint();
+        const auto dot = String (CharPointer_UTF8 ("  \xc2\xb7  "));
+        const int n = (int) filesList.rows.size();
+        const double mb = bytes / 1.0e6;
+        summaryTitle = n == 0 ? String ("Nothing to render")
+                              : String (n) + (n == 1 ? " file" : " files") + dot + mmss (rs.size() > 1 ? inAll : seconds) + dot + "about " + (mb < 10 ? String (mb, 1) : String (roundToInt (mb))) + " MB";
+        thenB.setButtonText ("Then: " + StringArray { reveals() ? "show in Finder" : "", addsToProject() ? "add to the project" : "" }.joinIntoString (", ").trimCharactersAtStart (", ").trimCharactersAtEnd (", "));
+        if (! reveals() && ! addsToProject()) thenB.setButtonText ("Then: nothing more");
+        summary.clear();
+        if (noVocal && n > 0) summary << "No vocal chosen: only the mix is made.  ";
+        if (fmt() == mp3 || fmt() == m4a) if (addsToProject()) summary << "MP3 / M4A files are not put into the project.  ";
+        if ((fmt() == aiff || fmt() == flac) && bitsBox.getSelectedItemIndex() == 2) summary << "AIFF / FLAC: 24-bit.  ";      // (2026-12-26, render-settings-26)
        #if ! MAXSTUDIO_LAME
-        if (fmt() == mp3 && ! lameBinary().existsAsFile()) summary << "  MP3 needs the LAME encoder: in Terminal  brew install lame";
+        if ((fmt() == mp3 && ! lameBinary().existsAsFile()) || second == 1) summary << "MP3 needs the LAME encoder: in Terminal  brew install lame  ";
        #endif
-        if (fmt() == m4a) summary << "  AAC uses the encoder built into macOS.";
-        if (levelBox.getSelectedItemIndex() >= 3 && ! stems) summary << "  Loudness normalising keeps the true peak under -1 dBTP.";
+        if (levelBox.getSelectedItemIndex() >= 3 && ! stems) summary << "Loudness: the true peak stays under -1 dBTP.  ";
+
+        // which preset this is
+        if (presetNames.isEmpty()) loadPresets();
+        int sel = -1;
+        const auto now = settingsText();
+        for (int i = 0; i < presetTexts.size() && sel < 0; ++i) if (fullText (presetTexts[i]) == now) sel = i;
+        auto shown = presetNames; shown.add ("+ Save These Settings");
+        presetPills.set (shown, sel);
         resized();
         repaint();
     }
@@ -1337,16 +1896,19 @@ private:
     struct Options
     {
         int fmt = 0, bits = 24, level = 0, quality = 0; double rate = 0, tail = 0;
-        bool mono = false, wrap = false, trim = false, online = false, dither = false, masterFx = true, add = false, mp3 = false;
+        bool mono = false, wrap = false, trim = false, online = false, dither = false, masterFx = true, add = false; int second = 0, secondQuality = 0;      // (second: 0 none, 1 MP3, 2 M4A beside the first)
+        int part = 0; StringArray vocal; String group;   // (part: 0 the whole mix, 1 without the vocal, 2 the vocal alone; group: these files get one gain)
         StringArray ids;                                 // (queue) the tracks of a stem; empty = the master mix
         String toText() const { return StringArray { String (fmt), String (bits), String (level), String (quality), String (rate), String (tail), String ((int) mono), String ((int) wrap), String ((int) trim),
-                                                     String ((int) online), String ((int) dither), String ((int) masterFx), String ((int) mp3), ids.joinIntoString (",") }.joinIntoString ("|"); }
+                                                     String ((int) online), String ((int) dither), String ((int) masterFx), String (second), ids.joinIntoString (","),
+                                                     String (secondQuality), String (part), vocal.joinIntoString (","), group }.joinIntoString ("|"); }
         static bool fromText (const String& t, Options& o)
         {
             auto p = StringArray::fromTokens (t, "|", {}); if (p.size() < 12) return false;
             o.fmt = p[0].getIntValue(); o.bits = p[1].getIntValue(); o.level = p[2].getIntValue(); o.quality = p[3].getIntValue(); o.rate = p[4].getDoubleValue(); o.tail = p[5].getDoubleValue();
             o.mono = p[6] == "1"; o.wrap = p[7] == "1"; o.trim = p[8] == "1"; o.online = p[9] == "1"; o.dither = p[10] == "1"; o.masterFx = p[11] == "1";
-            o.mp3 = p.size() > 12 && p[12] == "1"; o.ids = StringArray::fromTokens (p.size() > 13 ? p[13] : String(), ",", {});
+            o.second = p.size() > 12 ? p[12].getIntValue() : 0; o.secondQuality = p[14].getIntValue(); o.part = p[15].getIntValue(); o.vocal = StringArray::fromTokens (p[16], ",", {}); o.group = p[17];
+            o.ids = StringArray::fromTokens (p.size() > 13 ? p[13] : String(), ",", {});
             return true;
         }
     };
@@ -1357,24 +1919,27 @@ private:
         o.fmt = (int) fmt(); o.bits = bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]; o.level = levelBox.getSelectedItemIndex(); o.quality = qualityBox.getSelectedItemIndex();
         o.rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())]; o.tail = tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
         o.mono = chanBox.getSelectedItemIndex() == 1; o.wrap = wrapT.getToggleState(); o.trim = trimT.getToggleState(); o.online = realT.getToggleState();
-        o.dither = ditherT.getToggleState(); o.masterFx = masterFxT.getToggleState(); o.add = addT.getToggleState();
-        o.mp3 = mp3T.getToggleState() && ! formatIsLossy();
+        o.dither = ditherT.getToggleState(); o.masterFx = masterFxT.getToggleState(); o.add = addsToProject();
+        o.second = formatIsLossy() ? 0 : secondBox.getSelectedItemIndex(); o.secondQuality = secondQBox.getSelectedItemIndex();
         return o;
     }
-    // (2026-12-26, render-settings-12) stems keep their balance and their common start: no level, no trim for each file by itself
-    void stemRules (Options& o) const { const int src = sourceBox.getSelectedItemIndex(); if (src == 1 || src == 2) { o.level = 0; o.trim = false; } }
-    // (2026-12-26, render-settings-41) the name the file really gets
-    static bool replaces() { return Settings::get().getBoolValue ("render.replace", false); }
-    String nameOnDisk (const String& base) const
+    // the settings for one of the files. (2026-12-26, render-settings-12) stems keep their balance and their common start: no level, no trim for
+    // each file by itself; the mix, the instrumental and the a cappella of one range get one gain (the first one's) and one length
+    Options optionsFor (const Job& j, Options o, const String& groupOfAll)
     {
-        if (replaces() && ! addT.getToggleState()) return base + extOf (fmt());
-        return target().getNonexistentChildFile (base, extOf (fmt()), false).getFileName();
+        if (j.stem) { o.level = 0; o.trim = false; }
+        o.part = j.part;
+        if (j.part > 0) o.vocal = vocalIds();
+        if (j.master && ! isPowerOfTwo (parts_() & 7)) { o.trim = false; if (o.level > 0) o.group = groupOfAll + String (j.range.getStart().inSeconds(), 4) + "-" + String (j.range.getEnd().inSeconds(), 4); }
+        return o;
     }
+    static bool replaces() { return Settings::get().getBoolValue ("render.replace", false); }
 
     // (2026-12-24) one piece rendered by these settings into finalFile; what was written (File() = nothing, see lastError).
     // Static: nothing of the window is touched, it may be closed meanwhile
+    static std::map<String, float>& groupGains() { static std::map<String, float> m; return m; }       // (message thread; the queue's too, while the program runs)
     static File renderPiece (te::Edit& edit, const Options& o, const Job& j, const File& finalFile,
-                             const std::function<void (const String&)>& status, StringArray& notes, String& lastError, File* mp3Made = nullptr)
+                             const std::function<void (const String&)>& status, StringArray& notes, String& lastError, File* secondMade = nullptr)
     {
         auto& engine = edit.engine;
         auto& afm = engine.getAudioFileFormatManager();
@@ -1411,9 +1976,16 @@ private:
         // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
         // file holds the bus alone (it said "no audio" before)
         std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;       // (2026-12-24) a Solo left on made every other stem silent
-        if (! j.master) { noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (edit); edit.updateMuteSoloStatuses(); }
+        // (user 2026-12-26 23:07) the instrumental / the a cappella: the whole mix with the vocal, or everything else, silent for the time of the render
+        std::unique_ptr<PartMute> partMute;
+        if (o.part > 0)
+        {
+            partMute = std::make_unique<PartMute> (edit, o.part, o.vocal);
+            if (partMute->sungTracks == 0) { lastError = "The vocal is not chosen, so there is no " + String (o.part == 1 ? "instrumental" : "a cappella") + " to make"; return {}; }
+        }
+        if (! j.master || o.part > 0) { noSolo = std::make_unique<te::FreezePointPlugin::ScopedTrackUnsoloer> (edit); edit.updateMuteSoloStatuses(); }
         // (2026-12-26, sound-14) the mix is rendered as it is heard, a Solo left on counts too: said
-        if (j.master && edit.areAnyTracksSolo())
+        if (j.master && o.part == 0 && edit.areAnyTracksSolo())
         {
             StringArray only;
             for (auto* t : te::getAllTracks (edit)) if (t->isSolo (false)) only.add (t->getName());
@@ -1455,7 +2027,11 @@ private:
         // (Rendering at another rate ran every plug-in at that rate - a different sound than the one mixed.)
         const double projectRate = engine.getDeviceManager().getSampleRate();
         const bool resample = projectRate > 0.0 && std::abs (rate - projectRate) > 0.5;
-        const bool post = wantMono || resample || wrapTail;      // (the level is measured after the tail was added to the start)
+        float groupGain = 0.0f;       // (one gain for the mix, the instrumental and the a cappella: measured on the first of them)
+        const bool grouped = o.group.isNotEmpty() && o.level > 0;
+        if (grouped) if (auto it = groupGains().find (o.group); it != groupGains().end()) groupGain = it->second;
+        const bool gainKnown = groupGain > 0.0f;
+        const bool post = wantMono || resample || wrapTail || grouped;      // (the level is measured after the tail was added to the start)
         AudioFormat* finalFormat = p.audioFormat;
         const int finalBits = p.bitDepth; const bool finalDither = p.ditheringEnabled; const int finalQuality = p.quality;
         int normMode = 0; float normTarget = 0.0f;
@@ -1479,6 +2055,7 @@ private:
         if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
         String err;
         auto out = RenderView::render (p, err);      // (the render window closes by itself when it is done)
+        partMute.reset();
         if (! out.existsAsFile())
         {
             lastError = err;
@@ -1494,7 +2071,8 @@ private:
             bool finished = false;
             RenderView::offWindow ([&] { finished = finishFile (out, target, convert ? afm.getWavFormat() : finalFormat, finalBits, finalDither, finalQuality,
                                                                 resample ? rate : 0.0, wantMono, normMode, normTarget, wrapTail ? j.range.getLength().inSeconds() : 0.0,
-                                                                p.metadata, j.range.getStart().inSeconds()); });
+                                                                p.metadata, j.range.getStart().inSeconds(), &groupGain); });
+            if (finished && grouped && groupGain > 0.0f) groupGains()[o.group] = groupGain;
             if (! finished)
             {
                 lastError = "Could not finish " + finalFile.getFileName() + " (sample rate / mono / level step)";
@@ -1509,7 +2087,7 @@ private:
             const int li = o.level;
             const float lufsWanted[] = { -14, -16, -9, -23 };
             String note;
-            RenderView::offWindow ([&] { note = checkRendered (out, li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, finalBits == 32 && f == wav); });
+            RenderView::offWindow ([&] { note = checkRendered (out, ! gainKnown && li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, finalBits == 32 && f == wav); });
             if (note.isNotEmpty()) { notes.add (finalFile.getFileName() + ": " + note); RenderView::log ("note   " + finalFile.getFileName() + ": " + note); }
         }
         if (convert)
@@ -1553,25 +2131,35 @@ private:
             }
             renderFile.deleteFile();
         }
-        else if (o.mp3 && f != ogg)
+        else if (o.second > 0 && f != ogg)
         {
-            // (2026-12-26, render-settings-42) the same sound as an MP3 beside it (up to 48 kHz: LAME takes no more)
-            if (status) status ("Encoding the MP3" + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
-            const auto mp3File = finalFile.getParentDirectory().getNonexistentChildFile (finalFile.getFileNameWithoutExtension(), ".mp3", false);
+            // (2026-12-26, render-settings-42) the same sound as an MP3 / M4A beside it (MP3 up to 48 kHz: LAME takes no more)
+            const bool isMp3 = o.second == 1;
+            const int rates[] = { 320, 256, 192, 128 }; const int kb = rates[jlimit (! isMp3 && wantMono ? 1 : 0, 3, o.secondQuality)];
+            if (status) status ("Encoding the " + String (isMp3 ? "MP3" : "M4A") + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+            const auto file2 = finalFile.getParentDirectory().getNonexistentChildFile (finalFile.getFileNameWithoutExtension(), isMp3 ? ".mp3" : ".m4a", false);
             bool ok = false; String output;
             RenderView::offWindow ([&]
             {
                 auto from = finalFile;
-                if (rate > 48000.0)
+                if (isMp3 ? rate > 48000.0 : f == flac)
                 {
                     from = File::createTempFile (".wav");
-                    if (! finishFile (finalFile, from, afm.getWavFormat(), 32, false, 0, std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0, false, 0, 0.0f)) { output = "sample rate step"; from.deleteFile(); return; }
+                    if (! finishFile (finalFile, from, afm.getWavFormat(), isMp3 ? 32 : 24, false, 0, ! isMp3 ? 0.0 : std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0, false, 0, 0.0f)) { output = "sample rate step"; from.deleteFile(); return; }
                 }
-                ok = encodeMp3 (from, mp3File, 320, output, title, songBpm);
+                if (isMp3) ok = encodeMp3 (from, file2, kb, output, title, songBpm);
+                else
+                {
+                    ChildProcess cp;
+                    ok = cp.start (StringArray { "/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", String (kb * 1000), from.getFullPathName(), file2.getFullPathName() });
+                    output = ok ? cp.readAllProcessOutput().trim() : String ("the macOS encoder did not start");
+                    ok = ok && cp.waitForProcessToFinish (600000) && cp.getExitCode() == 0 && file2.getSize() > 0;
+                    if (! ok) file2.deleteFile();
+                }
                 if (from != finalFile) from.deleteFile();
             });
-            if (! ok) notes.add ("No MP3 of " + finalFile.getFileName() + ": " + output);
-            else if (mp3Made != nullptr) *mp3Made = mp3File;
+            if (! ok) notes.add ("No " + String (isMp3 ? "MP3" : "M4A") + " of " + finalFile.getFileName() + ": " + output);
+            else if (secondMade != nullptr) *secondMade = file2;
         }
         return finalFile;
     }
@@ -1584,15 +2172,15 @@ private:
         const File folder = target();   // the project's Renders folder or the chosen one
         folder.createDirectory();
         auto js = jobs();
-        if (js.empty()) { queueMsg = "Nothing to render: check the range and the tracks."; repaint(); if (status) status ("Nothing to render"); return; }
+        if (js.empty()) { queueMsg = filesList.empty; repaint(); if (status) status ("Nothing to render"); return; }
         if (Prefs::flag ("render.saveFirst") && project.hasFile()) { project.save(); project.waitForWrites(); }      // (2026-12-26, render-settings-19: here, not when the window opens)
         auto f = fmt();
         int done = 0;
         notes.clear();
-        if (const int src = sourceBox.getSelectedItemIndex(); src > 0)
+        if (const int src = stemsMode(); src > 0)
             if (const auto muted = mutedNames (src); muted.isNotEmpty())
                 notes.add ((src == 3 ? "Muted, so not heard in the mix: " : "Muted, so no stem was made: ") + muted);
-        if (const int src = sourceBox.getSelectedItemIndex(); src == 1 || src == 2)
+        if (const int src = stemsMode(); src == 1 || src == 2)
             if (const auto shared = stemNotes (src); ! shared.isEmpty()) notes.add (shared.joinIntoString ("\n"));
         lastError.clear();
         File last;
@@ -1604,7 +2192,7 @@ private:
         busy = true;
         if (settingsWindow != nullptr) { settingsWindow->setAlpha (0.0f); settingsWindow->setInterceptsMouseClicks (false, false); }
         auto opts = options(); const auto say = status; auto noted = notes;
-        stemRules (opts);
+        const auto group = Uuid().toString() + ":";
         // (2026-12-26, render-settings-38 / 41) what goes into the project is added after the last file: one Undo for all of it
         struct Add { File f; te::TimePosition at; String name; };
         std::vector<Add> toAdd;
@@ -1622,26 +2210,27 @@ private:
         for (auto& j : js)
         {
             String failed;
-            auto base = fileNameFor (j.trackName, j.regionName);
+            auto base = fileNameFor (j);
             auto finalFile = folder.getNonexistentChildFile (base, extOf (f), false);
-            File mp3File;
-            auto written = renderPiece (edit, opts, j, finalFile, say, noted, failed, &mp3File);
+            File secondFile;
+            auto written = renderPiece (edit, optionsFor (j, opts, group), j, finalFile, say, noted, failed, &secondFile);
             if (self == nullptr) return;                           // (the dialog was closed meanwhile: stop safely)
             notes = noted; if (failed.isNotEmpty()) lastError = failed;
             if (written == File()) { if (failed == "Render cancelled") break; continue; }
             ++done;
             if (written == finalFile) takeName (written, folder.getChildFile (base + extOf (f)));
-            if (mp3File != File()) { takeName (mp3File, folder.getChildFile (base + ".mp3")); made.add (mp3File); }
+            if (secondFile != File()) { takeName (secondFile, folder.getChildFile (base + secondFile.getFileExtension())); made.add (secondFile); }
             made.add (written);
             last = written;
-            if (opts.add && f != mp3 && f != m4a) toAdd.push_back ({ written, j.range.getStart(), j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)" });
+            if (opts.add && f != mp3 && f != m4a) toAdd.push_back ({ written, j.range.getStart(), j.part > 0 ? partName (j.part) : j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)" });
         }
+        groupGains().clear();
         if (! toAdd.empty())
         {
             edit.getUndoManager().beginNewTransaction ("Add renders to the project");
             for (auto& a : toAdd) addToProject (a.f, a.at, a.name);
         }
-        if (status) status (done > 0 ? "Rendered " + String (done) + " file(s) into " + folder.getFileName() : "Render failed: " + lastError);
+        if (status) status (done > 0 ? "Rendered " + String (made.size()) + " file(s) into " + folder.getFileName() : "Render failed: " + lastError);
         if ((done < (int) js.size() || lastError.startsWith ("Could not encode")) && lastError.isNotEmpty() && lastError != "Render cancelled")
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, done > 0 ? "Some files were not rendered" : "Render failed",
                                               lastError + "\n\nDetails: " + Settings::appDataDir().getChildFile ("render.log").getFullPathName());
@@ -1649,7 +2238,7 @@ private:
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendered - worth a listen",
                                               notes.joinIntoString ("\n\n").substring (0, 1500));
         if (done > 0) rememberFolder (folder);
-        if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
+        if (done > 0 && reveals()) (made.size() == 1 ? last : folder).revealToUser();
         if (done > 0) close();
         else { busy = false; if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); } }
     }
@@ -1676,6 +2265,37 @@ public:
             was.clear();
         }
         ~PluginsOff() { putBack(); }
+    };
+
+    // the vocal silent (part 1), or everything but the vocal (part 2), while a file is made: a mark that only the render sees - nothing in the
+    // project changes. Buses with a return stay on in both: they give back only what is sent to them. A track that the vocal plays into stays on too
+    struct PartMute
+    {
+        PartMute (te::Edit& edit, int part, const StringArray& vocal)
+        {
+            std::function<bool (te::Track&, int)> sung = [&] (te::Track& t, int depth)
+            {
+                if (vocal.contains (t.itemID.toString())) return true;
+                for (auto p = t.getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) if (vocal.contains (p->itemID.toString())) return true;
+                if (auto* at = dynamic_cast<te::AudioTrack*> (&t); at != nullptr && depth < 16) if (auto* to = at->getOutput().getDestinationTrack()) return sung (*to, depth + 1);
+                return false;
+            };
+            const auto all = te::getAudioTracks (edit);
+            std::set<te::Track*> carries;
+            for (auto* t : all)
+                if (sung (*t, 0))
+                {
+                    if (! hasReturn (*t)) ++sungTracks;
+                    int n = 0;
+                    for (auto* to = t->getOutput().getDestinationTrack(); to != nullptr && n < 16; to = to->getOutput().getDestinationTrack(), ++n) carries.insert (to);
+                }
+            for (auto* t : all)
+                if (! hasReturn (*t) && (part == 1 ? sung (*t, 0) : ! sung (*t, 0) && carries.count (t) == 0)) { t->muteInRender = true; muted.add (t); }
+        }
+        ~PartMute() { for (auto t : muted) t->muteInRender = false; }
+        te::Track::Array muted;
+        int sungTracks = 0;
+        JUCE_DECLARE_NON_COPYABLE (PartMute)
     };
 
     // the tracks that feed the buses in `tracks` through sends, or key a side-chained effect there (2026-12-26, render-settings-1),
@@ -1848,7 +2468,7 @@ private:
     // the level (1 = sample peak to targetDb, 2 = loudness to targetDb LUFS with the true peak held under -1 dBTP,
     // gain only), TPDF dither once when going to 16 bit, written to `dest` in `format` (dest may be `src`)
     static bool finishFile (const File& src, const File& dest, AudioFormat* format, int bits, bool dither, int quality,
-                            double outRate, bool mono, int normMode, float targetDb, double wrapAt = 0.0, StringPairArray meta = {}, double startSec = 0.0)      // (wrapAt > 0: what comes after this many seconds is added to the start)
+                            double outRate, bool mono, int normMode, float targetDb, double wrapAt = 0.0, StringPairArray meta = {}, double startSec = 0.0, float* gain = nullptr)      // (wrapAt > 0: what comes after this many seconds is added to the start; gain: > 0 = this gain in place of the level, otherwise the gain found goes there)
     {
         if (format == nullptr) return false;
         AudioFormatManager fm; fm.registerBasicFormats();
@@ -1894,11 +2514,12 @@ private:
             b = std::move (m);
         }
 
+        if (gain != nullptr && *gain > 0.0f) { b.applyGain (*gain); normMode = 0; }
         if (normMode == 1)
         {
             float pk = 0.0f;
             for (int c = 0; c < b.getNumChannels(); ++c) pk = jmax (pk, b.getMagnitude (c, 0, n));
-            if (pk > 1.0e-6f) b.applyGain (Decibels::decibelsToGain (targetDb) / pk);
+            if (pk > 1.0e-6f) { const float by = Decibels::decibelsToGain (targetDb) / pk; b.applyGain (by); if (gain != nullptr) *gain = by; }
         }
         else if (normMode == 2)
         {
@@ -1909,6 +2530,7 @@ private:
                 float gainDb = targetDb - lufs;
                 if (tp > -100.0f && tp + gainDb > -1.0f) gainDb = -1.0f - tp;
                 b.applyGain (Decibels::decibelsToGain (gainDb));
+                if (gain != nullptr) *gain = Decibels::decibelsToGain (gainDb);
             }
         }
 

@@ -1023,11 +1023,18 @@ public:
                                 if (auto sp = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
                                 { t->pluginList.insertPlugin (*sp, -1, nullptr); sp->busNumber = 0; sp->setGainDb ((float) SystemStats::getEnvironmentVariable ("MAXSTUDIO_RENDER_SEND", {}).getDoubleValue()); std::cout << "RENDERTEST send Synth -> bus 0" << std::endl; }
                     }
-                    auto* rd = new RenderDialog (project, [] (const String& m) { std::cout << "RENDERTEST " << m << std::endl; }, {});
+                    if (auto mute = StringArray::fromTokens (SystemStats::getEnvironmentVariable ("MAXSTUDIO_RENDER_MUTE", {}), ",", {}); ! mute.isEmpty())
+                        for (auto t : te::getAudioTracks (project.getEdit())) if (mute.contains (t->getName())) t->setMute (true);
+                    if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_RENDER_QUEUE", {}).isNotEmpty()) project.saveAs (File ("/tmp/rt/queue-project/queue-project.maxs"));
+                    auto* rd = new RenderDialog (project, [] (const String& m) { std::cout << "RENDERTEST " << m << std::endl; },
+                                                 RenderDialog::QueueHooks { [] (const File& f, const String& label, double s, double e, const File& out, const String& options) { RenderQueue::addPiece (f, label, s, e, out, 0, 24, 0.0, false, options); }, [] { return RenderQueue::count(); }, {} });
                     showInWindow ("Render", rd, this, true);
-                    Timer::callAfterDelay (2500, [rd]
+                    Timer::callAfterDelay (2500, [this, rd]
                     {
                         MessageManager::callAsync ([rd] { rd->debugRun ("My Song Final"); });
+                        // (test) the pieces rendered by the queue in place of the window
+                        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_RENDER_QUEUE", {}).isNotEmpty())
+                            Timer::callAfterDelay (1500, [this] { static std::unique_ptr<RenderQueue> q; q = std::make_unique<RenderQueue> (project); q->debugRunAll(); });
                     });
                 }
                 if (shot.contains ("qa"))
@@ -2264,6 +2271,21 @@ public:
                                     key (KeyPress::leftKey);
                                     expect (piano.numSelectedNotes() == 2, "notes: Shift + Left = 2 (" + String (piano.numSelectedNotes()) + ")");
                                     expect (mc->getSequence().getNotes().size() == 24, "notes: none moved or lost");
+                                    // (2026-12-26 23:14) the keys move the chosen notes only, in the Piano Roll and through the clip pitch commands
+                                    auto pitches = [mc] { std::vector<int> v; for (auto n : mc->getSequence().getNotes()) v.push_back (n->getNoteNumber()); return v; };
+                                    auto moved = [&] (const std::vector<int>& a, int by) { auto b = pitches(); int n = 0; for (size_t i = 0; i < jmin (a.size(), b.size()); ++i) { if (b[i] == a[i] + by) ++n; else if (b[i] != a[i]) return -1; } return n; };
+                                    auto was = pitches();
+                                    piano.keyPressed (KeyPress (KeyPress::upKey, ModifierKeys::altModifier, 0));
+                                    expect (moved (was, 1) == 2, "notes: Option + Up = the 2 chosen +1 (" + String (moved (was, 1)) + ")");
+                                    piano.keyPressed (KeyPress (KeyPress::downKey, ModifierKeys::altModifier | ModifierKeys::shiftModifier, 0));
+                                    expect (moved (was, -11) == 2, "notes: Option + Shift + Down = -12 (" + String (moved (was, -11)) + ")");
+                                    piano.transposeSelected (11);
+                                    expect (moved (was, 0) == 24, "notes: back");
+                                    openPianoRoll (mc); piano.keyPressed (KeyPress (KeyPress::rightKey, ModifierKeys::shiftModifier, 0));
+                                    was = pitches(); clipPitch (12, false);
+                                    expect (moved (was, 12) == 1, "Clip Pitch +12 with a note chosen: that note only (" + String (moved (was, 12)) + ")");
+                                    clipPitch (-12, false);
+                                    expect (moved (was, 0) == 24, "Clip Pitch -12: back");
                                 }
                                 std::cout << "FINDER failed=" << fails << std::endl;
                                 std::cout << "SELPERF DONE" << std::endl;
@@ -13572,6 +13594,10 @@ public:
     void clipPitch (int delta, bool reset)
     {
         auto clips = project.getSelection().getItemsOfType<te::Clip>();
+        // (user 2026-12-26 23:14: the keys moved the whole MIDI) notes chosen in the open Piano Roll: those notes only
+        if (! reset && pianoVisible && piano.isShowing() && piano.getClip() != nullptr
+            && (pianoHasFocus() || (piano.numSelectedNotes() > 0 && (clips.isEmpty() || (clips.size() == 1 && clips.getFirst() == piano.getClip())))))
+        { piano.transposeSelected (delta); return; }
         if (clips.isEmpty()) { setStatus ("Select one or more clips first"); return; }
         project.getEdit().getUndoManager().beginNewTransaction ("Clip pitch");
         float shown = 0;
@@ -16745,10 +16771,10 @@ public:
             case Cmd::slipRight:      info.setInfo ("Slip Contents Right", "The audio / notes inside every selected clip one grid step right (the clips stay); Shift: a fine step", "Item", 0); info.addDefaultKeypress (K::rightKey, ModifierKeys::altModifier); info.addDefaultKeypress (K::rightKey, ModifierKeys::altModifier | ModifierKeys::shiftModifier); break;
             case Cmd::clipGainDown:   info.setInfo ("Clip Gain -1 dB", {}, "Item", 0); info.addDefaultKeypress (K::numberPad5, 0); break;
             case Cmd::clipGainReset:  info.setInfo ("Clip Gain Reset (0 dB)", {}, "Item", 0); info.addDefaultKeypress (K::numberPad0, 0); break;
-            case Cmd::clipPitchUp:    info.setInfo ("Clip Pitch +1 Semitone", {}, "Item", 0); info.addDefaultKeypress (K::numberPad8, cmdK); break;
-            case Cmd::clipPitchDown:  info.setInfo ("Clip Pitch -1 Semitone", {}, "Item", 0); info.addDefaultKeypress (K::numberPad5, cmdK); break;
-            case Cmd::clipOctaveUp:   info.setInfo ("Clip Pitch +1 Octave", {}, "Item", 0); info.addDefaultKeypress (K::numberPad8, cmdK | alt); break;
-            case Cmd::clipOctaveDown: info.setInfo ("Clip Pitch -1 Octave", {}, "Item", 0); info.addDefaultKeypress (K::numberPad5, cmdK | alt); break;
+            case Cmd::clipPitchUp:    info.setInfo ("Clip Pitch +1 Semitone", "The selected clips; notes chosen in the Piano Roll: those notes", "Item", 0); info.addDefaultKeypress (K::numberPad8, cmdK); break;
+            case Cmd::clipPitchDown:  info.setInfo ("Clip Pitch -1 Semitone", "The selected clips; notes chosen in the Piano Roll: those notes", "Item", 0); info.addDefaultKeypress (K::numberPad5, cmdK); break;
+            case Cmd::clipOctaveUp:   info.setInfo ("Clip Pitch +1 Octave", "The selected clips; notes chosen in the Piano Roll: those notes", "Item", 0); info.addDefaultKeypress (K::numberPad8, cmdK | alt); break;
+            case Cmd::clipOctaveDown: info.setInfo ("Clip Pitch -1 Octave", "The selected clips; notes chosen in the Piano Roll: those notes", "Item", 0); info.addDefaultKeypress (K::numberPad5, cmdK | alt); break;
             case Cmd::clipPitchReset: info.setInfo ("Clip Pitch Reset", {}, "Item", 0); info.addDefaultKeypress (K::numberPad0, cmdK); break;
             case Cmd::automateLastTouched: info.setInfo ("Automate Last Touched Parameter", {}, "Track", 0); info.addDefaultKeypress (K::F9Key, 0); break;
             case Cmd::trackColour:    info.setInfo (String (juce::CharPointer_UTF8 ("Track Colour\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('c', ModifierKeys::altModifier); break;

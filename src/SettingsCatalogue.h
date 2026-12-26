@@ -315,7 +315,7 @@ namespace Prefs
         }
         {
             Def d; d.key = "render.pattern"; d.section = "Audio files"; d.group = "Render"; d.label = "File name";
-            d.help = "Tokens: $project $region $track $date $bpm $key"; d.type = T::text; d.def = String ("$project $region");
+            d.help = "Tokens: $project $part $region $track $date $bpm $key"; d.type = T::text; d.def = String ("$project $part $region");
             add (d);
         }
         add (choice ("render.bits", "Audio files", "Render", "Bit depth", "WAV / AIFF renders", { "16-bit", "24-bit", "32-bit float" }, 1));

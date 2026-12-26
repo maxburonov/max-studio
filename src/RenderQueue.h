@@ -8,6 +8,7 @@
 class RenderQueue : public Component, private ListBoxModel, private Timer
 {
 public:
+    void debugRunAll() { renderAll.triggerClick(); }       // (test hook)
     // start / end < 0: an old entry - the whole song, or the project's cycle range when cycleOnly
     struct Job { File project, output; bool cycleOnly = false; String status; double start = -1.0, end = -1.0; int fmt = 0, bits = 24; double rate = 0.0; String label; juce::int64 added = 0; String options; };
 

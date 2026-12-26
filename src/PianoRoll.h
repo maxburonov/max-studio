@@ -12,7 +12,7 @@ using tracktion::core::BeatDuration;
 //  drag note        = move (snapped)   ⌥-drag = copy   drag right edge = resize
 //  right-click = menu (delete, mute, numbers), right-drag = delete     ⌘-drag on empty = rubber-band select
 //  the lane below: velocity, or pedal / mod wheel / pitch bend / pressure (click its name to choose)
-//  Q quantize · ↑↓ transpose (⇧ = octave) · ←→ nudge · ⌘D duplicate · ⌫ delete
+//  Q quantize · ↑↓ transpose (⇧ = octave; ⌥↑↓ = a semitone whatever the scale, ⌥⇧ = octave) · ←→ nudge · ⌘D duplicate · ⌫ delete
 class PianoRoll : public Component, private Timer, private juce::ValueTree::Listener
 {
 public:
@@ -595,6 +595,27 @@ public:
         repaint();
     }
 
+    // (user 2026-12-26 23:14) the selected notes up / down by so many semitones, together: as far as the MIDI range goes, or not at all. The first one is heard
+    void transposeSelected (int semitones)
+    {
+        if (clip == nullptr) return;
+        std::vector<te::MidiNote*> ns; int lo = 127, hi = 0;
+        for (auto& s : selected) if (auto* n = noteFor (s)) { ns.push_back (n); lo = jmin (lo, n->getNoteNumber()); hi = jmax (hi, n->getNoteNumber()); }
+        if (ns.empty()) { if (onStatus) onStatus ("Select the notes first (Cmd+A: all of them)"); return; }
+        if (lo + semitones < 0 || hi + semitones > 127) { if (onStatus) onStatus ("That is the end of the MIDI range"); return; }
+        auto& um = edit().getUndoManager();
+        um.beginNewTransaction ("Transpose"); touched();
+        std::vector<int> to; for (auto* n : ns) to.push_back (n->getNoteNumber() + semitones);
+        for (size_t i = 0; i < ns.size(); ++i) ns[i]->setNoteNumber (to[i], &um);
+        // (what moved stays in the view)
+        const int top = (127 - (hi + semitones)) * noteH, bottom = (128 - (lo + semitones)) * noteH;
+        if (top < scrollY) scrollY = jmax (0, top - noteH); else if (bottom > scrollY + grid.getHeight()) scrollY = jlimit (0, jmax (0, 128 * noteH - grid.getHeight()), bottom + noteH - grid.getHeight());
+        preview (to[0]);
+        Timer::callAfterDelay (220, [sp = SafePointer<PianoRoll> (this)] { if (sp && sp->heldKey < 0) if (auto t = sp->audioTrack()) t->turnOffGuideNotes(); });
+        if (onStatus) onStatus (String ((int) ns.size()) + (ns.size() == 1 ? " note " : " notes ") + (semitones > 0 ? "+" : "") + String (semitones) + (std::abs (semitones) == 1 ? " semitone" : " semitones"));
+        repaint();
+    }
+
     bool keyPressed (const KeyPress& k) override
     {
         if (clip == nullptr) return false;
@@ -611,6 +632,9 @@ public:
        #endif
         const bool cmdOnly = mods.isCommandDown() && ! mods.isShiftDown() && ! mods.isAltDown() && ! ctrlToo;
         const bool arrow = code == KeyPress::upKey || code == KeyPress::downKey || code == KeyPress::leftKey || code == KeyPress::rightKey;
+        // (user 2026-12-26 23:14) Option + Up / Down: the selected notes by exactly a semitone (whatever the scale), with Shift too: by an octave
+        if ((code == KeyPress::upKey || code == KeyPress::downKey) && mods.isAltDown() && ! ctrlToo && ! mods.isCommandDown())
+            { transposeSelected ((code == KeyPress::upKey ? 1 : -1) * (mods.isShiftDown() ? 12 : 1)); return true; }
         if (arrow && (mods.isAltDown() || ctrlToo || (mods.isCommandDown() && mods.isShiftDown()))) return false;
 
         if (code == KeyPress::deleteKey || code == KeyPress::backspaceKey)
