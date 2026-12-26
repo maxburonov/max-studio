@@ -3118,3 +3118,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Linux: selftest, logictest, matchref, temporule 0 failed; monkey seeds 1 3 5 7 11 42 77 x 2000 steps 0 failed (42 found: Undo + Redo of Insert Silence lost a short fade - fixed); all other hooks ok. Render window: last row seen.
 - Not tried: a Mac; Bounce with a pre-fader send in the app; the recovery window.
 - 0.1.181 written to T9 (47 files, md5 right, base unchanged). His log of 0.1.180 (09:35 - 12:13, a real session with 60 plug-ins): 1 dropped buffer in all (10:18:41, a gap of 30.5 ms between the callbacks). Window held 0.4 - 1.2 s now and then after an edit while stopped (stretchers are filled on the window's thread), 18 s at the first start (an onnx model).
+
+## 2026-12-26 16:00 - 0.1.182
+- App testers 3 (beat making, 27 points) and 4 (mixing, 16 findings + 1 gap): fixed. Linux: selftest, logictest, matchref, temporule 0 failed; monkey seeds 1 13 29 42 57 x 2000 steps 0 failed; all other hooks ok (kktest expected the starter's drums at 0 dB: they are at -6 now, test adapted).
+- His decision, open: a plain folder's fader is not in dB for tracks that are not at 0 (folder -10 dB lowers a track at -10 dB by 20.9 dB); correcting it changes existing songs. And: a plain folder has no strip in the mixer.
+- Not tried: a Mac, a real FaderPort, recording and writing automation at once.

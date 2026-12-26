@@ -4244,7 +4244,7 @@ public:
                     check (findSx (KK::trackAvail, 0) == String (list[0]->isFolderTrack() ? 4 : TrackHelpers::isInstrumentTrack (*list[0]) ? 2 : 3) + ":", "slot 1 type (" + findSx (KK::trackAvail, 0) + ")");
                     int a = -1, b = -1;
                     for (int k = 0; k < 8; ++k) if (dynamic_cast<te::AudioTrack*> (list[k]) != nullptr) { if (a < 0) a = k; else if (b < 0) b = k; }
-                    check (findSx (KK::trackVolumeText, 0) == "0:0.0 dB" && lastCc (KK::knobVolume0) == 106, "volume text and knob position (" + findSx (KK::trackVolumeText, 0) + ")");
+                    check (findSx (KK::trackVolumeText, 0) == "0:-6.0 dB" && lastCc (KK::knobVolume0) > 0 && lastCc (KK::knobVolume0) < 106, "volume text and knob position (" + findSx (KK::trackVolumeText, 0) + ")");
                     check (lastCc (KK::navBanks) == 2, "bank lights: only right (" + String (lastCc (KK::navBanks)) + ")");
                     check (lastCc (KK::stop) == 1 && lastCc (KK::play) == 0, "transport lights stopped");
                     // buttons

@@ -1353,7 +1353,7 @@
 - [ ] Self-test on the Mac: "Word Stretch: one marker per word" needs words.wav that a later test writes (fails with an empty HOME): make the file first
 - [ ] (2026-12-26 06:11) User: "hamma xatolarni tuzat, keyinroq proyekt qilamiz" = go on: the known rest + the second round (10 code testers now, then the running app, standards, ideas)
 - [ ] Rack: some single measured settings are fitted badly (FG-Stress up to 69 dB, U73b 21, FG-116 13; Gate Drums 7 dB) - found by c8, in the fit tables: fit again from the renders on T9, null test
-- [ ] New Step Rack pattern / chord player made in a 6/8 song counts an eighth as its quarter (left by c2)
+- [x] New Step Rack pattern / chord player made in a 6/8 song counts an eighth as its quarter (left by c2)
 - [ ] Grid to Audio (a clip dropped on the Tempo lane) still reads the file on the window's thread
 - [x] 0.1.180 on T9 (2026-12-26 09:25): all of the code reading's findings (round two) fixed
 - [ ] Round two in the running app: testers in groups of three - first 1 (recording), 5 (delivery), 10 (what the fixes broke); then 2, 3, 4, 6, 7, 8, 9, 13 (standards), ideas A-C
@@ -1364,4 +1364,6 @@
 - [ ] The window stands 0.4 - 1.2 s after an edit while stopped (perf.log 2026-12-26 11:35, 11:56): the stretcher at the playhead is filled on the window's thread (WaveNode fillNow) - fill it in the background, Play waits for it
 - [ ] First start after a build: 18 s in an onnx model on the window's thread (perf.log 09:36:23) - what is it, into the background
 - [ ] App testers 3, 4, 6 on 0.1.181 (started 2026-12-26 13:10), then 7, 8, 9, 13, ideas A-C
-- [ ] App testers 3 (27, fixed on fix-app3) and 4 (18, being fixed on fix-app4) go into 0.1.182; tester 6 (plug-ins) and 13 (standards) running
+- [x] App testers 3 and 4: fixed in 0.1.182
+- [ ] Tester 6 (plug-ins: 0 HIGH, 6 MEDIUM, 6 LOW) being fixed for 0.1.183; 13 (standards) running; then 7, 8, 9, ideas A-C
+- [ ] His decision: plain folder's fader in dB (new projects only?); a strip for plain folders in the mixer (picture first)
