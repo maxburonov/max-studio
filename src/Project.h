@@ -1699,8 +1699,12 @@ private:
                 // (2026-12-26, render-settings-21) nor does a bounced or glued clip: its first sample is the first hit. (the mark is used once: later cuts get their fades)
                 const bool oneShot = (double) clip.getProperty (te::IDs::length, 0.0) < 1.5 || clip.hasProperty ("maxNoFadeIn");
                 const_cast<ValueTree&> (clip).removeProperty ("maxNoFadeIn", nullptr);
-                if (! joinedBefore && ! oneShot && (double) clip.getProperty (te::IDs::fadeIn, 0.0) <= 0.0)  const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeIn, Prefs::number ("edit.fadeMs") / 1000.0, nullptr);
-                if (! joinedAfter && (double) clip.getProperty (te::IDs::fadeOut, 0.0) <= 0.0) const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeOut, Prefs::number ("edit.fadeMs") / 1000.0, nullptr);
+                // (2026-12-26, found by the monkey test) in the undo step that made the clip: written past it, a fade was lost by Undo + Redo when the
+                // step itself had touched the fade (Insert Silence). Not when something is waiting for Redo: a new action would throw that away
+                auto& undo = self->edit.getUndoManager();
+                auto* um = undo.canRedo() || ! undo.canUndo() ? nullptr : &undo;
+                if (! joinedBefore && ! oneShot && (double) clip.getProperty (te::IDs::fadeIn, 0.0) <= 0.0)  const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeIn, Prefs::number ("edit.fadeMs") / 1000.0, um);
+                if (! joinedAfter && (double) clip.getProperty (te::IDs::fadeOut, 0.0) <= 0.0) const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeOut, Prefs::number ("edit.fadeMs") / 1000.0, um);
             });
         }
     };
