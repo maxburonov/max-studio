@@ -52,11 +52,14 @@ for f in docs/LICENSE_basic_pitch_Apache-2.0.txt docs/NOTICE_basic_pitch.txt src
          third_party/nlohmann/LICENSE.MIT third_party/lame-4.0/COPYING \
          tracktion_engine/modules/tracktion_engine/3rd_party/signalsmith-stretch/LICENSE.txt \
          ara_sdk/NOTICE.txt \
+         tracktion_engine/LICENSE.md tracktion_engine/modules/juce/LICENSE.md \
+         tracktion_engine/modules/3rd_party/choc/LICENSE.md tracktion_engine/modules/3rd_party/crill/LICENSE.txt \
+         third_party/onnxruntime/*/LICENSE third_party/onnxruntime/*/ThirdPartyNotices.txt \
          tracktion_engine/modules/juce/modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt; do
     if [ -f "$f" ]; then cp "$f" "$LIC/$(basename "$(dirname "$f")")_$(basename "$f")"; else echo "⚠️  licence file missing: $f"; fi
 done
 cat > "$PKG/O'rnatish (Install).txt" <<TXT
-Max Studio $VER  (Apple Silicon Mac, macOS 12 or newer)
+Max Studio $VER  (Apple Silicon Mac, macOS 13 or newer)
 
 1. "Max Studio.app" ni Applications papkasiga torting.
 2. Birinchi marta: ilovani o'ng tugma bilan bosing -> Open -> Open.

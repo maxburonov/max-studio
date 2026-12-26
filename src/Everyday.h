@@ -172,7 +172,7 @@ class Everyday : private Timer
 {
 public:
     Everyday (Project& p) : project (p) {}
-    ~Everyday() override { stopTimer(); if (awake) Desktop::setScreenSaverEnabled (true); }
+    ~Everyday() override { stopTimer(); if (awake) { Desktop::setScreenSaverEnabled (true); maxKeepAwake (false); } }
     std::function<void (const String&, bool error)> status;
     void start() { startTimer (1000); }
 
@@ -199,7 +199,7 @@ private:
         const bool rec = tr.isRecording(), work = working();
 
         const bool want = Prefs::flag ("system.awake") && (tr.isPlaying() || rec || work);
-        if (want != awake) { awake = want; Desktop::setScreenSaverEnabled (! awake); }
+        if (want != awake) { awake = want; Desktop::setScreenSaverEnabled (! awake); maxKeepAwake (awake); }      // (app-13: the first lets go when another app is in front)
 
         if (rec && ! wasRecording && Prefs::flag ("rec.diskWarn"))
         {

@@ -146,17 +146,20 @@ public:
 
     //==============================================================================
     // offline: integrated loudness of a whole file (for reference level matching)
-    static float measureFile (AudioFormatReader& reader)
+    // (2026-12-26, app-13) oneChannel: a mono file counts as ONE channel, as BS.1770 and the streaming services have it (3 LU less); else as it
+    // is heard here, on both speakers (level match against the mix)
+    static float measureFile (AudioFormatReader& reader, bool oneChannel = false)
     {
         LoudnessMeter m;
         m.prepare (reader.sampleRate);
         const int chunk = 8192;
+        const std::vector<float> none (oneChannel ? (size_t) chunk : 0, 0.0f);
         AudioBuffer<float> buf ((int) jmax (1u, reader.numChannels), chunk);
         for (int64 pos = 0; pos < reader.lengthInSamples; pos += chunk)
         {
             auto num = (int) std::min<int64> ((int64) chunk, reader.lengthInSamples - pos);
             reader.read (&buf, 0, num, pos, true, true);
-            m.process (buf.getReadPointer (0), buf.getNumChannels() > 1 ? buf.getReadPointer (1) : nullptr, num);
+            m.process (buf.getReadPointer (0), buf.getNumChannels() > 1 ? buf.getReadPointer (1) : oneChannel ? none.data() : nullptr, num);
             m.update();
         }
         m.update();
@@ -165,15 +168,16 @@ public:
 
     // offline: integrated loudness and true peak (dBTP) of a buffer (one channel = played on both speakers, as the
     // file check above reads it)
-    static void measureBuffer (const AudioBuffer<float>& b, double rate, float& lufs, float& truePeak)
+    static void measureBuffer (const AudioBuffer<float>& b, double rate, float& lufs, float& truePeak, bool oneChannel = false)
     {
+        const std::vector<float> none (oneChannel ? (size_t) 8192 : 0, 0.0f);
         LoudnessMeter m;
         m.prepare (rate);
         const int chunk = 8192, len = b.getNumSamples();
         for (int pos = 0; pos < len; pos += chunk)
         {
             const int num = jmin (chunk, len - pos);
-            m.process (b.getReadPointer (0, pos), b.getNumChannels() > 1 ? b.getReadPointer (1, pos) : nullptr, num);
+            m.process (b.getReadPointer (0, pos), b.getNumChannels() > 1 ? b.getReadPointer (1, pos) : oneChannel ? none.data() : nullptr, num);
             m.update();
         }
         m.update();

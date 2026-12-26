@@ -20,7 +20,7 @@ struct SamplerPlugin::SampledNote   : public ReferenceCountedObject
 public:
     SampledNote (int midiNote, int keyNote,
                  float velocity,
-                 const AudioFile& file,
+                 double fileSampleRate,
                  double sampleRate,
                  int sampleDelayFromBufferStart,
                  const juce::AudioBuffer<float>& data,
@@ -41,7 +41,7 @@ public:
 
         const double hz = juce::MidiMessage::getMidiNoteInHertz (midiNote);
         playbackRatio = hz / juce::MidiMessage::getMidiNoteInHertz (keyNote);
-        playbackRatio *= file.getSampleRate() / sampleRate;
+        playbackRatio *= fileSampleRate / sampleRate;       // Max Studio (2026-12-26, app-13: asking the file here allocated on the audio thread)
         samplesLeftToPlay = playbackRatio > 0 ? (1 + (int) (lengthInSamples / playbackRatio)) : 0;
     }
 
@@ -206,6 +206,7 @@ void SamplerPlugin::handleAsyncUpdate()
                 && s->length == newSound->length)
             {
                 newSound->audioFile = s->audioFile;
+                newSound->fileSampleRate = s->fileSampleRate;
                 newSound->fileStartSample = s->fileStartSample;
                 newSound->fileLengthSamples = s->fileLengthSamples;
                 newSound->audioData = s->audioData;
@@ -265,7 +266,7 @@ void SamplerPlugin::playNotes (const juce::BigInteger& keysDown)
                         playingNotes.add (new SampledNote (note,
                                                            ss->keyNote,
                                                            0.75f,
-                                                           ss->audioFile,
+                                                           ss->fileSampleRate,
                                                            sampleRate,
                                                            0,
                                                            ss->audioData,
@@ -343,7 +344,7 @@ void SamplerPlugin::applyToBuffer (const PluginRenderContext& fc)
                             playingNotes.add (new SampledNote (note,
                                                                ss->keyNote,
                                                                m.getVelocity() / 127.0f,
-                                                               ss->audioFile,
+                                                               ss->fileSampleRate,
                                                                sampleRate,
                                                                noteTimeSample,
                                                                ss->audioData,
@@ -662,6 +663,7 @@ void SamplerPlugin::SamplerSound::setExcerpt (double startTime_, double length_)
 
     if (audioFile.isValid())
     {
+        fileSampleRate = audioFile.getSampleRate();
         const double minLength = 32.0 / audioFile.getSampleRate();
 
         startTime = juce::jlimit (0.0, audioFile.getLength() - minLength, startTime_);

@@ -1367,3 +1367,5 @@
 - [x] App testers 3 and 4: fixed in 0.1.182
 - [ ] Tester 6 (plug-ins: 0 HIGH, 6 MEDIUM, 6 LOW) being fixed for 0.1.183; 13 (standards) running; then 7, 8, 9, ideas A-C
 - [ ] His decision: plain folder's fader in dB (new projects only?); a strip for plain folders in the mixer (picture first)
+- [x] Standards (app-13): previous version on a full drive, awake while working behind another app, mono loudness, install note, licences, file maker's name, sampler's allocation: fixed for 0.1.183
+- [ ] Standards, left: contrast of red / blue words in Studio Grey and of names on bright clips (a picture first); Cmd+M / Cmd+F as on the Mac (his keys: ask); tags in AIFF / FLAC; momentary maximum up to 0.45 LU low; MIDI clock / MMC switch; MPE import; VoiceOver names

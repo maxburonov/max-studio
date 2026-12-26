@@ -94,6 +94,7 @@ public:
         float gainDb = 0, pan = 0;
         double startTime = 0, length = 0;
         AudioFile audioFile;
+        double fileSampleRate = 44100.0;     // [Max Studio] (2026-12-26, app-13) for the audio thread
         juce::AudioBuffer<float> audioData { 2, 64 };
 
     private:
