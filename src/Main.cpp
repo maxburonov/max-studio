@@ -1796,6 +1796,23 @@ public:
                         juce::ignoreUnused (a);
                         while (tA->getClips().size() > 0) tA->getClips()[0]->removeFromParent();
                     }
+                    // (2026-12-26, left-5) Paste Time where the song is slower: the MIDI clip keeps its beats, the recording its seconds
+                    {
+                        auto& ts = e.tempoSequence;
+                        const double was = ts.getTempo (0)->getBpm();
+                        TempoEdit::change (e, [&] { ts.getTempo (0)->set (te::BeatPosition(), 120.0, 1.0f, false); ts.insertTempo (te::BeatPosition::fromBeats (16.0), 60.0, 1.0f); });       // (8 s)
+                        auto a = addClip (*tA, tone, 0, 4);
+                        auto m = tB->insertMIDIClip ("beats", { S (1.0), S (3.0) }, nullptr);
+                        pasteTimeRange ({ S (0.0), S (4.0) }, S (10.0), "t");
+                        String l; bool okM = false, okA = false;
+                        for (auto* c : tB->getClips()) { const auto q = c->getPosition(); l << " midi " << String (q.getStart().inSeconds(), 3) << "-" << String (q.getEnd().inSeconds(), 3); okM = okM || (std::abs (q.getStart().inSeconds() - 12.0) < 1.0e-3 && std::abs (q.getEnd().inSeconds() - 16.0) < 1.0e-3); }
+                        for (auto* c : tA->getClips()) { const auto q = c->getPosition(); l << " audio " << String (q.getStart().inSeconds(), 3) << "-" << String (q.getEnd().inSeconds(), 3); okA = okA || (std::abs (q.getStart().inSeconds() - 10.0) < 1.0e-3 && std::abs (q.getEnd().inSeconds() - 14.0) < 1.0e-3); }
+                        check (okM && okA, "Paste Time at another tempo (120 to 60): MIDI in beats, a recording in seconds:" + l);
+                        juce::ignoreUnused (a, m);
+                        while (tA->getClips().size() > 0) tA->getClips()[0]->removeFromParent();
+                        while (tB->getClips().size() > 0) tB->getClips()[0]->removeFromParent();
+                        TempoEdit::change (e, [&] { while (ts.getNumTempos() > 1) ts.removeTempo (ts.getNumTempos() - 1, false); ts.getTempo (0)->set (te::BeatPosition(), was, 1.0f, false); });
+                    }
                     // Ripple per track: a crossfaded pair deleted closes one gap; a clip that stays keeps its automation
                     {
                         const int wasRipple = rippleMode();
@@ -15617,9 +15634,9 @@ public:
     struct TimeCopy
     {
         struct Piece { te::EditItemID track; ValueTree state; double at = 0; };                  // at: seconds from the start of the range
-        struct Point { double at; float value, curve; };
+        struct Point { double at, beat; float value, curve; };
         struct Auto { te::EditItemID owner; String param; float startV = 0, endV = 0; std::vector<Point> points; };
-        double seconds = 0;
+        double seconds = 0, beats = 0;                 // (2026-12-26, left-5) both: MIDI and what follows the tempo keep their beats
         std::vector<Piece> pieces;
         std::vector<Auto> autos;
         std::vector<ValueTree> chords;                 // (arrange-15) the range's chords, by beats from its start
@@ -15634,6 +15651,8 @@ public:
         auto& ts = e.tempoSequence;
         TimeCopy out;
         out.seconds = src.getLength().inSeconds();
+        const double firstBeat = ts.toBeats (src.getStart()).inBeats();
+        out.beats = ts.toBeats (src.getEnd()).inBeats() - firstBeat;
         if (e.editFileRetriever) out.base = e.editFileRetriever();
         for (auto* t : te::getAllTracks (e))
             for (auto* p : t->getAllAutomatableParams())
@@ -15642,7 +15661,7 @@ public:
                 if (c.getNumPoints() == 0) continue;
                 TimeCopy::Auto a { p->getOwnerID(), p->paramID, c.getValueAt (src.getStart(), p->getCurrentValue()), c.getValueAt (src.getEnd(), p->getCurrentValue()), {} };
                 for (auto& pt : c.getPointsInRegion (src))
-                    a.points.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), pt.value, pt.curve });
+                    a.points.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), te::toBeats (pt.time, ts).inBeats() - firstBeat, pt.value, pt.curve });
                 out.autos.push_back (std::move (a));
             }
         out.chords = Arranger::takeChords (e, ts.toBeats (src.getStart()).inBeats(), ts.toBeats (src.getEnd()).inBeats(), false);
@@ -15662,6 +15681,7 @@ public:
                 else if (v.hasProperty (te::IDs::fadeIn)) v.setProperty (te::IDs::fadeIn, jmin ((double) v[te::IDs::fadeIn], ne - ns), nullptr);
                 if (ne < ce - 1.0e-6) v.setProperty (te::IDs::fadeOut, 0.0, nullptr);
                 else if (v.hasProperty (te::IDs::fadeOut)) v.setProperty (te::IDs::fadeOut, jmin ((double) v[te::IDs::fadeOut], ne - ns), nullptr);
+                MaxClipboard::keepBeats (e, *c, v, rs, ns, ne - ns, (double) v[te::IDs::offset]);       // (left-5)
                 out.pieces.push_back ({ ct->itemID, v, ns - rs });
             }
         return out;
@@ -15672,12 +15692,23 @@ public:
     int pasteTimeCopy (const TimeCopy& copy, te::TimePosition at, const String& undoName)
     {
         auto& e = project.getEdit();
-        const auto len = te::TimeDuration::fromSeconds (copy.seconds);
+        auto& ts = e.tempoSequence;
         if (copy.seconds < 0.01) return 0;
         auto* um = &e.getUndoManager();
         um->beginNewTransaction (undoName);
         // (2026-12-26, arrange-15) the sections and the chords make room too, and the range's chords come along
-        const double atBeat = e.tempoSequence.toBeats (at).inBeats();
+        const double atBeat = ts.toBeats (at).inBeats();
+        // (2026-12-26, left-5) at another tempo: MIDI and clips that follow the tempo keep their beats, recordings their seconds. The room is
+        // the range's beats; with a recording in it the longer of the two, so nothing lies over what comes after
+        auto timeOf = [&ts, atBeat] (double b) { return ts.toTime (te::BeatPosition::fromBeats (atBeat + b)); };
+        // (the room gets the tempo that is there just before it)
+        double beatSeconds = copy.beats / jmax (0.001, ts.getBeatsPerSecondAt (jmax (te::TimePosition(), at - te::TimeDuration::fromSeconds (0.0001))));
+        if (std::abs (beatSeconds - copy.seconds) < 1.0e-6) beatSeconds = copy.seconds;
+        const bool otherTempo = beatSeconds != copy.seconds;
+        std::set<te::EditItemID> inBeats, inSeconds;           // the tracks with such clips
+        for (auto& piece : copy.pieces) (piece.state.hasProperty (MaxClipboard::beatAtID) ? inBeats : inSeconds).insert (piece.track);
+        const auto len = te::TimeDuration::fromSeconds (inSeconds.empty() && ! inBeats.empty() ? beatSeconds
+                                                         : inBeats.empty() ? copy.seconds : jmax (copy.seconds, beatSeconds));
         te::insertSpaceIntoEdit (e, { at, len });
         Arranger::openTime (e, atBeat, e.tempoSequence.toBeats (at + len).inBeats() - atBeat);
         Arranger::putChords (e, copy.chords, atBeat);
@@ -15691,20 +15722,38 @@ public:
             if (moved) Project::absoluteSources (v, copy.base);
             te::EditItemID::remapIDs (v, nullptr, e);
             v.setProperty (te::IDs::start, at.inSeconds() + piece.at, nullptr);
+            if (v.hasProperty (MaxClipboard::beatAtID))
+            {
+                // (the tempo may change inside the range, there or here: the beats count then as well)
+                const double b = v[MaxClipboard::beatAtID];
+                const auto s = timeOf (b), en = timeOf (b + (double) v[MaxClipboard::beatLenID]);
+                if (std::abs (s.inSeconds() - at.inSeconds() - piece.at) > 1.0e-6 || std::abs ((en - s).inSeconds() - (double) v[te::IDs::length]) > 1.0e-6)
+                {
+                    v.setProperty (te::IDs::start, s.inSeconds(), nullptr);
+                    v.setProperty (te::IDs::length, (en - s).inSeconds(), nullptr);
+                    v.setProperty (te::IDs::offset, (double) v[MaxClipboard::beatOffID] / jmax (0.001, ts.getBeatsPerSecondAt (s)), nullptr);
+                }
+                for (auto& id : { MaxClipboard::beatAtID, MaxClipboard::beatLenID, MaxClipboard::beatOffID }) v.removeProperty (id, nullptr);
+            }
             if (te::insertClipCopy (*ct, te::ClipCopy::fromClipboardState (v, false)) != nullptr) ++copies;
         }
         if (! copy.autos.empty())
             for (auto* t : te::getAllTracks (e))
+            {
+                // (left-5) with the clips of its track, when nothing on it stays in seconds
+                const bool byBeats = otherTempo && inBeats.count (t->itemID) > 0 && inSeconds.count (t->itemID) == 0;
+                const auto autoLen = te::TimeDuration::fromSeconds (byBeats ? beatSeconds : copy.seconds);
                 for (auto* p : t->getAllAutomatableParams())
                     for (auto& a : copy.autos)
                     {
                         if (a.owner != p->getOwnerID() || a.param != p->paramID) continue;
                         auto& c = p->getCurve();
                         c.addPoint (at, a.startV, 0.0f, um);
-                        for (auto& pt : a.points) c.addPoint (at + te::TimeDuration::fromSeconds (pt.at), pt.value, pt.curve, um);
-                        c.addPoint (at + len - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
+                        for (auto& pt : a.points) c.addPoint (byBeats ? timeOf (pt.beat) : at + te::TimeDuration::fromSeconds (pt.at), pt.value, pt.curve, um);
+                        c.addPoint (at + autoLen - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
                         break;
                     }
+            }
         arrange.repaintClips();
         return copies;
     }
@@ -18429,12 +18478,30 @@ public:
         {
             splash = std::make_unique<SplashWindow>();
             splash->show();
-            splash->stage (String (CharPointer_UTF8 ("Starting the audio engine and reading the plug-in list\xe2\x80\xa6")), 0.08f);
+            // (2026-12-26, left-12) the first start of a build: macOS asks for the microphone, and the audio system holds everything until
+            // it is answered (29 s without a window). Said on the start-up window
+            const bool newBuild = Settings::get().getValue ("startup.lastBuild") != String (JUCE_APPLICATION_VERSION_STRING);
+            Settings::get().setValue ("startup.lastBuild", String (JUCE_APPLICATION_VERSION_STRING));
+            splash->stage (String (CharPointer_UTF8 (newBuild ? "Waiting for the audio system (macOS may ask for the microphone)\xe2\x80\xa6"
+                                                              : "Starting the audio engine and reading the plug-in list\xe2\x80\xa6")), 0.08f);
+           #if JUCE_MAC
+            // a window comes onto the screen only when the message loop runs: the rest of the start, in the same order as ever, is
+            // the loop's first work, a moment after it
+            Timer::callAfterDelay (100, [this, commandLine] { MessageManager::callAsync ([this, commandLine] { startEngineAndWindow (commandLine, false); }); });
+            return;
+           #endif
         }
+        startEngineAndWindow (commandLine, testMode);
+    }
+
+    String openedEarly;             // (left-12) a project double-clicked before there was an engine
+    void startEngineAndWindow (const String& commandLine, bool testMode)
+    {
         StartupLog::stage ("  making the engine...");
         project = std::make_unique<Project>();
         stage ("engine + project");
         auto arg = commandLine.unquoted().trim();
+        if (openedEarly.isNotEmpty()) arg = openedEarly;
         auto recent = project->getRecent();
         // the project to open: the one double-clicked, else the last one (continue where you left off). It is
         // opened before the window is made, so the views are built once (not for an empty project first)
@@ -18575,6 +18642,7 @@ public:
     void anotherInstanceStarted (const String& commandLine) override
     {
         auto arg = commandLine.unquoted().trim();
+        if (project == nullptr && ! isScanner && arg.endsWithIgnoreCase (".maxs")) { openedEarly = arg; return; }
         if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile() && project)
         {
             // (2026-11-14, review W2 / D9) a project double-clicked in Finder: unsaved work is asked about first (it was
