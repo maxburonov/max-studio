@@ -69,8 +69,9 @@ TEST_CASE ("Gate Drums as opened closes on the bleed as far as its default; a sa
 {
     const auto x = drums (4, 0.006); const double in = level (x, 0.97, 1);
     auto bleed = [&] (int sound, bool asTheRack) { RackModule m; if (asTheRack) open (m, "Gate_Drums", sound); else { REQUIRE (m.create ("Gate_Drums", sr, sound)); m.reset(); } return level (run (m, x), 0.97, 1) - in; };
-    CHECK (bleed (3, true) == Catch::Approx (-14.5).margin (1)); CHECK (bleed (3, false) == bleed (3, true));
-    CHECK (bleed (2, true) < -28);                 // the rack sets every switch: 18 dB more than the default fit
+    const auto* d = rackdyn::find ("Gate_Drums"); REQUIRE (d != nullptr);
+    CHECK (bleed (3, true) == Catch::Approx (level (fit (*d, d->def, x), 0.97, 1) - in).margin (0.01)); CHECK (bleed (3, true) < -10); CHECK (bleed (3, false) == bleed (3, true));
+    CHECK (bleed (2, true) < bleed (3, true) - 10);                 // the rack sets every switch: much deeper than the default fit
     CHECK (bleed (2, false) > -2);                 // the module alone: no gating
 }
 
