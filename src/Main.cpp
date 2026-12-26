@@ -48,6 +48,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
 #include "MatchReference.h"
+#include "MatchPieces.h"
 #include "PerformanceView.h"
 #include "TrackManager.h"
 #include "BigClock.h"
@@ -544,7 +545,7 @@ public:
         arrange.onClipProperties = [this] (te::Clip& c) { showClipProps (c); };
         arrange.onAddClipFx = [this] (te::Clip& c) { showClipFxSearch (c); };
         arrange.onCompTakes = [this] (te::Clip& c) { showCompEditor (&c); };
-        arrange.onMatchReference = [this] (te::Clip& c) { project.getSelection().selectOnly (&c); matchToReference(); };
+        arrange.onMatchReference = [this] (te::Clip& c) { if (! project.getSelection().isSelected (&c)) project.getSelection().selectOnly (&c); matchToReference(); };
         browser.onClose = [this] { toggleBrowser(); };
         browser.onDockChanged = [this] { resized(); };
         auto slotHandler = [this] (te::Track* t, int slot, Component* c) { showSlotSearch (t, slot, c); };
@@ -12412,41 +12413,39 @@ public:
    #endif
     // Match to Reference (user 2026-11-09): the selected vocal clip tuned toward a reference vocal, smart (MatchReference.h)
     Component::SafePointer<MatchRef::Panel> matchPanel;
-    // (2026-12-26, c10-9) where the sound the window holds begins on the timeline now: the clip may have been moved or trimmed since
-    static double matchStartNow (te::Clip* clip, const MatchRef::Vocal& v)
+    // (2026-12-26, ideas-A 4) the clips the window's sound came from, by their ids: the first that is still there
+    static te::Clip::Ptr matchClip (te::Edit& e, const std::vector<MatchRef::Piece>& pieces, const MatchRef::Piece** which = nullptr)
     {
-        if (clip == nullptr || clip->getTrack() == nullptr) return v.editStart;
+        for (auto& p : pieces)
+            if (te::Clip::Ptr c = te::findClipForID (e, p.clip); c != nullptr && c->getTrack() != nullptr) { if (which != nullptr) *which = &p; return c; }
+        return {};
+    }
+    // (2026-12-26, c10-9) where the sound the window holds begins on the timeline now: the clips may have been moved or trimmed since
+    double matchStartNow (const MatchRef::Vocal& v, const std::vector<MatchRef::Piece>& pieces)
+    {
+        const MatchRef::Piece* p = nullptr;
+        auto clip = matchClip (project.getEdit(), pieces, &p);
+        if (clip == nullptr) return v.editStart;
         const auto pos = clip->getPosition();
-        return pos.getStart().inSeconds() - pos.getOffset().inSeconds() + (double) v.fileStart / v.rate;
+        return pos.getStart().inSeconds() - pos.getOffset().inSeconds() + (double) p->toFile / v.rate;
     }
     void matchToReference()
     {
-        te::WaveAudioClip* c = nullptr;
-        for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
-        if (c == nullptr || c->getTrack() == nullptr) { setStatus ("Match to Reference: select the vocal clip to tune"); return; }
-        if (c->getAutoTempo() || c->getWarpTime() || c->getIsReversed() || c->isLooping() || std::abs (c->getPitchChange()) > 1e-4f
-            || std::abs (c->getSpeedRatio() - 1.0) > 1e-6)
+        // (2026-12-26, ideas-A 4) every selected clip of one track: a vocal in pieces is matched as one voice, each piece gets its part
+        Array<te::WaveAudioClip*> clips;
+        for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) if (w->getTrack() != nullptr) clips.add (w);
+        if (clips.isEmpty()) { setStatus ("Match to Reference: select the vocal clip to tune"); return; }
+        auto* c = clips.getFirst();
+        for (auto* w : clips) if (w->getTrack() != c->getTrack()) { setStatus ("Match to Reference: select the clips of one track (the others after it)"); return; }
+        if (clips.size() == 1 && (c->getAutoTempo() || c->getWarpTime() || c->getIsReversed() || c->isLooping() || std::abs (c->getPitchChange()) > 1e-4f
+            || std::abs (c->getSpeedRatio() - 1.0) > 1e-6))
         { setStatus ("Match to Reference: turn off this clip's stretch / warp / loop / reverse / pitch first (it works on the recording as it is)"); return; }
-        AudioFormatManager fm; fm.registerBasicFormats();
-        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (c->getOriginalFile()));
-        if (r == nullptr || r->sampleRate <= 0) { setStatus ("Match to Reference: the clip's audio file cannot be read"); return; }
         auto v = std::make_shared<MatchRef::Vocal>();
-        const auto pos = c->getPosition();
-        v->clipName = c->getName();
         v->trackName = c->getTrack()->getName();
-        v->rate = r->sampleRate;
-        v->editStart = pos.getStart().inSeconds();
-        v->fileStart = std::max<int64> (0, (int64) std::llround (pos.getOffset().inSeconds() * r->sampleRate));
-        const int n = (int) std::max<int64> (0, std::min<int64> ((int64) std::llround (pos.getLength().inSeconds() * r->sampleRate), r->lengthInSamples - v->fileStart));
-        if (n < (int) (r->sampleRate * 0.5)) { setStatus ("Match to Reference: the clip is too short"); return; }
-        if (n > (int) (r->sampleRate * 600)) { setStatus ("Match to Reference: the clip is longer than 10 minutes - split it first"); return; }
-        v->length = n / r->sampleRate;
-        v->channels.setSize ((int) std::max (1u, r->numChannels), n);
-        r->read (&v->channels, 0, n, v->fileStart, true, true);
-        v->mono.sampleRate = r->sampleRate;
-        v->mono.samples.assign ((size_t) n, 0.0f);
-        for (int ch = 0; ch < v->channels.getNumChannels(); ++ch)
-            for (int i = 0; i < n; ++i) v->mono.samples[(size_t) i] += v->channels.getSample (ch, i) / (float) v->channels.getNumChannels();
+        const auto gathered = MatchRef::gather (clips, *v);
+        if (gathered.problem.isNotEmpty()) { setStatus ("Match to Reference: " + gathered.problem); return; }
+        const auto pieces = std::make_shared<const std::vector<MatchRef::Piece>> (gathered.list);
+        if (! gathered.leftOut.isEmpty()) setStatus ("Match to Reference: left as they are: " + gathered.leftOut.joinIntoString (", "));
         // the reference: the other audio tracks that play over the clip's time (a "ref" / "guide" / "demo" first)
         std::vector<MatchRef::ReferenceChoice> refs;
         int pre = -1;
@@ -12512,18 +12511,18 @@ public:
             rr->read (&b, 0, b.getNumSamples(), 0, true, true);
             return b;
         };
-        // (2026-12-26, tools-32) the clip by its id: a take may land after the window was closed
-        auto clipNow = [safe, id = c->itemID, serial = project.editSerial]() -> te::Clip::Ptr
+        // (2026-12-26, tools-32) the clips by their ids: a take may land after the window was closed
+        auto clipNow = [safe, pieces, serial = project.editSerial]() -> te::Clip::Ptr
         {
             if (safe == nullptr || safe->project.editSerial != serial) return {};
-            return te::findClipForID (safe->project.getEdit(), id);
+            return matchClip (safe->project.getEdit(), *pieces);
         };
-        panel->onRender = [safe, clipNow, v, serial = project.editSerial] (const AudioBuffer<float>& region, bool live)
+        panel->onRender = [safe, v, pieces, serial = project.editSerial] (const AudioBuffer<float>& region, bool live)
         {
-            if (safe != nullptr && safe->project.editSerial == serial) safe->addMatchedTake (clipNow(), *v, region, live);
+            if (safe != nullptr && safe->project.editSerial == serial) safe->addMatchedTake (*pieces, *v, region, live);
         };
         // (tools-66) "With the song": as Auto FX is heard - the project plays, the vocal's own track (and its AUTO FX) quiet
-        panel->onSongPlay = [safe, clipNow, v] (std::shared_ptr<AudioBuffer<float>> b, double rate, double from)
+        panel->onSongPlay = [safe, clipNow, v, pieces] (std::shared_ptr<AudioBuffer<float>> b, double rate, double from)
         {
             auto clip = clipNow(); auto* t = clip != nullptr ? clip->getTrack() : nullptr;
             if (t == nullptr) return;
@@ -12531,7 +12530,7 @@ public:
             safe->autoFxStopListening();
             // (2026-12-26, main-9) its AUTO FX quiet too, and from where the clip is now
             safe->previewMute (*t);
-            const double start = matchStartNow (clip.get(), *v);        // (c10-9: trimmed meanwhile too)
+            const double start = safe->matchStartNow (*v, *pieces);        // (c10-9: trimmed meanwhile too)
             safe->autoFxListen ({ nullptr, t, start, start + v->length }, std::move (b), rate, from);
         };
         panel->onSongStop = [safe] { if (safe != nullptr) safe->autoFxStopListening(); };
@@ -12544,9 +12543,9 @@ public:
             (void) safe; return false;
            #endif
         };
-        panel->onMelodyne = [safe, clipNow, v] (const std::vector<maxdsp::vocal::CheckMark>& marks)
+        panel->onMelodyne = [safe, v, pieces, serial = project.editSerial] (const std::vector<maxdsp::vocal::CheckMark>& marks)
         {
-            if (safe != nullptr) safe->matchToMelodyne (clipNow(), *v, marks);
+            if (safe != nullptr && safe->project.editSerial == serial) safe->matchToMelodyne (*pieces, *v, marks);
         };
         matchPanel = panel;
         showInWindow ("Match to Reference", panel, this);
@@ -12556,12 +12555,12 @@ public:
     // Match to Reference > "Open in Melodyne - to fix by hand" (user 2026-11-23): the places the AI marked (false notes,
     // crackles, robot-like steps) become markers on the timeline, the clip (now on its matched take) opens in Melodyne;
     // the cleaning there is by hand
-    void matchToMelodyne (te::Clip::Ptr clip, const MatchRef::Vocal& v, const std::vector<maxdsp::vocal::CheckMark>& marks)
+    void matchToMelodyne (const std::vector<MatchRef::Piece>& pieces, const MatchRef::Vocal& v, const std::vector<maxdsp::vocal::CheckMark>& marks)
     {
         auto& e = project.getEdit();
         e.getUndoManager().beginNewTransaction ("Match to Reference: places to check");
         int n = 0;
-        const double from = matchStartNow (clip.get(), v);          // (2026-12-26, c10-9: where the clip is now)
+        const double from = matchStartNow (v, pieces);          // (2026-12-26, c10-9: where the clip is now)
         for (auto& m : marks)
         {
             if (n >= 150) break;
@@ -12571,88 +12570,17 @@ public:
             mk->setName (m.kind == maxdsp::vocal::CheckMark::robot ? "Check: robot-like step" : m.kind == maxdsp::vocal::CheckMark::crackle ? "Check: crackle" : "Check: false note");
             ++n;
         }
-        if (clip != nullptr && clip->getTrack() != nullptr) project.getSelection().selectOnly (clip.get());
+        if (matchClip (e, pieces) != nullptr) project.getSelection().deselectAll();
+        for (auto& p : pieces) if (auto* c = te::findClipForID (e, p.clip); c != nullptr && c->getTrack() != nullptr) project.getSelection().addToSelection (c);
         editInMelodyne();
         if (n > 0) setStatus ("Match to Reference: " + String (n) + " places marked on the timeline - clean them in Melodyne by hand");
     }
 
-    // the matched region into a copy of the whole file (the rest bit for bit), as a new take of the clip; take 1 is the
-    // original recording, so the clip menu's Takes go back to it
-    // live (Match's "Live on the track", 2026-11-10): the clip's live take is written again in place (the same file,
-    // the cache told), so the track plays every edit without a pile of takes; the first live render makes that take
-    void addMatchedTake (te::Clip::Ptr clip, const MatchRef::Vocal& v, const AudioBuffer<float>& region, bool live = false)
+    // the matched sound as a new take of each clip it came from (MatchPieces.h)
+    void addMatchedTake (const std::vector<MatchRef::Piece>& pieces, const MatchRef::Vocal& v, const AudioBuffer<float>& region, bool live = false)
     {
-        auto* w = dynamic_cast<te::WaveAudioClip*> (clip.get());
-        if (w == nullptr || w->getTrack() == nullptr) { setStatus ("Match to Reference: the clip was removed meanwhile"); return; }
-        // the original recording (a matched take may be the one playing now)
-        const File orig (w->state.getProperty ("matchOriginal").toString());
-        // (2026-12-24) ... only when the clip plays one of its takes: a file made later by the external editor is the source itself
-        const auto playing = w->getOriginalFile();
-        bool matchedTake = playing == orig || playing == File (w->state.getProperty ("matchLive").toString())
-                             || playing.getFileNameWithoutExtension().containsIgnoreCase (" matched");
-        { const auto n = playing.getFileNameWithoutExtension(); if (n.lastIndexOf ("_edit") > n.lastIndexOf (" matched")) matchedTake = false; }
-        const File src = orig.existsAsFile() && matchedTake ? orig : playing;
-        const File liveFile (w->state.getProperty ("matchLive").toString());
-        const bool reuse = live && liveFile.existsAsFile() && w->getOriginalFile() == liveFile;
-        AudioFormatManager fm; fm.registerBasicFormats();
-        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (src));
-        if (r == nullptr) { setStatus ("Match to Reference: the clip's file cannot be read"); return; }
-        AudioBuffer<float> all ((int) r->numChannels, (int) r->lengthInSamples);
-        r->read (&all, 0, all.getNumSamples(), 0, true, true);
-        const int fade = (int) (v.rate * 0.01);
-        const int n = std::min (region.getNumSamples(), all.getNumSamples() - (int) v.fileStart);
-        for (int ch = 0; ch < all.getNumChannels(); ++ch)
-        {
-            const int rc = std::min (ch, region.getNumChannels() - 1);
-            for (int i = 0; i < n; ++i)
-            {
-                float g = 1.0f;
-                if (i < fade) g = (float) i / (float) fade;
-                if (n - 1 - i < fade) g = std::min (g, (float) (n - 1 - i) / (float) fade);
-                const int k = (int) v.fileStart + i;
-                all.setSample (ch, k, all.getSample (ch, k) * (1.0f - g) + region.getSample (rc, i) * g);
-            }
-        }
-        auto dir = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio Files")
-                                     : Settings::appDataDir().getChildFile ("Matched");
-        dir.createDirectory();
-        const auto out = reuse ? liveFile.getSiblingFile (liveFile.getFileNameWithoutExtension() + " (writing).wav")
-                               : dir.getNonexistentChildFile (File::createLegalFileName (src.getFileNameWithoutExtension() + (live ? " matched live" : " matched")), ".wav", false);
-        {
-            WavAudioFormat wav;
-            std::unique_ptr<OutputStream> os (out.createOutputStream());
-            std::unique_ptr<AudioFormatWriter> wr (os != nullptr ? wav.createWriterFor (os.get(), r->sampleRate, (unsigned) all.getNumChannels(),
-                                                                                                    r->usesFloatingPointData ? 32 : jmax (24, (int) r->bitsPerSample), {}, 0) : nullptr);      // (2026-12-26, main-5: a float recording over 0 dB was clipped)
-            if (wr == nullptr) { setStatus ("Match to Reference: could not write " + out.getFullPathName()); return; }
-            os.release();
-            // (2026-11-14, review D6) the result is checked: a write cut short (full disk) was moved over the good file
-            const bool written = wr->writeFromAudioSampleBuffer (all, 0, all.getNumSamples()) && wr->flush();
-            wr.reset();
-            if (! written) { out.deleteFile(); setStatus ("Match to Reference: could not write " + out.getFullPathName() + " (is the disk full?) - nothing was changed"); return; }
-        }
-        auto& um = w->edit.getUndoManager();
-        um.beginNewTransaction ("Match to Reference");
-        if (reuse)
-        {
-            // the new sound over the old file, then the engine re-reads it
-            project.engine.getAudioFileManager().releaseFile (te::AudioFile (project.engine, liveFile));
-            // the sound it replaces is kept next to it (one step back, review D6: it was overwritten with no way back)
-            liveFile.copyFileTo (liveFile.getSiblingFile (liveFile.getFileNameWithoutExtension() + " (previous).wav"));
-            if (! out.moveFileTo (liveFile)) { setStatus ("Match to Reference: could not update " + liveFile.getFileName()); return; }
-            project.engine.getAudioFileManager().forceFileUpdate (te::AudioFile (project.engine, liveFile));
-            w->sourceMediaChanged();
-            w->edit.restartPlayback();
-            setStatus ("Match to Reference: live - the track plays the matched voice");
-            return;
-        }
-        if (w->state.getChildWithName (te::IDs::TAKES).getNumChildren() == 0) w->addTake (src);       // take 1: the original recording
-        w->addTake (out);
-        if (live) w->state.setProperty ("matchLive", out.getFullPathName(), nullptr);
-        TrackHelpers::selectTake (*w, w->state.getChildWithName (te::IDs::TAKES).getNumChildren() - 1);
-        w->state.setProperty ("matchOriginal", src.getFullPathName(), &um);
-        w->sourceMediaChanged();
-        w->edit.restartPlayback();
-        setStatus ("Match to Reference: the clip plays the matched take (" + out.getFileName() + "); clip menu > Takes goes back");
+        const auto dir = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio Files") : Settings::appDataDir().getChildFile ("Matched");
+        setStatus ("Match to Reference: " + MatchRef::placeTakes (project.getEdit(), pieces, v.rate, region, live, dir));
     }
 
     void stemSplit()
