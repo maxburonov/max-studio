@@ -104,7 +104,7 @@ namespace RegionTools
     {
         if (clips.isEmpty()) return 0;
         int n = 0;
-        auto put = [&n] (te::Clip& c, double t) { t = jmax (0.0, t); if (std::abs (t - s0 (c)) > 1.0e-6) { c.setStart (te::TimePosition::fromSeconds (t), false, true); ++n; } };
+        auto put = [&n] (te::Clip& c, double t) { t = jmax (0.0, t); if (std::abs (t - s0 (c)) > 1.0e-6) { TempoEdit::moveTo (c, te::TimePosition::fromSeconds (t)); ++n; } };
         if (what == Move::toPlayhead)                          // the first one to the playhead, the others keep their distances
         {
             double first = 1.0e12; for (auto& c : clips) first = jmin (first, s0 (*c));

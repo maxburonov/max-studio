@@ -2840,7 +2840,7 @@ public:
                     TrackHelpers::captureARAForCopy (*c);
                     auto copy = te::duplicateClip (*c);
                     TrackHelpers::clearARACapture (*c);
-                    if (copy != nullptr) copy->setStart (at, false, true);
+                    if (copy != nullptr) TempoEdit::moveTo (*copy, at);
                 }
             });
         }
@@ -3094,9 +3094,9 @@ public:
                 auto shift = newStart - startPos.getStart().inSeconds();
                 for (auto& g : group) shift = jmax (shift, -g.second.getStart().inSeconds());
                 if (maSpecial == MouseActions::verticalOnly) shift = 0;
-                clip->setStart (te::TimePosition::fromSeconds (startPos.getStart().inSeconds() + shift), false, true);
+                TempoEdit::moveTo (*clip, te::TimePosition::fromSeconds (startPos.getStart().inSeconds() + shift));
                 for (auto& g : group)
-                    if (g.first != nullptr) g.first->setStart (te::TimePosition::fromSeconds (g.second.getStart().inSeconds() + shift), false, true);
+                    if (g.first != nullptr) TempoEdit::moveTo (*g.first, te::TimePosition::fromSeconds (g.second.getStart().inSeconds() + shift));
                 // vertical: which track it lands on is shown while dragging; the clips change track on release
                 // (moving them during the drag took the clip view away under the mouse and the drag stopped)
                 if (onTrackDelta) trackDelta = maSpecial == MouseActions::timeOnly ? 0 : onTrackDelta (*clip, e.getScreenY());

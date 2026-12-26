@@ -1353,7 +1353,8 @@
 - [ ] Self-test on the Mac: "Word Stretch: one marker per word" needs words.wav that a later test writes (fails with an empty HOME): make the file first
 - [ ] (2026-12-26 06:11) User: "hamma xatolarni tuzat, keyinroq proyekt qilamiz" = go on: the known rest + the second round (10 code testers now, then the running app, standards, ideas)
 - [ ] Rack: some single measured settings are fitted badly (FG-Stress up to 69 dB, U73b 21, FG-116 13; Gate Drums 7 dB) - found by c8, in the fit tables: fit again from the renders on T9, null test
-- [ ] New Step Rack pattern / chord player made in a 6/8 song counts an eighth as its quarter; a MIDI clip moved by hand from a 4/4 into a 6/8 part changes speed (left by c2)
+- [ ] New Step Rack pattern / chord player made in a 6/8 song counts an eighth as its quarter (left by c2)
 - [ ] Grid to Audio (a clip dropped on the Tempo lane) still reads the file on the window's thread
 - [x] 0.1.180 on T9 (2026-12-26 09:25): all of the code reading's findings (round two) fixed
 - [ ] Round two in the running app: testers in groups of three - first 1 (recording), 5 (delivery), 10 (what the fixes broke); then 2, 3, 4, 6, 7, 8, 9, 13 (standards), ideas A-C
+- [x] app10-1..4 (what the fixes broke): fixed on branch fix-app, for 0.1.181: hole after Undo of a cut, clips moved between 4/4 and 6/8 parts keep their speed (TempoEdit::moveTo), instrument level in old projects, ramps in copied tempo maps

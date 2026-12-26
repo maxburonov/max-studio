@@ -3108,3 +3108,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - mvsong still says "median pitch" (octave names, outdated test). temporule: the "tempo" picture hook ran with it (6/8 already there) - test fixed; the same steps in a program of their own: right.
 - Not tried on a Mac. To be heard by the user: takes with count-in, MIDI takes, edits while playing, new racks (FG-Stress, The Monster, FG-2A louder).
 - 0.1.180 written to T9 (108 files, md5 right, base unchanged). App testers 1, 5, 10 started.
+
+- App tester 10: 0 HIGH, 3 MEDIUM, 1 LOW; all four fixed (fix-app). moveTo tried in a small program (MIDI + loop, 6/8 <-> 4/4, Undo): same speed. The WaveNode fix was run by the tester: 0 ms holes. The level fix: syntax only.
+- For the user's Mac: an input offset set by ear before 0.1.180 may have to go back (takes made while playing lie one buffer later now).

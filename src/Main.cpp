@@ -8000,7 +8000,7 @@ public:
             auto* c = clips[(size_t) uni (0, (int) clips.size() - 1)];
             e.getUndoManager().beginNewTransaction ("Monkey move");
             const double d = uni (-8, 8) * 0.25;
-            c->setStart (te::TimePosition::fromSeconds (jmax (0.0, c->getPosition().getStart().inSeconds() + d)), false, true);
+            TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (jmax (0.0, c->getPosition().getStart().inSeconds() + d)));
         }
         else if (r < 93)
         {
@@ -12154,7 +12154,7 @@ public:
         auto first = clipStart + hits[0];
         auto barLen = period * bpb;
         auto target = std::ceil ((first - 1.0e-6) / barLen) * barLen;
-        c->setStart (te::TimePosition::fromSeconds (clipStart + (target - first)), false, true);
+        TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (clipStart + (target - first)));
         auto shift = target - first;
         // beat tracking along the hits
         std::vector<double> abs;
@@ -13164,7 +13164,7 @@ public:
             if (shift <= 1.0e-9) continue;
             for (auto c : t->getClips())
                 if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6)
-                    c->setStart (c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift), false, true);
+                    TempoEdit::moveTo (*c, c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift));
             // (2026-11-14, review Q5) the track's automation closes the same gap, so it stays with the clips that moved
             // (2026-12-24) a clip that stays over the gap keeps its automation: closed right before the first clip that moved
             const bool covered = stays > from - shift + 1.0e-6;
@@ -14327,7 +14327,7 @@ public:
             const double bar = e.tempoSequence.toTime (te::BeatPosition::fromBeats (T::beatsPerBar (e))).inSeconds(), by = -err; const bool later = first + by < -1e-6;
             if (Arranger::anyFrozen (e, 0.0)) return "a track is frozen: it would go on playing from its old place. Unfreeze it first";       // (2026-12-26, c6-4)
             if (later) te::insertSpaceIntoEdit (e, { te::TimePosition(), te::TimePosition::fromSeconds (bar) });
-            for (auto* c : all) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (by), false, true);
+            for (auto* c : all) TempoEdit::moveTo (*c, c->getPosition().getStart() + te::TimeDuration::fromSeconds (by));
             const double went = by + (later ? bar : 0.0); for (auto& r : kept->stems) for (auto& b : r.clips) b.at += went; kept->t0 += went;
             done.label = "Stems on the grid"; done.kind = "track"; done.to = String (roundToInt (by * 1000)) + " ms, " + String (all.size()) + " clips";
             done.info = "All the audio clips (vocals too) moved together by " + String (by * 1000, 1) + " ms" + (later ? String (". There was no room in front, so one bar was put in at the start of the whole project (MIDI, automation, markers and song parts moved with it): every bar number is now one higher") : String()) + ". Left over: " + String (T::gridErrorMs (e, *kept), 1) + " ms.\n" + T::report (e, *kept);
@@ -14610,7 +14610,7 @@ public:
                 if (st.getProperty ("toBar", var()).isVoid()) return "move needs toBar";
                 const auto delta = barToTime (num ("toBar", 1)) - cl.getFirst()->getPosition().getStart();
                 Array<te::Clip::Ptr> made;
-                for (auto* c : cl) { c->setStart (c->getPosition().getStart() + delta, false, true); made.add (c); }
+                for (auto* c : cl) { TempoEdit::moveTo (*c, c->getPosition().getStart() + delta); made.add (c); }
                 arrange.cutUnder (made, {});                 // (2026-12-26, c2-15: as after every other move)
                 done.to = "to bar " + String (num ("toBar", 1)); arrange.repaintClips(); return {};
             }
@@ -14623,7 +14623,7 @@ public:
                 for (auto* c : cl)
                 {
                     const auto at = c->getPosition().getStart() + (last - first);
-                    if (auto copy = te::duplicateClip (*c)) { copy->setStart (at, false, true); made.add (copy); }
+                    if (auto copy = te::duplicateClip (*c)) { TempoEdit::moveTo (*copy, at); made.add (copy); }
                 }
                 arrange.cutUnder (made, {});
                 done.to = String (cl.size()) + " copy(ies)"; arrange.repaintClips(); return {};
@@ -16451,7 +16451,7 @@ public:
         d = jmax (d, -first);
         if (std::abs (d) < 1.0e-6) { setStatus ("The clips are at the song's start"); return; }
         e.getUndoManager().beginNewTransaction ("Nudge clips");
-        for (auto& c : clips) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (d), false, true);
+        for (auto& c : clips) TempoEdit::moveTo (*c, c->getPosition().getStart() + te::TimeDuration::fromSeconds (d));
         arrange.cutUnder (clips, {});
         arrange.repaintClips();
         setStatus ("Nudged " + String (clips.size()) + (clips.size() == 1 ? " clip " : " clips ") + String (d * 1000.0, 0) + " ms");
@@ -17202,7 +17202,7 @@ public:
                     if (copy != nullptr)
                     {
                         auto b = ts.toBeats (c->getPosition().getStart()).inBeats() + step;
-                        copy->setStart (ts.toTime (te::BeatPosition::fromBeats (b)), false, true);
+                        TempoEdit::moveTo (*copy, ts.toTime (te::BeatPosition::fromBeats (b)));
                         copies.add (copy.get());
                     }
                 }

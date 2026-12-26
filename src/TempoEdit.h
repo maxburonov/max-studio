@@ -139,11 +139,11 @@ namespace TempoEdit
         return {};
     }
 
-    inline void mapQuantize (ValueTree clip, double k)          // (of a clip that is not in the song yet)
+    inline void mapQuantize (ValueTree clip, double k, UndoManager* um = nullptr)          // (no um: of a clip that is not in the song yet)
     {
         auto q = clip.getChildWithName (te::IDs::QUANTISATION);
         if (const double grid = quantBeats (q[te::IDs::type].toString()); grid > 0.0 && k != 1.0)
-            if (const auto to = quantFor (grid * k); to.isNotEmpty()) q.setProperty (te::IDs::type, to, nullptr);
+            if (const auto to = quantFor (grid * k); to.isNotEmpty()) q.setProperty (te::IDs::type, to, um);
     }
 
     // (2026-12-26, c2-1) the engine took a clip's offset for quarter notes and used it as beats: in 6/8 a clip trimmed at its left played another
@@ -211,6 +211,20 @@ namespace TempoEdit
     {
         if (auto* a = dynamic_cast<te::AudioClipBase*> (&c)) return a->getAutoTempo();
         return true;
+    }
+
+    // (2026-12-26, app10-2) a clip moved in time: where the beat is another note (from a 6/8 part into a 4/4 part) it goes on as fast as before.
+    // Every move of a clip goes through this
+    inline void moveTo (te::Clip& c, te::TimePosition to)
+    {
+        auto den = [&c] { return jmax (1, c.edit.tempoSequence.getTimeSigAt (c.getPosition().getStart() + te::TimeDuration::fromSeconds (1.0e-6)).denominator.get()); };
+        const int was = den();
+        c.setStart (to, false, true);
+        const double k = (double) den() / was;
+        if (k == 1.0 || ! isMusical (c)) return;
+        const auto scaled = [k] (double x) { return x * k; };
+        mapContent (c.state, k, scaled, scaled, &c.edit.getUndoManager());
+        mapQuantize (c.state, k, &c.edit.getUndoManager());
     }
 
     inline Array<te::AutomatableParameter*> allParams (te::Edit& e)

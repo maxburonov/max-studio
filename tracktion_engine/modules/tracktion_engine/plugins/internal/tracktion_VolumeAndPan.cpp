@@ -210,11 +210,14 @@ void VolumeAndPanPlugin::refreshSourceChannels()
             // Max Studio (2026-12-26, sound-6): an instrument plays in stereo before its first clip too (its level jumped by 3 dB when
             // that clip was recorded). A bus and a track that other tracks play into: only in projects made from now on ("maxBusLaw"
             // of the project's settings), in the older ones every bus would get louder
-            if (! anyClip)
+            // (app10-3: in an older project an instrument without clips that other tracks play keeps its old level too)
+            const bool busLaw = (bool) edit.state.getChildWithName ("MAXSETTINGS").getProperty ("mix_busLaw", false);
+
+            if (! anyClip && (busLaw || ! isFedByOtherTracks (*at)))
                 for (auto p : at->pluginList)
                     stereo = stereo || p->isSynth();
 
-            if (! stereo && (bool) edit.state.getChildWithName ("MAXSETTINGS").getProperty ("mix_busLaw", false))
+            if (! stereo && busLaw)
                 stereo = isFedByOtherTracks (*at);
         }
 
