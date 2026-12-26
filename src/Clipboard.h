@@ -511,6 +511,7 @@ namespace MaxClipboard
         auto at = edit.getTransport().getPosition().inSeconds();
         auto& sel = project.getSelection();
         sel.deselectAll();
+        EdgeFades edges (edit);          // (2026-12-26, app-2-4) pasted back where it was cut: the short fades of the cut go
         int n = 0;
         for (auto c : root)
         {
@@ -547,6 +548,7 @@ namespace MaxClipboard
                 ++n;
             }
         }
+        edges.settle();
         return n;
     }
 }

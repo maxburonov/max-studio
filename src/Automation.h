@@ -749,6 +749,14 @@ namespace Take
         return create ? list->addCurve (*param) : nullptr;
     }
 
+    // (2026-12-26, app-2-2) the line a clip has ("Take Volume"), or nothing: Glue and Merge to stereo would lose it
+    inline String lineOf (te::Clip& c)
+    {
+        for (auto k : { Kind::vol, Kind::pan, Kind::pitch })
+            if (auto m = modifierFor (c, k, false); m != nullptr && m->getCurve (typeOf (k)).curve.getNumPoints() > 0) return nameOf (k);
+        return {};
+    }
+
     // default (no points) value, normalised 0..1 for drawing
     inline float neutral (Kind k) { return k == Kind::vol ? 1.0f : 0.5f; }
 }

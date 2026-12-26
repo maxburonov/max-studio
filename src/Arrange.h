@@ -2796,6 +2796,8 @@ public:
         maSpecial = r.special;
         if (maSpecial == MouseActions::nothing) { mode = Mode::none; return; }
         mouseDownStd (MouseActions::withMods (e0, r.mods));
+        fadeEdges.reset();
+        if (mode == Mode::move || mode == Mode::trimStart || mode == Mode::trimEnd) fadeEdges.emplace (project.getEdit());        // (2026-12-26, app-2-1)
         if (mode != Mode::none) HeldDrag::begin (*this, [this] { giveUpDrag(); });
     }
     // (2026-12-26, control-11) Esc during a drag: everything back to where it was at the press, no undo step left behind
@@ -3206,6 +3208,17 @@ public:
         if (onChanged) onChanged();
     }
 
+    // (2026-12-26, app-2-10) a cut in the middle of a longer fade: the engine keeps the fade on one side of it only, so the level at the cut changes. Said
+    static bool cutsFade (te::Clip& c, double t)
+    {
+        auto* a = dynamic_cast<te::AudioClipBase*> (&c);
+        if (a == nullptr) return false;
+        const auto p = a->getPosition();
+        const double s = p.getStart().inSeconds(), e = p.getEnd().inSeconds();
+        return t > s + 0.001 && t < e - 0.001 && (s + a->getFadeIn().inSeconds() - t > 0.02 || t - (e - a->getFadeOut().inSeconds()) > 0.02);
+    }
+    static constexpr const char* cutsFadeText = "Cut inside a fade: one side keeps it, the level at the cut changes";
+
     // ⌥-click without a drag: cut the clip at the mouse (on the grid when close to a line)
     void altCut (int x)
     {
@@ -3221,7 +3234,12 @@ public:
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Split");
             auto c = clip;
-            MessageManager::callAsync ([ct, c, t] { SplitHold::begin (ct->edit); ct->splitClip (*c, te::TimePosition::fromSeconds (t)); });
+            MessageManager::callAsync ([ct, c, t]
+            {
+                const bool said = cutsFade (*c, t);
+                SplitHold::begin (ct->edit); ct->splitClip (*c, te::TimePosition::fromSeconds (t));
+                if (said && Prefs::ctx().status) Prefs::ctx().status (cutsFadeText);
+            });
         }
     }
 
@@ -3314,8 +3332,9 @@ public:
                 };
                 laidOver (*clip, startPos.time);
                 for (auto& g : group) if (g.first != nullptr) laidOver (*g.first, g.second.time);
-                if (rows) MessageManager::callAsync ([f = onMoveByTracks, clips, keep, d = trackDelta] { f (clips, keep, d); });      // (2026-12-26, c3-5)
-                else MessageManager::callAsync ([f = onMovedInTime, clips, keep] { f (clips, keep); });
+                auto after = [ed = fadeEdges]() mutable { if (ed) ed->settle(); };       // (app-2-1)
+                if (rows) MessageManager::callAsync ([f = onMoveByTracks, clips, keep, d = trackDelta, after]() mutable { f (clips, keep, d); after(); });      // (2026-12-26, c3-5)
+                else MessageManager::callAsync ([f = onMovedInTime, clips, keep, after]() mutable { f (clips, keep); after(); });
             }
         }
         // Cmd + click on a clip that was selected: out of the selection (Shift makes a range: nothing more here)
@@ -3368,6 +3387,8 @@ public:
                 put (1.0, nullptr); put (stretchRatio, um2);
             }
         if (mode == Mode::trimStart) keepUpbeats();
+        if ((mode == Mode::trimStart || mode == Mode::trimEnd) && editStepOpen && fadeEdges) fadeEdges->settle();       // (app-2-1)
+        fadeEdges.reset();
         slipNotes.clear(); slipBeats = 0.0;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
@@ -3465,6 +3486,7 @@ private:
     te::ClipPosition startPos;
     std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> group;     // the other selected clips, moved along
     int trackDelta = 0;
+    std::optional<EdgeFades> fadeEdges;     // (2026-12-26, app-2-1) what played on into what when the drag began
     bool editStepOpen = false;          // this drag began its undo step (trim / fade / crossfade)
     int globalHover = -1;           // the global lane under a dragged clip
     bool moved = false, wasSelectedAtDown = false;
@@ -6617,11 +6639,23 @@ public:
                         auto right = t->splitClip (*o, edge);
                         if (edge == range.getStart() && right != nullptr) o = right;     // the part from the cut on
                     }
+            EdgeFades edgesHere (project.getEdit());        // (2026-12-26, app-2-1)
             Array<te::Clip::Ptr> covered;
             for (auto* o : t->getClips())
                 if (! spared (o) && o->getPosition().getStart().inSeconds() >= range.getStart().inSeconds() - eps && o->getPosition().getEnd().inSeconds() <= range.getEnd().inSeconds() + eps) covered.add (o);
             for (auto& o : covered) o->removeFromParent();
+            if (! covered.isEmpty()) edgesHere.settle();
         }
+    }
+    // (2026-12-26, app-2-8) the clips that lie over the given ones now: cutUnder's `keep` for a move that follows (a crossfade stays, as in a drag)
+    static Array<te::Clip::Ptr> laidOver (const Array<te::Clip::Ptr>& clips)
+    {
+        Array<te::Clip::Ptr> keep;
+        for (auto& c : clips)
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
+                for (auto* o : ct->getClips())
+                    if (! clips.contains (te::Clip::Ptr (o)) && o->getPosition().time.overlaps (c->getPosition().time)) keep.addIfNotAlreadyThere (te::Clip::Ptr (o));
+        return keep;
     }
 
     // movedKeep: the clips were moved in time just before (those that lay over them then); (2026-12-26, c3-5) that move cuts what is under it
@@ -6642,6 +6676,7 @@ public:
         }
         // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
         // one restores them (a reused reader drops the archive as stale)
+        EdgeFades edgesHere (project.getEdit());        // (2026-12-26, app-2-1)
         for (auto& [c, t] : plan)
             if (t != c->getTrack())
             {
@@ -6650,6 +6685,7 @@ public:
                 TrackHelpers::clearARACaptureLater (*c);       // (review H7: a move leaves no stale archive behind)
             }
         cutUnder (clips, {});
+        edgesHere.settle();
         auto& sel = project.getSelection();
         sel.deselectAll();
         for (auto& c : clips) sel.addToSelection (c.get());
