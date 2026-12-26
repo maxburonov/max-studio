@@ -56,6 +56,15 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
 
     struct Row : public Component, private te::AutomatableParameter::Listener
     {
+        struct Change : public UndoableAction             // (2026-12-26, c7-12) found by its ID: the parameters are made again by "Reload"
+        {
+            Change (te::Plugin& p, String i, float o, float n) : plugin (&p), id (std::move (i)), oldV (o), newV (n) {}
+            bool perform() override { return set (newV); }
+            bool undo() override    { return set (oldV); }
+            bool set (float v) { if (auto prm = plugin->getAutomatableParameterByID (id)) prm->setParameter (v, sendNotification); return true; }     // (not there now: the rest of Undo goes on)
+            te::Plugin::Ptr plugin; const String id; const float oldV, newV;
+        };
+        float before = 0;
         Row (te::AutomatableParameter& p) : hold (&p), param (p)
         {
             addAndMakeVisible (label);
@@ -77,6 +86,15 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
                 auto* pl = param.getPlugin(); if (pl == nullptr) return;
                 const auto name = pl->getName() + ": " + param.getParameterName();
                 if (slider.isMouseButtonDown()) MaxUndo::begin (*pl, name); else MaxWheel::step (*pl, &slider, name);
+                before = param.getCurrentValue();
+            };
+            // (c7-12) an outside plug-in's own parameters are not in the project's state: Undo took back whatever was done before instead
+            slider.onDragEnd = [this]
+            {
+                auto* ext = dynamic_cast<te::ExternalPlugin*> (param.getPlugin());
+                if (ext == nullptr || &param == ext->wetGain.get() || &param == ext->dryGain.get()) return;
+                if (const float now = param.getCurrentValue(); std::abs (now - before) > 1.0e-6f)
+                    ext->edit.getUndoManager().perform (new Change (*ext, param.paramID, before, now));
             };
             param.addListener (this);
         }

@@ -358,7 +358,7 @@ namespace MaxAB
             const auto id = state.getPropertyName (i);
             if (! skipped (id.toString(), extra)) o->setProperty (id, state.getProperty (id));
         }
-        return JSON::toString (var (o.get()), true);
+        return JSON::toString (var (o.get()), true, 0);          // (2026-12-26, c7-8: every digit, as the state writes them; one digit less was "changed" after A - B - A)
     }
     // to = 0 (A) or 1 (B); before: called just before the other slot is put in (e.g. to clear derived state)
     inline void switchTo (te::Plugin& p, int to, const StringArray& extra = {}, std::function<void()> before = {})
