@@ -1217,7 +1217,7 @@ public:
             if (all[(size_t) b].mode != ChannelEQ::staticMode) moves[(size_t) b] = false;
             if (moves[(size_t) b]) all[(size_t) b].on = false;
         }
-        int64 h = 17;
+        uint64 h = 17;            // (2026-12-26, app9-7: unsigned, it runs over on purpose)
         for (int b = 0; b < ChannelEQ::numBands; ++b) h = h * 3 + (moves[(size_t) b] ? 1 : 0);
         bool anyMS = false;
         for (auto& b : all)
@@ -1231,8 +1231,8 @@ public:
         const bool one = monoIn.load() && MaxState::fixed (state);
         if (one) anyMS = false;
         h = (h * 31 + (int64) sampleRate) * 31 + (one ? 1 : 0);
-        if (! force && h == linearHash && core.lin.ready.load()) return;
-        linearHash = h;
+        if (! force && (int64) h == linearHash && core.lin.ready.load()) return;
+        linearHash = (int64) h;
         auto taken = [&] { for (int b = 0; b < ChannelEQ::numBands; ++b) core.moving[(size_t) b] = moves[(size_t) b]; };
         const int N = ChannelEQ::LinearStage::sizeFor (sampleRate);
         // each static band's sections once, then the response at every bin for the four placements
@@ -2167,15 +2167,15 @@ private:
         if (drag.band < 0) if (const int r = wideNeeded() ? 30 : 18; r != range) { range = r; repaint(); }
         if (undoWatch.moved (plugin)) repaint();
         if (const int so = plugin.soloBand.load(); so >= 0 && ! plugin.values[(size_t) so].used.get()) plugin.soloBand = -1;       // (2026-12-26, c7-5)
-        int64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
+        uint64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
         for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get() + (v.used.get() ? 1000 : 0);
         for (auto& d : plugin.dynNow) h = h * 31 + (int64) (d.load() * 50.0f);
         for (auto& d : plugin.outPeak) h = h * 31 + (int64) (d.load() * 200.0f);
         h = h * 31 + (int64) (plugin.autoGainNow.load() * 100.0f) + plugin.state.getProperty ("abSlot", 0).toString().hashCode();
         h = h * 31 + (MaxPresets::changed (plugin) ? 1 : 0);
-        bool changed = h != lastHash;
-        lastHash = h;
+        bool changed = (int64) h != lastHash;
+        lastHash = (int64) h;
         for (int i = 0; i < 64; ++i)
         {
             const float v = plugin.spectralMoveAt (i);

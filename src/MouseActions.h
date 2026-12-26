@@ -341,7 +341,7 @@ namespace MouseActions
             for (auto* b : { &resetPlaceBtn, &resetAllBtn, &exportBtn, &importBtn })
             { const int w = b == &resetPlaceBtn ? 150 : 100; b->setBounds (x, foot.getY(), w, 34); x += w + 10; }
             r.removeFromBottom (12);
-            list.setBounds (r.removeFromLeft (290));
+            list.setBounds (r.removeFromLeft (310));       // (2026-12-26, app-8-11)
             r.removeFromLeft (24);
             heading.setBounds (r.removeFromTop (30));
             r.removeFromTop (8);
@@ -368,7 +368,7 @@ namespace MouseActions
                 auto* b = boxes[c];
                 b->clear (dontSendNotification);
                 auto* st = standardFor (p, c);
-                if (st == nullptr) b->addItem ("As Standard", 1);
+                if (st == nullptr) b->addItem ("Nothing Special", 1);
                 int id = 2;
                 for (auto& a : p.actions) b->addItem (a.name, id++);
                 auto* a = actionFor (p, c);
@@ -377,7 +377,7 @@ namespace MouseActions
                 b->setSelectedId (sel, dontSendNotification);
                 const bool changed = chosen().count (p.key) != 0 && chosen()[p.key].count (c) != 0;
                 standards[c]->setText ((changed ? String (CharPointer_UTF8 ("\xe2\x97\x8f  ")) : String())
-                                       + "Standard: " + (st != nullptr ? String (st->name) : String ("as before")), dontSendNotification);
+                                       + "Standard: " + (st != nullptr ? String (st->name) : String ("nothing special")), dontSendNotification);
                 standards[c]->setColour (Label::textColourId, changed ? P().accent : P().text3);
             }
             list.repaintRow (current);

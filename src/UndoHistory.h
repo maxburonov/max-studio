@@ -16,8 +16,8 @@ public:
         addAndMakeVisible (list);
         for (auto* b : { &undoB, &redoB, &clearB }) addAndMakeVisible (b);
         // (2026-12-26, session-6) not under a recording: the track being recorded could go with its take
-        undoB.onClick = [this] { if (! project.getEdit().getTransport().isRecording()) project.getEdit().undo(); };
-        redoB.onClick = [this] { if (! project.getEdit().getTransport().isRecording()) project.getEdit().redo(); };
+        undoB.onClick = [this] { if (! project.getEdit().getTransport().isRecording()) { project.getEdit().undo(); project.dropGoneClips(); } };
+        redoB.onClick = [this] { if (! project.getEdit().getTransport().isRecording()) { project.getEdit().redo(); project.dropGoneClips(); } };
         clearB.setTooltip ("Forget the history (frees memory; it can't be undone)");
         clearB.onClick = [this] { um.clearUndoHistory(); };
         refresh();
@@ -66,6 +66,7 @@ public:
         for (int i = current; i > row; --i) if (! um.undo()) break;
         for (int i = current; i < row; ++i) if (! um.redo()) break;
         busy = false;
+        project.dropGoneClips();
         refresh();
     }
 

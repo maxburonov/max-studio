@@ -132,6 +132,7 @@ public:
 
         auto pat = pm().getSelected();
         fillStepsBox();
+        for (auto* c : std::initializer_list<Component*> { &stepsBox, &clonePattern, &sendToPlaylist, &swing }) c->setEnabled (pat.isValid());       // (2026-12-26, app-8-8)
         if (pat.isValid())
         {
             swing.setValue ((double) pat[IDs::swing], dontSendNotification);
@@ -241,7 +242,13 @@ public:
         g.drawText (String (roundToInt (swing.getValue() * 100)) + "%", head.withTrimmedLeft (214).withWidth (40), Justification::centredLeft);
 
         auto pat = pm().getSelected();
-        if (! pat.isValid()) return;
+        if (! pat.isValid())
+        {
+            // (2026-12-26, app-8-8) it was an empty box without a word
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (13.0f)));
+            g.drawText ("No pattern: \"+ New pattern\" starts one", rackArea.withTrimmedTop (40).withTrimmedBottom (44), Justification::centred);
+            return;
+        }
         int len = (int) pat[IDs::lengthSteps];
         auto playStep = currentStep();
 
@@ -613,7 +620,7 @@ private:
             return te::findTrackForID (project.getEdit(), hold->itemID) == hold.get() ? dynamic_cast<te::AudioTrack*> (hold.get()) : nullptr;
         };
         PopupMenu m;
-        m.addItem ("Rename", [this, live]
+        m.addItem (String (juce::CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, live]
         {
             auto* tPtr = live(); if (tPtr == nullptr) return;
             auto& t = *tPtr;

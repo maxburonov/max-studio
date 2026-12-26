@@ -607,8 +607,9 @@ public:
             matrix.paintHead (g);
         }
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-        g.drawText ("Click an empty cell to add a send. On a send: drag its level, click to type it, double-click for 0 dB, right-click to remove it and more. Click Output to route a track into another track.",
-                    14, getHeight() - 26, getWidth() - 28, 20, Justification::centredLeft, true);
+        // (2026-12-26, app-8-11) two lines: the last sentence was cut off at the window's own size
+        g.drawText ("Click an empty cell to add a send. Click Output to route a track into another track.", 14, getHeight() - footH + 4, getWidth() - 28, 14, Justification::centredLeft, true);
+        g.drawText ("On a send: drag its level, click to type it, double-click for 0 dB, right-click to remove it and more.", 14, getHeight() - footH + 19, getWidth() - 28, 14, Justification::centredLeft, true);
     }
     void resized() override
     {
@@ -616,7 +617,7 @@ public:
         matrix.setMinWidth (vp.getWidth() - vp.getScrollBarThickness());
     }
 private:
-    static constexpr int headH = 40, footH = 34;
+    static constexpr int headH = 40, footH = 38;
     struct View : public Viewport
     {
         std::function<void()> onMove;

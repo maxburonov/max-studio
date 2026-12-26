@@ -673,7 +673,9 @@ private:
         // the track's own settings
         if (clip == nullptr && (tr != nullptr || project.masterSelected))
         {
+            const auto titled = items.size(); const int titleY = y;
             section (tr != nullptr ? "TRACK" : "MASTER");
+            const auto filled = items.size();
             ctl ("Volume", {}, true); ctl ("Pan", {}, true);
             if (tr != nullptr) ctl ("Group");
             if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
@@ -700,6 +702,7 @@ private:
             for (auto& k : rowOrder)
                 if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plug-ins" && k != "Clips")
                     row (k, rowsByLabel[k].text ? rowsByLabel[k].text() : String());
+            if (items.size() == filled) { items.resize (titled); y = titleY; }        // (2026-12-26, app-8-16) a bus folder has nothing here: no bare heading
         }
 
         // the project (nothing selected, the master, or a track)
@@ -722,7 +725,6 @@ private:
         // what to do with it
         if (tr != nullptr || clip != nullptr)
         {
-            section ("DO");
             std::vector<std::pair<String, String>> b;
             const bool audio = dynamic_cast<te::WaveAudioClip*> (clip) != nullptr;
             if (clip == nullptr && tr != nullptr && tr->state.hasProperty ("maxAutoFx")) b.push_back ({ "openautofx", u8 ("Open Auto FX\xe2\x80\xa6") });
@@ -750,6 +752,7 @@ private:
                 b.push_back ({ "template", u8 ("Save as Template\xe2\x80\xa6") });
             }
             if (clip != nullptr) b.push_back ({ "props", u8 ("Clip Properties\xe2\x80\xa6") });
+            if (! b.empty()) section ("DO");
             const int bw = (W - 2 * pad - 6) / 2;
             for (size_t i = 0; i < b.size(); ++i)
             {

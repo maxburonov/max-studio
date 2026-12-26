@@ -624,10 +624,10 @@ private:
         // turned here, by automation, undo, a preset or A/B
         if (++hashTick % 6 == 0)            // (review DS4: the whole state hashed 60 times a second; 10 is plenty)
         {
-            int64 h = plugin.isEnabled() ? 1 : 0;
+            uint64 h = plugin.isEnabled() ? 1 : 0;
             for (auto* p : plugin.getAutomatableParameters()) h = h * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
             h = h * 31 + (int64) UI::treeHash (plugin.state) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0);
-            if (h != stateHash) { stateHash = h; repaint(); }
+            if ((int64) h != stateHash) { stateHash = (int64) h; repaint(); }
         }
         const float before = needle.pos, shownBefore = shownGr;
         needle.step (gr, 1.0f / 60.0f);
@@ -1023,10 +1023,10 @@ private:
         shown += (gr - shown) * 0.25f;
         if (++hashTick % 3 == 0)            // (review DS4: 10 times a second, not 30)
         {
-            int64 hh = plugin.isEnabled() ? 1 : 0;
+            uint64 hh = plugin.isEnabled() ? 1 : 0;
             for (auto* p : plugin.getAutomatableParameters()) hh = hh * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
             hh = hh * 31 + (int64) UI::treeHash (plugin.state) + (MaxUndo::isMine (plugin, false) ? 2 : 0) + (MaxUndo::isMine (plugin, true) ? 4 : 0) + (MaxPresets::changed (plugin) ? 8 : 0);
-            if (hh != stateHash) { stateHash = hh; repaint(); return; }
+            if ((int64) hh != stateHash) { stateHash = (int64) hh; repaint(); return; }
         }
         const int w = core.history().write.load();
         if (w != lastWrite) { lastWrite = w; repaint (display.toNearestInt()); }

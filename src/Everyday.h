@@ -61,17 +61,17 @@ private:
     // cheap: the times of the plug-in folders and of the vendors' folders in them (an installer changes one of them)
     static int64 folderPrint (const std::vector<FileSearchPath>& all)
     {
-        int64 h = 17;
+        uint64 h = 17;
         for (auto& dirs : all)
         {
             for (int i = 0; i < dirs.getNumPaths(); ++i)
             {
-                h = h * 31 + dirs[i].getLastModificationTime().toMilliseconds();
+                h = h * 31 + (uint64) dirs[i].getLastModificationTime().toMilliseconds();
                 for (const auto& d : RangedDirectoryIterator (dirs[i], false, "*", File::findDirectories))
-                    h = h * 31 + d.getModificationTime().toMilliseconds() + d.getFile().hashCode64();
+                    h = h * 31 + (uint64) d.getModificationTime().toMilliseconds() + (uint64) d.getFile().hashCode64();
             }
         }
-        return h;
+        return (int64) h;
     }
 
     void timerCallback() override

@@ -271,8 +271,11 @@ protected:
     juce::ValueTree modifiersState;
     struct AutomationSourceList;
     mutable std::unique_ptr<AutomationSourceList> automationSourceList;
+    // Max Studio (2026-12-26, app9-3): the list above once it is complete; other threads read this one and never build a list themselves
+    mutable std::atomic<AutomationSourceList*> readySourceList { nullptr };
 
     AutomationSourceList& getAutomationSourceList() const;
+    AutomationSourceList* getSourceListForThisThread() const;
 
     void setParameterValue (float value, bool isFollowingCurve);
 
