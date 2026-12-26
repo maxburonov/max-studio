@@ -71,6 +71,8 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "TestDevice.h"
 #include "Everyday.h"
 #include "RegionTools.h"
+#include "KickDuck.h"
+#include "RepeatFill.h"
 
 //==============================================================================
 namespace Cmd
@@ -336,6 +338,7 @@ public:
                 String gone; const int n = ChainClipboard::pasteRouting (e, ats, &gone);
                 setStatus ("Pasted the routing onto " + String (n) + " track(s)" + (gone.isNotEmpty() ? "; not in this project, left out: " + gone : String())); return;
             }
+            if (a == "duck") { duckUnderKick (&t); return; }          // (the whole selection)
             project.selectTrack (&t);
             if (a == "freeze") { toggleFreeze(); return; }
             const int id = a == "newBelow" ? (int) Cmd::addTrack : a == "bounce" ? (int) Cmd::bounceInPlace
@@ -375,6 +378,7 @@ public:
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
         piano.onStatus = [this] (const String& m) { setStatus (m); };
         rack.onStatus = [this] (const String& m) { setStatus (m); };
+        rack.onLayeredKick = [this] (te::AudioTrack& t) { layeredKick (t); };          // (2026-12-26, ideas-B 5)
         addChildComponent (audioEd);
         audioEd.onClose = [this] { closeAudioEditor(); };
         audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
@@ -546,6 +550,12 @@ public:
         arrange.onNewPartTrack = [this] (const String& n) { return addTrack (true, n, false); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
         arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
+        arrange.chordLane.fillEnd = [this] (double beat)          // (2026-12-26, ideas-B 8)
+        {
+            auto& e = project.getEdit();
+            const auto t = Arranger::fillTarget (e, beat);
+            return std::pair<String, double> (t.name, t.end > 0 ? Arranger::toBeat (e, t.end) : 0.0);
+        };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
         arrange.onExternalEdit = [this] (te::Clip& c) { if (auto* w = dynamic_cast<te::WaveAudioClip*> (&c)) ClipProperties::openInEditor (project, w, 0); };       // (2026-12-26, arrange-45)
         arrange.onClipProperties = [this] (te::Clip& c) { showClipProps (c); };
@@ -6591,11 +6601,32 @@ public:
     void bounceDialog()
     {
         std::set<te::Track*> from; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) from.insert (c->getTrack());
-        auto* only = from.empty() ? dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()) : nullptr;       // (2026-12-26, app-8-7: said before the window)
-        if (from.empty() && (only == nullptr || only->getClips().isEmpty())) { setStatus ("Select clips (or a track with clips) to bounce"); return; }
+        // (2026-12-26, app-8-7: said before the window)
+        if (from.empty() && bounceRange (project.selectedTrack.get()).isEmpty()) { setStatus (bounceNothing()); return; }
         auto* w = new BounceWindow ((from.empty() ? project.selectedTrack->getName() : (*from.begin())->getName()) + " bounce", from.size() > 1);
         w->go = [this] (const String& name) { MessageManager::callAsync ([this, name] { bounceInPlace (name); }); };
         showInWindow ("Bounce in Place", w, this);
+    }
+
+    // (2026-12-26, ideas-C 39) what a bounce of a whole track is made of: its clips; of a folder: the clips of every track in it that is not muted there
+    te::TimeRange bounceRange (te::Track* t)
+    {
+        te::TimeRange range; bool any = false;
+        auto take = [&] (te::Track* x) { if (auto* ct = dynamic_cast<te::ClipTrack*> (x)) for (auto c : ct->getClips()) { range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time; any = true; } };
+        take (t);
+        if (auto* f = dynamic_cast<te::FolderTrack*> (t))
+            for (auto* sub : f->getAllSubTracks (true))
+            {
+                bool off = false;
+                for (te::Track* x = sub; x != nullptr && x != f; x = x->getParentFolderTrack()) off = off || x->isMuted (false);
+                if (! off) take (sub);
+            }
+        return range;
+    }
+    String bounceNothing()
+    {
+        auto* f = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get());
+        return f != nullptr ? "Nothing to bounce: no track in \"" + f->getName() + "\" has clips that play" : String ("Select clips (or a track or folder with clips) to bounce");
     }
 
     te::Track* bounceInPlace (const String& asName = {})
@@ -6603,7 +6634,7 @@ public:
         const int source = Prefs::choice ("bounce.source"), tail = Prefs::choice ("bounce.tail"), norm = Prefs::choice ("bounce.norm");
         const bool withFx = Prefs::flag ("bounce.fx"), volWanted = Prefs::flag ("bounce.vol");
         auto& e = project.getEdit();
-        std::vector<std::pair<te::ClipTrack*, te::TimeRange>> jobs;
+        std::vector<std::pair<te::Track*, te::TimeRange>> jobs;
         bool clipsChosen = false;
         std::set<te::Clip*> chosen;             // (2026-12-26, main-2) a clip between two chosen ones is left alone
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
@@ -6614,32 +6645,29 @@ public:
                 if (it == jobs.end()) jobs.push_back ({ ct, c->getPosition().time });
                 else it->second = it->second.getUnionWith (c->getPosition().time);
             }
-        if (jobs.empty() && project.selectedTrack != nullptr)
-            if (auto ct = dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()))
-            {
-                te::TimeRange range; bool any = false;
-                for (auto c : ct->getClips()) { range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time; any = true; }
-                if (any) jobs.push_back ({ ct, range });
-            }
-        if (jobs.empty()) { setStatus ("Select clips (or a track with clips) to bounce"); return nullptr; }
+        // (2026-12-26, ideas-C 39) a track with clips, or a folder: its sum, with its own effects, on one track after it
+        if (jobs.empty())
+            if (const auto range = bounceRange (project.selectedTrack.get()); ! range.isEmpty()) jobs.push_back ({ project.selectedTrack.get(), range });
+        if (jobs.empty()) { setStatus (bounceNothing()); return nullptr; }
 
         auto dir = (project.getFile().existsAsFile() ? project.getFile().getParentDirectory() : Settings::userDir()).getChildFile ("Bounced");
         dir.createDirectory();
         te::Track* lastNew = nullptr;
         int done = 0;
         // (2026-12-24) every file is made first, then the project is changed in one step: one Undo for all the tracks
-        struct Piece { te::ClipTrack* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; bool withVol; };
+        struct Piece { te::Track* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; bool withVol; };
         std::vector<Piece> pieces;
         for (auto& [src, range] : jobs)
         {
             // (2026-12-26, app5-6) a send in front of the fader takes its sound from the file: then the fader, the pan and the rides go to the new
             // track and not into the file, or that send came out quieter by the fader
             bool withVol = volWanted, sendFirst = false;
+            auto* folder = dynamic_cast<te::FolderTrack*> (src);
             if (volWanted && Prefs::flag ("bounce.sends"))
-                if (auto* at = dynamic_cast<te::AudioTrack*> (src))
+                if (auto* fader = TrackHelpers::faderOf (*src))
                     for (auto* pl : src->pluginList)
                     {
-                        if (pl == at->getVolumePlugin()) break;
+                        if (pl == fader) break;
                         if (dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr && pl->isEnabled()) sendFirst = true;
                     }
             if (sendFirst) withVol = false;
@@ -6652,6 +6680,8 @@ public:
             // (2026-12-26, render-settings-13) 10 s more, the silent end cut off after: the engine's own allowance stopped at the first quiet gap between two echoes
             p.time = tail > 0 ? range.withEnd (range.getEnd() + te::TimeDuration::fromSeconds (10.0)) : range;
             BigInteger only; only.setBit (te::getAllTracks (e).indexOf (src));
+            // (ideas-C 39) a folder sounds through the tracks in it; the folders around it stay out, their effects and level work on the new track
+            if (folder != nullptr) for (auto* sub : folder->getAllSubTracks (true)) if (const int k = te::getAllTracks (e).indexOf (sub); k >= 0) only.setBit (k);
             p.tracksToDo = only;
             String err;
             // what is left out of the file is switched off while it is made (no undo step, put back at once)
@@ -6659,21 +6689,27 @@ public:
             for (auto* pl : src->pluginList)
             {
                 const bool isVol = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr;
+                if (dynamic_cast<te::VCAPlugin*> (pl) != nullptr) continue;            // (a plain folder's level goes on its tracks' faders: always in the file)
                 if ((isVol && ! withVol) || (! isVol && ! withFx && ! pl->isSynth() && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr))
                     off.add (*pl);
             }
+            if (folder != nullptr)
+                for (auto* up = folder->getParentFolderTrack(); up != nullptr; up = up->getParentFolderTrack())
+                    if (auto* vca = up->getVCAPlugin()) off.add (*vca);
             // (2026-12-24) clips chosen: only the clips that lie inside the range are in the file, and only those are muted / removed after
             Array<te::Clip::Ptr> done2;
             if (clipsChosen)
             {
                 const auto eps = te::TimeDuration::fromSeconds (1.0e-4);
-                for (auto c : src->getClips())
+                for (auto c : dynamic_cast<te::ClipTrack*> (src)->getClips())
                     if (chosen.count (c) != 0 && c->getPosition().getStart() >= range.getStart() - eps && c->getPosition().getEnd() <= range.getEnd() + eps) done2.add (c);
                 for (auto& c : done2) p.allowedClips.add (c.get());
             }
             File out;
             {
                 TrackHelpers::HeardAlone alone (e, *src);
+                // (ideas-C 39) a bus folder goes where the first track in it goes
+                TrackHelpers::DirectOut folderOut (e, folderOutputs (e, folder));
                 // (2026-12-26, render-settings-1) a side-chained effect gets its key: the key track runs too, not heard in the file
                 RenderDialog::BusFeed feed (e, only);
                 std::unique_ptr<te::FreezePointPlugin::ScopedTrackUnsoloer> noSolo;
@@ -6694,6 +6730,7 @@ public:
             pieces.push_back ({ src, range, out, done2, withVol });
         }
         auto& um = e.getUndoManager();
+        StringArray more; int folders = 0;                    // (what a folder's bounce leaves behind)
         if (! pieces.empty()) um.beginNewTransaction ("Bounce in place");
         for (auto& [src, range, out, done2, withVol] : pieces)
         {
@@ -6705,9 +6742,10 @@ public:
             if (tail == 2) clipLen = jmax (clipLen, te::TimeDuration::fromSeconds (te::AudioFile (project.engine, out).getLength()));
             if (auto nc = nt->insertWaveClip (asName.isNotEmpty() ? asName : src->getName() + " bounce", out, { { range.getStart(), clipLen }, {} }, false))
                 nc->state.setProperty ("maxNoFadeIn", true, nullptr);          // (2026-12-26, render-settings-21: the first hit keeps its attack)
-            if (auto sat = dynamic_cast<te::AudioTrack*> (src))
+            if (src->isAudioTrack() || src->isFolderTrack())
             {
-                if (! withVol) if (auto *a = sat->getVolumePlugin(), *b = nt->getVolumePlugin(); a != nullptr && b != nullptr) 
+                auto* fader = TrackHelpers::faderOf (*src);
+                if (! withVol) if (auto *a = fader, *b = nt->getVolumePlugin(); a != nullptr && b != nullptr)
                 {
                     b->setVolumeDb (a->getVolumeDb()); b->setPan (a->getPan());
                     for (auto* pa : a->getAutomatableParameters())                       // (2026-12-24) the rides come along
@@ -6720,28 +6758,40 @@ public:
                 {
                     const bool keepSends = Prefs::flag ("bounce.sends");
                     int at = 0, after = 0; bool pastFader = false;
-                    for (auto* pl : sat->pluginList)
-                        if (pl == sat->getVolumePlugin()) pastFader = true;
+                    for (auto* pl : src->pluginList)
+                        if (dynamic_cast<te::VCAPlugin*> (pl) != nullptr) continue;
+                        else if (pl == fader) pastFader = true;
                         else if (const bool send = dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr; (send ? ! keepSends : withFx)) continue;
                         else if (! pl->isSynth() && dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr)
                         {
                             pl->flushPluginStateToValueTree();
                             auto st = pl->state.createCopy(); te::EditItemID::remapIDs (st, nullptr, e);
-                            const int fader = nt->getVolumePlugin() != nullptr ? nt->pluginList.indexOf (nt->getVolumePlugin()) : -1;
-                            if (auto np = e.getPluginCache().createNewPlugin (st)) nt->pluginList.insertPlugin (np, pastFader && fader >= 0 ? fader + 1 + after++ : at++, nullptr);
+                            const int newFader = nt->getVolumePlugin() != nullptr ? nt->pluginList.indexOf (nt->getVolumePlugin()) : -1;
+                            if (auto np = e.getPluginCache().createNewPlugin (st)) nt->pluginList.insertPlugin (np, pastFader && newFader >= 0 ? newFader + 1 + after++ : at++, nullptr);
                         }
                 }
             }
-            if (auto sat = dynamic_cast<te::AudioTrack*> (src))                       // the same destination as the source
+            auto* folder = dynamic_cast<te::FolderTrack*> (src);
+            auto* sat = dynamic_cast<te::AudioTrack*> (src);
+            if (folder != nullptr) for (auto* first : folder->getAllAudioSubTracks (true)) { sat = dynamic_cast<te::AudioTrack*> (first); break; }
+            if (sat != nullptr && (folder == nullptr || ! goesInside (*folder, sat->getOutput().getDestinationTrack())))         // the same destination as the source
             {
                 auto& so = sat->getOutput();
                 if (auto* dst = so.getDestinationTrack()) nt->getOutput().setOutputToTrack (dst);
                 else if (so.outputsToNone()) nt->getOutput().setOutputToNone();
                 else if (! so.usesDefaultAudioOut()) nt->getOutput().setOutputToDeviceID (so.getOutputDeviceID());
             }
+            // (said before the folder may be gone)
+            if (folder != nullptr) { ++folders; if (const auto sends = source > 0 ? sendsOut (*folder) : String(); sends.isNotEmpty()) more.add ("silent now: " + sends); }
             if (clipsChosen && source > 0)
             {
                 for (auto& c : done2) { if (source == 2) c->removeFromParent(); else c->state.setProperty (te::IDs::mute, true, &um); }
+            }
+            // (ideas-C 39) not a folder whose tracks something outside still listens to (the kick a bass ducks under): it is muted then
+            else if (const auto needed = source == 2 && folder != nullptr ? listenersTo (*folder) : String(); needed.isNotEmpty())
+            {
+                src->state.setProperty (te::IDs::mute, true, &um);
+                more.insert (0, "not deleted: " + needed);
             }
             else if (source == 2) e.deleteTrack (src);
             else if (source == 1) src->state.setProperty (te::IDs::mute, true, &um);                   // (through Undo, unlike setMute)
@@ -6750,8 +6800,44 @@ public:
         }
         if (lastNew == nullptr) return nullptr;
         project.selectTrack (lastNew);
-        setStatus (String (done) + (done == 1 ? " track" : " tracks") + " bounced to new tracks; " + (source == 0 ? "the original plays on" : source == 2 ? "the original is deleted" : clipsChosen ? "the bounced clips are muted" : "the original is muted") + " (Cmd+Z undoes it)");
+        // (the status line holds 70 letters: what went silent or was not deleted instead of the rest)
+        setStatus (! more.isEmpty() ? "Folder bounced; " + more.joinIntoString ("; ")
+                                    : (folders > 0 ? String ("Folder bounced to one track") : String (done) + (done == 1 ? " track" : " tracks") + " bounced to new tracks") + "; "
+                                      + (source == 0 ? "the original plays on" : source == 2 ? "the original is deleted" : clipsChosen ? "the bounced clips are muted" : "the original is muted") + " (Cmd+Z undoes it)");
         return lastNew;
+    }
+
+    // (2026-12-26, ideas-C 39) a folder's bounce. The track whose output is the folder's: the first one of a bus folder, every one of a plain folder
+    static BigInteger folderOutputs (te::Edit& e, te::FolderTrack* f)
+    {
+        BigInteger b;
+        if (f == nullptr) return b;
+        const auto all = te::getAllTracks (e);
+        for (auto* t : f->getAllAudioSubTracks (true)) { if (const int k = all.indexOf (t); k >= 0) b.setBit (k); if (f->isSubmixFolder()) break; }
+        return b;
+    }
+    static bool goesInside (te::FolderTrack& f, te::Track* t) { return t != nullptr && t->isAChildOf (f); }
+    // who outside takes a track of the folder as its side-chain key
+    static String listenersTo (te::FolderTrack& f)
+    {
+        StringArray s;
+        for (auto* t : te::getAllTracks (f.edit))
+            if (t != &f && ! t->isAChildOf (f))
+                for (auto* p : t->pluginList)
+                    if (auto* key = te::findTrackForID (f.edit, p->getSidechainSourceID()); key != nullptr && (key == &f || key->isAChildOf (f)))
+                        s.addIfNotAlreadyThere (t->getName() + " listens to " + key->getName());
+        return s.joinIntoString (", ");
+    }
+    // sends of the tracks inside to buses outside: they fall silent with them (the folder's own sends go to the new track)
+    static String sendsOut (te::FolderTrack& f)
+    {
+        std::set<int> inside; StringArray s;
+        for (auto* t : f.getAllSubTracks (true)) for (auto* p : t->pluginList) if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (p)) inside.insert (r->busNumber.get());
+        for (auto* t : f.getAllSubTracks (true))
+            for (auto* p : t->pluginList)
+                if (auto* a = dynamic_cast<te::AuxSendPlugin*> (p); a != nullptr && a->isEnabled() && a->getGainDb() > -90.0f && inside.count (a->getBusNumber()) == 0) { s.addIfNotAlreadyThere (t->getName()); break; }
+        if (s.isEmpty()) return {};
+        return "the sends of " + (s.size() > 3 ? String (s.size()) + " tracks in it" : s.joinIntoString (", "));
     }
 
     //==============================================================================
@@ -8322,7 +8408,7 @@ public:
     // the Startup window's drop place: a song or stems -> each file on its own track from bar 1; the project's tempo and
     // key are read from the longest file first, so the files do not have to follow a wrong tempo
     std::function<void()> showStartup;          // (set by the app) File > Startup Window...
-    void startFromFiles (const StringArray& files)
+    void tempoAndKeyOf (const StringArray& files)          // (of the longest one)
     {
         auto& e = project.getEdit();
         File longest; double len = 0;
@@ -8333,6 +8419,23 @@ public:
             if (info.bpm >= 50 && info.bpm <= 220) if (auto* t = e.tempoSequence.getTempo (0)) TempoEdit::setBpm (e, *t, info.bpm);
             if (info.root >= 0 && info.keyConfidence > 0.5f) e.state.setProperty ("maxKey", String (Warp::names[info.root]) + (info.minor ? "m" : ""), nullptr);
         }
+    }
+    void startFromFiles (const StringArray& files)
+    {
+        // (2026-12-26, ideas-B 1) a song's folder: with its MIDI files, "Stems" and "MIDI" folders; the tempo is listened for when it is not written
+        if (SongFolder::hasFolder (files))
+        {
+            const auto plan = SongFolder::read (project.engine, files);
+            if (plan.audio.size() + plan.midi.size() <= (size_t) SongFolder::mostFiles)
+            {
+                StringArray heard; for (auto& a : plan.audio) heard.add (a.file.getFullPathName());
+                tempoAndKeyOf (heard);
+            }
+            arrange.dropSongFolder (files);
+            return;
+        }
+        tempoAndKeyOf (files);
+        auto& e = project.getEdit();
         e.getUndoManager().beginNewTransaction ("Song from files");
         // the empty first track of a new project is used for the first file
         te::AudioTrack* first = nullptr;
@@ -16321,6 +16424,8 @@ public:
         });
         add ("Learn My Sounds: Stop", "Track", [this] { if (learn == nullptr) setStatus ("Learn My Sounds is not running"); else { learn->cancel = true; if (learn->render != nullptr) learn->render.reset(); } });
         add ("Bounce in Place at Once (last settings)", "Item", [this] { bounceInPlace(); });
+        add ("Repeat to Fill", "Item", [this] { repeatToFill(); });                  // (2026-12-26, ideas-B 2)
+        add ("Duck Under the Kick", "Track", [this] { duckUnderKick(); });         // (2026-12-26, ideas-B 6)
         {
             using namespace RegionTools;
             auto now = [this] { Clips a; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) a.add (c); return a; };
@@ -17488,7 +17593,7 @@ public:
                 case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::unlinkMelodyne: return melodyne;
                 default: break;
             }
-            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
+            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "repeat to fill", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
                                                                  { "comp takes", takes }, { "explode overlapping", move }, { "strip silence", ai }, { "chop sample", ai }, { "convert audio", ai },
                                                                  { "stem splitter", ai }, { "auto fx", ai }, { "match to reference", ai } };
             for (auto& w : words) if (it.text.startsWithIgnoreCase (w.first)) return w.second;
@@ -17685,6 +17790,94 @@ public:
     }
 
     // an action of the Action List in a menu, with its key
+    // (2026-12-26, ideas-B 5) a layered kick for a channel of the Step Rack: sub + punch + click from the library, in phase, tuned to the
+    // song's key (asked when none is set). Again on the same channel: another choice
+    void layeredKick (te::AudioTrack& t)
+    {
+        if (! BrowserIndex::Index::get().ready()) { setStatus ("The sound library is still being read - try again in a moment"); return; }
+        if (project.getEdit().getTransport().isRecording()) { setStatus ("Stop the recording first"); return; }
+        if (const auto key = GlobalLanes::keyOf (project.getEdit()); key.isNotEmpty()) { layeredKickIn (t.itemID, MaxAI::SongTools::rootOfKey (key)); return; }
+        PopupMenu m;
+        m.addSectionHeader ("The song has no key yet. Tune the kick to:");
+        for (int k = 0; k < 12; ++k)
+            m.addItem (Warp::names[k], [sp = SafePointer<MainComponent> (this), k, id = t.itemID, serial = project.editSerial] { if (sp != nullptr && sp->project.editSerial == serial) sp->layeredKickIn (id, k); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&rack).withMousePosition());
+    }
+    bool kickRunning = false;
+    void layeredKickIn (te::EditItemID channel, int root)
+    {
+        auto& e = project.getEdit();
+        auto* t = dynamic_cast<te::AudioTrack*> (te::findTrackForID (e, channel));
+        if (t == nullptr || kickRunning) return;
+        struct Work { File file; String what; StringArray used; };
+        auto work = std::make_shared<Work>();
+        const auto before = StringArray::fromLines (t->state[ChannelRack::kickLayers].toString());
+        const double bpm = e.tempoSequence.getBpmAt (te::TimePosition());
+        kickRunning = true;
+        MaxAI::SongTools::stop() = false;
+        runInBackground ("Making a layered kick in " + String (Warp::names[root]), [work, before, bpm, root]
+        {
+            work->file = MaxAI::SongTools::makeKick ({}, root, bpm, work->what, before, &work->used);
+            work->used.addArray (before);
+            // (every kick of a small library was used once: from the start)
+            if (work->file == File() && ! before.isEmpty()) { work->used.clear(); work->file = MaxAI::SongTools::makeKick ({}, root, bpm, work->what, {}, &work->used); }
+        },
+        [this, work, channel, root]
+        {
+            auto* t2 = dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), channel));
+            if (t2 == nullptr) return;
+            if (work->file == File()) { setStatus ("No layered kick: it needs 3 kicks in the Browser's folders, one deep"); return; }
+            if (project.getEdit().getTransport().isRecording()) { setStatus ("The kick was not put in: stop the recording first"); return; }
+            rack.putKick (*t2, work->file, work->used);
+            setStatus ("Layered kick for " + String (Warp::names[root]) + " (again = another one, Cmd+Z = the old one)");
+        }, [this] { kickRunning = false; });
+    }
+
+    // (2026-12-26, ideas-B 6) the selected tracks step back under the kick (KickDuck.h); which kick is asked when there is not exactly one
+    void duckUnderKick (te::Track* clicked = nullptr)
+    {
+        const auto tracks = FinderSel::withoutInner (FinderSel::chosenTracks (project, clicked));
+        if (tracks.isEmpty()) { setStatus ("Select the tracks that step back under the kick"); return; }
+        auto& e = project.getEdit();
+        auto found = KickDuck::kicks (e);
+        if (found.size() == 1) { duckUnder (tracks, *found[0]); return; }
+        PopupMenu m;
+        m.addSectionHeader (found.isEmpty() ? "No track is named Kick. Duck under:" : "Duck under:");
+        for (auto* k : found.isEmpty() ? te::getAudioTracks (e) : found)
+        {
+            const bool free = std::any_of (tracks.begin(), tracks.end(), [k] (auto& t) { return t.get() != k && ! KickDuck::inTheWay (*t, *k); });
+            m.addItem (k->getName(), free, false, [sp = SafePointer<MainComponent> (this), tracks, id = k->itemID, serial = project.editSerial]
+            {
+                if (sp == nullptr || sp->project.getEditPtr() == nullptr || sp->project.editSerial != serial) return;
+                if (auto* kick = dynamic_cast<te::AudioTrack*> (te::findTrackForID (sp->project.getEdit(), id))) sp->duckUnder (tracks, *kick);
+            });
+        }
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+    void duckUnder (const Array<te::Track::Ptr>& tracks, te::AudioTrack& kick)
+    {
+        auto live = tracks;
+        for (int i = live.size(); --i >= 0;) if (! live[i]->state.getParent().isValid()) live.remove (i);
+        const auto r = KickDuck::apply (project.getEdit(), live, kick);
+        setStatus (KickDuck::text (r, kick.getName()));
+        if (live.size() == 1 && r.first != nullptr) r.first->showWindowExplicitly();         // (one track: its knob is the next thing)
+    }
+
+    // (2026-12-26, ideas-B 2) the selected clips again up to the end of their section, or of the cycle (RepeatFill.h); all of them are selected after
+    void repeatToFill()
+    {
+        Array<te::Clip::Ptr> clips;
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>()) if (dynamic_cast<te::AudioTrack*> (c->getTrack()) != nullptr) clips.add (c);
+        if (frozenClips()) return;
+        auto& e = project.getEdit();
+        std::unique_ptr<EdgeFades> edges;             // (a part that is cut gets its short fade)
+        const auto r = RepeatFill::run (e, clips, [&] { e.getUndoManager().beginNewTransaction ("Repeat to fill"); edges = std::make_unique<EdgeFades> (e); });
+        if (edges != nullptr) edges->settle();
+        for (auto& c : r.made) project.getSelection().addToSelection (c.get());
+        setStatus (RepeatFill::text (r));
+        arrange.repaintClips();
+    }
+
     void addExtra (PopupMenu& m, const String& key) { for (auto& x : extras) if (x.key == key) { m.addCommandItem (&commands, x.id); return; } }
 
     PopupMenu legacyMenu (int index)
@@ -17818,7 +18011,7 @@ public:
                         m.addSubMenu ("Insert Track from Template", tt);
                     }
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
-            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::soloItem); add (Cmd::clipTrackUp); add (Cmd::clipTrackDown); add (Cmd::addStretchMarker); addExtra (m, "Explode Overlapping Clips to New Tracks"); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::gridToAudio); add (Cmd::gridLineToPlayhead); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
+            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::soloItem); add (Cmd::clipTrackUp); add (Cmd::clipTrackDown); add (Cmd::addStretchMarker); addExtra (m, "Explode Overlapping Clips to New Tracks"); addExtra (m, "Repeat to Fill"); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::gridToAudio); add (Cmd::gridLineToPlayhead); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 // the audio-only entries are greyed unless an audio clip is selected (a MIDI clip offered them all)
                 anyAudio = ! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty();
@@ -17881,6 +18074,7 @@ public:
                     auto at = project.selectedAudioTrack();
                     m.addItem ("Freeze Track (render to audio, frees CPU)", at != nullptr, at != nullptr && at->isFrozen (te::Track::individualFreeze), [this] { toggleFreeze(); });
                 }
+                addExtra (m, "Duck Under the Kick");
                 m.addItem ("Capture MIDI (keep what was just played)", [this] { captureMidi(); });
                 m.addSeparator();
                 m.addSubMenu (String (juce::CharPointer_UTF8 ("\xe2\x9c\xa6 AI")), aiTrackMenu());

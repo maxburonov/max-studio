@@ -3,6 +3,7 @@
 #include "PeakFiles.h"
 #include "MouseActions.h"
 #include "MidiImport.h"
+#include "SongFolder.h"
 
 //==============================================================================
 // View state for the arrange window (time <-> pixels, track heights)
@@ -1954,6 +1955,8 @@ public:
             c.addSeparator();
             c.addItem ("Copy Routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
             c.addItem ("Paste Routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
+            c.addSeparator();
+            c.addItem ("Duck Under the Kick", act ("duck"));          // (2026-12-26, ideas-B 6)
             sub ("Plug-ins and routing", "dup", c);
         }
         {
@@ -2060,11 +2063,8 @@ public:
             sub ("All icons", "icons", icons);
         }
         m.addSeparator();
-        if (! track->isFolderTrack())
-        {
-            item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
-            item ("Bounce in place", "bounce", "bounce", act ("bounce"));
-        }
+        if (! track->isFolderTrack()) item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
+        item ("Bounce in place", "bounce", "bounce", act ("bounce"));          // (2026-12-26, ideas-C 39: a folder too, its sum on one track)
         if (ArrangeView::canAutomate (*track)) item ("Show automation", "auto", "automation", act ("automation"));       // (2026-12-26, arrange-25)
         item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
@@ -6352,8 +6352,38 @@ public:
         UI::FlatButton ok { "OK" }, cancel { "Cancel" };
     };
 
+    // (2026-12-26, ideas-B 1) a folder: a song's stems and MIDI, on new tracks from the project's start (SongFolder.h)
+    void dropSongFolder (const StringArray& paths)
+    {
+        auto say = [this] (const String& t) { if (onStatus) onStatus (t); };
+        auto& edit = project.getEdit();
+        if (edit.getTransport().isRecording()) { say ("Stop the recording first"); return; }
+        auto plan = SongFolder::read (project.engine, paths);
+        const int n = (int) (plan.audio.size() + plan.midi.size());
+        if (plan.empty()) { say ("No audio or MIDI in that folder (or its Stems / MIDI folders)"); return; }
+        if (n > SongFolder::mostFiles) { say (String (n) + " files are not one song (up to " + String (SongFolder::mostFiles) + "): use the Browser"); return; }
+        auto put = [sp = Component::SafePointer<ArrangeComponent> (this), plan, serial = project.editSerial] (bool mute, bool tempo)
+        {
+            if (sp == nullptr || sp->project.getEditPtr() == nullptr || sp->project.editSerial != serial) return;
+            if (sp->project.getEdit().getTransport().isRecording()) { if (sp->onStatus) sp->onStatus ("Stop the recording first"); return; }
+            te::AudioTrack* first = nullptr; StringArray notes;
+            const auto msg = SongFolder::place (sp->project.getEdit(), plan, mute, tempo, notes, &first);
+            if (first != nullptr) sp->project.selectTrack (first);
+            if (sp->onStatus) sp->onStatus (msg);
+            sp->repaintClips(); sp->repaint();
+            if (! notes.isEmpty()) AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Song Folder", notes.joinIntoString ("\n\n").substring (0, 1500),
+                                                                         {}, nullptr, ModalCallbackFunction::create ([] (int) {}));       // (with a callback it does not wait inside the drop)
+        };
+        bool mute = false;
+        const auto ask = SongFolder::question (edit, plan, mute);
+        if (ask.isEmpty()) { put (false, SongFolder::oldTracks (edit, false).isEmpty()); return; }
+        AlertWindow::showYesNoCancelBox (MessageBoxIconType::QuestionIcon, "Song Folder", ask, mute ? "Mute Them" : "Set " + SongFolder::bpmText (plan.bpm), mute ? "Leave Them" : "Keep the Tempo", "Cancel", nullptr,
+            ModalCallbackFunction::create ([put, mute] (int r) { if (r == 1) put (mute, true); else if (r == 2) put (false, false); }));
+    }
+
     void dropFiles (const StringArray& files, int x, int y)
     {
+        if (SongFolder::hasFolder (files)) { dropSongFolder (files); return; }
         auto& edit = project.getEdit();
         StringArray audio, midi;
         for (auto& path : files)

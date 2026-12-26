@@ -285,6 +285,61 @@ namespace Chords
         return n;
     }
 
+    // (2026-12-26, ideas-B 8) a whole progression typed as one line: "G#m E B F#" = one chord a bar; "G#m / E" (with spaces) and
+    // "G#m E | B F#" share a bar. "C/E" is a chord over a bass note as before
+    struct Line { std::vector<StringArray> bars; StringArray wrong; int most = 0; bool several() const { return bars.size() > 1 || most > 1; } };
+    inline Line parseLine (const String& text)
+    {
+        Line l;
+        auto t = text.replace (String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), "-").replaceCharacters (",;\t\n", "    ").replace ("|", " | ").replace (String (juce::CharPointer_UTF8 ("\xe2\x99\xaf")), "#").replace (String (juce::CharPointer_UTF8 ("\xe2\x99\xad")), "b");
+        const bool lines = t.trim().containsChar ('|');
+        bool join = false, open = false;
+        for (auto& w : StringArray::fromTokens (t, " ", {}))
+        {
+            if (w.isEmpty() || w == "-") continue;
+            if (w == "|") { open = false; continue; }
+            if (w == "/") { join = true; continue; }
+            int r, q, b; bool known = true;
+            if (! ChordAI::parseChord (w.toStdString(), r, q, b, &known) || ! known) { l.wrong.addIfNotAlreadyThere (w); join = false; continue; }
+            if (l.bars.empty() || ! (join || (lines && open))) l.bars.push_back ({});
+            l.bars.back().add (ChordAI::chordNameAs (w.toStdString(), r, q, b));
+            l.most = jmax (l.most, l.bars.back().size());
+            join = false; open = true;
+        }
+        return l;
+    }
+
+    // the line from the bar of `beat` on, again and again up to `end` (0: once); what stood there goes. Returns the number of chords; -1: a bar has too
+    // few beats for its chords, nothing was changed. `to`: where it ends. The caller begins the undo step
+    inline int writeLine (te::Edit& e, const Line& l, double beat, double end, double& to)
+    {
+        if (l.bars.empty()) return 0;
+        auto& ts = e.tempoSequence;
+        struct Put { double at, len; String name; };
+        std::vector<Put> puts;
+        auto bar = Tools::barAtBeat (ts, beat);
+        const double from = bar.start;
+        for (size_t i = 0; puts.size() < 20000; ++i)
+        {
+            if (end > 0 ? bar.start >= end - 1.0e-6 : i >= l.bars.size()) break;
+            const auto& names = l.bars[i % l.bars.size()];
+            const int beats = roundToInt (bar.end - bar.start), n = names.size();
+            if (n > beats) return -1;
+            // on whole beats: two in 4/4 = 2 + 2, three = 2 + 1 + 1
+            for (int k = 0; k < n; ++k)
+            {
+                const double a = bar.start + (k * beats + n - 1) / n, b = k + 1 < n ? bar.start + ((k + 1) * beats + n - 1) / n : bar.end;
+                if (end <= 0 || a < end - 1.0e-6) puts.push_back ({ a, (end > 0 ? jmin (b, end) : b) - a, names[k] });
+            }
+            to = end > 0 ? jmin (bar.end, end) : bar.end;
+            bar = Tools::barAtBeat (ts, bar.end);
+        }
+        if (puts.empty()) return 0;
+        clearRange (e, from, to);
+        for (auto& p : puts) add (e, p.at, p.len, p.name);
+        return (int) puts.size();
+    }
+
     // synchronous version (tests)
     inline int detect (te::Edit& edit, const Array<te::WaveAudioClip*>& clips) { const auto j = prepare (edit, clips); return apply (edit, analyse (j), j.fromBeat, j.toBeat); }
 
@@ -670,15 +725,44 @@ public:
         auto& ts = edit.tempoSequence;
         auto beat = std::floor (ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))).inBeats());
         auto current = idx >= 0 ? Chords::list (edit, false).getChild (idx)[Chords::nameID].toString() : String();
-        auto* w = new AlertWindow ("Chord", "Type a chord name (e.g. Am, F#m7, G7, Cmaj7, Bdim7, Dsus4, Fadd9, C/E)", MessageBoxIconType::NoIcon);
+        askChord (idx, beat, current, {});
+    }
+
+    // where a repeated progression ends: the arranger section at a beat, else the cycle (its name and its last beat; 0: neither). Set by the arrange
+    std::function<std::pair<String, double> (double beat)> fillEnd;
+
+    // error: what was wrong with the line typed before (it is still there to be mended)
+    void askChord (int idx, double beat, const String& current, const String& error)
+    {
+        const auto fill = fillEnd ? fillEnd (beat) : std::pair<String, double>();
+        auto* w = new AlertWindow ("Chord", (error.isNotEmpty() ? error + "\n\n" : String()) + "Type a chord name (e.g. Am, F#m7, G7, Cmaj7, Bdim7, Dsus4, Fadd9, C/E)\n"
+                                            "or a whole progression, one chord a bar: G#m E B F#  (two in a bar: G#m / E)"
+                                            + (fill.second > 0 ? "\nRepeat to Fill: up to the end of " + fill.first : String()), MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", current);
         w->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
+        if (fill.second > 0) w->addButton ("Repeat to Fill", 2);
         w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-        w->enterModalState (true, ModalCallbackFunction::create ([this, w, idx, beat] (int r)
+        w->enterModalState (true, ModalCallbackFunction::create ([this, w, idx, beat, end = fill.second, endName = fill.first] (int r)
         {
             auto& ed = project.getEdit();
-            auto name = w->getTextEditorContents ("name").trim().removeCharacters (" ");
+            const auto typed = w->getTextEditorContents ("name").trim();
+            auto name = typed.removeCharacters (" ");
             int rt, q, b;
+            // (2026-12-26, ideas-B 8) several names, or one that is repeated; "C maj7" is one name with a space in it
+            if (r > 0 && name.isNotEmpty())
+            {
+                auto line = Chords::parseLine (typed);
+                bool one = true;
+                if (! line.wrong.isEmpty() && ChordAI::parseChord (name.toStdString(), rt, q, b, &one) && one) line = Chords::parseLine (name);
+                const bool split = typed.containsAnyOf (" ,;|\t");
+                if (! line.wrong.isEmpty() && (split || r == 2))
+                {
+                    askChord (idx, beat, typed, "\"" + line.wrong.joinIntoString ("\", \"") + "\"" + (line.wrong.size() > 1 ? " are not chord names" : " is not a chord name") + ". Nothing was written.");
+                    return;
+                }
+                if (line.several() || (r == 2 && ! line.bars.empty())) { writeProgression (line, beat, r == 2 ? end : 0.0, typed, endName); return; }
+                if (line.bars.empty() && split) return;                 // (only signs)
+            }
             if (r == 1 && name.isNotEmpty())
             {
                 bool known = true;
@@ -687,7 +771,7 @@ public:
                     AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Chord", "\"" + name + "\" is not a chord name. Examples: C, Am, F#m7, Bb, G7, Cmaj7, Bdim, Bm7b5, Caug, C6, Cadd9, C9, Dsus4, G7sus4, E5, C/E");
                     return;
                 }
-                name = ChordAI::chordName (rt, q, b);          // written the standard way
+                name = ChordAI::chordNameAs (name.toStdString(), rt, q, b);          // written the standard way
                 auto& um = ed.getUndoManager();
                 um.beginNewTransaction ("Chord " + name);
                 if (idx >= 0) Chords::list (ed, false).getChild (idx).setProperty (Chords::nameID, name, &um).setProperty (Chords::confID, 1.0, &um);
@@ -705,6 +789,21 @@ public:
                 repaint();
             }
         }), true);
+    }
+
+    void writeProgression (const Chords::Line& line, double beat, double end, const String& typed, const String& endName)
+    {
+        auto& ed = project.getEdit();
+        ed.getUndoManager().beginNewTransaction ("Chords " + typed.substring (0, 40));
+        double to = 0;
+        const int n = Chords::writeLine (ed, line, beat, end, to);
+        if (n < 0) { askChord (-1, beat, typed, "There are more chords in one bar than it has beats. Nothing was written."); return; }
+        const int players = Players::refreshAll (ed);
+        selected = -1;
+        auto& ts = ed.tempoSequence;
+        const int first = Tools::barAtBeat (ts, beat).number, last = Tools::barAtBeat (ts, jmax (0.0, to - 0.01)).number;
+        status (String (n) + (n == 1 ? " chord, " : " chords, ") + (first == last ? "bar " + String (first) : "bars " + String (first) + " - " + String (last))
+                + (end > 0 ? ", to the end of " + endName : String()) + (players > 0 ? "; " + String (players) + (players == 1 ? " player follows" : " players follow") : String()));
     }
 
 private:
