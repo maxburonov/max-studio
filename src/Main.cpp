@@ -340,7 +340,7 @@ public:
         TrackHeader::shortcutOf = [this] (const String& a) -> String
         {
             const int id = a == "newBelow" ? (int) Cmd::addTrack : a == "bounce" ? (int) Cmd::bounceInPlace : a == "automation" ? (int) Cmd::toggleAutomation
-                         : a == "duplicate" ? (int) Cmd::duplicateTracks : a == "template" ? (int) Cmd::saveTrackTemplate : a == "delete" ? (int) Cmd::deleteTracks : 0;
+                         : a == "duplicate" ? (int) Cmd::duplicateTracks : a == "nextDouble" ? ActionIds::forKey ("Next Double") : a == "template" ? (int) Cmd::saveTrackTemplate : a == "delete" ? (int) Cmd::deleteTracks : 0;
             if (id == 0 || commands.getKeyMappings() == nullptr) return {};
             auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
             return keys.isEmpty() ? String() : ShortcutSheet::pretty (keys[0]);
@@ -16378,6 +16378,7 @@ public:
             if (t == nullptr) { setStatus ("Select a track first"); return; }
             if (TrackHeader::trackAction) TrackHeader::trackAction (a, *t);
         }; };
+        add ("Next Double", "Track", [this] { setStatus (FinderSel::nextDouble (project, project.masterSelected ? nullptr : project.selectedTrack.get())); });      // (ideas-A 3)
         add ("Copy Plug-ins (FX Chain)", "Track", onSel ("copyFx"));
         add ("Paste Plug-ins (Replace)", "Track", onSel ("pasteFxReplace"));
         add ("Paste Plug-ins (Add After)", "Track", onSel ("pasteFxAdd"));
@@ -17844,7 +17845,7 @@ public:
                 m.addItem ("Gain staging: clip RMS to -18 dBFS", anyAudio, false, [this] { normaliseSelected (-18.0f, true, "Gain staging"); });
                 addExtra (m, "Gain Staging: Every Audio Clip in the Project (RMS -18 dBFS)");
                 break;
-            case 5: add (Cmd::trackManager); m.addSeparator(); add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::duplicateTracks); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);
+            case 5: add (Cmd::trackManager); m.addSeparator(); add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::duplicateTracks); addExtra (m, "Next Double"); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);
                 m.addSeparator();
                 {
                     auto at = project.selectedAudioTrack();

@@ -549,6 +549,80 @@ namespace FinderSel
         p.selectTrack (made.getLast().get());
         return made.size();
     }
+
+    // (2026-12-26, ideas-A 3) Next Double: a track like this one without its clips - "Lead Dbl 1", "Lead Dbl 2" ... - ready to record, the
+    // tracks on the same input disarmed; the doubles go left and right by turns (Settings > Mixing > New tracks). Returns the status line
+    inline bool canDouble (te::Track* t)
+    {
+        auto* at = dynamic_cast<te::AudioTrack*> (t);
+        return at != nullptr && ! TrackHelpers::isInstrumentTrack (*at) && at->pluginList.findFirstPluginOfType<te::AuxReturnPlugin>() == nullptr;
+    }
+    inline String nextDouble (Project& p, te::Track* t)
+    {
+        if (! p.hasEdit() || ! canDouble (t)) return "Next Double: choose the audio track with the lead first";
+        auto& e = p.getEdit();
+        if (e.getTransport().isRecording()) return "Stop the recording first";
+        te::AudioTrack::Ptr lead (dynamic_cast<te::AudioTrack*> (t));
+        if (const auto why = frozenText (lead.get()); why.isNotEmpty()) return why;
+        auto numberIn = [] (const String& name, String& base)              // "Lead Dbl 2" -> "Lead", 2
+        {
+            const int i = name.lastIndexOf (" Dbl ");
+            const auto n = i > 0 ? name.substring (i + 5) : String();
+            const bool is = n.isNotEmpty() && n.containsOnly ("0123456789");
+            base = is ? name.substring (0, i) : name;
+            return is ? n.getIntValue() : 0;
+        };
+        String base; numberIn (lead->getName(), base);
+        int n = 1;
+        te::Track::Ptr after (lead.get());                                 // under the last double there is
+        for (auto* x : te::getAudioTracks (e))
+        {
+            String b; const int k = numberIn (x->getName(), b);
+            if (k == 0 || ! b.equalsIgnoreCase (base)) continue;
+            n = jmax (n, k + 1);
+            if (x->state.getParent() == lead->state.getParent() && x->state.getParent().indexOf (x->state) > after->state.getParent().indexOf (after->state)) after = x;
+        }
+        auto& um = e.getUndoManager();
+        um.beginNewTransaction ("Next Double");
+        te::Track::Ptr made = e.copyTrack (lead, te::TrackInsertPoint (*after, false));
+        auto* copy = dynamic_cast<te::AudioTrack*> (made.get());
+        if (copy == nullptr) return "Next Double: the track could not be made";
+        for (auto& c : TrackHelpers::clipsInside (*copy)) c->removeFromParent();
+        copy->setName (base + " Dbl " + String (n));
+        copy->setMute (false);
+        copy->state.removeProperty (RecSafe::id, &um);
+        const int pan = roundToInt (Prefs::number ("mix.doublePan"));
+        if (auto* vp = copy->getVolumePlugin())
+        {
+            vp->panParam->getCurve().clear (&um);                          // (the lead's pan moves are its own)
+            vp->setPan ((n % 2 == 1 ? -1.0f : 1.0f) * (float) pan / 100.0f);
+        }
+        // the lead's input; what is armed on it is not recorded again
+        StringArray from;
+        for (auto in : e.getAllInputDevices())
+            if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice && te::isOnTargetTrack (*in, *lead, 0))
+            {
+                for (auto id : in->getTargets()) in->setRecordingEnabled (id, false);
+                [[maybe_unused]] auto res = in->setTarget (copy->itemID, false, &um, 0);
+                in->setRecordingEnabled (copy->itemID, true);
+                from.add (in->getInputDevice().getName());
+            }
+        if (from.isEmpty() && TrackHelpers::giveInputForArm (*copy))
+            for (auto in : e.getAllInputDevices())
+                if (te::isOnTargetTrack (*in, *copy, 0))
+                {
+                    for (auto id : in->getTargets()) if (id != copy->itemID) in->setRecordingEnabled (id, false);
+                    in->setRecordingEnabled (copy->itemID, true);
+                    from.add (in->getInputDevice().getName());
+                }
+        p.getSelection().selectOnly (copy);
+        setTrackAnchor (p, *copy, false);
+        p.selectTrack (copy);
+        const int plugs = (int) TrackHelpers::fxSlots (copy->pluginList).size();
+        return copy->getName() + (from.isEmpty() ? String (": no audio input to record from") : ": armed (" + from.joinIntoString (", ") + ")")
+             + ", pan " + (pan == 0 ? String ("centre") : String (pan) + (n % 2 == 1 ? " % left" : " % right"))
+             + ", " + String (plugs) + (plugs == 1 ? " plug-in" : " plug-ins") + " more to run";
+    }
 }
 
 inline int depthOf (te::Track& t)
@@ -1867,6 +1941,8 @@ public:
         {
             FinderSel::duplicateTracks (project, FinderSel::chosenTracks (project, track.get()));
         });
+        if (FinderSel::canDouble (track.get()))
+            item ("Next Double", "dup", "nextDouble", [this] { const auto s = FinderSel::nextDouble (project, track.get()); if (TrackHelpers::armStatus) TrackHelpers::armStatus (s); });       // (ideas-A 3)
         item (String (CharPointer_UTF8 ("New track below\xe2\x80\xa6")), "plus", "newBelow", act ("newBelow"));
         {
             // (user 2026-11-13) the whole plug-in chain and the routing, copied onto other tracks (the selection)

@@ -235,6 +235,7 @@ namespace Prefs
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
         add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: View > More options > Channel EQ", true));
         add (choice ("mix.newTrackDb", "Mixing", "New tracks", "Fader of a new track", "Where the fader of a track you add starts", { "0 dB", "-6 dB", "-10 dB" }, 0));
+        add (number ("mix.doublePan", "Mixing", "New tracks", "Pan of a new double", "Track menu > Next Double: the doubles go left and right by turns. 0: centre", 50, 0, 100, 5, "%"));
         add (toggle ("mix.soloExclusive", "Mixing", "Panning", "Exclusive solo", "Soloing a track un-solos the others (Cmd+click on Solo still adds)", false));
         add (toggle ("clips.layer", "Editing", "Tracks", "Overlapping clips: layer them",
                      "On: a clip can sit over another on the same track and both play (the track shows them in rows, W mutes one); off: a clip put over another cuts the part under it",
