@@ -69,3 +69,8 @@ Sounds 0, 1 and 2, old code (ec0a8f5) against new: 31 rack modules x 3 sounds x 
 maxVersion 3 is shared with c7-13 (the Sampler); the line in tracktion_PluginManager.cpp is the same as in main.
 c8-2, 4, 5 and 6 are tools: they change what is made next, not what a project holds.
 
+## Checks
+- maxdsp_tests: all 156 cases passed (18 908 746 assertions); new: tests/test_code10fixes.cpp and one case in test_songread.cpp. Syntax check of the app and of the engine: clean
+  (after the engine check only that version line's comment changed).
+- maxvocal_tests under the address and undefined sanitizers: all 22 cases passed (23 191 assertions), no report. This is the run the tester could not finish.
+- maxdsp_tests under the same sanitizers, the 44 cases of the changed parts (rack, plug-in fixes, notes, song reading, this part), without switching the new / delete check off: passed, no report.
