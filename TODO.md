@@ -1364,3 +1364,4 @@
 - [ ] The window stands 0.4 - 1.2 s after an edit while stopped (perf.log 2026-12-26 11:35, 11:56): the stretcher at the playhead is filled on the window's thread (WaveNode fillNow) - fill it in the background, Play waits for it
 - [ ] First start after a build: 18 s in an onnx model on the window's thread (perf.log 09:36:23) - what is it, into the background
 - [ ] App testers 3, 4, 6 on 0.1.181 (started 2026-12-26 13:10), then 7, 8, 9, 13, ideas A-C
+- [ ] App testers 3 (27, fixed on fix-app3) and 4 (18, being fixed on fix-app4) go into 0.1.182; tester 6 (plug-ins) and 13 (standards) running
