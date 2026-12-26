@@ -1466,7 +1466,7 @@ private:
     {
         // (2026-12-26, c7-3) Undo, automation or a change from outside: the knobs follow (10 times a second)
         if (++hashTick % 3 == 0)
-            if (const auto h = UI::treeHash (plugin.state) * 2 + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; repaint(); }
+            if (const auto h = (int64) ((uint64) UI::treeHash (plugin.state) * 2) + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; repaint(); }
         const bool nowChanged = MaxPresets::changed (plugin), undoMoved = undoWatch.moved (plugin);
         if (undoMoved || nowChanged != changedShown) { changedShown = nowChanged; repaint (0, 0, getWidth(), 53); }
         const float i = plugin.inPeak.exchange (0.0f), o = plugin.outPeak.exchange (0.0f);

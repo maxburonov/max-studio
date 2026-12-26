@@ -576,14 +576,19 @@ public:
         ed->selectAll();
         auto commit = [this, ed, before, where]
         {
-            auto v = ed->getText().getDoubleValue();
-            if (ed->getText().trim() != before && v >= 20 && v <= 300)      // (nothing typed: nothing changed)
+            // (2026-12-26, app-8-9) "93,5" is 93.5; what is no tempo is said (Return and the lost focus both come here: once)
+            const auto typed = ed->getText().trim().replaceCharacter (',', '.');
+            auto v = typed.getDoubleValue();
+            if (typed == before || typed.isEmpty() || ed->getProperties().contains ("done")) {}      // (nothing typed: nothing changed)
+            else if (! typed.containsOnly ("0123456789.") || v < 20 || v > 300) { if (onStatus) onStatus ("\"" + ed->getText().trim() + "\" is no tempo from 20 to 300 BPM: it stays " + before); }
+            else
                 { project.getEdit().getUndoManager().beginNewTransaction ("Tempo"); TempoEdit::set (project.getEdit(), v, where); }
+            ed->getProperties().set ("done", true);
             MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); });
         };
         ed->onReturnKey = commit;
         ed->onFocusLost = commit;
-        ed->onEscapeKey = [ed] { MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); }); };
+        ed->onEscapeKey = [ed] { ed->getProperties().set ("done", true); MessageManager::callAsync ([gone = Component::SafePointer<TextEditor> (ed)] { delete gone.getComponent(); }); };
     }
 
     // Tap tempo: average of the last taps
@@ -618,6 +623,7 @@ public:
     }
 
     std::function<void()> onCustomize, onToggleCycle;
+    std::function<void (const String&)> onStatus;    // a line for the status bar
     std::function<double()> getGrid;                 // beats per grid step (4 = bar ... 1/32 = 0.03125)
     std::function<void (double)> setGrid;
 
@@ -804,7 +810,7 @@ private:
             }
         });
         m.addSubMenu ("Swing / Groove" + (cur.isNotEmpty() ? "  (" + cur.substring (0, 24) + ")" : String()), grooves);
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (getCells()[2])));       // (2026-12-26, app-8-12) under the signature
     }
 
     // live sliders: MPC swing % (16th / 8th) and groove strength %
@@ -939,7 +945,6 @@ public:
         for (auto* b : { &rew, &playB, &stopB, &recB, &loopB, &clickB, &startB, &fwdB, &countB, &punchB, &lowLatB })
             addAndMakeVisible (b);
         lcd.onCustomize = [this] { showCustomizePanel(); };
-        startB.setTooltip ("Go to beginning (Return)");
         rew.setTooltip ("Rewind one bar (click and hold: keeps going)");
         fwdB.setTooltip ("Forward one bar");
         countB.setTooltip ("Count-in (right-click: length)");
@@ -962,22 +967,18 @@ public:
         countB.onRightClick = [this] { recB.onRightClick(); };
         punchB.onClick = [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); };
         for (auto* b : { &rew, &fwdB }) b->setRepeatSpeed (350, 120);
-        const char* tips[] = { "Library (Y)", "Inspector (I)", "Quick Help (?)", "Toolbar (Ctrl+T)", "Quick Controls (B)", "Mixer (F3)", "Editors (F7)" };
         int i = 0;
         for (auto* b : viewButtons())
         {
             addAndMakeVisible (b);
-            b->setTooltip (tips[i]);
             b->onClick = [this, i] { if (onView) onView (i); };
             ++i;
         }
         addAndMakeVisible (lcd);
         addAndMakeVisible (quickFx);
         addAndMakeVisible (maxAi);
-        maxAi.setTooltip ("Max AI: say what you want done (Cmd+Shift+K)");
         addChildComponent (quickActions);     // hidden for now (Ctrl+Q still opens it)
-        quickFx.setTooltip ("Quick FX (Ctrl+F)");
-        quickActions.setTooltip ("Quick Actions: any action or your macros (Ctrl+Q)");
+        refreshKeyTips();
         quickActions.onClick = [this] { if (onQuickActions) onQuickActions(); };
         addAndMakeVisible (cpu);
 
@@ -1020,7 +1021,6 @@ public:
             e.clickTrackEnabled = ! e.clickTrackEnabled.get();
             if (e.clickTrackEnabled.get()) e.clickTrackRecordingOnly = Prefs::choice ("metronome.when") == 1;
         };
-        clickB.setTooltip ("Metronome (K)  -  right-click: volume, accent, only while recording");
         clickB.onRightClick = [this]
         {
             auto& e = project.getEdit();
@@ -1060,6 +1060,19 @@ public:
     // left-hand view buttons
     enum View { vLibrary, vInspector, vHelp, vToolbar, vSmart, vMixer, vEditors };
     std::function<void (int)> onView;
+    // (2026-12-26, app-8-16) the tooltips that name a key: written again when the keys change
+    void refreshKeyTips()
+    {
+        startB.setTooltip (UI::withKey ("Go to beginning", "start"));
+        const char* names[] = { "Library", "Inspector", "Quick Help", "Toolbar", "Quick Controls", "Mixer", "Editors" };
+        const char* ids[] = { "library", "inspector", "help", "toolbar", "controls", "mixer", "editors" };
+        int i = 0;
+        for (auto* b : viewButtons()) { b->setTooltip (UI::withKey (names[i], ids[i])); ++i; }
+        maxAi.setTooltip (UI::withKey ("Max AI: say what you want done", "maxAI"));
+        quickFx.setTooltip (UI::withKey ("Quick FX", "quickFx"));
+        quickActions.setTooltip (UI::withKey ("Quick Actions: any action or your macros", "quickActions"));
+        clickB.setTooltip (UI::withKey ("Metronome", "click") + "  -  right-click: volume, accent, only while recording");
+    }
     void setViewState (int v, bool on) { if (isPositiveAndBelow (v, 7)) viewButtons()[(size_t) v]->setToggleState (on, dontSendNotification); }
 
     //==============================================================================

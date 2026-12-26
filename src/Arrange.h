@@ -1163,7 +1163,7 @@ public:
         recB.onClick  = [this] { if (! RecSafe::intercept (*track)) { toggleArm(); project.armLike (*track); } update(); repaint(); };
         addAndMakeVisible (autoB);
         autoB.setClickingTogglesState (false);
-        autoB.setTooltip ("Show / hide automation (Ctrl+A)");
+        refreshKeyTips();
         autoB.onClick = [this] { Automation::setShown (*track, ! Automation::isShown (*track)); view.changed(); };
         addChildComponent (paramBox);
         addChildComponent (modeB);
@@ -1649,6 +1649,7 @@ public:
     //     place (they change at once, the menu stays open), then the actions with their icons and keys
     static inline std::function<void (const String& action, te::Track&)> trackAction;     // set by the main window
     static inline std::function<String (const String& action)> shortcutOf;
+    void refreshKeyTips() { autoB.setTooltip (UI::withKey ("Show / hide automation", "automation")); }          // (2026-12-26, app-8-16)
 
     static std::unique_ptr<Drawable> glyph (const String& name, Colour c)
     {
@@ -3174,15 +3175,18 @@ public:
             case Mode::trimEnd:
             {
                 auto newEnd = snapped (startPos.getEnd().inSeconds() + delta);
-                clip->setLength (te::TimeDuration::fromSeconds (jmax (0.01, newEnd - startPos.getStart().inSeconds())), true);
+                // (2026-12-26, ideas-B) never down to nothing: snapped onto its own start a clip was 0.01 s long and could not be seen
+                if (newEnd - startPos.getStart().inSeconds() < leastTrim) newEnd = startPos.getStart().inSeconds() + leastLength (startPos, true);
+                clip->setLength (te::TimeDuration::fromSeconds (jmin (newEnd, loopRoom (*clip, startPos)) - startPos.getStart().inSeconds()), true);
                 // (2026-12-22) every selected clip is trimmed by the same amount (only the clicked one was)
                 for (auto& [c, pos] : group)
-                    if (c != nullptr) c->setLength (te::TimeDuration::fromSeconds (jmax (0.01, pos.getLength().inSeconds() + newEnd - startPos.getEnd().inSeconds())), true);
+                    if (c != nullptr) c->setLength (te::TimeDuration::fromSeconds (jmin (loopRoom (*c, pos) - pos.getStart().inSeconds(), jmax (leastLength (pos, false), pos.getLength().inSeconds() + newEnd - startPos.getEnd().inSeconds()))), true);
                 break;
             }
             case Mode::trimStart:
             {
-                auto newStart = jmin (snapped (startPos.getStart().inSeconds() + delta), startPos.getEnd().inSeconds() - 0.01);
+                auto newStart = snapped (startPos.getStart().inSeconds() + delta);
+                if (startPos.getEnd().inSeconds() - newStart < leastTrim) newStart = startPos.getEnd().inSeconds() - leastLength (startPos, true);        // (2026-12-26, ideas-B)
                 newStart = jmax (0.0, newStart);
                 // (2026-12-26, arrange-39) audio stops at its file's start; a MIDI clip can go on to the left (an upbeat)
                 if (dynamic_cast<te::MidiClip*> (clip.get()) == nullptr || upbeats.empty() || upbeats.front().clip != clip) newStart = jmax (newStart, startPos.getStart().inSeconds() - startPos.getOffset().inSeconds());
@@ -3508,10 +3512,37 @@ private:
     // live without undo steps, made undoable on the release
     struct Upbeat { te::Clip::Ptr clip; te::ClipPosition pos; double shifted = 0.0; };
     std::vector<Upbeat> upbeats;
+    // (2026-12-26, ideas-B) the shortest a trim makes a clip: one grid step for the edge that is held (when it snaps), else 0.05 s; one that is shorter already stays as it is
+    static constexpr double leastTrim = 0.05;
+    double leastLength (const te::ClipPosition& pos, bool held) const
+    {
+        double least = leastTrim;
+        if (held && view.snap && ! liveMods().isCommandDown() && ! liveMods().isShiftDown())
+        {
+            auto& ts = project.getEdit().tempoSequence;
+            const auto b = ts.toBeats (pos.getStart());
+            least = jmax (least, (ts.toTime (b + te::BeatDuration::fromBeats (view.gridBeats * Tools::beatsPerQuarter (ts, pos.getStart()))) - pos.getStart()).inSeconds());
+        }
+        return jmin (least, jmax (0.001, pos.getLength().inSeconds()));
+    }
+    // (2026-12-26, ideas-B) looping clips in a row pulled longer together lay over each other and sounded twice: a loop ends where the next one of them begins
+    double loopRoom (te::Clip& c, const te::ClipPosition& pos) const
+    {
+        double room = 1.0e12;
+        if (! c.isLooping()) return room;
+        auto next = [&] (const te::Clip* o, const te::ClipPosition& p)
+        {
+            if (o != nullptr && o != &c && o->getTrack() == c.getTrack() && p.getStart().inSeconds() >= pos.getEnd().inSeconds() - 0.001) room = jmin (room, p.getStart().inSeconds());
+        };
+        next (clip.get(), startPos);
+        for (auto& g : group) next (g.first.get(), g.second);
+        return jmax (room, pos.getEnd().inSeconds());
+    }
+
     void trimStartOf (te::Clip& c, const te::ClipPosition& pos, double wanted)
     {
         const double content = pos.getStart().inSeconds() - pos.getOffset().inSeconds();       // where the content begins
-        wanted = jmax (0.0, jmin (wanted, pos.getEnd().inSeconds() - 0.01));
+        wanted = jmax (0.0, jmin (wanted, pos.getEnd().inSeconds() - leastLength (pos, false)));
         Upbeat* u = nullptr;
         for (auto& x : upbeats) if (x.clip.get() == &c) u = &x;
         auto* mc = dynamic_cast<te::MidiClip*> (&c);
@@ -3883,6 +3914,7 @@ private:
     te::ClipPosition neighbourStart;
     bool xfadeAtEnd = false;
 
+    static constexpr float narrowClip = 24.0f;
     float titleHeight() const { return jmin (15.0f, (getHeight() - 1.0f) * 0.3f); }
 
     Zone zoneAt (Point<float> p) const
@@ -3911,7 +3943,9 @@ private:
             if (p.x < jmax (20.0f, fi + 6.0f) && p.x < w * 0.5f) return Zone::fadeIn;
             if (p.x > w - jmax (20.0f, fo + 6.0f) && p.x >= w * 0.5f) return Zone::fadeOut;
         }
-        // lower half, at the ends: trim
+        // lower half, at the ends: trim. (2026-12-26, ideas-B) a clip only a few px wide (the whole song in view): a drag that begins at its end is a time range,
+        // it was cut down to nothing. Its middle moves it as before
+        if (w < narrowClip && (p.x > w - edge || p.x < edge)) return Zone::select;
         if (p.x > w - edge) return Zone::trimEnd;
         if (p.x < edge) return Zone::trimStart;
         // a thin band under the name: a time range inside the clip; the rest of the clip moves it (moving is the
@@ -5494,7 +5528,11 @@ public:
         {
             globalBar.headerW = headerW;
             globalBar.setBounds (r.removeFromTop (GlobalLanes::barH));
-            const bool open = GlobalLanes::isOpen();
+            // (2026-12-26, app-8-13) an editor below and no room left for a track: the global lanes are folded until it closes
+            int lanesH = 3 + 12;
+            for (int i = 0; i < GlobalLanes::numLanes; ++i) if (GlobalLanes::shown (i)) lanesH += GlobalLanes::height (i);
+            lanesFolded = editorBelow && r.getHeight() - lanesH < 60;
+            const bool open = GlobalLanes::isOpen() && ! lanesFolded;
             Component* laneComps[] = { &arrangerLane, &markerLane, &sigLane, &tempoTrack, &chordLane };
             globalHeads.rows.clear();
             const int top = r.getY();
@@ -5737,20 +5775,23 @@ public:
             {
                 auto p = cv->getMouseXYRelative();
                 if (frozenSaid (cv->getClipRef().getTrack())) return;          // (2026-12-26, c2-6)
+                if (dynamic_cast<te::WaveAudioClip*> (&cv->getClipRef()) == nullptr) { if (onStatus) onStatus ("Stretch markers go into audio clips only"); return; }      // (app-8-9)
                 cv->addStretchMarkerAt ((float) p.x, free);
                 return;
             }
         }
         auto play = project.getEdit().getTransport().getPosition().inSeconds();
+        bool any = false;
         for (auto* lane : lanes)
             for (auto* cv : lane->getClipViews())
                 if (project.getSelection().isSelected (&cv->getClipRef()))
                 {
-                    if (frozenSaid (cv->getClipRef().getTrack())) continue;
+                    if (frozenSaid (cv->getClipRef().getTrack())) { any = true; continue; }
                     auto pos = cv->getClipRef().getPosition();
-                    if (pos.time.contains (te::TimePosition::fromSeconds (play)))
-                        cv->addStretchMarkerAt ((float) ((play - pos.getStart().inSeconds()) * view.pxPerSec), free);
+                    if (pos.time.contains (te::TimePosition::fromSeconds (play)) && dynamic_cast<te::WaveAudioClip*> (&cv->getClipRef()) != nullptr)
+                    { cv->addStretchMarkerAt ((float) ((play - pos.getStart().inSeconds()) * view.pxPerSec), free); any = true; }
                 }
+        if (! any && onStatus) onStatus ("Put the mouse on an audio clip, or the playhead into the selected one");       // (2026-12-26, app-8-9)
     }
 
     void zoomTracks (double factor)
@@ -6077,7 +6118,12 @@ public:
     int globalBottom = 0;
     // a lane switched on from a menu or a command: on, and the global tracks open
     void setGlobalLane (int lane, bool b) { GlobalLanes::setShown (lane, b); if (b) GlobalLanes::setOpen (true); globalChanged(); }
-    void toggleGlobal() { GlobalLanes::setOpen (! GlobalLanes::isOpen()); globalChanged(); }
+    void toggleGlobal()
+    {
+        GlobalLanes::setOpen (! GlobalLanes::isOpen()); globalChanged();
+        if (GlobalLanes::isOpen() && lanesFolded && onStatus) onStatus ("The global tracks have no room until the editor below is closed");
+    }
+    bool editorBelow = false, lanesFolded = false;          // (app-8-13) set by the main window before it gives the arrange its place
     void globalChanged()
     {
         showTempo = GlobalLanes::shown (GlobalLanes::tempo);
@@ -6108,6 +6154,7 @@ private:
     UI::FlatButton addTrackButton { "+" };
     OwnedArray<TrackHeader> headers;
 public:
+    void refreshKeyTips() { for (auto* h : headers) h->refreshKeyTips(); }          // (2026-12-26, app-8-16)
     void debugTrackMenu (int i) { if (isPositiveAndBelow (i, headers.size())) headers[i]->debugMenu(); }
 private:
     OwnedArray<TrackLane> lanes;
@@ -6240,10 +6287,19 @@ public:
         }
         const auto t = dropTime (x);
         te::Track::Ptr target (dynamic_cast<te::AudioTrack*> (trackAtY (y)));
-        if (! midi.isEmpty()) dropMidi (midi, x, y);
         if (const int skipped = files.size() - audio.size() - midi.size(); skipped > 0 && onStatus)       // (2026-12-26, arrange-37)
             onStatus (String (skipped) + (skipped == 1 ? " file" : " files") + " skipped: not audio or MIDI");
-        if (audio.isEmpty()) return;
+        // (2026-12-26, ideas-B) MIDI and audio together: two questions stood on top of each other. The audio's comes when the MIDI's is answered (or closed)
+        auto audioNow = [sp = Component::SafePointer<ArrangeComponent> (this), audio, target, t, serial = project.editSerial]
+        {
+            if (sp == nullptr || audio.isEmpty() || sp->project.editSerial != serial) return;
+            sp->dropAudio (audio, target != nullptr && target->state.getParent().isValid() ? target : te::Track::Ptr(), t);
+        };
+        if (midi.isEmpty() || ! dropMidi (midi, x, y, audioNow)) audioNow();
+    }
+
+    void dropAudio (const StringArray& audio, te::Track::Ptr target, te::TimePosition t)
+    {
         if (audio.size() == 1 || forcedDropMode >= 0)
         {
             placeFiles (audio, target, t, (MultiDrop) jmax (0, forcedDropMode));
@@ -6270,21 +6326,21 @@ public:
     std::function<te::AudioTrack* (const String&)> onNewPartTrack;       // (midi-24: the same without the search for its sound)
     int midiDropMode = -1;       // -1 ask when a file has several parts, 0 all on one track, 1 a track per part
     // (2026-12-26, midi-24) a file with several parts (piano, bass, drums ...) went onto one instrument
-    bool askMidiParts (const StringArray& midi, int x, int y)
+    bool askMidiParts (const StringArray& midi, int x, int y, std::function<void()> then)
     {
         size_t most = 0;
         for (auto& m : midi) if (const auto n = MidiImport::partsOf (File (m)).size(); n > most) most = n;
         if (most < 2) return false;
         PopupMenu menu;
         menu.addSectionHeader (String ((int) most) + " parts in this MIDI file");
-        for (int mode : { 1, 0 })
-            menu.addItem (mode == 1 ? "One track per part" : "All on one track", [sp = Component::SafePointer<ArrangeComponent> (this), midi, x, y, mode]
-            {
-                if (sp == nullptr) return;
-                const ScopedValueSetter<int> chosen (sp->midiDropMode, mode);
-                sp->dropMidi (midi, x, y);
-            });
-        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+        menu.addItem (2, "One track per part");
+        menu.addItem (1, "All on one track");
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition(), [sp = Component::SafePointer<ArrangeComponent> (this), midi, x, y, then] (int r)
+        {
+            if (sp == nullptr) return;
+            if (r > 0) { const ScopedValueSetter<int> chosen (sp->midiDropMode, r - 1); sp->dropMidi (midi, x, y); }
+            if (then) then();
+        });
         return true;
     }
     int dropMidiParts (const File& f, double beat, String& msg)
@@ -6301,11 +6357,12 @@ public:
         if (made > 0) msg = f.getFileNameWithoutExtension() + ": " + String (made) + " parts on " + String (made) + " new tracks - give each its instrument";
         return made;
     }
-    void dropMidi (const StringArray& midi, int x, int y)
+    // true: it asks first, and calls `then` when that is done
+    bool dropMidi (const StringArray& midi, int x, int y, std::function<void()> then = {})
     {
-        if (midiDropMode < 0 && forcedDropMode < 0 && askMidiParts (midi, x, y)) return;
+        if (midiDropMode < 0 && forcedDropMode < 0 && askMidiParts (midi, x, y, then)) return true;
         auto& edit = project.getEdit();
-        if (auto* on = dynamic_cast<te::AudioTrack*> (trackAtY (y)); midiDropMode != 1 && on != nullptr && TrackHelpers::findInstrument (on) != nullptr && frozenSaid (on)) return;
+        if (auto* on = dynamic_cast<te::AudioTrack*> (trackAtY (y)); midiDropMode != 1 && on != nullptr && TrackHelpers::findInstrument (on) != nullptr && frozenSaid (on)) return false;
         edit.getUndoManager().beginNewTransaction ("Insert MIDI");
         const double beat = edit.tempoSequence.toBeats (dropTime (x)).inBeats();
         Array<te::Clip::Ptr> made;
@@ -6331,6 +6388,7 @@ public:
         cutUnder (made, {});       // (2026-12-26, arrange-19)
         if (onStatus && msg.isNotEmpty()) onStatus (msg);
         repaintClips(); repaint();
+        return false;
     }
 
     int forcedDropMode = -1;     // tests: skip the question
@@ -6353,6 +6411,43 @@ public:
     // interface thread after every insert.) Ids, not pointers: the project may be another one when it is done.
     std::function<void (const String& name, std::function<void()> work, std::function<void()> done)> runInBackground;
     std::function<void (const File&)> listenTo;          // AI::classify (it keeps what it heard)
+    // (2026-12-26, ideas-B) audio of another tempo than the song's lay on the grid without a word: what the files of one drop sound like, said once when all
+    // of them were listened to. Nothing is changed, no question
+    struct DropTempo
+    {
+        struct Found { double bpm; bool named; };
+        int left = 0;
+        double at = 0;
+        std::vector<Found> found;
+        // the tempo they show: written in a name, else heard plainly in the only file or alike in two (half and double count as the same)
+        double agreed (int files) const
+        {
+            for (auto& f : found) if (f.named) return f.bpm;
+            for (auto& f : found)
+            {
+                int n = 0;
+                for (auto& o : found) if (sameTempo (f.bpm, o.bpm)) ++n;
+                if (n >= jmin (2, files)) return f.bpm;
+            }
+            return 0;
+        }
+        static bool sameTempo (double a, double b)
+        {
+            for (double k : { 0.5, 1.0, 2.0 }) if (std::abs (a * k / b - 1.0) < 0.015) return true;
+            return false;
+        }
+        int files = 0;
+    };
+    std::shared_ptr<DropTempo> dropTempo_;
+
+    void sayTempo (const DropTempo& d)
+    {
+        auto& edit = project.getEdit();
+        const double bpm = d.agreed (d.files), song = edit.tempoSequence.getTempoAt (te::TimePosition::fromSeconds (d.at)).getBpm();
+        if (bpm <= 0 || song <= 0 || DropTempo::sameTempo (bpm, song) || ! onStatus) return;
+        onStatus ("The audio sounds like " + UI::tempoText (bpm) + " BPM, the song is at " + UI::tempoText (song) + ": left as it is");        // (the status line shows 70 letters)
+    }
+
     void afterInsert (te::WaveAudioClip* clip, te::AudioTrack* madeTrack)
     {
         if (clip == nullptr) return;
@@ -6363,18 +6458,32 @@ public:
         auto& engine = project.engine;
         const bool name = madeTrack != nullptr && Settings::get().getBoolValue ("ai.nameOnDrop", true);
         const bool follow = Warp::wouldAnalyseOnInsert (engine, file);
-        auto work = [&engine, file, name, follow, hear = listenTo]
+        auto tempo = dropTempo_;
+        const bool tell = tempo != nullptr && te::AudioFile (engine, file).getLength() >= 4.0;
+        if (tell) { ++tempo->left; ++tempo->files; }
+        auto work = [&engine, file, name, follow, tell, hear = listenTo]
         {
             static std::mutex one;                          // ten files dropped at once: one after another
             std::lock_guard<std::mutex> g (one);
             if (name && hear) hear (file);                  // (both keep what they found: the calls below are quick)
-            if (follow) Warp::analyse (engine, file);
+            if (follow || tell) Warp::analyse (engine, file);
         };
-        auto done = [sp = Component::SafePointer<ArrangeComponent> (this), clipID, trackID, editAtStart, follow]
+        auto done = [sp = Component::SafePointer<ArrangeComponent> (this), clipID, trackID, editAtStart, follow, tell, tempo, file]
         {
             if (sp == nullptr || sp->project.getEditPtr() == nullptr || sp->project.getEditPtr() != editAtStart) return;
             auto& edit = sp->project.getEdit();
             if (auto at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (edit, trackID)); at != nullptr && sp->onTrackFromDrop) sp->onTrackFromDrop (*at);
+            // (called at every way out below: the last file of the drop says it)
+            const ScopeGuard say { [&]
+            {
+                if (! tell) return;
+                auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, clipID));
+                Warp::Info info;
+                if (wc != nullptr && ! wc->getAutoTempo() && Warp::known (file, info) && info.bpm > 0
+                    && (info.bpmFromName || (info.bpmSure >= Warp::plainTempo && ! Tools::voiceName (file.getFileNameWithoutExtension()))))
+                    tempo->found.push_back ({ info.bpmFromName ? info.bpm : info.bpmHeard, info.bpmFromName });
+                if (--tempo->left == 0) sp->sayTempo (*tempo);
+            } };
             if (! follow) return;
             if (auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, clipID)))
             {
@@ -6385,7 +6494,7 @@ public:
                 if (msg.isNotEmpty() && sp->onStatus) sp->onStatus (msg);
             }
         };
-        if (! name && ! follow) return;
+        if (! name && ! follow && ! tell) return;
         if (runInBackground) runInBackground ("Listening to " + file.getFileName(), std::move (work), std::move (done));
         else { work(); MessageManager::callAsync (std::move (done)); }
     }
@@ -6395,6 +6504,8 @@ public:
         auto& edit = project.getEdit();
         if (frozenSaid (targetPtr.get())) return;
         edit.getUndoManager().beginNewTransaction ("Insert media");
+        dropTempo_ = std::make_shared<DropTempo>(); dropTempo_->at = t.inSeconds();
+        const ScopeGuard endOfDrop { [this] { dropTempo_ = nullptr; } };
         auto* target = dynamic_cast<te::AudioTrack*> (targetPtr.get());
         if (mode == MultiDrop::drumKit || mode == MultiDrop::sampler)
         {

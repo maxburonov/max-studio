@@ -54,7 +54,8 @@ namespace QuickMacros
     inline String nowCalled (const String& name)
     {
         return name.replace ("Plugin", "Plug-in").replace ("Item Properties", "Clip Properties").replace ("Mute Item", "Mute Clip").replace ("Glue Items", "Glue Clips")
-                   .replace ("Set Loop to Marquee", "Set Cycle to Marquee");
+                   .replace ("Set Loop to Marquee", "Set Cycle to Marquee")
+                   .replace (String (CharPointer_UTF8 ("\xe2\x80\xa6")), {}).replace ("...", {}).toLowerCase();          // (app-8-16: "Rebuild Song...", "Learn my sounds")
     }
 
     inline CommandID idForName (ApplicationCommandManager& cm, String name)
@@ -366,8 +367,8 @@ private:
             {
                 int i = b->getProperties()["macro"];
                 PopupMenu m;
-                m.addItem ("Edit macro...", [this, i] { editMacro (i); });
-                m.addItem ("Delete macro", [this, i] { deleteMacro (i); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Edit Macro\xe2\x80\xa6")), [this, i] { editMacro (i); });
+                m.addItem ("Delete Macro", [this, i] { deleteMacro (i); });
                 m.showMenuAsync ({});
             }
     }

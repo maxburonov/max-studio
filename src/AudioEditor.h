@@ -728,7 +728,7 @@ private:
             // redraw for the playhead while playing, and (2026-12-26, midi-19 / 41) when the clip, its place, the playhead or the
             // loaded picture is not what was drawn: Undo, a change in the arrange, "Reading the audio..."
             const auto pos = clip->getPosition();
-            const int64 now = (int64) ((uint64) UI::treeHash (clip->state) * 31) / 2 + (int64) (pos.getStart().inSeconds() * 1.0e6) * 7 + (int64) (project.getEdit().getTransport().getPosition().inSeconds() * 1.0e4) * 131
+            const uint64 now = (uint64) UI::treeHash (clip->state) * 31 + (uint64) (int64) (pos.getStart().inSeconds() * 1.0e6) * 7 + (int64) (project.getEdit().getTransport().getPosition().inSeconds() * 1.0e4) * 131
                             + (int64) (Tools::fileRate (*clip) * 1.0e6) * 17 + (thumb != nullptr && thumb->isFullyLoaded() ? 1 : 0);
             // (midi-46) the view follows the playhead, page by page, as the arrange does
             if (auto& tr = project.getEdit().getTransport(); tr.isPlaying())
@@ -739,7 +739,7 @@ private:
                      && (ph < viewStart || ph > viewEnd - span * 0.02)) { viewStart = jmax (0.0, ph - span * 0.05); viewEnd = viewStart + span; }
             }
             else followHeld = false;
-            if (now != lastSeen || project.getEdit().getTransport().isPlaying()) { lastSeen = now; repaint(); }
+            if ((int64) now != lastSeen || project.getEdit().getTransport().isPlaying()) { lastSeen = (int64) now; repaint(); }
         }
     }
 };

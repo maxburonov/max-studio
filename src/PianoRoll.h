@@ -151,7 +151,10 @@ public:
         auto r = getLocalBounds();
         auto bar = r.removeFromTop (toolbarH).reduced (8, 5);
         closeBtn.setBounds (bar.removeFromRight (26)); bar.removeFromRight (6);
-        title.setBounds (bar.removeFromLeft (220));
+        // (2026-12-26, app-8-11) a narrow bar: the title gives way, the last button (Notes) was 10 px wide
+        const bool sidePanel = getWidth() > 760 && getHeight() > 250;
+        const int need = 126 + 6 * 76 + (sidePanel ? 0 : 82 + 2 * 76);
+        title.setBounds (bar.removeFromLeft (jlimit (60, 220, bar.getWidth() - need)));
         for (auto* c : std::initializer_list<Component*> { &gridBox, &snapBtn, &quantBtn, &chordBox, &scaleBtn, &lockBtn, &ghostBtn, &arpBtn, &velBtn, &editBtn })
         {
             if (getWidth() > 760 && getHeight() > 250 && (c == &gridBox || c == &quantBtn || c == &lockBtn)) continue;      // (in the side panel)
@@ -809,7 +812,7 @@ private:
             if (auto* n = noteFor (s)) { v.push_back ({ n->getNoteNumber(), n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getVelocity(), n->isMute() }); first = jmin (first, v.back().start); }
         for (auto& n : v) n.start -= first;
         noteClipboard() = std::move (v);
-        if (onStatus) onStatus (String ((int) noteClipboard().size()) + " note(s) copied - Cmd+V puts them at the playhead");
+        if (onStatus) onStatus (String ((int) noteClipboard().size()) + (noteClipboard().size() == 1 ? " note" : " notes") + " copied - Cmd+V puts them at the playhead");
     }
     void pasteNotes()
     {

@@ -1048,7 +1048,9 @@ private:
     void timerCallback() override
     {
         if (! isVisible()) return;
-        auto front = Process::isForegroundProcess();
+        // (2026-12-26, app-8-15) not over a tool window or a dialog of ours that is being used (it opened behind this one)
+        auto* active = TopLevelWindow::getActiveTopLevelWindow();
+        auto front = Process::isForegroundProcess() && ! (active != nullptr && active != this && (active->getProperties().contains ("maxTool") || active->getProperties().contains ("maxDialog")));
         if (front != isAlwaysOnTop()) setAlwaysOnTop (front);
         palette->refreshTarget();
     }

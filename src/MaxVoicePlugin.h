@@ -1394,7 +1394,7 @@ private:
         idleTicks = moving ? 0 : idleTicks + 1;
         // (2026-12-26, c7-2) at rest too a knob, Undo, automation or a preset is seen (10 times a second)
         if (++hashTick % 6 == 0)
-            if (const auto h = UI::treeHash (plugin.state) * 2 + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; idleTicks = 0; }
+            if (const auto h = (int64) ((uint64) UI::treeHash (plugin.state) * 2) + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; idleTicks = 0; }
         if (idleTicks < 180) repaint();
     }
     int64 seenHash = 0; int hashTick = 0;

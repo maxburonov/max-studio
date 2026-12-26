@@ -199,6 +199,13 @@ public:
     static StringArray& surfacePorts()      { static StringArray s; return s; }
     te::Edit* getEditPtr()                  { return edit.get(); }
     te::SelectionManager& getSelection()    { return *selection; }
+    // (2026-12-26, app-8-14) after Undo / Redo: a clip that is not in the song any more stayed selected, and the inspector went on showing it
+    void dropGoneClips()
+    {
+        if (edit == nullptr || selection == nullptr) return;
+        for (auto c : selection->getItemsOfType<te::Clip>())
+            if (! c->state.isAChildOf (edit->state)) selection->deselect (c);
+    }
     PatternModel& getPatterns()             { return *patterns; }
     File getFile() const                    { return file; }
     bool hasFile() const                    { return file != File(); }
@@ -482,7 +489,17 @@ public:
     {
         const auto base = baseFileOf (state);
         if (base != File() && copy.getParentDirectory().getFileName() == "Backups")
-            if (const auto here = copy.getParentDirectory().getSiblingFile (base.getFileName()); here.existsAsFile()) return here;
+        {
+            const auto folder = copy.getParentDirectory().getParentDirectory();
+            if (const auto here = folder.getChildFile (base.getFileName()); here.existsAsFile()) return here;
+            // (2026-12-26, app7-5) the song was renamed in the Finder: the one file there that has the ID of this backup's song
+            if (const auto id = state[te::IDs::projectID].toString(); id.isNotEmpty() && ! base.existsAsFile())
+            {
+                Array<File> same;
+                for (auto& f : folder.findChildFiles (File::findFiles, false, "*.maxs")) if (storedID (f).isValid() && storedID (f).toString() == id) same.add (f);
+                if (same.size() == 1) return same.getFirst();
+            }
+        }
         return base;
     }
     // the stand-in file of an untitled song, or a template: nothing may be saved over it
@@ -1167,6 +1184,24 @@ public:
         const auto n = File::createLegalFileName (name.trim()).trim();
         return n.isEmpty() || n.startsWithChar ('.') ? File() : Settings::templatesDir().getChildFile (n + ".maxs");
     }
+    // (2026-12-26, app7-6) how many audio files (clips, takes, samplers) a template of this song would need where they are now
+    int audioFilesInUse()
+    {
+        if (edit == nullptr) return 0;
+        std::set<String> files;
+        auto note = [&files] (const File& f) { if (f.existsAsFile() && ! f.isAChildOf (Settings::appDataDir())) files.insert (f.getFullPathName()); };
+        for (auto t : te::getAudioTracks (*edit))
+            for (auto c : t->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                {
+                    note (w->getOriginalFile());
+                    for (auto take : w->state.getChildWithName (te::IDs::TAKES))
+                        if (take.hasProperty (te::IDs::source)) note (te::SourceFileReference (*edit, take, te::IDs::source).getFile());
+                }
+        eachSamplerFile (*edit, [&note] (const File& f, const std::function<void (const File&)>&) { note (f); });
+        return (int) files.size();
+    }
+
     bool saveAsTemplate (const String& name)
     {
         auto f = templateFile (name);
@@ -2067,7 +2102,9 @@ public:
     {
         changed.sinceSave = changed.sinceRecovery = false;      // (the next backup still has something new)
         if (edit != nullptr) edit->resetChangedStatus();
-        sendChangeMessage();
+        // (2026-12-26, app7-7) no change message: every view built itself again after each save, though only the "edited" mark is another one.
+        // The window's title reads the mark on its own clock; who opens another project or file name sends the message itself
+        UiPulse::poke();
     }
 private:
 

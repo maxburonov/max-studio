@@ -102,6 +102,10 @@ namespace UI
        #endif
     }
 
+    // (2026-12-26, app-8-16) the key a command has now, for the tooltips written by hand (the main window answers; "Mixer (F3)" stayed when the key was changed)
+    inline std::function<String (const char* command)>& keyNow() { static std::function<String (const char*)> f; return f; }
+    inline String withKey (const String& text, const char* command) { const auto k = keyNow() ? keyNow() (command) : String(); return k.isEmpty() ? text : text + " (" + k + ")"; }
+
     // (2026-12-26, design-32) a command's category as it is shown: "Item" is the name inside, everywhere else it is a clip
     inline String categoryText (const String& c) { return c == "Item" ? String ("Clip") : c; }
 

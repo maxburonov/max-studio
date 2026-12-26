@@ -17,6 +17,8 @@ namespace Warp
         int root = -1;            // 0..11
         bool minor = false;
         float keyConfidence = 0;  // Pearson correlation of the best key profile
+        float bpmSure = 0;        // (2026-12-26, ideas-B) how plainly the hits repeat at the tempo heard (1: exactly) ...
+        double bpmHeard = 0;      // ... and that tempo measured over 16 and 32 beats (`bpm` is good to about half a BPM), only told, not used
     };
 
     inline const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
@@ -119,6 +121,51 @@ namespace Warp
         return std::round (bestBpm * 2.0) / 2.0;
     }
 
+    // (2026-12-26, ideas-B) the hits compared with themselves one, two and four beats later: near 1 for drums and loops, near 0 for a pad, a voice, noise
+    constexpr float plainTempo = 0.35f;
+    inline float tempoStrength (const std::vector<float>& a, double rate, double bpm, double& heard)
+    {
+        heard = bpm;
+        const auto env = onsetEnvelope (a, 512);
+        if (env.size() < 64 || bpm <= 0) return 0;
+        // (a chord held long beats evenly too: without real hits - 3 dB louder within 40 ms, at a loud place - one in two seconds at least, there is
+        // no tempo to tell)
+        std::vector<float> level (env.size() / 4, 0.0f);
+        for (size_t i = 0; i < level.size(); ++i) { for (size_t k = i * 2048; k < (i + 1) * 2048 && k < a.size(); ++k) level[i] += a[k] * a[k]; level[i] = std::sqrt (level[i]); }
+        const float loud = 0.25f * *std::max_element (level.begin(), level.end());
+        int hits = 0;
+        for (size_t i = 1; i < level.size(); ++i) if (level[i] >= loud && level[i] > 1.41f * level[i - 1]) ++hits;
+        if (hits * 2.0 < (double) a.size() / rate) return 0;
+        auto at = [&] (double lag)
+        {
+            double best = 0;
+            for (int l = jmax (1, (int) lag - 1); l <= (int) lag + 2; ++l)
+            {
+                double s = 0, p = 0, q = 0;
+                for (size_t i = 0; i + (size_t) l < env.size(); ++i) { s += env[i] * env[i + (size_t) l]; p += env[i] * env[i]; q += env[i + (size_t) l] * env[i + (size_t) l]; }
+                if (p > 0 && q > 0) best = jmax (best, s / std::sqrt (p * q));
+            }
+            return best;
+        };
+        const double lag = 60.0 * rate / 512.0 / bpm;
+        double best = -1;
+        for (int k = -10; k <= 10; ++k)
+        {
+            const double b = bpm + k * 0.1;
+            double s = 0;
+            for (double beats : { 16.0, 32.0 })
+            {
+                const double l = beats * 60.0 * rate / 512.0 / b; const size_t l0 = (size_t) l; const float fr = (float) (l - (double) l0);
+                if (l0 + 1 >= env.size() / 2) continue;
+                double x = 0; for (size_t i = 0; i + l0 + 1 < env.size(); ++i) x += env[i] * (env[i + l0] * (1.0f - fr) + env[i + l0 + 1] * fr);
+                s += x / (double) (env.size() - l0);
+            }
+            if (s > best + 1.0e-12 && s > 0) { best = s; heard = b; }
+        }
+        if (std::abs (heard - std::round (heard)) < 0.25) heard = std::round (heard);
+        return (float) ((at (lag) + at (lag * 2.0) + at (lag * 4.0)) / 3.0);
+    }
+
     // Krumhansl-Kessler key profiles
     inline void estimateKey (const std::vector<float>& a, double rate, Info& info)
     {
@@ -207,7 +254,7 @@ namespace Warp
             info.length = te::AudioFile (engine, f).getLength();
             info.oneShot = info.length < 1.2;
             fromName (f.getFileNameWithoutExtension(), info);
-            if (! info.bpmFromName && ! info.oneShot) info.bpm = estimateBpm (a, rate, info.length);
+            if (! info.bpmFromName && ! info.oneShot) { info.bpm = estimateBpm (a, rate, info.length); info.bpmSure = tempoStrength (a, rate, info.bpm, info.bpmHeard); }
             if (info.keyConfidence < 1.0f) estimateKey (a, rate, info);
             if (info.bpm > 0) info.beats = std::round (info.length * info.bpm / 60.0 * 4.0) / 4.0;
         }

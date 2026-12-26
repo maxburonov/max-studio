@@ -169,6 +169,10 @@ public:
     // the default buttons; your own set (Customize Toolbar...) is kept in the settings
     ToolbarRow (ApplicationCommandManager& cm, Array<CommandID> defaults) : commands (cm), defaultIds (std::move (defaults))
     {
+        addChildComponent (moreB);
+        moreB.setTooltip ("More: the buttons that have no room here");
+        moreB.onClick = [this] { showRest(); };
+        moreB.addMouseListener (this, false);
         setItems (load());
     }
 
@@ -237,14 +241,37 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (14, 5);
-        for (auto* b : buttons)
+        auto widthOf = [] (const Button& b) { return GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), b.getButtonText()) + 22; };
+        // (2026-12-26, app-8-10) what does not fit is in a menu behind the last button (it was gone without a sign)
+        int total = -4;
+        for (auto* b : buttons) total += b == nullptr ? 14 : widthOf (*b) + 4;
+        firstHidden = buttons.size();
+        const bool more = total > r.getWidth();
+        const int right = r.getRight() - (more ? 38 : 0);
+        for (int i = 0; i < buttons.size(); ++i)
         {
+            auto* b = buttons[i];
             if (b == nullptr) { r.removeFromLeft (14); continue; }
-            auto w = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), b->getButtonText()) + 22;
+            const int w = widthOf (*b);
+            if (firstHidden == buttons.size() && r.getX() + w > right) firstHidden = i;
+            b->setVisible (i < firstHidden);
+            if (i >= firstHidden) continue;
             b->setBounds (r.removeFromLeft (w));
             r.removeFromLeft (4);
         }
+        moreB.setVisible (more);
+        moreB.setBounds (r.getX(), r.getY(), 34, r.getHeight());
     }
+
+    // the buttons that have no room, as a menu with their keys and ticks
+    void showRest()
+    {
+        PopupMenu m;
+        for (int i = firstHidden; i < items.size(); ++i)
+            if (i < buttons.size() && buttons[i] != nullptr) m.addCommandItem (&commands, items[i], nameOf (items[i])); else m.addSeparator();
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreB));
+    }
+    int numHidden() const { int n = 0; for (int i = firstHidden; i < buttons.size(); ++i) if (buttons[i] != nullptr) ++n; return n; }      // (tests)
 
     void mouseDown (const MouseEvent& e) override
     {
@@ -265,6 +292,8 @@ private:
     ApplicationCommandManager& commands;
     Array<CommandID> defaultIds, items;
     OwnedArray<UI::FlatButton> buttons;
+    UI::FlatButton moreB { ">>" };
+    int firstHidden = 0;
 };
 
 // Customize Toolbar: your buttons on the left (order, separators), every action on the right (search, add)

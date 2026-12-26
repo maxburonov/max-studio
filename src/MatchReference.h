@@ -37,6 +37,7 @@ namespace MatchRef
     struct Vocal
     {
         String clipName, trackName;
+        String note;                                // (2026-12-26, ideas-A 4) shown under the name in place of the track and the time: only one of the selected clips is tuned
         double rate = 44100.0;
         double editStart = 0.0, length = 0.0;       // the clip on the timeline (seconds)
         int64 fileStart = 0;                        // the clip's first sample in its file
@@ -1062,8 +1063,9 @@ namespace MatchRef
             g.setColour (C::text); g.setFont (FontOptions (13.5f, Font::bold));
             auto vr = vocalR.reduced (12, 8); vr.removeFromTop (16);
             g.drawText (vocal->clipName, vr.removeFromTop (18), Justification::left);
-            g.setColour (C::text3); g.setFont (FontOptions (11.5f));
-            g.drawText (vocal->trackName + String (CharPointer_UTF8 (" \xc2\xb7 ")) + timeText (vocal->editStart) + String (CharPointer_UTF8 (" \xe2\x80\x93 "))
+            g.setColour (vocal->note.isNotEmpty() ? C::text : C::text3); g.setFont (FontOptions (11.5f));
+            if (vocal->note.isNotEmpty()) g.drawText (vocal->note, vr, Justification::left);
+            else g.drawText (vocal->trackName + String (CharPointer_UTF8 (" \xc2\xb7 ")) + timeText (vocal->editStart) + String (CharPointer_UTF8 (" \xe2\x80\x93 "))
                         + timeText (vocal->editStart + vocal->length), vr, Justification::left);
             // the song's key and where it came from
             {
