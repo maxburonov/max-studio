@@ -23,7 +23,8 @@ TrackMuteState::TrackMuteState (Track& t, bool muteForInputsWhenRecording, bool 
                 if (in->isRecordingActive (t.itemID) && in->getTargets().contains (at->itemID))
                     inputDevicesToMuteFor.add (in);
 
-    wasBeingPlayedFlag = t.shouldBePlayed();
+    // Max Studio (2026-12-26, c9-4): as isBeingPlayed(), or each new graph takes a track heard through a soloed bus as just unmuted
+    wasBeingPlayedFlag = t.shouldBePlayed() || t.soloFeed.load (std::memory_order_relaxed) > 1;
 }
 
 TrackMuteState::TrackMuteState (Edit& e)

@@ -275,6 +275,24 @@ struct EditPlaybackContext::NodePlaybackContext
         return TimePosition::fromSeconds (pendingPosition.load (std::memory_order_relaxed));
     }
 
+    /** Max Studio (2026-12-26, c9-1): where the next block will start: what updateReferenceSampleRange() and process() will do.
+        A jump that waits for its moment (pendingPositionJumpTime) is not counted. Audio thread. */
+    int64_t getUnloopedStartOfNextBlock() const
+    {
+        if (positionUpdatePending.load (std::memory_order_acquire) && ! pendingPositionJumpTimeValid.load (std::memory_order_acquire))
+        {
+            const auto position = timeToSample (pendingPosition.load (std::memory_order_acquire), getSampleRate());
+            const auto loop = playHead.getLoopRange();
+
+            if (pendingRollInToLoop.load (std::memory_order_acquire) || (playHead.isLooping() && playHead.isRollingIntoLoop()))
+                return std::min (position, loop.getEnd());
+
+            return playHead.isLooping() ? loop.clipValue (position) : position;
+        }
+
+        return playHead.referenceSamplePositionToTimelinePositionUnlooped (getReferenceSampleRange().getEnd());
+    }
+
     void postRollInToLoop (double newPosition)
     {
         pendingPosition.store (newPosition, std::memory_order_release);
@@ -1250,8 +1268,26 @@ void EditPlaybackContext::resyncToGlobalStreamTime (juce::Range<double> globalSt
     if (! nodePlaybackContext)
         return;
 
+    playHeadLead = globalStreamTime.getLength();    // the next block starts at the END of this range
     const auto globalSampleRange = tracktion::graph::timeToSample (globalStreamTime, sampleRate);
     nodePlaybackContext->resyncToReferenceSampleRange (globalSampleRange);
+}
+
+TimePosition EditPlaybackContext::getUnloopedStartOfNextBlock() const
+{
+    if (! nodePlaybackContext)
+        return {};
+
+    return TimePosition::fromSamples (nodePlaybackContext->getUnloopedStartOfNextBlock(), getSampleRate());
+}
+
+TimePosition EditPlaybackContext::getTimeHeardAtMidiTime (double messageTime, bool unlooped) const
+{
+    // the message time has the output latency added, but what is heard lies that much BEHIND what is being played
+    const auto streamTime = messageTime - 2.0 * edit.engine.getDeviceManager().getOutputLatencySeconds() + playHeadLead.load();
+
+    return unlooped ? globalStreamTimeToEditTimeUnlooped (streamTime)
+                    : globalStreamTimeToEditTime (streamTime);
 }
 
 void EditPlaybackContext::setThreadPoolStrategy (int type)

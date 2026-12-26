@@ -145,6 +145,14 @@ public:
     TimePosition globalStreamTimeToEditTimeUnlooped (double) const;
     void resyncToGlobalStreamTime (juce::Range<double>, double sampleRate);
 
+    /** Max Studio (2026-12-26, c9-1): the unlooped edit time of the block that is about to be played. The input that comes
+        in with it belongs there: the playhead runs one block ahead of the device's stream time. Audio thread, before the block. */
+    TimePosition getUnloopedStartOfNextBlock() const;
+
+    /** (c9-1) The place of the song that left the speakers when a MIDI message came in (its time as MidiInputDevice stamps it:
+        the stream time + the output latency). */
+    TimePosition getTimeHeardAtMidiTime (double messageTime, bool unlooped) const;
+
     /** @internal. Will be removed in a future release. */
     tracktion::graph::PlayHead* getNodePlayHead() const;
 
@@ -214,6 +222,7 @@ private:
     TimeDuration syncInterval;
     bool hasSynced = false;
     double lastStreamPos = 0;
+    std::atomic<double> playHeadLead { 0.0 };       // (c9-1) how far the playhead's reference is ahead of the stream time, in s
 
     struct ContextSyncroniser;
     std::unique_ptr<ContextSyncroniser> contextSyncroniser;
