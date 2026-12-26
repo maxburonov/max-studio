@@ -243,6 +243,22 @@ namespace Arranger
         l.sort (cmp, &ed.getUndoManager(), true);
     }
 
+    // (2026-12-26, ideas-B 2 / 8) how far something is repeated from a beat on: to the end of the section it is in, else of the cycle around it.
+    // end (seconds) 0: there is neither
+    struct FillTarget { double end = 0; String name; };
+    inline FillTarget fillTarget (te::Edit& e, double fromBeat)
+    {
+        for (auto s : list (e, false))
+        {
+            const double a = s[startID], b = a + (double) s[lenID];
+            if (fromBeat >= a - 0.001 && fromBeat < b - 0.001) return { toSec (e, b), "\"" + s[nameID].toString() + "\"" };
+        }
+        const auto loop = e.getTransport().getLoopRange();
+        const double at = toSec (e, fromBeat);
+        if (loop.getLength().inSeconds() > 0.05 && at >= loop.getStart().inSeconds() - 0.001 && at < loop.getEnd().inSeconds() - 0.001) return { loop.getEnd().inSeconds(), "the cycle" };
+        return {};
+    }
+
     // (2026-12-26, arrange-15) time cut out of the song, or put into it (Cut Section, Insert Silence, Paste / Duplicate Time): the sections and the
     // chords go with the music. A section over the place gets shorter / longer; a chord over a place where time is put in is cut in two there
     inline void closeTime (te::Edit& ed, double sb, double eb)

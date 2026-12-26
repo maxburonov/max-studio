@@ -71,6 +71,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "Everyday.h"
 #include "RegionTools.h"
 #include "KickDuck.h"
+#include "RepeatFill.h"
 
 //==============================================================================
 namespace Cmd
@@ -16378,6 +16379,7 @@ public:
         });
         add ("Learn my sounds: stop", "Track", [this] { if (learn != nullptr) { learn->cancel = true; if (learn->render != nullptr) learn->render.reset(); } });
         add ("Bounce in Place at Once (last settings)", "Item", [this] { bounceInPlace(); });
+        add ("Repeat to Fill", "Item", [this] { repeatToFill(); });                  // (2026-12-26, ideas-B 2)
         add ("Duck Under the Kick", "Track", [this] { duckUnderKick(); });         // (2026-12-26, ideas-B 6)
         {
             using namespace RegionTools;
@@ -17544,7 +17546,7 @@ public:
                 case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::unlinkMelodyne: return melodyne;
                 default: break;
             }
-            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
+            static const std::pair<const char*, int> words[] = { { "add clip fx", top }, { "repeat to fill", top }, { "quick quantize", stretch }, { "tempo detect", stretch }, { "normalize", pitch }, { "gain staging", pitch },
                                                                  { "comp takes", takes }, { "explode overlapping", move }, { "strip silence", ai }, { "chop sample", ai }, { "convert audio", ai },
                                                                  { "stem splitter", ai }, { "auto fx", ai }, { "match to reference", ai } };
             for (auto& w : words) if (it.text.startsWithIgnoreCase (w.first)) return w.second;
@@ -17771,6 +17773,21 @@ public:
         if (live.size() == 1 && r.first != nullptr) r.first->showWindowExplicitly();         // (one track: its knob is the next thing)
     }
 
+    // (2026-12-26, ideas-B 2) the selected clips again up to the end of their section, or of the cycle (RepeatFill.h); all of them are selected after
+    void repeatToFill()
+    {
+        Array<te::Clip::Ptr> clips;
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>()) if (dynamic_cast<te::AudioTrack*> (c->getTrack()) != nullptr) clips.add (c);
+        if (frozenClips()) return;
+        auto& e = project.getEdit();
+        std::unique_ptr<EdgeFades> edges;             // (a part that is cut gets its short fade)
+        const auto r = RepeatFill::run (e, clips, [&] { e.getUndoManager().beginNewTransaction ("Repeat to fill"); edges = std::make_unique<EdgeFades> (e); });
+        if (edges != nullptr) edges->settle();
+        for (auto& c : r.made) project.getSelection().addToSelection (c.get());
+        setStatus (RepeatFill::text (r));
+        arrange.repaintClips();
+    }
+
     void addExtra (PopupMenu& m, const String& key) { for (auto& x : extras) if (x.key == key) { m.addCommandItem (&commands, x.id); return; } }
 
     PopupMenu legacyMenu (int index)
@@ -17904,7 +17921,7 @@ public:
                         m.addSubMenu ("Insert Track from Template", tt);
                     }
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
-            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::soloItem); add (Cmd::clipTrackUp); add (Cmd::clipTrackDown); add (Cmd::addStretchMarker); addExtra (m, "Explode Overlapping Clips to New Tracks"); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::gridToAudio); add (Cmd::gridLineToPlayhead); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
+            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::soloItem); add (Cmd::clipTrackUp); add (Cmd::clipTrackDown); add (Cmd::addStretchMarker); addExtra (m, "Explode Overlapping Clips to New Tracks"); addExtra (m, "Repeat to Fill"); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::gridToAudio); add (Cmd::gridLineToPlayhead); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 // the audio-only entries are greyed unless an audio clip is selected (a MIDI clip offered them all)
                 anyAudio = ! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty();
