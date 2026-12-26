@@ -270,8 +270,7 @@ public:
 
     bool shouldTrackContentsBeMuted (const Track& t) override
     {
-        bool isTrackRecordingWithPunch = false, muteTrackNow = false,
-            muteTrackContentsWhilstRecording = false, isActivelyRecording = false;
+        bool isTrackRecordingWithPunch = false, muteTrackNow = false;
 
         {
             const std::shared_lock sl (contextLock);
@@ -279,17 +278,21 @@ public:
             if (recordingContexts.empty())
                 return false;
 
-            if (auto recContext = getContextForID (t.itemID))
+            // Max Studio (2026-12-26, ideas-A 1): not getContextForID: it takes the same lock once more, and with a writer waiting
+            // between the two the audio thread would stand (macOS)
+            for (auto& recContext : recordingContexts)
             {
+                if (recContext->targetID != t.itemID)
+                    continue;
+
                 isTrackRecordingWithPunch = recContext->recordingWithPunch;
                 muteTrackNow = recContext->muteTargetNow;
-                muteTrackContentsWhilstRecording = recContext->muteTrackContentsWhilstRecording;
-                isActivelyRecording = recContext->hasHitThreshold;
+
+                // Max Studio (2026-12-26, ideas-A 1): only where the new take runs (not in the count-in, the pre-roll, around a punch)
+                if (recContext->muteOldNow)
+                    return true;
             }
         }
-
-        if (muteTrackContentsWhilstRecording && isActivelyRecording)
-            return true;
 
         if (isTrackRecordingWithPunch
             && muteTrackNow
@@ -423,6 +426,8 @@ public:
                     rc->adjustSamples += rc->graphLatency = context.getLatencySamples();
 
                 rc->adjustDurationAtStart = TimeDuration::fromSamples (rc->adjustSamples, rc->sampleRate);
+
+                rc->keepFrom = context.transport.keepMidiFrom;
 
                 if (edit.recordingPunchInOut)
                 {
@@ -743,6 +748,8 @@ public:
         bool started = false;           /**< (c9-6) handed to startRecording: from here on the file is a recording. */
         std::atomic<bool> muteTargetNow { false };
         const bool muteTrackContentsWhilstRecording = engine.getEngineBehaviour().muteTrackContentsWhilstRecording();
+        std::optional<TimePosition> keepFrom;       /**< Max Studio (2026-12-26, ideas-A 1): the end of a pre-roll: the take will start here. */
+        std::atomic<bool> muteOldNow { false };     /**< ... the new take runs in this block, what the track had is silent. */
 
         std::mutex fileWriterLock;
         std::unique_ptr<AudioFileWriter> fileWriter;
@@ -1357,6 +1364,16 @@ public:
                 const TimeRange blockRange (blockStart, TimeDuration::fromSamples (numSamples, recordingContext->sampleRate));
 
                 recordingContext->muteTargetNow = recordingContext->muteTimes.overlaps (blockRange);
+
+                // Max Studio (2026-12-26, ideas-A 1): with a punch only its range (the recording goes on 0.8 s after it)
+                if (recordingContext->muteTrackContentsWhilstRecording)
+                {
+                    const auto from = std::max (recordingContext->punchTimes.getStart(),
+                                                recordingContext->keepFrom.value_or (recordingContext->punchTimes.getStart()));
+
+                    recordingContext->muteOldNow = recordingContext->hasHitThreshold && blockRange.getEnd() > from
+                                                    && (! recordingContext->recordingWithPunch || recordingContext->muteTargetNow);
+                }
 
                 // Max Studio (2026-12-26, app-1-6): a plug-in with a delay came or went during the take: the song is heard that much
                 // later (earlier) from here on, so the same number of samples is dropped (filled up)

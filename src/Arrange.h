@@ -6654,6 +6654,41 @@ public:
             if (! covered.isEmpty()) edgesHere.settle();
         }
     }
+    // (2026-12-26, ideas-A 1) a recorded audio take over older audio clips of its track: they are cut at its edges and the part under it
+    // is muted, nothing is deleted. In the take's own undo step. MIDI and clips that are muted already stay as they are. Returns how
+    // many pieces were muted
+    int muteUnder (const Array<te::Clip::Ptr>& takes)
+    {
+        if (! ClipRows::layer() || ! Prefs::flag ("rec.muteUnder")) return 0;
+        const double eps = 1.0e-4;
+        int muted = 0;
+        for (auto& c : takes)
+        {
+            auto* t = dynamic_cast<te::ClipTrack*> (c->getTrack());
+            if (t == nullptr || dynamic_cast<te::WaveAudioClip*> (c.get()) == nullptr) continue;
+            const auto range = c->getPosition().time;
+            const double from = range.getStart().inSeconds(), to = range.getEnd().inSeconds();
+            Array<te::Clip::Ptr> under;
+            for (auto* o : t->getClips())
+                if (const auto p = o->getPosition().time; dynamic_cast<te::WaveAudioClip*> (o) != nullptr && ! takes.contains (te::Clip::Ptr (o)) && ! o->isMuted()
+                     && p.getEnd().inSeconds() > from + eps && p.getStart().inSeconds() < to - eps) under.add (o);
+            for (auto& o : under)
+            {
+                if (const auto p = o->getPosition().time; from > p.getStart().inSeconds() + eps)
+                {
+                    te::Clip::Ptr right = t->splitClip (*o, range.getStart());
+                    if (right == nullptr) { o = nullptr; continue; }
+                    o = right;                                   // the part from the cut on
+                }
+                if (o->getPosition().getEnd().inSeconds() > to + 0.002 && t->splitClip (*o, range.getEnd()) == nullptr) o = nullptr;     // (cannot be cut: not muted beyond the take)
+            }
+            EdgeFades edgesHere (project.getEdit());             // (app-2-1: the cut edges beside a silent piece)
+            for (auto& o : under) if (o != nullptr) { o->setMuted (true); ++muted; }
+            if (! under.isEmpty()) edgesHere.settle();
+        }
+        return muted;
+    }
+
     // (2026-12-26, app-2-8) the clips that lie over the given ones now: cutUnder's `keep` for a move that follows (a crossfade stays, as in a drag)
     static Array<te::Clip::Ptr> laidOver (const Array<te::Clip::Ptr>& clips)
     {

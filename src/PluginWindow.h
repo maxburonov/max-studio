@@ -1452,6 +1452,8 @@ public:
     bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override { return maxPerfFlag ("perf.dropBypassed", false); }
     // (2026-12-26, sound-7) a muted track sends nothing to the buses, also when it runs on as the key of a side-chain
     bool shouldProcessAuxSendWhenTrackIsMuted (te::AuxSendPlugin&) override { return false; }
+    // (2026-12-26, ideas-A 1) Settings > Recording: the track's old clips are silent where a new audio take runs
+    bool muteTrackContentsWhilstRecording() override { return maxPerfFlag ("rec.muteUnder", true); }
     // Settings > Performance > Audio threads (0 = every core)
     int getNumberOfCPUsToUseForAudio() override
     {

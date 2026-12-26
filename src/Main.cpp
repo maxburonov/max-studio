@@ -425,7 +425,12 @@ public:
             o.content.setOwned (new MacroEditor (commands, -1, [this] { commands.registerAllCommandsForTarget (this); }));
             o.launchAsync();
         };
-        top.onTake = [this] (const Array<te::Clip::Ptr>& made) { arrange.cutUnder (made, {}); };      // (2026-12-26, app-1-12: with layers off)
+        // (2026-12-26, app-1-12: with layers off; ideas-A 1: with layers on the old take is muted there)
+        top.onTake = [this] (const Array<te::Clip::Ptr>& made)
+        {
+            arrange.cutUnder (made, {});
+            if (arrange.muteUnder (made) > 0) setStatus ("The old take is muted under the new one (W brings it back)");
+        };
         TempoEdit::refused() = [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->setStatus ("Stop the recording first"); };      // (app-1-16)
         top.onToggleLowLatency = [this]
         {
