@@ -180,6 +180,34 @@ namespace Buses
         return s;
     }
 
+    // (2026-12-26, ideas-A 7) "+" in the sends of one of several selected tracks: all of them get the send
+    inline bool sendsTo (te::Track& t, int bus)
+    {
+        for (auto* p : t.pluginList)
+            if (auto s = dynamic_cast<te::AuxSendPlugin*> (p); s != nullptr && s->getBusNumber() == bus) return true;
+        return false;
+    }
+    // (2026-12-26, c4-13: its own bus - the engine drops a send to itself)
+    inline bool receives (te::Track& t, int bus)
+    {
+        for (auto* p : t.pluginList)
+            if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && r->busNumber.get() == bus) return true;
+        return false;
+    }
+    inline std::vector<te::Track::Ptr> sendTracks (Project& p, te::Track& t)       // `t` first; not a folder without a fader
+    {
+        auto v = p.clickedWith (t, false);
+        v.erase (std::remove_if (v.begin(), v.end(), [&] (auto& x) { return x.get() != &t && TrackHelpers::faderOf (*x) == nullptr; }), v.end());
+        return v;
+    }
+    // (in the caller's undo step) to those that have none and are not that bus themselves; returns how many got it
+    inline int addSends (const std::vector<te::Track::Ptr>& tracks, int bus)
+    {
+        int n = 0;
+        for (auto& t : tracks) if (! sendsTo (*t, bus) && ! receives (*t, bus) && addSend (*t, bus) != nullptr) ++n;
+        return n;
+    }
+
     inline void moveSend (te::Plugin::Ptr send, int tap)
     {
         auto* t = send->getOwnerTrack();

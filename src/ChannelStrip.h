@@ -2362,23 +2362,19 @@ private:
     {
         auto& edit = project.getEdit();
         PopupMenu m;
-        m.addSectionHeader ("Send to bus");
-        // every bus in use, under the name of the track that receives it (2026-12-26, mixer-18: not the names left by deleted buses)
         auto me0 = track();
+        const auto all = me0 != nullptr ? Buses::sendTracks (project, *me0) : std::vector<te::Track::Ptr>();       // (2026-12-26, ideas-A 7: every selected track)
+        m.addSectionHeader (all.size() > 1 ? "Send to bus (" + String ((int) all.size()) + " tracks)" : String ("Send to bus"));
+        // every bus in use, under the name of the track that receives it (2026-12-26, mixer-18: not the names left by deleted buses)
         for (auto& [bus, hasReturn] : Buses::inUse (edit))
         {
-            bool already = false;
-            bool own = false;            // (2026-12-26, c4-13: its own bus - the engine drops a send to itself)
-            if (me0 != nullptr)
-                for (auto* p : me0->pluginList)
-                {
-                    if (auto sp = dynamic_cast<te::AuxSendPlugin*> (p); sp != nullptr && sp->getBusNumber() == bus) already = true;
-                    if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && r->busNumber.get() == bus) own = true;
-                }
-            m.addItem (Buses::label (edit, bus, hasReturn), ! already && ! own, already, [this, b = bus]
+            int have = 0, open = 0;
+            for (auto& t : all) { if (Buses::sendsTo (*t, bus)) ++have; else if (! Buses::receives (*t, bus)) ++open; }
+            m.addItem (Buses::label (edit, bus, hasReturn) + (have > 0 && open > 0 ? "  (" + String (have) + " have it)" : String()), open > 0, have > 0 && open == 0, [this, b = bus]
             {
+                if (track() == nullptr) return;
                 project.getEdit().getUndoManager().beginNewTransaction ("Add send");
-                addSend (b);
+                addSends (Buses::sendTracks (project, *track()), b);
             });
         }
         const bool room = Buses::freeBus (edit) >= 0;
@@ -2405,16 +2401,18 @@ private:
         auto& edit = project.getEdit();
         const int bus = Buses::freeBus (edit);      // (2026-12-26, mixer-5)
         if (bus < 0 || track() == nullptr) return;
+        const auto all = Buses::sendTracks (project, *track());       // (before the new track is there and chosen)
         edit.getUndoManager().beginNewTransaction ("New " + kind.toLowerCase() + (kind == "Bus" ? "" : " bus"));
         project.makeBus (kind + " Bus " + String (bus + 1), bus, fx, TrackPalette::named ("Slate"));
-        addSend (bus);
+        addSends (all, bus);
     }
 
     void makeTrackABus (te::AudioTrack& t)
     {
         auto& edit = project.getEdit();
         const int bus = Buses::freeBus (edit);      // (2026-12-26, mixer-5)
-        if (bus < 0) return;
+        if (bus < 0 || track() == nullptr) return;
+        const auto all = Buses::sendTracks (project, *track());
         edit.getUndoManager().beginNewTransaction ("Send to track");
         edit.setAuxBusName (bus, t.getName());
         if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (edit.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
@@ -2424,12 +2422,13 @@ private:
         }
         t.state.setProperty (IDs::maxRole, "bus", nullptr);
         TrackHelpers::fixReturnOrder (edit);
-        addSend (bus);
+        addSends (all, bus);
     }
 
-    void addSend (int bus)
+    void addSends (const std::vector<te::Track::Ptr>& tracks, int bus)      // (Settings > Mixing > Sends: tap and level)
     {
-        if (auto t = track()) Buses::addSend (*t, bus);      // (Settings > Mixing > Sends: tap and level)
+        const int n = Buses::addSends (tracks, bus);
+        if (tracks.size() > 1 && say) say (sendTargetName (project.getEdit(), bus) + ": the send was added to " + String (n) + (n == 1 ? " track" : " tracks"));
     }
 
     void handleAsyncUpdate() override

@@ -235,6 +235,7 @@ namespace Prefs
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
         add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: View > More options > Channel EQ", true));
         add (choice ("mix.newTrackDb", "Mixing", "New tracks", "Fader of a new track", "Where the fader of a track you add starts", { "0 dB", "-6 dB", "-10 dB" }, 0));
+        add (number ("mix.doublePan", "Mixing", "New tracks", "Pan of a new double", "Track menu > Next Double: the doubles go left and right by turns. 0: centre", 50, 0, 100, 5, "%"));
         add (toggle ("mix.soloExclusive", "Mixing", "Panning", "Exclusive solo", "Soloing a track un-solos the others (Cmd+click on Solo still adds)", false));
         add (toggle ("clips.layer", "Editing", "Tracks", "Overlapping clips: layer them",
                      "On: a clip can sit over another on the same track and both play (the track shows them in rows, W mutes one); off: a clip put over another cuts the part under it",
@@ -266,6 +267,9 @@ namespace Prefs
         add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
         add (choice ("rec.preRoll", "Recording", "Count-in", "Pre-roll for new projects", "Play starts this much before the playhead when recording (Record > Pre-roll changes it per project)",
                      { "Off", "1 bar", "2 bars", "4 bars" }, 0));
+        add (toggle ("rec.muteUnder", "Recording", "Takes", "A new take mutes the old one under it",
+                     "Audio: the old take is silent where the new one runs, and stays muted there (W brings it back). With \"Overlapping clips: layer them\" off it is cut away instead",
+                     true));
         add (choice ("rec.midiOver", "Recording", "MIDI", "MIDI in a cycle or over a clip", "Merge: every pass goes into the same clip. New take: each pass of a cycle is a take (Piano Roll > Notes > Takes), over a clip a clip of its own. Replace: the last pass takes the place of what was there",
                      { "Merge", "New take", "Replace" }, 0));
         {

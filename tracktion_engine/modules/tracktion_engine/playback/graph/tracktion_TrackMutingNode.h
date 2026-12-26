@@ -55,6 +55,11 @@ public:
     /** Returns true if the last block wasn't audible but this one is. */
     bool wasJustUnMuted() const     { return wasJustUnMutedFlag.load (std::memory_order_acquire); }
 
+    /** [Max Studio] (2026-12-26, ideas-A 1) True while an audio take is recorded over the track's clips: their sound is
+        silent whatever the track feeds (a side-chain, a soloed bus), their MIDI goes on. */
+    bool isRecordedOver() const     { return recordedOverFlag.load (std::memory_order_acquire); }
+    bool wasRecordedOver() const    { return wasRecordedOverFlag.load (std::memory_order_acquire); }
+
     //==============================================================================
     /** Returns the ID for the relevant item, either the Track or Edit. */
     size_t getItemID() const;
@@ -72,6 +77,11 @@ private:
 
     //==============================================================================
     bool isBeingPlayed() const;
+    bool isAudioTakeOver() const;
+
+    // (at the end: the other flags keep their places)
+    std::atomic<bool> recordedOverFlag { false }, wasRecordedOverFlag { false };
+    juce::Array<InputDeviceInstance*> audioInputs;
 };
 
 

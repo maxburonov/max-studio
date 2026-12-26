@@ -617,7 +617,7 @@ public:
                 auto copyEdit = makeEdit (state, base != File() ? base : f);
                 if (copyEdit == nullptr) return false;
                 setEdit (std::move (copyEdit), {});
-                edit->markAsChanged();
+                edit->markAsChanged(); changed.sinceSave = true;      // (2026-12-26: the engine takes its own mark back 0.3 s after a load, and closing did not ask)
                 sendChangeMessage();
                 warnMissingMedia();
                 return true;
@@ -810,7 +810,7 @@ public:
         if (newEdit == nullptr) return -1;
         if (! hadMaster) if (auto mv = newEdit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
         setEdit (std::move (newEdit), keepAs);
-        edit->markAsChanged();
+        edit->markAsChanged(); changed.sinceSave = true;
         sendChangeMessage();
         warnMissingMedia();
         return removed;
@@ -877,7 +877,7 @@ public:
         auto newEdit = makeEdit (state, base);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), original);
-        edit->markAsChanged();
+        edit->markAsChanged(); changed.sinceSave = true;
         sendChangeMessage();
         warnMissingMedia();
         return true;
@@ -990,7 +990,7 @@ public:
         const bool ok = writeTo (file, true, takePreview (true, true));
         if (ok) recoveryFile().deleteFile();              // (2026-12-24: older than what was just saved)
         lastSaveFailed = ! ok;
-        if (! ok) { edit->markAsChanged(); sendChangeMessage(); }
+        if (! ok) { edit->markAsChanged(); changed.sinceSave = true; sendChangeMessage(); }
         return ok;
     }
     std::atomic<bool> lastSaveFailed { false };
@@ -1328,7 +1328,7 @@ public:
         auto newEdit = makeEdit (state, base);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), keepAs);
-        edit->markAsChanged();
+        edit->markAsChanged(); changed.sinceSave = true;
         sendChangeMessage();
         warnMissingMedia();
         return true;

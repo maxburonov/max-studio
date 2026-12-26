@@ -1498,8 +1498,9 @@ public:
         for (auto in : e.getAllInputDevices()) armed = armed || in->isRecordingActive();
         if (! armed)
         {
-            if (TrackHelpers::armStatus) TrackHelpers::armStatus ("Nothing is armed: click R on the track you want to record");
-            return;
+            // (2026-12-26, ideas-A 6) onto the selected audio track; its R goes off again after the take
+            if (! armSelected()) return;
+            armedForTake = std::make_pair ((int64) project.editSerial, project.selectedAudioTrack()->itemID);
         }
         // (2026-12-26, c3-2) the playhead comes back to exactly this place after the take, whatever the engine does before it (count-in,
         // pre-roll, the cycle's or the punch's start). Within 2 ms of the last place it is that place (the engine settles after a stop)
@@ -1543,9 +1544,42 @@ public:
             t.setPosition (*lastLocate);
         }
         if (t.isRecording()) wasPlaying = true;        // (a take shorter than the 10 Hz poll comes back too)
+        else disarmAfterTake();
     }
 
 private:
+    // (2026-12-26, ideas-A 6) R with nothing armed: the selected audio track is armed for this one take. Not a folder, an instrument, a bus,
+    // a frozen or a record-safe track
+    std::optional<std::pair<int64, te::EditItemID>> armedForTake;
+    bool armSelected()
+    {
+        auto say = [] (const String& s) { if (TrackHelpers::armStatus) TrackHelpers::armStatus (s); return false; };
+        auto* at = project.masterSelected ? nullptr : project.selectedAudioTrack();
+        if (at == nullptr || TrackHelpers::isInstrumentTrack (*at) || at->pluginList.findFirstPluginOfType<te::AuxReturnPlugin>() != nullptr)
+            return say ("Nothing is armed: click R on the track you want to record");
+        if (RecSafe::is (*at)) return say (at->getName() + " is record safe: Cmd-click its R, or arm another track");
+        if (at->isFrozen (te::Track::anyFreeze)) return say (at->getName() + " is frozen: unfreeze it to record");
+        if (! TrackHelpers::giveInputForArm (*at)) return false;        // (it says why)
+        StringArray from;
+        for (auto in : at->edit.getAllInputDevices())
+            if (te::isOnTargetTrack (*in, *at, 0))
+            {
+                in->setRecordingEnabled (at->itemID, true);
+                if (in->isRecordingActive (at->itemID)) from.add (in->getInputDevice().getName());
+            }
+        if (from.isEmpty()) return say ("Nothing is armed: click R on the track you want to record");
+        say ("Recording onto " + at->getName() + " (" + from.joinIntoString (", ") + "). Its R goes off after the take");
+        return true;
+    }
+    void disarmAfterTake()
+    {
+        const auto mine = std::exchange (armedForTake, std::nullopt);
+        if (! mine || mine->first != (int64) project.editSerial) return;
+        if (auto* at = te::findAudioTrackForID (project.getEdit(), mine->second))
+            for (auto in : at->edit.getAllInputDevices())
+                if (te::isOnTargetTrack (*in, *at, 0)) in->setRecordingEnabled (at->itemID, false);
+    }
+
     bool wasRecording = false;
     std::optional<te::TimePosition> preRollOrigin;
     int64 preRollSerial = 0;
@@ -1613,6 +1647,7 @@ private:
             else if (sawRecording) { sawRecording = false; finishPreRoll(); }
         }
         watchTakes();
+        if (armedForTake && ! t.isRecording()) disarmAfterTake();
         if (! takes.isEmpty() && ! t.isRecording()) finishTakes();      // (R taken off one of the tracks: no "stopped" is told)
         if (std::exchange (wasRecording, t.isRecording()) && ! wasRecording) project.followSelectionWithMidi();      // (2026-12-26, session-21)
         playB.setToggleState (t.isPlaying(), dontSendNotification);
