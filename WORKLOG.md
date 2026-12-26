@@ -3107,3 +3107,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Round two of the code reading: c1-c10 and the leftovers merged. Linux: selftest 0 failed, logictest 0, matchref 0, monkey 4 seeds x 2000 steps 0 failed, maxdsp 157 cases passed, all other hooks ok.
 - mvsong still says "median pitch" (octave names, outdated test). temporule: the "tempo" picture hook ran with it (6/8 already there) - test fixed; the same steps in a program of their own: right.
 - Not tried on a Mac. To be heard by the user: takes with count-in, MIDI takes, edits while playing, new racks (FG-Stress, The Monster, FG-2A louder).
+- 0.1.180 written to T9 (108 files, md5 right, base unchanged). App testers 1, 5, 10 started.
