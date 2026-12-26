@@ -19,8 +19,8 @@
 ## Old projects
 A curve drawn on a card's switch, a band's On, G-Bus IN or Sampler Volume in a project saved before (mark under 4) sounds exactly as it did; without such a curve the crossfade works there too, for the hand. The rack's knobs and Max Voice's Mix are as they were in every plug-in saved before: only a new one has the fix.
 - 534 states (11 plug-ins and the rack; default, presets, random, 30 modules; marks 0 and 3 for all, 1 and 2 for the rack and a quarter of the rest) rendered by the 0.1.182 code and by this one, 734 renders, 48 and 44.1 kHz: no difference caused by the change,
-  except the racks without a mark that have a slot off (app6-10, wanted). Five random racks differ by -148 to -192 dB; the 0.1.182 code gives the same numbers against itself (the values are rounded in the text file).
-- Old rack against the real 0.1.169 code: default, 14 random racks, 30 modules, two rates. Before the fix 8 of the 14 random racks were up to 3.6 dB off in level; now 44 of 45 are the same (under -150 dB). The last one has CS-EQ switched off: at 48 kHz it is the same samples, 64 later
+  except the racks without a mark that have a slot off (app6-10, wanted). Four random racks (marks 1 - 3) differ by -148 dB or less; the 0.1.182 code gives the same numbers against itself (the values are rounded in the text file).
+- Old rack against the real 0.1.169 code: default, 14 random racks, 30 modules, two rates. Before the fix 9 of the 14 random racks were off in level, by up to 3.6 dB; now 44 of 45 are the same (under -150 dB). The last one has CS-EQ switched off: at 48 kHz it is the same samples, 64 later
   (at 44.1 kHz -56 dB, 58 later) - the slot's true delay, reported to the engine since plugins-11.
 - 9 controls with a curve, marks 0 and 3: 18 files, byte for byte the same.
 
