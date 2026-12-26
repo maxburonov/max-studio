@@ -15,13 +15,16 @@ public:
         fader.setDoubleClickReturnValue (true, 0.0);
         fader.setTextValueSuffix (" dB");
         fader.setTooltip ("The folder's level (scales the tracks in it)");
-        fader.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); };
+        // (2026-12-26, app4-7: the automation knows that they are held)
+        fader.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); if (auto f = ft()) held.begin (TrackHelpers::folderLevelParam (*f)); };
+        fader.onDragEnd = [this] { held.end(); };
         fader.onValueChange = [this] { if (auto f = ft()) if (std::abs (TrackHelpers::folderLevelDb (*f) - (float) fader.getValue()) > 0.05f) TrackHelpers::setFolderLevelDb (*f, (float) fader.getValue()); };
         pan.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
         pan.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         pan.setRange (-1.0, 1.0, 0.01); pan.setDoubleClickReturnValue (true, 0.0);
         pan.setTooltip ("A plain folder has no pan: an insert makes it a bus");
-        pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder pan"); };
+        pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder pan"); if (auto v = vol()) held.begin (v->panParam.get()); };
+        pan.onDragEnd = [this] { held.end(); };
         pan.onValueChange = [this] { if (auto v = vol()) if (std::abs (v->getPan() - (float) pan.getValue()) > 0.005f) v->setPan ((float) pan.getValue()); };
         for (auto* b : { &muteB, &soloB }) { b->setClickingTogglesState (false); addAndMakeVisible (*b); }
         muteB.onColour = P().mute; soloB.onColour = P().solo; soloB.blinkWhenOn = true;
@@ -97,6 +100,7 @@ private:
     Project& project;
     te::Track::Ptr folder;             // (the strip is rebuilt when the folder is deleted)
     MouseActions::TableSlider<Slider> fader, pan;          // (307) clicks read through the mouse table
+    TrackHelpers::HeldParam held;
     UI::FlatButton muteB { "M" }, soloB { "S" };
 
     te::FolderTrack* ft() const { return dynamic_cast<te::FolderTrack*> (folder.get()); }

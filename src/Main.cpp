@@ -775,7 +775,7 @@ public:
         {
             auto* t = p != nullptr ? p->getTrack() : nullptr;
             if (t == nullptr) return;
-            t->state.setProperty (Automation::paramID, Automation::keyFor (*p), nullptr);
+            Automation::choose (*t, *p);
             Automation::setShown (*t, true);
             project.selectTrack (t);
             arrange.view.changed();
@@ -13178,6 +13178,7 @@ public:
     void rippleAfter (te::Track* only, double from, double amount)
     {
         if (amount <= 0) return;
+        std::vector<std::pair<te::Track*, double>> shifts;       // (app4-6) how far each track's part behind the gap moved
         for (auto t : te::getClipTracks (project.getEdit()))
         {
             if (rippleMode() == 1 && t != only) continue;
@@ -13195,6 +13196,7 @@ public:
             if (auto *l = dynamic_cast<te::AudioClipBase*> (last), *f = dynamic_cast<te::AudioClipBase*> (first); l != nullptr && f != nullptr)
                 if (const double over = stays - (from - amount); over > 1.0e-6 && over <= l->getFadeOut().inSeconds() + 1.0e-4) stays -= jmin (over, f->getFadeIn().inSeconds());
             const double shift = jlimit (0.0, amount, firstMoving - jmax (stays, from - amount));
+            shifts.push_back ({ t, stays > from - shift + 1.0e-6 && firstMoving > 1.0e8 ? 0.0 : shift });
             if (shift <= 1.0e-9) continue;
             for (auto c : t->getClips())
                 if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6)
@@ -13206,6 +13208,19 @@ public:
             const double gapEnd = covered ? firstMoving : from;
             const te::TimeRange gap (te::TimePosition::fromSeconds (gapEnd - shift), te::TimePosition::fromSeconds (gapEnd));
             for (auto* ap : t->getAllAutomatableParams())
+                if (ap != nullptr && ap->getCurve().getNumPoints() > 0)
+                    ap->getCurve().removeRegionAndCloseGap (*ap, gap, &project.getEdit().getUndoManager());
+        }
+        // (2026-12-26, app4-6) all tracks: the folders' lines close the gap with the tracks in them (as far as all of those moved)
+        if (only != nullptr || rippleMode() == 1) return;
+        for (auto* f : te::getTracksOfType<te::FolderTrack> (project.getEdit(), true))
+        {
+            if (! ArrangeView::canAutomate (*f)) continue;
+            double shift = amount;
+            for (auto& [t, s] : shifts) if (t->isAChildOf (*f)) shift = jmin (shift, s);
+            if (shift <= 1.0e-9) continue;
+            const te::TimeRange gap (te::TimePosition::fromSeconds (from - shift), te::TimePosition::fromSeconds (from));
+            for (auto* ap : f->getAllAutomatableParams())
                 if (ap != nullptr && ap->getCurve().getNumPoints() > 0)
                     ap->getCurve().removeRegionAndCloseGap (*ap, gap, &project.getEdit().getUndoManager());
         }
@@ -17111,7 +17126,7 @@ public:
                 auto p = lastTouched.get();
                 auto* t = p != nullptr ? p->getTrack() : nullptr;
                 if (p == nullptr || t == nullptr) { setStatus ("Move a plug-in knob first, then press F9"); break; }
-                t->state.setProperty (Automation::paramID, Automation::keyFor (*p), nullptr);
+                Automation::choose (*t, *p);
                 Automation::setShown (*t, true);
                 project.selectTrack (t);
                 arrange.view.changed();

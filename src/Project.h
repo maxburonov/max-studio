@@ -1773,7 +1773,8 @@ private:
                             if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && buses.count (r->busNumber.get()) > 0)
                             {
                                 keep.insert (t);
-                                for (auto f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) { keep.insert (f); addSendsOf (*f); }
+                                // (2026-12-26, app4-10) the folders above it only pass it on: made solo-safe they let all their tracks be heard
+                                for (auto f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) addSendsOf (*f);
                                 addSendsOf (*t);
                                 grew = true;
                                 break;

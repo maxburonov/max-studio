@@ -115,12 +115,19 @@ inline bool goesToMaster (tracktion::AudioTrack& t)
     auto& o = t.getOutput();
     return ! o.outputsToNone() && o.getDestinationTrack() == nullptr && (o.usesDefaultAudioOut() || o.getOutputName().isEmpty());
 }
+// (2026-12-26, app4-13) where the default output goes: into the nearest bus folder above the track, else the master
+inline juce::String defaultTargetName (tracktion::AudioTrack& t)
+{
+    for (auto f = t.getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack())
+        if (f->isSubmixFolder()) return f->getName();
+    return "Master";
+}
 inline juce::String outputTargetName (tracktion::AudioTrack& t)
 {
     auto& o = t.getOutput();
     if (auto* dest = o.getDestinationTrack()) return dest->getName();
     if (o.outputsToNone()) return "None";
-    if (goesToMaster (t)) return "Master";
+    if (goesToMaster (t)) return defaultTargetName (t);
     if (auto* d = o.getOutputDevice (false)) return d->getName();
     return o.getOutputName();
 }
@@ -563,7 +570,7 @@ private:
             sp->repaint();
         };
         const bool master = goesToMaster (t);
-        m.addItem ("Master", true, master, [set] { set ([] (te::AudioTrack& x) { x.getOutput().setOutputToDefaultDevice (false); }); });
+        m.addItem (defaultTargetName (t), true, master, [set] { set ([] (te::AudioTrack& x) { x.getOutput().setOutputToDefaultDevice (false); }); });
         if (cur == nullptr && ! master) m.addItem (outputTargetName (t), false, true, [] {});       // (none, or a hardware output: what it is now)
         m.addSeparator();
         for (auto* other : te::getAudioTracks (project.getEdit()))

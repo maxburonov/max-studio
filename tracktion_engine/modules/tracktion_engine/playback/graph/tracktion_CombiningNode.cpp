@@ -35,18 +35,14 @@ std::unique_ptr<MonoClipLaw> MonoClipLaw::create (AudioTrack& track)
 
 void MonoClipLaw::nextBlock()
 {
-    from[0] = to[0];
-    from[1] = to[1];
-    to[0] = to[1] = 1.0f;
+    from = to;
+    to = 1.0f;
 
     for (auto& f : faders)
-        f->addMonoClipGains (to[0], to[1]);
+        to *= f->getMonoClipCentreGain();
 
     if (! std::exchange (started, true))
-    {
-        from[0] = to[0];
-        from[1] = to[1];
-    }
+        from = to;
 }
 
 void MonoClipLaw::add (choc::buffer::ChannelArrayView<float> dest, choc::buffer::ChannelArrayView<float> source, const MonoClipLaw* law)
@@ -64,8 +60,8 @@ void MonoClipLaw::add (choc::buffer::ChannelArrayView<float> dest, choc::buffer:
 
         auto s = source.getIterator (numSource > 1 ? c : 0);
         auto d = dest.getIterator (c);
-        float gain = law != nullptr ? law->from[c & 1] : 1.0f;
-        const float step = law != nullptr ? (law->to[c & 1] - gain) / (float) numFrames : 0.0f;
+        float gain = law != nullptr ? law->from : 1.0f;
+        const float step = law != nullptr ? (law->to - gain) / (float) numFrames : 0.0f;
 
         for (choc::buffer::FrameCount i = 0; i < numFrames; ++i)
         {
@@ -244,7 +240,7 @@ void CombiningNode::setMonoClipLaw (std::unique_ptr<MonoClipLaw> law)
 {
     monoClipLaw = std::move (law);
 
-    // (the law gives the sides their own gains)
+    // (the fader behind it is a balance: it needs both sides)
     if (monoClipLaw != nullptr && nodeProperties.hasAudio)
         nodeProperties.numberOfChannels = std::max (nodeProperties.numberOfChannels, 2);
 }

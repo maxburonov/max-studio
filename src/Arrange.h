@@ -1188,7 +1188,8 @@ public:
         {
             auto idx = paramBox.getSelectedItemIndex();
             if (isPositiveAndBelow (idx, boxKeys.size()))
-                track->state.setProperty (Automation::paramID, boxKeys[idx], nullptr);
+                for (auto* p : Automation::paramsFor (*track))
+                    if (Automation::keyFor (*p) == boxKeys[idx]) { Automation::choose (*track, *p); break; }
         };
         paramBox.before = [this] { refreshParamBox(); };
         addAndMakeVisible (volume);
@@ -1218,8 +1219,9 @@ public:
             volume.setRange (0, 1, 0);
             volume.setValue (TrackHelpers::folderSliderPos (*ft), dontSendNotification);
             volume.onValueChange = [this, keep] { if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) TrackHelpers::setFolderSliderPos (*f, (float) volume.getValue()); gang.moved (*track); };
-            volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); gang.begin (project, *track); };
-            volume.onDragEnd = [this] { gang.end(); };
+            // (2026-12-26, app4-7: the automation knows the folder's fader is held)
+            volume.onDragStart = [this, keep] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) heldParam.begin (TrackHelpers::folderLevelParam (*f)); gang.begin (project, *track); };
+            volume.onDragEnd = [this] { gang.end(); heldParam.end(); };
             volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             volume.setTooltip ("The folder level (everything in the folder)");
         }
@@ -1356,7 +1358,8 @@ public:
             g.setColour (c.text2); g.fillPath (tri);
             g.setColour (sel ? c.text2 : c.text3);
             g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawText (String (juce::CharPointer_UTF8 ("Folder \xc2\xb7 bus")), getLocalBounds().withTrimmedRight (8).withHeight (28), Justification::centredRight);
+            auto* ft = dynamic_cast<te::FolderTrack*> (track.get());      // (2026-12-26, app4-14: a plain folder is no bus)
+            g.drawText (ft != nullptr && ft->isSubmixFolder() ? String (juce::CharPointer_UTF8 ("Folder \xc2\xb7 bus")) : String ("Folder"), getLocalBounds().withTrimmedRight (8).withHeight (28), Justification::centredRight);
         }
         else if (TrackHelpers::roleOf (*track) == "rackChannel")
         {
@@ -2155,9 +2158,10 @@ private:
         {
             boxKeys.add (Automation::keyFor (*p));
             auto pl = p->getPlugin();
-            auto group = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr ? String ("Track") : (pl ? pl->getName() : String());
+            const bool vca = dynamic_cast<te::VCAPlugin*> (pl) != nullptr;      // (app4-14) a plain folder's fader: "Volume", as its line says
+            auto group = vca || dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr ? String ("Track") : (pl ? pl->getName() : String());
             if (group != lastPlugin) { paramBox.addSectionHeading (group); lastPlugin = group; }
-            paramBox.addItem ((p->hasAutomationPoints() ? String (juce::CharPointer_UTF8 ("\xe2\x97\x86 ")) : String()) + p->getParameterName(), id++);
+            paramBox.addItem ((p->hasAutomationPoints() ? String (juce::CharPointer_UTF8 ("\xe2\x97\x86 ")) : String()) + (vca ? Automation::displayName (*p) : p->getParameterName()), id++);
         }
         if (auto cur = Automation::current (*track))
             paramBox.setSelectedItemIndex (boxParams.indexOf (cur), dontSendNotification);
@@ -6902,7 +6906,11 @@ public:
         bool first = true;
         // (2026-12-26, ui-22) under an open folder's own row (the line is between it and its first track): inside, as the first one
         const int row = headers.indexOf (target);
-        const bool inside = ! before && dest->isFolderTrack() && row + 1 < headers.size() && headers[row + 1]->getTrack()->getParentFolderTrack() == dest;
+        // (app4, gap) an empty folder has no first track: the lower half of its own row is inside, the free space below it is not
+        bool empty = dest->isFolderTrack();
+        for (auto* t : dest->getAllSubTracks (false)) empty = empty && ! t->isAudioTrack() && ! t->isFolderTrack();
+        const bool inside = ! before && dest->isFolderTrack() && ((empty && screenY < target->getScreenBounds().getBottom())
+                                                                  || (row + 1 < headers.size() && headers[row + 1]->getTrack()->getParentFolderTrack() == dest));
         for (auto& m : moving)
         {
             edit.moveTrack (m, first && inside ? te::TrackInsertPoint (dest, nullptr) : te::TrackInsertPoint (*anchor, first && before));

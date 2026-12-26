@@ -619,19 +619,33 @@ namespace TrackHelpers
     }
 
     // (2026-12-26, c4-8) the first insert makes a plain folder a bus: it gets the fader and the meter of one in the same undo step, and
-    // the level its VCA had (an automated VCA stays as it is). A folder that has inserts already (an older project) is left alone
+    // the level its VCA had, with the automation (app4-11: the points stayed on the VCA, the new fader did not follow them). The VCA goes to
+    // 0 dB. A folder that has inserts already (an older project) is left alone
     inline void makeFolderBus (te::FolderTrack& f)
     {
         if (f.isSubmixFolder() || f.getVolumePlugin() != nullptr) return;
         auto& cache = f.edit.getPluginCache();
         auto v = te::VolumeAndPanPlugin::create();
-        if (auto* vca = f.getVCAPlugin(); vca != nullptr && vca->isEnabled() && ! vca->volParam->hasAutomationPoints())
+        auto* vca = f.getVCAPlugin();
+        if (vca != nullptr && ! vca->isEnabled()) vca = nullptr;
+        if (auto& arm = f.edit.getAutomationRecordManager(); vca != nullptr && arm.isParameterRecording (vca->volParam.get())) arm.punchOut (false);
+        v.setProperty (te::IDs::volume, vca != nullptr ? vca->getSliderPos() : te::decibelsToVolumeFaderPosition (0.0f), nullptr);
+        auto fader = cache.createNewPlugin (v);
+        if (fader != nullptr) f.pluginList.insertPlugin (fader, -1, nullptr);
+        if (auto* vp = dynamic_cast<te::VolumeAndPanPlugin*> (fader.get()); vp != nullptr && vca != nullptr)
         {
-            v.setProperty (te::IDs::volume, vca->getSliderPos(), nullptr);
-            vca->state.setProperty (te::IDs::volume, te::decibelsToVolumeFaderPosition (0.0f), &f.edit.getUndoManager());
+            auto* um = &f.edit.getUndoManager();
+            auto &from = vca->volParam->getCurve(), &to = vp->volParam->getCurve();
+            for (int i = 0; i < from.getNumPoints(); ++i) to.addPoint (from.getPointTime (i), from.getPointValue (i), from.getPointCurve (i), um);
+            if (from.bypass.get()) to.bypass = true;
+            for (int i = from.getNumPoints(); --i >= 0;) from.removePoint (i, um);
+            // (app4-4) by the parameter: a changed property alone is only the saved text, the VCA went on taking its level off as well. In Read
+            // for the moment: while the song plays in Touch this is not a move of the fader
+            const auto mode = f.state[te::IDs::automationMode];
+            f.state.setProperty (te::IDs::automationMode, juce::VariantConverter<te::AutomationMode>::toVar (te::AutomationMode::read), nullptr);
+            vca->setVolumeDb (0.0f);
+            if (mode.isVoid()) f.state.removeProperty (te::IDs::automationMode, nullptr); else f.state.setProperty (te::IDs::automationMode, mode, nullptr);
         }
-        else v.setProperty (te::IDs::volume, te::decibelsToVolumeFaderPosition (0.0f), nullptr);
-        if (auto p = cache.createNewPlugin (v)) f.pluginList.insertPlugin (p, -1, nullptr);
         if (auto p = cache.createNewPlugin (te::LevelMeterPlugin::create())) f.pluginList.insertPlugin (p, -1, nullptr);
     }
 
@@ -900,6 +914,12 @@ namespace TrackHelpers
     {
         if (auto v = f.getVolumePlugin()) v->setVolumeDb (db);
         else if (auto c = f.getVCAPlugin()) c->setVolumeDb (db);
+    }
+    inline te::AutomatableParameter* folderLevelParam (te::FolderTrack& f)
+    {
+        if (auto v = f.getVolumePlugin()) return v->volParam.get();
+        if (auto v = f.getVCAPlugin()) return v->volParam.get();
+        return nullptr;
     }
     inline float folderSliderPos (te::FolderTrack& f)
     {
