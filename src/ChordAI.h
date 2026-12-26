@@ -65,6 +65,16 @@ namespace ChordAI
         return s;
     }
 
+    // (2026-12-26, ideas-B 8) the standard name of a chord that was typed, its sharps and flats as they were written (G#m became Abm)
+    inline std::string chordNameAs (const std::string& typed, int root, int quality, int bass)
+    {
+        const auto note = [] (const std::string& s) { std::string n (1, (char) std::toupper ((unsigned char) s[0])); if (s.size() > 1 && (s[1] == '#' || s[1] == 'b')) n += s[1]; return n; };
+        if (root < 0 || typed.empty()) return chordName (root, quality, bass);
+        std::string s = note (typed) + allQualities()[(size_t) quality].suffix;
+        if (const auto sl = typed.find ('/'); bass >= 0 && bass != root && sl != std::string::npos && sl + 1 < typed.size()) s += "/" + note (typed.substr (sl + 1));
+        return s;
+    }
+
     // "C#m7/G#" -> root 1, quality m7, bass 8. false if the name is not a chord. Also reads "Db", "Cmin", "C7sus4"
     // style spellings close enough ("min" = m, "M7" = maj7, "°" no). known: false when the ending or the bass is not a chord's
     // (the triad is given then; the window where a chord is typed says so instead of writing another chord)

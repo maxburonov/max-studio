@@ -537,6 +537,12 @@ public:
         arrange.onNewPartTrack = [this] (const String& n) { return addTrack (true, n, false); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
         arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
+        arrange.chordLane.fillEnd = [this] (double beat)          // (2026-12-26, ideas-B 8)
+        {
+            auto& e = project.getEdit();
+            const auto t = Arranger::fillTarget (e, beat);
+            return std::pair<String, double> (t.name, t.end > 0 ? Arranger::toBeat (e, t.end) : 0.0);
+        };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
         arrange.onExternalEdit = [this] (te::Clip& c) { if (auto* w = dynamic_cast<te::WaveAudioClip*> (&c)) ClipProperties::openInEditor (project, w, 0); };       // (2026-12-26, arrange-45)
         arrange.onClipProperties = [this] (te::Clip& c) { showClipProps (c); };
