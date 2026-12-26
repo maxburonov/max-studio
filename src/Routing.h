@@ -309,7 +309,7 @@ private:
 
 //==============================================================================
 // Routing matrix: rows = tracks; first column = output (Master or another track),
-// then one column per bus (click = send on/off, drag up/down = send level).
+// then one column per bus (click = a new send / type its level, drag up/down = its level, double-click = 0 dB, right-click = its menu).
 class RoutingMatrix : public Component, private Timer
 {
 public:
@@ -440,11 +440,20 @@ public:
                                                            [sp = SafePointer<RoutingMatrix> (this)] { if (sp != nullptr) sp->repaint(); });
                     return;
                 }
-                if (s != nullptr) { dragSend = s; dragStartDb = jmax (-60.0f, s->getGainDb()); moved = false; }
+                ++askToken;
+                // (2026-12-26, left-8) as in the mixer: a click types the level, two clicks 0 dB (removing it: the right-click menu)
+                if (s != nullptr && e.getNumberOfClicks() > 1)
+                {
+                    if (justAdded == s->itemID && Time::getMillisecondCounter() - addedAt < 600) return;       // (the second click of the one that made it)
+                    project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                    s->setGainDb (0.0f);
+                }
+                else if (s != nullptr) { dragSend = s; dragStartDb = jmax (-60.0f, s->getGainDb()); moved = false; }
                 else
                 {
                     project.getEdit().getUndoManager().beginNewTransaction ("Add send");
                     Buses::addSend (*t, busAt (i));      // (as the strip makes it: Settings > Mixing > Sends)
+                    if (auto* made = sendFor (*t, busAt (i))) { justAdded = made->itemID; addedAt = Time::getMillisecondCounter(); }
                 }
                 repaint();
                 return;
@@ -462,11 +471,18 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
-        if (dragSend != nullptr && ! moved && dragSend->getOwnerTrack() != nullptr)      // plain click on an active send = remove
-        {
-            project.getEdit().getUndoManager().beginNewTransaction ("Remove send");
-            dragSend->deleteFromParent();
-        }
+        if (dragSend != nullptr && ! moved && dragSend->getOwnerTrack() != nullptr)      // (left-8: a plain click removed the send)
+            Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout(), [sp = SafePointer<RoutingMatrix> (this), id = dragSend->itemID, n = askToken]
+            {
+                if (sp == nullptr || sp->askToken != n || ! sp->isShowing() || ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() || sp->project.getEditPtr() == nullptr || ! sp->sync()) return;
+                for (int r = 0; r < sp->tracks.size(); ++r)
+                    for (int i = 0; i < (int) sp->buses.size(); ++i)
+                        if (auto* s = sendFor (*sp->tracks[r], sp->busAt (i)); s != nullptr && s->itemID == id)
+                        {
+                            Buses::askLevel (*s, sp->localAreaToGlobal (Rectangle<int> (sp->colX (i), sp->rowY (r), colW - 10, rowH)), [sp] { if (sp != nullptr) sp->repaint(); });
+                            return;
+                        }
+            });
         dragSend = nullptr;
         repaint();
     }
@@ -484,6 +500,8 @@ private:
     ReferenceCountedObjectPtr<te::AuxSendPlugin> dragSend;      // (review A3)
     float dragStartDb = 0;
     bool moved = false;
+    int askToken = 0;
+    te::EditItemID justAdded; uint32 addedAt = 0;
 
     int colX (int i) const { return 14 + nameW + outW + i * colW; }
     int rowY (int r) const { return r * rowH; }
@@ -556,7 +574,7 @@ public:
             matrix.paintHead (g);
         }
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-        g.drawText ("Click a cell to add / remove a send, drag up / down for its level, right-click for more. Click Output to route a track into another track.",
+        g.drawText ("Click an empty cell to add a send. On a send: drag its level, click to type it, double-click for 0 dB, right-click to remove it and more. Click Output to route a track into another track.",
                     14, getHeight() - 26, getWidth() - 28, 20, Justification::centredLeft, true);
     }
     void resized() override
