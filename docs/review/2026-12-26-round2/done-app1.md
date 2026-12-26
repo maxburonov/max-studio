@@ -31,7 +31,7 @@ mono clip 0.25 with a silent stereo clip on the track, live and render (alone: -
 mono vocal after a stereo punch at 6-8, live | -6.02 | -15.05
 the same, clip effect with a delay | -12.04 | -15.05
 a MIDI clip on the track, render | -12.04 | -15.05
-pan -1, -0.5, 0.3, 1; stereo pan mode; pitch +2; fade; fader -6; all 8 pan laws at pan 0 and 0.4 (render, L and R) | 6 to 13.7 dB too loud | equal to the clip alone (0.01 dB)
+pan -1, -0.5, 0.3, 1; stereo pan mode; pitch +2; fade; fader -6; all 8 pan laws at pan 0 and 0.4 (render, L and R) | 2.0 to 15.3 dB too loud | equal to the clip alone (0.01 dB)
 crossfade of two mono clips, greatest sample difference to the track without the stereo clip | 0.32 | 0.000000015
 stereo clip 0.25 beside a mono one | -12.04 | -12.04
 mono mic (monitoring) on a track with a stereo clip, L / R | -14.0 / silent | -17.0 / -17.0 (as on an empty track)
