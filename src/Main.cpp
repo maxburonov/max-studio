@@ -416,7 +416,7 @@ public:
                           : "Low Latency off: " + String (n) + " plug-in(s) back");
         };
         toolWindowBlocker() = [] { return RenderView::busy(); };
-        TempoEdit::afterChange() = [] (te::Edit& e) { Groove::fitToSignature (e); };
+        TempoEdit::afterChange() = [sp = Component::SafePointer<MainComponent> (this)] (te::Edit& e) { Groove::fitToSignature (e); if (sp != nullptr && sp->project.getEditPtr() == &e) sp->project.getPatterns().mendScale(); };
         TempoEdit::grooveSteps() = [] (te::Edit& e, const String& name) { return name.startsWith ("Basic ") ? 0 : Groove::notesPerBeat (e, Groove::eighths (name)); };
         Tools::background() = [sp = Component::SafePointer<MainComponent> (this)] (const String& what, std::function<void()> work, std::function<void()> done)
         { if (sp != nullptr) sp->runInBackground (what, std::move (work), std::move (done)); };
@@ -14916,6 +14916,7 @@ public:
         }
         if (d == "command")
         {
+            if (HeldDrag::active()) return "the mouse is moving something - let go of it, then again";       // (2026-12-26, c2-3)
             const auto want = st.getProperty ("name", var()).toString().trim();
             for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
             {

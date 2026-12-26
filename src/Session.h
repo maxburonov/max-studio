@@ -1043,9 +1043,21 @@ public:
             int v = getStep (pattern, trackId, i);
             if (v <= 0) continue;
             double start = i * step + ((i % 2 == 1) ? swing * step * 0.5 : 0.0);
-            seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (step * 0.9),
-                         v, 0, nullptr);
+            auto* made = seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (step * 0.9),
+                                      v, 0, nullptr);
+            if (made != nullptr && mc.state.hasProperty ("maxBeatScale")) made->state.setProperty ("maxBeatScale", mc.state["maxBeatScale"], nullptr);
         }
+    }
+
+    // (2026-12-26, c2-1) notes written here are not in the undo history: written between a time signature change and its Undo they stay in the
+    // other beats. Those clips are written again
+    void mendScale()
+    {
+        for (auto t : getChannelTracks())
+            for (auto c : t->getClips())
+                if (auto mc = dynamic_cast<te::MidiClip*> (c); mc != nullptr && mc->state.hasProperty (IDs::patternId) && mc->getSequence().getNumNotes() > 0)
+                    if (std::abs (stepBeats (mc->getSequence().getNote (0)->state) - stepBeats (mc->state)) > 1.0e-9)
+                        if (auto p = findPatternForClip (*mc); p.isValid()) fillClip (*mc, p);
     }
 
     // Update every clip that is linked to this pattern

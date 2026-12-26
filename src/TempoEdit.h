@@ -105,6 +105,7 @@ namespace TempoEdit
                 const double b = at (note.first), e = at (note.first + note.second);
                 for (auto x : n) if (x.hasProperty (te::IDs::b)) set (x, te::IDs::b, at (note.first + (double) x[te::IDs::b]) - b);      // (expression inside a note)
                 set (n, te::IDs::b, jmax (0.0, b));
+                if (k != 1.0 && clip.hasProperty (IDs::patternId)) n.setProperty (beatScaleID, (double) n.getProperty (beatScaleID, 1.0) * k, um);      // (PatternModel::mendScale)
                 if (note.second > 0.0) set (n, te::IDs::l, jmax (1.0e-6, e - b));
             }
         };
