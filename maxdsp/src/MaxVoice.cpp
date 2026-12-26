@@ -1,4 +1,5 @@
 #include "maxdsp/MaxVoice.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -422,6 +423,7 @@ namespace maxdsp
         const float gout = (float) std::pow (10.0, (outDb + (lv ? learntNow.outGainDb : 0.0)) / 20.0);
         const float guser = (float) std::pow (10.0, inDb / 20.0);
         nc = std::min (nc, 2);
+        silenceBadSamples (ch, nc, n);
         const float gin0 = ginS < 0 ? gin : ginS, gout0 = goutS < 0 ? gout : goutS; ginS = gin; goutS = gout;
         auto level = [&] (float from, float to)
         {
@@ -467,6 +469,7 @@ namespace maxdsp
                 dlyPos = (dlyPos + 1) % L;
             }
             level (gout0, gout);
+            if (! goodOrSilent (ch, nc, n)) reset();
             return;
         }
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
@@ -517,6 +520,7 @@ namespace maxdsp
         }
         if (spaceRuns) space.process (ch, nc, n);           // SPACE: echo and reverb, in parallel
         level (gout0, gout);
+        if (! goodOrSilent (ch, nc, n)) reset();
     }
 
     double MaxVoice::kEchoAutoDb = -14.0, MaxVoice::kReverbAutoDb = -12.0;   // SPACE at Intensity 50 % (tools may change them; see better.md)

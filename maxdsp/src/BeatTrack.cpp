@@ -164,7 +164,7 @@ namespace maxdsp::beat
         const int i0 = std::max (0, (int) std::ceil ((a - e.offset) * e.fps)), i1 = std::min ((int) e.v.size() - 1, (int) std::floor ((b - e.offset) * e.fps));
         int best = -1; float bv = minStrength;
         for (int i = i0; i <= i1; ++i) if (e.v[(size_t) i] > bv) { bv = e.v[(size_t) i]; best = i; }
-        return best < 0 ? -1.0 : e.timeOf (best);
+        return best < 0 ? -1.0 : std::max (0.0, e.timeOf (best));       // (2026-12-26, c8-2) a hit on sample 0 is found a little before it
     }
 }
 

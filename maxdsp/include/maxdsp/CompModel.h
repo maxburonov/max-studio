@@ -34,6 +34,7 @@ namespace maxdsp
             // (299) input-stage saturation: x -> tanh (k x) / k after the input gain (heavy Input on the FET / Monster / U73b
             // modules distorts far more than the reduction-driven colour). 0 = off; k = inSat (1 = clips around 0 dBFS)
             double inSat = 0.0, inSatAsym = 0.0;
+            double rmsShare = 1.0;                                // (2026-12-26, c8-1) between the peak (0) and that rms (1): a rack knob between a peak and an rms setting
         };
 
         // fitted by a null test to Plugin Lab renders of each reference at its default (vocal, 1 kHz level steps,

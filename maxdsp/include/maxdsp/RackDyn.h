@@ -20,6 +20,13 @@ namespace maxdsp
         const RackDynModule* find (const char* name);
         // the parameter vector for knob values given as { control name as the Lab wrote it ("Attack"), value }
         std::vector<double> params (const RackDynModule& m, const std::vector<std::pair<std::string, double>>& knobs);
+        // (2026-12-26, c8-1; the rack's sound 3) a knob at its default adds nothing, as said above: before, every knob's own fit
+        // of the default was added too, and ten small differences made another sound. At the default's value the curve is the
+        // default itself (no jump when the knob leaves it); every other measured setting comes back exactly.
+        struct Knob { std::string name; double value = 0, def = 0; };
+        struct Moved { std::vector<double> v; double rmsShare = 1; };          // rmsShare: CompModel::Params
+        Moved moved (const RackDynModule& m, const std::vector<Knob>& knobs, const std::vector<std::string>& words = {});     // words: "Mode_-_Limit", not the default ones
+        const double* fittedDefault (const RackDynModule& m);          // sound 3's default: U73b's `def` is a median, not a fit
         CompModel::Params compParams (const std::vector<double>& v);   // compraw.cpp's order
         GateModel::Params gateParams (const std::vector<double>& v);   // gateraw.cpp's order
     }

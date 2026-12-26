@@ -39,6 +39,58 @@ namespace maxdsp
             }
             return v;
         }
+        const double* fittedDefault (const RackDynModule& m)
+        {
+            // U73b: no default fit was saved; six of its settings are the default itself, measured and fitted alike
+            if (std::strcmp (m.name, "U73b") == 0) for (int i = 0; i < m.numSettings; ++i) if (std::strcmp (m.settings[i].setting, "HPF_-_Off") == 0) return m.settings[i].p;
+            return m.def;
+        }
+        Moved moved (const RackDynModule& m, const std::vector<Knob>& knobs, const std::vector<std::string>& words)
+        {
+            // two parameters are "off" at 0 and not "very little", so a knob between a setting with and one without them must not
+            // go through the numbers near 0: the detector's rms time (its share is faded, the time stays) and the gate's
+            // side-chain low-pass (off = above the hearing)
+            constexpr double lpOff = 22000.0; constexpr int rms = 9, lp = 10;
+            const int n = m.numParams; const double* def = fittedDefault (m);
+            auto at = [&] (const double* p, int k) { return m.isGate && k == lp && p[k] <= 0 ? lpOff : p[k]; };
+            auto isRms = [&] (const double* p) { return ! m.isGate && p[rms] > 0 ? 1.0 : 0.0; };
+            Moved r; for (int k = 0; k < n; ++k) r.v.push_back (at (def, k));
+            r.rmsShare = isRms (def);
+            auto add = [&] (const double* a, const double* b, double w)
+            {
+                for (int k = 0; k < n; ++k)
+                {
+                    double x = at (a, k), y = at (b, k);
+                    if (! m.isGate && k == rms) { if (x <= 0) x = y; else if (y <= 0) y = x; }
+                    r.v[(size_t) k] += (1 - w) * x + w * y - at (def, k);
+                }
+                r.rmsShare += (1 - w) * isRms (a) + w * isRms (b) - isRms (def);
+            };
+            for (auto& c : knobs)
+            {
+                if (c.value == c.def) continue;
+                const std::string pre = c.name + "_-_";
+                std::vector<std::pair<double, const double*>> pts { { c.def, def } };
+                for (int i = 0; i < m.numSettings; ++i)
+                {
+                    const auto& s = m.settings[i];
+                    if (std::strncmp (s.setting, pre.c_str(), pre.size()) != 0 || s.numParams < n) continue;
+                    // (a repeat "8_(2)" is the same setting measured again)
+                    if (std::none_of (pts.begin(), pts.end(), [&] (auto& p) { return std::abs (p.first - s.value) < 1.0e-6; })) pts.push_back ({ s.value, s.p });
+                }
+                std::sort (pts.begin(), pts.end(), [] (auto& a, auto& b) { return a.first < b.first; });
+                size_t hi = 0; while (hi + 1 < pts.size() && pts[hi].first < c.value) ++hi;
+                const size_t lo = hi > 0 && c.value < pts[hi].first ? hi - 1 : hi;
+                add (pts[lo].second, pts[hi].second, hi > lo ? (c.value - pts[lo].first) / (pts[hi].first - pts[lo].first) : 0.0);
+            }
+            for (auto& w : words)
+                for (int i = 0; i < m.numSettings; ++i)
+                    if (w == m.settings[i].setting && m.settings[i].numParams >= n) { add (m.settings[i].p, m.settings[i].p, 0.0); break; }
+            r.rmsShare = std::clamp (r.rmsShare, 0.0, 1.0);
+            if (! m.isGate) r.v[rms] = r.rmsShare > 0 ? std::max (0.02, r.v[rms]) : 0.0;
+            else if (r.v[lp] >= lpOff - 1000.0) r.v[lp] = 0.0;
+            return r;
+        }
         CompModel::Params compParams (const std::vector<double>& v)
         {
             CompModel::Params p; auto at = [&] (size_t i, double d) { return i < v.size() ? v[i] : d; };

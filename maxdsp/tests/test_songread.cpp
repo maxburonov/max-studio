@@ -64,6 +64,18 @@ TEST_CASE ("SongRead: the drums in two stems read like the drums in one", "[song
     two.st.back().name = two.st[0].name = "Drums"; const auto c = read (two.st, 100, net); REQUIRE (c.ok); CHECK (drums (c).notes.size() == drums (b).notes.size()); CHECK (c.on.at ("Drums") == a.on.at (one.st[0].name));
 }
 
+TEST_CASE ("SongRead: an 808 and a bass read as one bass line (c8-4)", "[songread][code10]")
+{
+    const auto m = make(); auto two = m.st; two[1].name = "808"; two.push_back ({ "Bass", Kind::bass, two[1].x });
+    const size_t half = two[1].x.size() / 2; std::fill (two[1].x.begin() + (long) half, two[1].x.end(), 0.0f); std::fill (two.back().x.begin(), two.back().x.begin() + (long) half, 0.0f);
+    auto net = [] (const std::vector<float>& x, Posteriors& P) { const size_t T = x.size() / 256; P.t.resize (T); P.frames.assign (T * 88, 0); P.onsets.assign (T * 88, 0); for (size_t i = 0; i < T; ++i) P.t[i] = (double) i * 256 / 22050; return true; };
+    const auto a = read (m.st, 100, net), b = read (two, 100, net); REQUIRE (a.ok); REQUIRE (b.ok);
+    auto bass = [] (const Song& s) -> const Part& { for (auto& p : s.parts) if (p.kind == Kind::bass) return p; return s.parts.front(); };
+    REQUIRE (bass (a).kind == Kind::bass); REQUIRE (bass (b).kind == Kind::bass); CHECK (bass (b).stems.size() == 2); CHECK (bass (a).stems.size() == 1);
+    CHECK (bass (a).notes.size() > 55); CHECK (std::abs ((int) bass (b).notes.size() - (int) bass (a).notes.size()) <= 1);
+    int same = 0; for (auto& x : bass (b).notes) for (auto& y : bass (a).notes) if (x.pitch == y.pitch && std::abs (x.beat - y.beat) < 0.13) { ++same; break; } CHECK (same >= (int) bass (b).notes.size() - 1);
+}
+
 TEST_CASE ("SongRead: a shot's pitch, the nearest sound, the layered kick", "[songread]")
 {
     auto tone = [] (double f, double dec, int harm, double sec) { std::vector<float> x ((size_t) (sec * 48000)); for (size_t i = 0; i < x.size(); ++i) { const double t = (double) i / 48000; for (int h = 1; h <= harm; ++h) x[i] += (float) (0.4 * std::sin (2 * pi * f * h * t) / h * std::exp (-t * dec)); } return x; };

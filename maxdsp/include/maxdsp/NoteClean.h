@@ -138,10 +138,16 @@ namespace maxdsp::notes
             n = std::move (out);
         }
 
-        // key
+        // key ((2026-12-26, c8-6) at the range's edge: the nearest note of the scale inside the range; none inside: left as it is)
         if (o.keyRoot >= 0)
             for (auto& c : n)
-                if (! inScale (c.pitch, o.keyRoot, o.keyMinor)) { c.pitch = nearestInScale (c.pitch, o.keyRoot, o.keyMinor); ++r.keySnapped; }
+                if (! inScale (c.pitch, o.keyRoot, o.keyMinor))
+                {
+                    auto fits = [&] (int p) { return p >= o.lowest && p <= o.highest && inScale (p, o.keyRoot, o.keyMinor); };
+                    int to = nearestInScale (c.pitch, o.keyRoot, o.keyMinor);
+                    if (! fits (to)) { to = c.pitch; for (int d = 1; d < 12; ++d) if (fits (c.pitch - d) || fits (c.pitch + d)) { to = fits (c.pitch - d) ? c.pitch - d : c.pitch + d; break; } }
+                    if (to != c.pitch) { c.pitch = to; ++r.keySnapped; }
+                }
 
         // grid
         if (o.useGrid && o.bpm > 0 && o.grid.gridBeats > 0)
@@ -176,7 +182,16 @@ namespace maxdsp::notes
             n = std::move (out);
         }
 
-        // mono: the earlier note ends where the next one begins
+        // (2026-12-26, c8-5) mono: two notes that start together (the grid pulls them onto one line) are one place: the longer stays
+        if (o.mono)
+        {
+            std::vector<Note> out;
+            for (auto& c : n)
+                if (out.empty() || c.start - out.back().start >= 0.03) out.push_back (c);
+                else { if (c.len > out.back().len) out.back() = c; ++r.dropped; }
+            n = std::move (out);
+        }
+        // and the earlier note ends where the next one begins
         if (o.mono)
             for (size_t i = 0; i + 1 < n.size(); ++i)
                 if (n[i].start + n[i].len > n[i + 1].start) n[i].len = std::max (0.02, n[i + 1].start - n[i].start);

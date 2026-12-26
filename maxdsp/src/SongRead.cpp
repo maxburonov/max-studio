@@ -185,6 +185,14 @@ struct Work
     const std::vector<Stem>& st; Song& s; std::vector<V> x22; std::vector<Cqt> C; std::map<std::string, std::vector<Hit>> H; double dur = 0, sp = 0.5; V drum;
     std::vector<std::vector<float>> sal;           // per part: [slot][NP]
     std::vector<V> lvOf; std::vector<std::vector<char>> onOf;      // per stem: its level and whether it sounds, per bar
+    // (2026-12-26, c8-4) the bass: all bass stems together (an 808 and a bass), read as one line
+    std::vector<int> bassStems {}; V bass44 {}, bass22 {}; Cqt bassC {};
+    void joinBass()
+    {
+        for (size_t i = 0; i < st.size(); ++i) if (st[i].kind == Kind::bass) { bassStems.push_back ((int) i); const auto& x = st[i].x; if (bass44.size() < x.size()) bass44.resize (x.size(), 0.0f); for (size_t k = 0; k < x.size(); ++k) bass44[k] += x[k]; }
+        if (bassStems.empty()) return;
+        bass22 = mix (bassStems); bassC = bassStems.size() == 1 ? C[(size_t) bassStems[0]] : cqt (bass22);
+    }
     int find (Kind k) const { for (size_t i = 0; i < st.size(); ++i) if (st[i].kind == k) return (int) i; return -1; }
     double T (double b) const { return s.off + b * sp; }
     int fr (double t) const { return (int) (t * SR / HOP); }
@@ -287,12 +295,12 @@ struct Work
     void chords (const std::vector<std::vector<int>>& G)
     {
         static const double MAJ[] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 }, MIN[] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
-        const int n = s.bars * 2, ib = find (Kind::bass); std::vector<int> all; for (auto& g : G) all.insert (all.end(), g.begin(), g.end());
-        Cqt h; if (! all.empty()) h = sum (all); else if (ib >= 0) h = C[(size_t) ib]; else return;
+        const int n = s.bars * 2; const bool ib = ! bassStems.empty(); std::vector<int> all; for (auto& g : G) all.insert (all.end(), g.begin(), g.end());
+        Cqt h; if (! all.empty()) h = sum (all); else if (ib) h = bassC; else return;
         using P12 = std::array<double, 12>; std::vector<P12> c ((size_t) n), b ((size_t) n), nC ((size_t) n), nB ((size_t) n); P12 tc {}, tb {};
         for (int i = 0; i < n; ++i)
         {
-            const int a = fr (T (i * 2)), z = fr (T (i * 2 + 2)); c[(size_t) i] = chroma (h, a, z, 36); if (ib >= 0) b[(size_t) i] = chroma (C[(size_t) ib], a, z, 24, 3);
+            const int a = fr (T (i * 2)), z = fr (T (i * 2 + 2)); c[(size_t) i] = chroma (h, a, z, 36); if (ib) b[(size_t) i] = chroma (bassC, a, z, 24, 3);
             double e = 1e-9, mb = 1e-9; for (int p = 0; p < 12; ++p) { e += c[(size_t) i][(size_t) p] * c[(size_t) i][(size_t) p]; mb = std::max (mb, b[(size_t) i][(size_t) p]); }
             for (size_t p = 0; p < 12; ++p) { nC[(size_t) i][p] = c[(size_t) i][p] / std::sqrt (e); nB[(size_t) i][p] = b[(size_t) i][p] / mb; tc[p] += c[(size_t) i][p]; tb[p] += b[(size_t) i][p]; }
         }
@@ -416,9 +424,9 @@ struct Work
     }
 
     // the bass: one voice; pitch by autocorrelation (YIN's difference), starts from the attack and from a new pitch
-    std::vector<Note> bassLine (int ib) const
+    std::vector<Note> bassLine() const
     {
-        const auto& x = x22[(size_t) ib]; const auto y0 = band (x, 0, 1200, SR); V y (y0.size() / 2); for (size_t i = 0; i < y.size(); ++i) y[i] = y0[i * 2];
+        const auto& x = bass22; const auto y0 = band (x, 0, 1200, SR); V y (y0.size() / 2); for (size_t i = 0; i < y.size(); ++i) y[i] = y0[i * 2];
         constexpr int H = 128, W = 1024, FSB = 11025; const int nf = (int) y.size() / H; D m ((size_t) std::max (0, nf), std::nan ("")), ft; const int hi = FSB / 28, lo = FSB / 260;
         {
             const int threads = (int) std::clamp (std::thread::hardware_concurrency(), 1u, 8u); std::vector<std::thread> th;
@@ -440,7 +448,7 @@ struct Work
             for (auto& t : th) t.join();
         }
         for (int i = 0; i < nf; ++i) ft.push_back (i * (double) H / FSB);
-        const auto& X = st[(size_t) ib].x; constexpr int h = 96; const int ne = (int) X.size() / h; D e0 ((size_t) ne), e ((size_t) ne);
+        const auto& X = bass44; constexpr int h = 96; const int ne = (int) X.size() / h; D e0 ((size_t) ne), e ((size_t) ne);
         for (int i = 0; i < ne; ++i) { double q = 0; for (int k = 0; k < h; ++k) q += (double) X[(size_t) (i * h + k)] * X[(size_t) (i * h + k)]; e0[(size_t) i] = std::sqrt (q / h); }
         for (int i = 0; i < ne; ++i) { double q = 0; for (int k = -4; k < 4; ++k) if (i + k >= 0 && i + k < ne) q += e0[(size_t) (i + k)]; e[(size_t) i] = q / 8; }
         const auto o = onsets (x, 128, 1024); const double delta = pct (o, 98) * 0.13; D t; long lastPk = -100;
@@ -600,13 +608,14 @@ Song read (const std::vector<Stem>& in, double hint, const NoteNet& net, const s
         std::vector<size_t> todo; for (size_t i = 0; i < in.size(); ++i) if (in[i].kind == Kind::bass || in[i].kind == Kind::harmony) todo.push_back (i); std::atomic<size_t> nx { 0 }; std::vector<std::thread> th;
         for (unsigned k = 0; k < std::clamp (std::thread::hardware_concurrency(), 1u, 6u); ++k) th.emplace_back ([&] { for (;;) { const size_t i = nx++; if (i >= todo.size()) return; w.x22[todo[i]] = half (in[todo[i]].x); w.C[todo[i]] = cqt (w.x22[todo[i]]); } }); for (auto& t : th) t.join();
     }
+    w.joinBass();
     if (! step (0.30f, "the grid")) return s;
     if (! w.grid (hint)) { s.error = "no steady beat found in the drum stem"; return s; }
     w.levels(); const auto G = w.groups(); if (! step (0.38f, "key and chords")) return s; w.chords (G); w.form(); if (s.chords.empty()) { s.error = "no bass or harmony stem: no chords to read"; return s; }
     auto add = [&] (Part p, const Cqt& c, const V& x) { const auto k = checkOn (c, x, s, p.notes); p.match = k.match; for (int b = 0; b < s.bars; ++b) if (k.bar[(size_t) b] >= 0 && k.bar[(size_t) b] < 0.7) p.weakBars.push_back (b); s.parts.push_back (std::move (p)); };
     { Part d; d.name = "Drums"; d.kind = Kind::drums; for (auto& m : in) if (m.kind == Kind::drums) d.stems.push_back (m.name); d.notes = w.drums(); d.match = -1; s.parts.push_back (d); }
     if (! step (0.42f, "the bass line")) return s;
-    if (const int b = w.find (Kind::bass); b >= 0) { Part p; p.name = "Bass"; p.kind = Kind::bass; p.stems = { in[(size_t) b].name }; p.notes = w.bassLine (b); if (! p.notes.empty()) add (p, w.C[(size_t) b], w.x22[(size_t) b]); }
+    if (! w.bassStems.empty()) { Part p; p.name = "Bass"; p.kind = Kind::bass; for (int b : w.bassStems) p.stems.push_back (in[(size_t) b].name); p.notes = w.bassLine(); if (! p.notes.empty()) add (p, w.bassC, w.bass22); }
     int k = 0;
     for (auto& g : G)
     {

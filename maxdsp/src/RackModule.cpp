@@ -1,4 +1,5 @@
 #include "maxdsp/RackModule.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -475,6 +476,16 @@ namespace maxdsp
         if (dData == nullptr) return;
         std::vector<std::pair<std::string, double>> kv;
         for (auto& [c, v] : knobs) if (sound < 2 || c != "Mix") kv.push_back ({ c, v });   // (2026-12-26, dsp-21) from sound 2 Mix is a real dry / wet blend, see process()
+        if (sound >= 3)
+        {
+            // (2026-12-26, c8-1) only what stands away from its default
+            std::vector<rackdyn::Knob> k; std::vector<std::string> words;
+            for (auto& [c, v] : kv) if (const char* t = defaultText (modName, c)) k.push_back ({ c, v, std::atof (norm (t).c_str()) });
+            for (auto& [c, word] : choices) if (const char* t = defaultText (modName, c); t == nullptr || norm (t) != word) words.push_back (c + "_-_" + word);
+            const auto r = rackdyn::moved (*dData, k, words);
+            if (dData->isGate) want.gate = rackdyn::gateParams (r.v); else { want.comp = rackdyn::compParams (r.v); want.comp.rmsShare = r.rmsShare; }
+            return;
+        }
         auto p = rackdyn::params (*dData, kv);
         // switches: the measured setting with that word adds its difference from the default
         for (auto& [c, word] : choices)
@@ -531,6 +542,7 @@ namespace maxdsp
         if (ch == nullptr || numChannels <= 0) return;
         take();
         const int nc = std::min (2, numChannels);
+        silenceBadSamples (ch, nc, numSamples);
         if (eng == Engine::dyn)
         {
             if (dData != nullptr && dData->isGate) gate.process (ch, nc, numSamples);
@@ -552,6 +564,7 @@ namespace maxdsp
                 }
             }
             if (! variants.empty()) for (int i = 0; i < numSamples; ++i) for (int c = 0; c < nc; ++c) ch[c][i] = variants.process (ch[c][i], c);
+            if (! goodOrSilent (ch, nc, numSamples)) reset();
             return;
         }
         const double gStep = 1.0 - std::exp (-1.0 / (0.02 * sr));
@@ -596,5 +609,6 @@ namespace maxdsp
         }
         for (auto& e : subs) e->process (ch, numChannels, numSamples);
         if (! variants.empty()) for (int i = 0; i < numSamples; ++i) for (int c = 0; c < nc; ++c) ch[c][i] = variants.process (ch[c][i], c);
+        if (! goodOrSilent (ch, nc, numSamples)) reset();
     }
 }
