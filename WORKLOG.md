@@ -3134,3 +3134,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Found by the monkey test on the way (seed 9): Glue used clips that had gone while its render waited - fixed; no commands while missing helper files are made.
 - Linux: tester 9's program, tempo / signature / undo while playing: 4 seeds, 192-209 changes each, no freeze (0.1.183: froze after 26-62); plug-ins added / removed with freed memory filled: no crash in 2 runs of 25 s. selftest, logictest, matchref 0 failed; monkey seeds 9 21 42 55 73 0 failed.
 - app7-1 itself (a third-party plug-in) could not be run here: by hand on the Mac.
+- 0.1.184 written to T9 (19 files, md5 right; juce_AlertWindow.cpp there had CRLF line ends only). Testers 1-10 and 13 are done; left: app9-3..7, app-8 LOWs, app-7 5-7, then ideas A-C.
