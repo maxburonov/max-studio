@@ -1090,7 +1090,7 @@ private:
 // Cmd+Z for a plugin's own controls: every knob move in a plugin window (a "gesture") becomes one undo step
 // (2026-11-14, review C11) the project's edit now (set by Project with MaxUIBehaviour::focusedEdit): an undo step queued
 // with callAsync must not reach a plug-in of a project that was replaced in between (its edit is gone)
-namespace LiveEdit { inline te::Edit* current = nullptr; }
+namespace LiveEdit { inline te::Edit* current = nullptr; inline uint64 serial = 0; }      // serial: goes up with every project opened (2026-12-26, c5-4: the next one can get the same address)
 
 class PluginParamUndo : private AudioProcessorListener
 {

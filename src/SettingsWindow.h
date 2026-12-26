@@ -900,6 +900,7 @@ namespace PrefsUI
                     auto name = d->getName();
                     sw->onClick = [this, name, sw]
                     {
+                        Project::setMidiInputOff (name, ! sw->getToggleState());       // (2026-12-26, c5-9: remembered)
                         auto& m = engine.getDeviceManager();
                         for (int k = 0; k < m.getNumMidiInDevices(); ++k)
                             if (auto dd = m.getMidiInDevice (k); dd != nullptr && dd->getName() == name) dd->setEnabled (sw->getToggleState());

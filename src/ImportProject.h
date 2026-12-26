@@ -98,8 +98,15 @@ public:
     void load (const File& f)
     {
         rows.clear(); shown.clear(); source = f; info = {};
+        // (2026-12-26, c5-13) a missing file was read as an empty project ("0 BPM, 0 tracks")
+        if (! f.existsAsFile() || f.getSize() == 0)
+        {
+            sourceState = {}; info = f.existsAsFile() ? "This project's file is empty" : "This project is not there (is its drive plugged in?)";
+            rebuildShown(); repaint(); return;
+        }
         sourceState = te::loadEditFromFile (project.engine, f, te::ProjectItemID {});
-        if (! sourceState.isValid()) { info = "Could not read this project"; list.updateContent(); repaint(); return; }
+        if (! sourceState.isValid()) { info = "Could not read this project"; rebuildShown(); repaint();      // (c5-14: "Add" stayed on)
+            return; }
         Project::dropLeftovers (sourceState);                 // (2026-12-26, main-3)
         int num = 0;
         std::function<void (ValueTree, int, int)> walk = [&] (ValueTree parent, int depth, int parentRow)
@@ -324,6 +331,23 @@ private:
     {
         const auto base = Project::isCopy (source) ? Project::baseOfCopy (source, sourceState) : File();
         Project::absoluteSources (v, base != File() ? base : source);
+        collectedSamples (v, (base != File() ? base : source).getSiblingFile ("Audio"));
+    }
+    // (2026-12-26, c5-15) the samplers keep whole paths: a sound that is gone is taken from the project's own Audio folder, as when it is
+    // opened itself (Project::relinkSamplerMedia) - its folder was moved, or it is from another Mac
+    static void collectedSamples (ValueTree v, const File& audio)
+    {
+        auto look = [&] (const Identifier& prop)
+        {
+            const auto s = v[prop].toString();
+            if (s.isEmpty() || ! File::isAbsolutePath (s) || File (s).existsAsFile()) return;
+            if (const auto here = audio.getChildFile (File (s).getFileName()); here.existsAsFile()) v.setProperty (prop, here.getFullPathName(), nullptr);
+        };
+        if (v.hasType (te::IDs::SOUND)) look (te::IDs::source);
+        else if (te::TrackList::isTrack (v)) look (IDs::sample);
+        else if (v.hasType (te::IDs::PLUGIN) && v[te::IDs::type].toString() == MaxSamplerPlugin::xmlTypeName)
+            for (int i = 0; i < MaxSamp::numLayers; ++i) look (MaxSamplerPlugin::key (i, "file"));
+        for (auto c : v) collectedSamples (c, audio);
     }
 
     void doImport()
