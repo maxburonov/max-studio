@@ -481,6 +481,7 @@ namespace TrackHelpers
             && dynamic_cast<te::AuxReturnPlugin*> (&p) == nullptr
             && dynamic_cast<MonitorPlugin*> (&p) == nullptr
             && dynamic_cast<TransientPlugin*> (&p) == nullptr
+            && dynamic_cast<te::VCAPlugin*> (&p) == nullptr          // (2026-12-26, c4-8: a folder's level, not an insert - "Bypass all" switched it off)
             && ! p.isSynth();
     }
 
@@ -525,6 +526,9 @@ namespace TrackHelpers
         auto& um = edit.getUndoManager();
         const bool back = allFxBypassed (list);
         um.beginNewTransaction (back ? "Plug-ins Back On" : "Bypass All Plug-ins");
+        if (back)            // (c4-8) a folder's VCA that an older version switched off with them
+            for (auto p : list.getPlugins())
+                if (dynamic_cast<te::VCAPlugin*> (p) != nullptr && (bool) p->state.getProperty ("maxBypassAll", false)) { p->setEnabled (true); p->state.removeProperty ("maxBypassAll", &um); }
         for (auto& s : fxSlots (list))
         {
             auto& p = *s.second;
@@ -607,6 +611,30 @@ namespace TrackHelpers
         return i;
     }
 
+    // (2026-12-26, c4-9) the level the master had before M is no longer wanted once its fader was moved up by hand
+    static const Identifier preMuteDb ("maxPreMuteDb");
+    inline void forgetMuteLevel (te::VolumeAndPanPlugin& vp)
+    {
+        if (vp.getVolumeDb() > -90.0f && vp.state.hasProperty (preMuteDb)) vp.state.removeProperty (preMuteDb, &vp.edit.getUndoManager());
+    }
+
+    // (2026-12-26, c4-8) the first insert makes a plain folder a bus: it gets the fader and the meter of one in the same undo step, and
+    // the level its VCA had (an automated VCA stays as it is). A folder that has inserts already (an older project) is left alone
+    inline void makeFolderBus (te::FolderTrack& f)
+    {
+        if (f.isSubmixFolder() || f.getVolumePlugin() != nullptr) return;
+        auto& cache = f.edit.getPluginCache();
+        auto v = te::VolumeAndPanPlugin::create();
+        if (auto* vca = f.getVCAPlugin(); vca != nullptr && vca->isEnabled() && ! vca->volParam->hasAutomationPoints())
+        {
+            v.setProperty (te::IDs::volume, vca->getSliderPos(), nullptr);
+            vca->state.setProperty (te::IDs::volume, te::decibelsToVolumeFaderPosition (0.0f), &f.edit.getUndoManager());
+        }
+        else v.setProperty (te::IDs::volume, te::decibelsToVolumeFaderPosition (0.0f), nullptr);
+        if (auto p = cache.createNewPlugin (v)) f.pluginList.insertPlugin (p, -1, nullptr);
+        if (auto p = cache.createNewPlugin (te::LevelMeterPlugin::create())) f.pluginList.insertPlugin (p, -1, nullptr);
+    }
+
     inline void insertAtSlot (te::Edit& edit, te::Track* track, te::Plugin::Ptr plugin, int slot)
     {
         auto& list = *pluginListFor (edit, track);
@@ -619,6 +647,8 @@ namespace TrackHelpers
             list.insertPlugin (plugin, 0, nullptr);
             return;
         }
+
+        if (auto* folder = dynamic_cast<te::FolderTrack*> (track)) makeFolderBus (*folder);
 
         // find list index: before the first fx in this slot or a later one (2026-12-26, mixer-15: the one that is there
         // moves down), else after last fx, and always before the track's volume/meter plugins

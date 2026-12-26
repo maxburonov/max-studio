@@ -395,7 +395,13 @@ public:
         Project::armToggle = [] (te::AudioTrack& at) { FaderPortDriver::toggleArm (at.edit, at); };
         ChannelStrip::say = [sp = SafePointer<MainComponent> (this)] (const String& t) { if (sp != nullptr) sp->setStatus (t); };
         ChannelStrip::onNameMenu = [this] (te::Track& t, std::function<void()> rename) { return arrange.showTrackMenu (t, *this, std::move (rename)); };
-        mixer.onTrackClick = [this] (te::Track& t, const ModifierKeys& m) { FinderSel::clickTrack (project, arrange.view, t, m); };
+        // (2026-12-26, c4-2) strips are not dragged together: a plain click on one of several selected strips takes only it at once (a header
+        // waits for the release). The faders and buttons of the strip do not come here, they work on the whole selection
+        mixer.onTrackClick = [this] (te::Track& t, const ModifierKeys& m)
+        {
+            if (! m.isShiftDown() && ! m.isCommandDown()) project.getSelection().selectOnly (&t);
+            FinderSel::clickTrack (project, arrange.view, t, m);
+        };
         ActionList::onNewCustomAction = [this]
         {
             DialogWindow::LaunchOptions o;
@@ -17862,9 +17868,9 @@ private:
         auto* selFolder = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get());
         if (selFolder == nullptr || ! TrackHelpers::hasFolderLevel (*selFolder)) selFolder = nullptr;
         // (2026-12-26, mixer-38) a folder bus: the same full strip as in the mixer (all its plug-ins, its sends); a plain (VCA)
-        // folder keeps the small one
+        // folder keeps the small one, also with an insert from an older project: its level is the VCA's (c4-8)
         te::Track* inStrip = project.selectedAudioTrack();
-        if (selFolder != nullptr && selFolder->isSubmixFolder()) { inStrip = selFolder; selFolder = nullptr; }
+        if (selFolder != nullptr && selFolder->getVolumePlugin() != nullptr) { inStrip = selFolder; selFolder = nullptr; }
         sideStrip.setTrack (inStrip, false);
         if (selFolder == nullptr ? sideFolder != nullptr : (sideFolder == nullptr || sideFolder->getTrack() != selFolder))
         {
@@ -18043,6 +18049,9 @@ private:
         syncViewButtons();
         syncMusicalContext();
         ensureTrackSelected();
+        // (2026-12-26, c4-8) the selected folder became a bus (its first insert), or Undo made it a plain one again: the other strip
+        if (auto* f = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get()); f != nullptr && project.getEditPtr() == &f->edit
+            && TrackHelpers::hasFolderLevel (*f) && (f->getVolumePlugin() != nullptr) != (sideFolder == nullptr)) rebindStrips();
         if (hasTracksForInspector() != shownInspectorHasTracks) resized();
         if (toolbar != nullptr) { toolbar->refreshLabels(); toolbar->refreshTicks(); }          // the external editor's name on its button
         if (araPanel.hasEditor() && ! araPanel.checkStillValid()) { araVisible = false; resized(); }

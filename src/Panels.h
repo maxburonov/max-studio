@@ -14,18 +14,18 @@ public:
         fader.setRange (-60.0, 6.0, 0.1); fader.setSkewFactorFromMidPoint (-12.0);
         fader.setDoubleClickReturnValue (true, 0.0);
         fader.setTextValueSuffix (" dB");
-        fader.setTooltip ("The folder bus level (everything in the folder goes through it)");
-        fader.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder bus level"); };
+        fader.setTooltip ("The folder's level (scales the tracks in it)");
+        fader.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); };
         fader.onValueChange = [this] { if (auto f = ft()) if (std::abs (TrackHelpers::folderLevelDb (*f) - (float) fader.getValue()) > 0.05f) TrackHelpers::setFolderLevelDb (*f, (float) fader.getValue()); };
         pan.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
         pan.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         pan.setRange (-1.0, 1.0, 0.01); pan.setDoubleClickReturnValue (true, 0.0);
-        pan.setTooltip ("The folder bus pan");
-        pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder bus pan"); };
+        pan.setTooltip ("A plain folder has no pan: an insert makes it a bus");
+        pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder pan"); };
         pan.onValueChange = [this] { if (auto v = vol()) if (std::abs (v->getPan() - (float) pan.getValue()) > 0.005f) v->setPan ((float) pan.getValue()); };
         for (auto* b : { &muteB, &soloB }) { b->setClickingTogglesState (false); addAndMakeVisible (*b); }
         muteB.onColour = P().mute; soloB.onColour = P().solo; soloB.blinkWhenOn = true;
-        muteB.setTooltip ("Mute the folder bus"); soloB.setTooltip ("Solo the folder bus");
+        muteB.setTooltip ("Mute the folder"); soloB.setTooltip ("Solo the folder");
         muteB.onClick = [this] { if (folder != nullptr) project.toggleMute (*folder); };
         soloB.onClick = [this] { if (folder != nullptr) project.clickSolo (*folder); };
         addAndMakeVisible (fader); addAndMakeVisible (pan);
@@ -45,7 +45,7 @@ public:
         auto col = folder != nullptr ? folder->getColour() : P().accent;
         g.setColour (col.isTransparent() ? P().accent : col); g.fillRect (r.removeFromTop (4.0f));
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
-        g.drawText ("FOLDER BUS", getLocalBounds().removeFromTop (22).withTrimmedTop (4), Justification::centred);
+        g.drawText ("FOLDER", getLocalBounds().removeFromTop (22).withTrimmedTop (4), Justification::centred);
         g.setColour (P().text); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         g.drawFittedText (folder != nullptr ? folder->getName() : String(), getLocalBounds().removeFromBottom (26).reduced (4, 0), Justification::centred, 1);
     }
@@ -257,6 +257,7 @@ private:
                     project.selectTrack (tr);
                 };
                 s->onTrackClick = [this] (te::Track& tr, const ModifierKeys& m) { clicked = true; if (onTrackClick) onTrackClick (tr, m); else project.selectTrack (&tr); };
+                s->onRowsChanged = [this] { if (labelW > 0) repaint (0, 0, labelW, getHeight()); };       // (2026-12-26, c4-12: the rows' names on the left)
                 s->onEmptySlotClicked = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
                 content.addAndMakeVisible (s);
             }
