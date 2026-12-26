@@ -361,6 +361,7 @@ public:
         audioEd.onClose = [this] { closeAudioEditor(); };
         audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
         audioEd.getGrid = [this] { return arrange.view.gridBeats; };
+        audioEd.getSnap = [this] { return arrange.view.snap; };
         addChildComponent (mixer);
 
         top.onQuickFx = [this] { showQuickFx(); };
@@ -612,6 +613,7 @@ public:
         // Alt + top-row number there too (macOS)
         maxInstallKeyMonitor ([this] (const MacKeyEvent& k)
         {
+            keyRepeats = k.repeat;                              // (2026-12-26, control-22)
             // (2026-12-26, commands-29) a window that waits for a new shortcut gets every key itself (Action List, Key Shortcuts)
             if (ActionList::catching()) return false;
             if (auto* a = dynamic_cast<AlertWindow*> (TopLevelWindow::getActiveTopLevelWindow()); a != nullptr && a->getName() == TRANS ("New key-mapping")) return false;
@@ -658,7 +660,7 @@ public:
                 }
             }
             // Cmd+Z / Shift+Cmd+Z from a plugin window: the project's undo (plugin knob moves included)
-            if (k.keyCode == 6 && k.cmd && ! k.alt && ! k.ctrl)
+            if (k.keyCode == 6 && k.cmd && ! k.alt && ! k.ctrl && ! k.typing)       // (2026-12-26, control-22: in a plug-in's own text field Cmd+Z takes back the typing, not the project)
             {
                 auto* active = TopLevelWindow::getActiveTopLevelWindow();
                 if (active == nullptr || active != getTopLevelComponent())
@@ -763,6 +765,16 @@ public:
         toolbar->setItems (toolbar->load());
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
+        // (2026-12-26, control-1) the keyboard after a click on a button or a menu box (Handling.h)
+        keyHome.homeOf = [this] (Component& c) -> Component*
+        {
+            auto* window = c.getTopLevelComponent();
+            if (window == nullptr || (window != getTopLevelComponent() && window != mixerOwnWindow.get())) return nullptr;
+            if (browser.isParentOf (&c)) return &browser.keyTarget();
+            for (auto* p = c.getParentComponent(); p != nullptr; p = p->getParentComponent())
+                if (p->getWantsKeyboardFocus() && p->isEnabled() && dynamic_cast<Button*> (p) == nullptr && dynamic_cast<ComboBox*> (p) == nullptr && dynamic_cast<Viewport*> (p) == nullptr) return p;
+            return nullptr;
+        };
 
         connectSettings();
         project.snapshotForPreview = [this] { return arrangementPicture(); };   // (user 2026-11-12 23:49) the Startup cards' picture
@@ -812,6 +824,7 @@ public:
             if (it != map.end()) commands.invokeDirectly (it->second, false);
         };
         kk->notify = [this] (const String& m) { setStatus (m); };
+        kk->moved = [this] { showPlayhead(); }; faderPort->moved = [this] { showPlayhead(); };       // (2026-12-26, control-8)
         Timer::callAfterDelay (1400, [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr && sp->kk != nullptr) sp->kk->reconnect(); });
 
         rebindStrips();
@@ -7922,6 +7935,7 @@ public:
                 for (int i = 0; i < x.getNumProperties(); ++i)
                 {
                     const auto n = x.getPropertyName (i);
+                    if (n == te::IDs::lastSignificantChange) continue;          // (2026-12-26: the engine's time stamp of the last change)
                     if (! y.hasProperty (n)) return here + ": property " + n.toString() + " gone (was " + x[n].toString().substring (0, 60) + ")";
                     if (x[n] != y[n]) return here + ": " + n.toString() + " " + x[n].toString().substring (0, 60) + " -> " + y[n].toString().substring (0, 60);
                 }
@@ -10986,7 +11000,7 @@ public:
                         bp->killSlaveForTest();
                         for (int w = 0; w < 60 && ! bp->hasCrashed(); ++w) Thread::sleep (50);
                         inst->setNonRealtime (false);
-                        run (2);                               // must not hang or crash: the plugin is bypassed
+                        run (4);                               // must not hang or crash: the plugin is bypassed (after its latency, plugins-26)
                         survived = bp->hasCrashed() && std::abs (b.getSample (0, 5) - 0.8f) < 0.001f;
                     }
                     ok = std::abs (half - 0.4f) < 0.001f && std::abs (full - 0.8f) < 0.001f && std::abs (restored - 0.8f) < 0.001f
@@ -11676,6 +11690,7 @@ public:
     void revealClip (te::Clip& c)
     {
         if (auto t = c.getTrack()) { project.selectTrack (t); arrange.scrollToTrack (t); }
+        arrange.revealTime (c.getPosition().getStart().inSeconds(), c.getPosition().getEnd().inSeconds());       // (2026-12-26, control-8: along the time too)
     }
 
     void selectClip (te::Clip* c)
@@ -11684,6 +11699,7 @@ public:
         project.getSelection().selectOnly (c);
         FinderSel::setClipAnchor (project, *c, false);
         if (auto t = c->getTrack()) { project.selectTrack (t); arrange.scrollToTrack (t); }
+        arrange.revealTime (c->getPosition().getStart().inSeconds(), c->getPosition().getEnd().inSeconds());     // (2026-12-26, control-8)
         arrange.repaintClips();
     }
 
@@ -12590,6 +12606,7 @@ public:
             for (auto* t : { &armT, &searchT }) { addAndMakeVisible (t); }
             armT.setButtonText ("Record-enable"); searchT.setButtonText ("Open the instrument search"); searchT.setToggleState (true, dontSendNotification);
             addAndMakeVisible (createB); addAndMakeVisible (cancelB);
+            createB.main = true;
             createB.onClick = [this]
             {
                 if (onCreate) onCreate (type, (int) count.getValue(), nameEd.getText().trim(), inputBox.getSelectedId() - 2, armT.getToggleState(), searchT.getToggleState());
@@ -12943,7 +12960,7 @@ public:
             return;
         }
         auto clips = project.getSelection().getItemsOfType<te::Clip>();
-        if (clips.isEmpty()) return;
+        if (clips.isEmpty()) { setStatus ("No clip selected to cut"); return; }        // (2026-12-26, control-24)
         Array<te::Clip*> cs;
         for (auto c : clips) cs.add (c);
         MaxClipboard::copyClips (project.getEdit(), cs);
@@ -15579,6 +15596,7 @@ public:
                 const auto pos = c->getPosition();
                 if (! pos.time.overlaps (src)) continue;
                 const double cs = pos.getStart().inSeconds(), ce = pos.getEnd().inSeconds(), ns = jmax (cs, rs), ne = jmin (ce, re);
+                if (ne - ns < 0.001) continue;                          // (the monkey test: a clip that only touches the range left a clip of no length)
                 auto v = TrackHelpers::copyClipState (*c);              // (with its Melodyne edits)
                 v.setProperty (te::IDs::length, ne - ns, nullptr);
                 v.setProperty (te::IDs::offset, pos.getOffset().inSeconds() + (ns - cs), nullptr);
@@ -15689,6 +15707,7 @@ public:
         target = jmax (0.0, target);
         auto to = ts.toTime (te::BeatPosition::fromBeats (target)).inSeconds();
         if (tr.isPlaying()) { tr.setPosition (te::TimePosition::fromSeconds (to)); return; }
+        arrange.revealTime (to);                         // (2026-12-26, control-8)
         glideFrom = tr.getPosition().inSeconds(); glideTo = to;
         glideStart = Time::getMillisecondCounterHiRes();
         gliding = true;
@@ -16122,7 +16141,7 @@ public:
             case Cmd::backupNow:      info.setInfo ("Back Up Now", {}, "File", 0); break;
             case Cmd::about:          info.setInfo ("About Max Studio", {}, "Help", 0); break;
             case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
-            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
+            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it; scrolled away, the view waits until the playhead is back in it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::trackManager:   info.setInfo (String (juce::CharPointer_UTF8 ("Track Manager\xe2\x80\xa6")), "Every track in one table: show / hide, on, mute, solo, record, freeze, output", "Track", 0); break;
             case Cmd::maxAI:          info.setInfo (String (CharPointer_UTF8 ("Max AI\xe2\x80\xa6")), "Say what you want done in the project", "Window", 0); info.addDefaultKeypress ('k', cmdK | sh); break;
@@ -16309,11 +16328,63 @@ public:
 
     // (2026-12-26, commands-2) Delete / Cut act on the clips of the arrange: not while the mixer or the step rack covers them,
     // nor by a key pressed in another window (the mixer's own, a tool window)
+    bool keyRepeats = false;             // (control-22) the key being handled is a repeat of one held down (Mac)
+    bool goesOnWhileHeld (int id) const
+    {
+        switch (id)
+        {
+            case Cmd::undo: case Cmd::redo: case Cmd::rewindBar: case Cmd::forwardBar: case Cmd::prevMarker: case Cmd::nextMarker: case Cmd::nextGridLine: case Cmd::prevGridLine:
+            case Cmd::nextTransient: case Cmd::prevTransient: case Cmd::prevClip: case Cmd::nextClip: case Cmd::prevTrack: case Cmd::nextTrack:
+            case Cmd::extendLeft: case Cmd::extendRight: case Cmd::extendUp: case Cmd::extendDown: case Cmd::clipTrackUp: case Cmd::clipTrackDown:
+            case Cmd::zoomIn: case Cmd::zoomOut: case Cmd::zoomVIn: case Cmd::zoomVOut: case Cmd::waveZoomIn: case Cmd::waveZoomOut:
+            case Cmd::slipLeft: case Cmd::slipRight: case Cmd::clipGainUp: case Cmd::clipGainDown: case Cmd::clipPitchUp: case Cmd::clipPitchDown:
+            case Cmd::nextTake: case Cmd::prevTake: case Cmd::duplicate: return true;
+            default: { auto* x = extraFor (id); return x != nullptr && x->name.startsWith ("Nudge"); }
+        }
+    }
+    static bool allowedInDrag (int id)
+    {
+        switch (id)
+        {
+            case Cmd::playStop: case Cmd::record: case Cmd::zoomIn: case Cmd::zoomOut: case Cmd::zoomVIn: case Cmd::zoomVOut: case Cmd::waveZoomIn: case Cmd::waveZoomOut:
+            case Cmd::toggleSnap: case Cmd::toggleClick: case Cmd::toggleAutoScroll: case Cmd::gridBar: case Cmd::gridHalf: case Cmd::grid1_4: case Cmd::grid1_8: case Cmd::grid1_16:
+            case Cmd::grid1_32: case Cmd::grid1_64: case Cmd::grid1_128: return true;
+            default: return false;
+        }
+    }
+    static bool changesClips (int id)
+    {
+        switch (id)
+        {
+            case Cmd::split: case Cmd::muteItem: case Cmd::soloItem: case Cmd::glue: case Cmd::duplicate: case Cmd::clipTrackUp: case Cmd::clipTrackDown: case Cmd::slipLeft: case Cmd::slipRight:
+            case Cmd::clipGainUp: case Cmd::clipGainDown: case Cmd::clipGainReset: case Cmd::clipPitchUp: case Cmd::clipPitchDown: case Cmd::clipOctaveUp: case Cmd::clipOctaveDown:
+            case Cmd::clipPitchReset: case Cmd::addStretchMarker: return true;
+            default: return false;
+        }
+    }
+    // (2026-12-26, control-21) the arrows while the mixer is on top or has the keyboard: from strip to strip (Left / Right chose clips behind it, out of sight)
+    bool stepInMixer (int dir, bool extend)
+    {
+        if (! mixerCovers() && (mixerOwnWindow == nullptr || TopLevelWindow::getActiveTopLevelWindow() != mixerOwnWindow.get())) return false;
+        if (extend) { FinderSel::stepTracks (project, arrange.view, dir, true); return true; }
+        if (auto* t = mixer.stripBeside (dir))
+        {
+            project.getSelection().selectOnly (t);
+            FinderSel::setTrackAnchor (project, *t, false);
+            project.selectTrack (t);
+            arrange.scrollToTrack (t);
+        }
+        return true;
+    }
+    // (2026-12-26, control-8) the playhead was moved by a key or a menu: the view goes there when it is out of it
+    // (playing with Follow off the view is the user's own)
+    void showPlayhead() { if (project.getEdit().getTransport().isPlaying() && ! arrange.view.autoScroll) return; arrange.revealTime (project.getEdit().getTransport().getPosition().inSeconds()); }
+
     bool clipsOutOfSight (const InvocationInfo& info)
     {
         if (mixerCovers() || rackVisible)
         {
-            setStatus (mixerCovers() ? "The clips are behind the Mixer - close it to delete clips" : "The clips are behind the Step Rack - close it to delete clips");
+            setStatus (mixerCovers() ? "The clips are behind the Mixer - close it to change clips" : "The clips are behind the Step Rack - close it to change clips");
             return true;
         }
         if (info.invocationMethod != InvocationInfo::fromKeyPress) return false;
@@ -16343,6 +16414,17 @@ public:
             x->fn();
             return true;
         }
+        // (2026-12-26, control-22) a key held down: only what is made for it goes on (moving, zooming, gain steps, Undo). R held a moment too long started
+        // the recording and stopped it again; M, S, W, the windows and Split went on and off or on and on
+        if (info.invocationMethod == InvocationInfo::fromKeyPress && keyRepeats && ! goesOnWhileHeld (info.commandID)) return true;
+        // (2026-12-26, control-11) the mouse holds a clip, a range, notes: Esc puts them back, nothing else changes the project under it
+        if (HeldDrag::active())
+        {
+            if (info.commandID == Cmd::closePluginWindows) { if (HeldDrag::escape()) setStatus ("Back to where it was"); return true; }
+            if (! allowedInDrag (info.commandID)) { setStatus ("Let go of the mouse first (Esc puts it back)"); return true; }
+        }
+        // (2026-12-26, control-23) keys that change clips, while the mixer or the step rack covers them
+        if (info.invocationMethod == InvocationInfo::fromKeyPress && (mixerCovers() || rackVisible) && changesClips (info.commandID)) { clipsOutOfSight (info); return true; }
         auto& e = project.getEdit();
         auto& tr = e.getTransport();
         auto selClips = project.getSelection().getItemsOfType<te::Clip>();
@@ -16381,12 +16463,12 @@ public:
             case Cmd::settings:         showToolWindow ("Settings", new PrefsUI::SettingsWindow(), this, true, commands.getKeyMappings()); break;
             case Cmd::playStop:         top.togglePlay(); break;
             case Cmd::record:           top.startRecording(); break;
-            case Cmd::goStart:          tr.setPosition (te::TimePosition()); break;
-            case Cmd::goEnd:            tr.setPosition (te::TimePosition() + songEnd()); break;
-            case Cmd::rewindBar:        moveBars (-1); break;
-            case Cmd::forwardBar:       moveBars (1); break;
-            case Cmd::prevMarker:       goToMarker (-1); break;
-            case Cmd::nextMarker:       goToMarker (1); break;
+            case Cmd::goStart:          tr.setPosition (te::TimePosition()); showPlayhead(); break;
+            case Cmd::goEnd:            tr.setPosition (te::TimePosition() + songEnd()); showPlayhead(); break;
+            case Cmd::rewindBar:        moveBars (-1); showPlayhead(); break;
+            case Cmd::forwardBar:       moveBars (1); showPlayhead(); break;
+            case Cmd::prevMarker:       goToMarker (-1); showPlayhead(); break;
+            case Cmd::nextMarker:       goToMarker (1); showPlayhead(); break;
             case Cmd::cutSection:       sectionEdit (true); break;
             case Cmd::copyTime:
             {
@@ -16622,6 +16704,7 @@ public:
             {
                 const int dir = info.commandID == Cmd::nextClip || info.commandID == Cmd::extendRight ? 1 : -1;
                 const bool extend = info.commandID == Cmd::extendLeft || info.commandID == Cmd::extendRight;
+                if (stepInMixer (dir, extend)) break;                    // (2026-12-26, control-21)
                 dropMarquee (e, arrange.view);                           // (2026-12-26, arrange-2)
                 if (selClips.isEmpty()) { stepClip (dir); break; }       // nothing selected: the clip at the playhead on the selected track
                 if (auto* c = FinderSel::stepClips (project, arrange.view, dir, 0, extend)) revealClip (*c);
@@ -16653,6 +16736,7 @@ public:
             {
                 const int dir = info.commandID == Cmd::nextTrack || info.commandID == Cmd::extendDown ? 1 : -1;
                 const bool extend = info.commandID == Cmd::extendUp || info.commandID == Cmd::extendDown;
+                if (stepInMixer (dir, extend)) break;                    // (2026-12-26, control-21)
                 dropMarquee (e, arrange.view);                           // (2026-12-26, arrange-2)
                 // clips selected: to the clip on the track above / below (the one nearest in time); else the tracks
                 if (! selClips.isEmpty()) { if (auto* c = FinderSel::stepClips (project, arrange.view, 0, dir, extend)) revealClip (*c); break; }
@@ -16684,10 +16768,12 @@ public:
                 if (clipsOutOfSight (info)) break;
                 if (automationRange (false, true)) break;
                 if (arrange.view.hasMarquee()) deleteMarqueeRange();
+                else if (selClips.isEmpty()) setStatus ("No clip selected (Shift + Delete deletes the track)");
                 else deleteClipsRippling (selClips);
                 break;
             case Cmd::muteItem:
             {
+                if (selClips.isEmpty()) { setStatus ("Select a clip first"); break; }       // (2026-12-26, control-24: W, Cmd+D, Delete, F1 said nothing)
                 // (2026-12-26, arrange-31) all take one state: muted while any of them sounds, else unmuted (each was flipped by itself)
                 bool sounds = false;
                 for (auto c : selClips) sounds = sounds || ! c->isMuted();
@@ -16715,7 +16801,7 @@ public:
                 // ⌘D: the copy starts on the next bar line after the selection, even if the clip
                 // ends before the bar (a 1-bar loop trimmed short keeps landing on the downbeat).
                 // The copies get selected, so pressing ⌘D again keeps going.
-                if (selClips.isEmpty()) break;
+                if (selClips.isEmpty()) { setStatus ("Select a clip first (Cmd+Shift+D duplicates the track)"); break; }
                 auto& ts = e.tempoSequence;
                 double startB = 1.0e12, endB = 0;
                 for (auto c : selClips)
@@ -16754,9 +16840,10 @@ public:
                 arrange.repaintClips();
                 break;
             }
-            case Cmd::itemProps:        if (! selClips.isEmpty()) showClipProps (*selClips.getFirst()); break;
+            case Cmd::itemProps:        if (! selClips.isEmpty()) showClipProps (*selClips.getFirst()); else setStatus ("Select a clip first"); break;
             case Cmd::tempoMatch:       tempoMatch(); break;
             case Cmd::externalEdit:
+                if (project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty()) setStatus ("Select an audio clip first");
                 for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { ClipProperties::openInEditor (project, c, 0); break; }
                 break;
             // (2026-12-26, session-6) not under a recording: the track being recorded could go with its take
@@ -16892,8 +16979,8 @@ public:
             case Cmd::clipPitchReset: clipPitch (0, true); break;
             case Cmd::toggleChordTrack: arrange.setShowChords (! (arrange.showChords && GlobalLanes::isOpen())); break;
             case Cmd::detectChords:     detectChords(); break;
-            case Cmd::nextTransient:    tabToTransient (true); break;
-            case Cmd::prevTransient:    tabToTransient (false); break;
+            case Cmd::nextTransient:    tabToTransient (true); showPlayhead(); break;
+            case Cmd::prevTransient:    tabToTransient (false); showPlayhead(); break;
             case Cmd::toggleSmartTool:
             {
                 auto on = ! Settings::get().getBoolValue ("smartTool", true);
@@ -17733,6 +17820,7 @@ private:
     AraPanel araPanel;
     bool araVisible = false;
     ContextKeys::Listener contextKeys;
+    KeyHome keyHome;                     // (2026-12-26, control-1)
     int araH = Settings::get().getIntValue ("araH", 380);
     int browserW = Settings::get().getIntValue ("browserW", 340);
     int dragStartSize = 0;

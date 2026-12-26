@@ -14,16 +14,32 @@ inline std::function<std::unique_ptr<te::Plugin::EditorComponent> (te::Plugin&)>
     return f;
 }
 
-struct InternalPluginEditor : public te::Plugin::EditorComponent
+struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
 {
     InternalPluginEditor (te::Plugin& p) : plugin (p)
     {
+        makeRows();
+        startTimer (500);
+    }
+
+    // (2026-12-26, dsp-20) a rack module changed or the plug-in reloaded while this is open: the sliders are made again, for the new parameters
+    void makeRows()
+    {
+        rows.clear(); made.clear();
         for (auto param : plugin.getAutomatableParameters())
         {
-            auto* row = rows.add (new Row (*param));
-            addAndMakeVisible (row);
+            made.add (param);
+            addAndMakeVisible (rows.add (new Row (*param)));
         }
-        setSize (380, jmax (60, rows.size() * 34 + 16));
+        setSize (jmax (380, getWidth()), jmax (60, rows.size() * 34 + 16));
+        resized();
+    }
+    void timerCallback() override
+    {
+        if (isMouseButtonDown (true)) return;
+        const auto now = plugin.getAutomatableParameters(); bool same = now.size() == made.size();
+        for (int i = 0; same && i < now.size(); ++i) same = now[i] == made[i].get();
+        if (! same) makeRows();
     }
 
     bool allowWindowResizing() override                 { return true; }
@@ -78,6 +94,7 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent
 
     te::Plugin& plugin;
     OwnedArray<Row> rows;
+    ReferenceCountedArray<te::AutomatableParameter> made;
 };
 
 //==============================================================================
@@ -588,7 +605,7 @@ private:
         bool compact = false;
         std::function<void()> onStart, onWheel;
         std::function<void (float)> onChange;
-        bool held = false, fine = false; float dragY = 0, dragX = 0;
+        bool held = false;
         void set (float v) { v = jlimit (0.0f, 1.0f, v); if (v != value) { value = v; if (onChange) onChange (v); repaint(); } }
         void paint (Graphics& g) override
         {
@@ -616,18 +633,17 @@ private:
             g.setColour (PluginFrame::ink()); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
             g.drawText (String (roundToInt (value * 100.0f)) + "%", r.withTrimmedBottom (2.0f), Justification::topLeft, false);
         }
-        void mouseDown (const MouseEvent& e) override { held = true; fine = e.mods.isShiftDown(); dragX = e.position.x; dragY = e.position.y; startValue = value; if (onStart) onStart(); }
+        void mouseDown (const MouseEvent&) override { held = true; startValue = value; if (onStart) onStart(); }
         void mouseUp (const MouseEvent&) override { held = false; }
         void mouseDrag (const MouseEvent& e) override
         {
-            if (e.mods.isShiftDown() != fine) { fine = ! fine; startValue = value; dragX = e.position.x; dragY = e.position.y; }     // (no jump when Shift changes)
-            set (startValue + ((e.position.x - dragX) - (e.position.y - dragY)) / (fine ? 600.0f : 150.0f));
+            set (startValue + (FineDrag::right (e) + FineDrag::up (e)) / 150.0f);       // (2026-12-26, control-15)
         }
         void mouseDoubleClick (const MouseEvent&) override { if (onStart) onStart(); set (1.0f); }
-        // (2026-12-26, plugins-16) by the way of the wheel: a trackpad sends dozens of small moves, each was 5 %
+        // (2026-12-26, plugins-16) by the way of the wheel: a trackpad sends dozens of small moves, each was 5 % (control-18: not by momentum)
         void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
         {
-            const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX; if (d == 0.0f) return;
+            const float d = Wheel::turn (w); if (d == 0.0f || w.isInertial) return;
             if (onWheel) onWheel();
             set (value + d * (e.mods.isShiftDown() ? 0.02f : 0.2f));
         }

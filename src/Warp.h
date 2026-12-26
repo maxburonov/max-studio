@@ -13,7 +13,7 @@ namespace Warp
     struct Info
     {
         double bpm = 0, length = 0, beats = 0;
-        bool bpmFromName = false, oneShot = false;
+        bool bpmFromName = false, saysBpm = false, oneShot = false;
         int root = -1;            // 0..11
         bool minor = false;
         float keyConfidence = 0;  // Pearson correlation of the best key profile
@@ -165,13 +165,12 @@ namespace Warp
     // key / tempo written in the file name win ("Loop_92bpm_Am.wav")
     inline void fromName (const String& name, Info& info)
     {
+        // (2026-12-26, dsp-24: a bare number is a tempo only for a loop - "Lead Vox 102" was stretched; `info.length` is known here)
+        if (const double b = Tools::tempoInName (name, info.length, info.saysBpm); b > 0) { info.bpm = b; info.bpmFromName = true; }
         auto tokens = StringArray::fromTokens (name.replace ("bpm", " bpm ", true).replace ("BPM", " bpm "), " _-.()[]", {});
         for (int i = 0; i < tokens.size(); ++i)
         {
             auto t = tokens[i];
-            if (t.containsOnly ("0123456789.") && t.getDoubleValue() >= 60.0 && t.getDoubleValue() <= 200.0
-                 && (tokens[i + 1].equalsIgnoreCase ("bpm") || ! t.contains (".")))
-            { info.bpm = t.getDoubleValue(); info.bpmFromName = true; }
             int r; bool m;
             auto next = tokens[i + 1].toLowerCase();
             bool spelledOut = next == "maj" || next == "major" || next == "min" || next == "minor";
@@ -533,12 +532,13 @@ namespace Warp
         const double bars = info.bpm > 0 ? info.length * info.bpm / 240.0 : 0.0;
         const double whole = std::round (bars);
         const bool loopLike = whole >= 1 && (whole == 1 || whole == 2 || whole == 4 || whole == 8 || whole == 16) && std::abs (bars - whole) < 0.03 * whole;
-        if (! info.oneShot && info.bpm > 0 && (info.bpmFromName || (info.length > 1.5 && loopLike)))
+        // (dsp-24) a voice is followed only when its name says "bpm": a take of about whole bars is no loop
+        const bool voice = c.getTrack() != nullptr && StretchModes::isVoiceTrack (c.getTrack()), sung = voice || Tools::voiceName (c.getOriginalFile().getFileNameWithoutExtension());
+        if (! info.oneShot && info.bpm > 0 && (info.saysBpm || (! sung && (info.bpmFromName || (info.length > 1.5 && loopLike)))))
             if (followTempo (c, info)) did.add ("tempo " + String (info.bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
         // (2026-11-14, review Q6) key / chords only for loops and samples: a vocal take (or any recording) dropped in was
         // silently transposed or split before. Never on a voice track.
         const bool looksLikeLoop = info.oneShot || info.bpmFromName || loopLike;
-        const bool voice = c.getTrack() != nullptr && StretchModes::isVoiceTrack (c.getTrack());
         bool tonal = info.root >= 0 && info.keyConfidence > 0.6f && looksLikeLoop && ! voice;
         // (user 2026-12-14 05:52: a kick dropped in came back "+4 st" - a drum hit has one pitch, so the key profile "fits" it)
         // a one-shot follows the key only when its name says it is a pitched sound; drum names never

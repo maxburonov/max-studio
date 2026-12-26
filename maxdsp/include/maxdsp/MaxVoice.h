@@ -195,7 +195,7 @@ namespace maxdsp
         // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
         double tameCutDb (double hz) const
         {
-            double d = toneOn ? res.curveDb (hz) + mud.curveDb (hz) : 0.0;
+            double d = (tameOn ? res.curveDb (hz) : 0.0) + (toneOn ? mud.curveDb (hz) : 0.0);      // (2026-12-26, dsp-27: each by the switch it runs under)
             if (tameMode == TameMode::spectral)
             {
                 const double pos = std::log (std::max (hz, 30.0) / 30.0) / std::log (20000.0 / 30.0) * VoiceSpectralTame::kDisp - 0.5;
@@ -218,7 +218,8 @@ namespace maxdsp
         bool spSync = true, spaceOn = true; double spFb = 28, spEcho = std::numeric_limits<double>::quiet_NaN(), spDecay = 1.8, spPre = 24,
                spRev = std::numeric_limits<double>::quiet_NaN(), spEchoNow = -22, spRevNow = -26;
         bool tameOn = true, airOn = true, delta = false, tuneOn = false; VoiceTune tune;
-        bool cardsAlone = true, deltaAllowed = true; float ginS = -1, goutS = -1;      // (the last block's gains: they glide over a block)
+        bool cardsAlone = true, deltaAllowed = true, spaceWas = true, dblWas = true, dlWas = true, airWas = true;   // (...Was: the stage ran in the last block)
+        float ginS = -1, goutS = -1;      // (the last block's gains: they glide over a block)
         double tSmooth = std::numeric_limits<double>::quiet_NaN(), tDeess = std::numeric_limits<double>::quiet_NaN(), tSens = 75, tRange = 12,
                tHarsh = 0, tFocus = 4500; int tSpeed = 1; bool tWide = false;
         int dStyle = 1; double dAmount = std::numeric_limits<double>::quiet_NaN(), dMix = 100, dThr = std::numeric_limits<double>::quiet_NaN(),

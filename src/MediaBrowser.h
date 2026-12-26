@@ -258,6 +258,7 @@ public:
         }
     }
 
+    Component& keyTarget() { return list; }         // (2026-12-26, control-1) after a click on one of the browser's buttons the list has the keyboard
     bool keyPressed (const KeyPress& k) override
     {
         if (k == KeyPress::returnKey) { insertSelected(); return true; }
@@ -899,7 +900,7 @@ private:
                     fi.seconds = r->lengthInSamples / jmax (1.0, r->sampleRate);
                     fi.channels = (int) r->numChannels;
                 }
-                Warp::Info wi; Warp::fromName (f.getFileNameWithoutExtension(), wi);
+                Warp::Info wi; wi.length = fi.seconds; Warp::fromName (f.getFileNameWithoutExtension(), wi);
                 fi.bpm = wi.bpm;
                 {
                     const ScopedLock sl (owner->infoLock);

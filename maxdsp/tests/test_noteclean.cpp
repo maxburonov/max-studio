@@ -72,3 +72,15 @@ TEST_CASE ("NoteClean: grid pulls the start, mono ends a note where the next beg
     auto half = clean (n, o);
     CHECK (half[1].start == Catch::Approx (0.495).margin (1.0e-9));
 }
+
+TEST_CASE ("NoteClean: two notes that the key moves onto one pitch are one note (dsp-28)", "[noteclean]")
+{
+    Options o; o.keyRoot = 0;
+    Report r; auto out = clean ({ { 0.0, 1.0, 60, 80 }, { 0.0, 1.0, 61, 95 }, { 0.2, 1.1, 64, 90 } }, o, &r);
+    REQUIRE (out.size() == 2);
+    CHECK (out[0].pitch == 60); CHECK (out[0].vel == 95); CHECK (out[0].len == Catch::Approx (1.0)); CHECK (r.merged == 1); CHECK (out[1].pitch == 64);
+    // a repeated note stays two notes: the first ends where the second, pulled to the grid, begins
+    Options g; g.useGrid = true; g.bpm = 120; g.grid.gridBeats = 0.25; g.grid.strength = 1; g.mergeGap = 0;
+    out = clean ({ { 0.0, 0.52, 60, 90 }, { 0.55, 0.4, 60, 90 } }, g);
+    REQUIRE (out.size() == 2); CHECK (out[1].start == Catch::Approx (0.5)); CHECK (out[0].len == Catch::Approx (0.5));
+}

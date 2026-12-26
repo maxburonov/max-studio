@@ -64,7 +64,7 @@ public:
         auto markers = sorted();
         if (markers.isEmpty())
         {
-            GlobalLook::hint (g, *this, "Double-click: add a marker (or Option+M at the playhead)");
+            GlobalLook::hint (g, *this, "Double-click: add a marker (or Cmd+Option+M at the playhead)");
             return;
         }
         g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
@@ -95,28 +95,31 @@ public:
     {
         auto* m = markerAt (e.x);
         if (e.mods.isPopupMenu()) { showMenu (m, e.x); return; }
-        dragging = m;
+        dragging = m; moved = false;
         if (m != nullptr)
         {
+            HeldDrag::begin (*this, [this] { if (moved) project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragging = nullptr; repaint(); });
             project.getEdit().getUndoManager().beginNewTransaction ("Move marker");
             view.press (e.x); dragFrom = m->getPosition().getStart().inSeconds();
             project.getEdit().getTransport().setPosition (m->getPosition().getStart());
         }
-        else project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        else project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
     }
     void mouseDrag (const MouseEvent& e) override
     {
-        if (dragging == nullptr || e.getDistanceFromDragStart() < 4) return;
-        // (2026-12-26, ui-24) from where it was, by the distance the mouse went (taken by its name it jumped to the mouse)
-        const auto t = snapSec (jmax (0.0, dragFrom + view.xToSec (e.x) - view.pressSec), e.mods.isCommandDown());
+        if (dragging == nullptr || ! reallyDragged (e)) return;
+        moved = true;
+        // (2026-12-26, ui-24 / control-13) from where it was, by the distance the mouse went (taken by its name it jumped to the mouse); Shift or Cmd: off the grid
+        const auto t = snapSec (jmax (0.0, dragFrom + view.xToSec (e.x) - view.pressSec), e.mods.isCommandDown() || e.mods.isShiftDown());
         dragging->setStart (te::TimePosition::fromSeconds (t), false, true);
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { dragging = nullptr; repaint(); }
+    void mouseUp (const MouseEvent&) override { HeldDrag::end(); dragging = nullptr; repaint(); }
+    bool moved = false;
     void mouseDoubleClick (const MouseEvent& e) override
     {
         if (auto* m = markerAt (e.x)) rename (m);
-        else add (snap (e.x, e.mods.isCommandDown()));
+        else add (snap (e.x, e.mods.isCommandDown() || e.mods.isShiftDown()));
     }
 
 private:
@@ -257,7 +260,7 @@ public:
                 return;
             }
         if (e.mods.isPopupMenu()) { showSigMenu (-1, barStartAt (e.x)); return; }
-        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
     }
     void mouseDoubleClick (const MouseEvent& e) override { showSigMenu (-1, barStartAt (e.x)); }
 

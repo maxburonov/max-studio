@@ -574,20 +574,22 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
-        if (dragIdx < 0) return;
+        if (dragIdx < 0 || (! dragStarted && ! reallyDragged (e))) return;       // (2026-12-26, control-13)
         auto& edit = project.getEdit();
         auto& ts = edit.tempoSequence;
         auto l = Chords::list (edit, false);
         auto ch = l.getChild (dragIdx);
         if (! ch.isValid()) return;
-        // snapped to half beats (Shift: whole beats)
+        // (2026-12-26, user) on whole beats, Shift = off the grid, as everywhere
         auto beat = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))).inBeats();
-        const double grid = e.mods.isShiftDown() ? 1.0 : 0.5;
-        beat = std::round (beat / grid) * grid;
+        const bool free = e.mods.isShiftDown();
+        if (! free) beat = std::round (beat);
         const double start = (double) ch[Chords::beatID];
         auto next = nextOf (dragIdx);
-        double maxEnd = next.isValid() ? (double) next[Chords::beatID] + (double) next[Chords::lenID] - grid : 1.0e9;
-        beat = jlimit (start + grid, maxEnd, beat);
+        const double nextEnd0 = next.isValid() ? (double) next[Chords::beatID] + (double) next[Chords::lenID] : 1.0e9;
+        const double least = free ? start + 0.125 : std::floor (start + 1.0e-6) + 1.0, most = free ? nextEnd0 - 0.125 : std::ceil (nextEnd0 - 1.0e-6) - 1.0;
+        if (most < least) return;             // (no whole beat between the two: Shift)
+        beat = jlimit (least, most, beat);
         auto& um = edit.getUndoManager();
         if (! dragStarted)
         {
@@ -609,6 +611,7 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
+        HeldDrag::end();
         if (dragIdx >= 0 && dragStarted) Players::refreshAll (project.getEdit());
         dragIdx = -1; dragStarted = false; repaint();
     }
@@ -619,7 +622,12 @@ public:
         auto idx = chordAt (e.x);
         selected = idx;
         if (e.mods.isPopupMenu()) { showMenu (idx); return; }
-        if (auto edge = edgeAt (e.x); edge >= 0) { dragIdx = edge; dragStarted = false; dragX = e.x; return; }
+        if (auto edge = edgeAt (e.x); edge >= 0)
+        {
+            dragIdx = edge; dragStarted = false; dragX = e.x;
+            HeldDrag::begin (*this, [this] { if (dragStarted) project.getEdit().getUndoManager().undoCurrentTransactionOnly(); dragIdx = -1; dragStarted = false; repaint(); });       // (control-11)
+            return;
+        }
         if (idx >= 0 && e.mods.isAltDown())
         {
             edit.getUndoManager().beginNewTransaction ("Delete chord");
@@ -628,7 +636,7 @@ public:
             selected = -1;
         }
         else
-            edit.getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+            edit.getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
         repaint();
     }
 

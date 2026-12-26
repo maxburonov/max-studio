@@ -317,10 +317,9 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
-        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; if (drag.steps == 0) { drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; } }   // (no jump when Shift changes)
         const float dy = drag.startY - e.position.y;
         const float v = drag.steps > 0 ? drag.start + std::round (dy / 18.0f) / (float) (drag.steps - 1)
-                                       : drag.start + dy * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+                                       : drag.start + FineDrag::up (e) * 0.005f;
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, v), sendNotification);
         repaint();
     }
@@ -342,11 +341,14 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override        // (2026-12-26, plugins-36)
     {
-        auto* p = paramAt (e.position); const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX;
-        if (p == nullptr || d == 0.0f) return;
-        MaxWheel::step (plugin, p, "Max A-Type " + p->getParameterName());
+        auto* p = paramAt (e.position); const float d = Wheel::turn (w);
+        if (p == nullptr || d == 0.0f || w.isInertial) return;
         const int steps = p == plugin.headroom.get() ? MaxATypePlugin::numHeadroom : 0;
-        p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (steps > 0 ? (d > 0 ? 1.0f : -1.0f) / (float) (steps - 1) : d * (e.mods.isShiftDown() ? 0.01f : 0.05f))), sendNotification);
+        static Wheel::Steps notch;                                                     // (2026-12-26, control-18)
+        const int notches = steps > 0 ? notch.turn (w) : 0;
+        if (steps > 0 && notches == 0) return;
+        MaxWheel::step (plugin, p, "Max A-Type " + p->getParameterName());
+        p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (steps > 0 ? (float) notches / (float) (steps - 1) : d * (e.mods.isShiftDown() ? 0.01f : 0.05f))), sendNotification);
         repaint();
     }
 
@@ -359,7 +361,7 @@ private:
     std::array<Rectangle<float>, 5> modeR;
     float bigR = 60;
     MaxHW::Needle needle;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; int steps = 0; bool fine = false; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; int steps = 0; } drag;
 
     void startDrag (te::AutomatableParameter* p, Point<float> pos, int steps)
     {
@@ -377,14 +379,14 @@ private:
         else for (int i = 0; i < 10; ++i) if (v >= val[i] && v <= val[i + 1]) { x = xs[i] + (xs[i + 1] - xs[i]) * (v - val[i]) / (val[i + 1] - val[i]); break; }
         return at (x, 0).x;
     }
-    bool changedShown = false;
+    bool changedShown = false; int64 knobsShown = 0;
     void timerCallback() override
     {
         const float target = plugin.meterGrV.get() ? plugin.grShown.load() : plugin.inShown.load();
         needle.step (jlimit (-60.0f, 12.0f, target), 1.0f / 30.0f);
         repaint (meterR.expanded (4).toNearestInt());
-        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin);
-        if (undo || changed != changedShown) { changedShown = changed; repaint(); }
+        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin); const auto knobs = MaxState::shown (plugin);
+        if (undo || changed != changedShown || knobs != knobsShown) { changedShown = changed; knobsShown = knobs; repaint(); }      // (dsp-16: automation)
     }
 
     void paintBar (Graphics& g)

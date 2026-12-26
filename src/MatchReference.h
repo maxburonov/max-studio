@@ -1455,7 +1455,7 @@ namespace MatchRef
         {
             static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
             const int m = (int) std::lround (cents / 100.0);
-            return String (names[((m % 12) + 12) % 12]) + String (m / 12 - 1);
+            return String (names[((m % 12) + 12) % 12]) + String (m / 12 - 5 + Prefs::middleC());
         }
 
         void resized() override

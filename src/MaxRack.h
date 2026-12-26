@@ -66,7 +66,7 @@ public:
 
     MaxRackPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
-        for (int i = 0; i < numSlots; ++i) slotTree (i);   // the eight slots exist from the start
+        makeSlots();   // the eight slots exist from the start
         for (int i = 0; i < numSlots; ++i) makeParams (i);
         state.addListener (&slotListener);
         built = true;
@@ -94,9 +94,19 @@ public:
     // ---- the state (one child per slot) ----
     ValueTree slotTree (int i)
     {
-        auto t = state.getChildWithProperty ("index", i);
-        if (! t.isValid()) { t = ValueTree ("SLOT"); t.setProperty ("index", i, nullptr); state.appendChild (t, nullptr); }
-        return t;
+        for (auto c : state) if (c.hasType ("SLOT") && (int) c.getProperty ("index", -1) == i) return c;
+        return {};                      // (2026-12-26, dsp-2: while slots change places one is missing for a moment - it is never made here)
+    }
+    // the eight slots, each once (2026-12-26, dsp-2: a move used to leave an empty second slot in the state, behind the real one)
+    void makeSlots()
+    {
+        bool seen[numSlots] {};
+        for (int k = 0; k < state.getNumChildren();)
+        {
+            auto c = state.getChild (k); const int i = (int) c.getProperty ("index", -1);
+            if (c.hasType ("SLOT") && (i < 0 || i >= numSlots || std::exchange (seen[i], true))) state.removeChild (k, nullptr); else ++k;
+        }
+        for (int i = 0; i < numSlots; ++i) if (! seen[i]) { ValueTree t ("SLOT"); t.setProperty ("index", i, nullptr); state.appendChild (t, nullptr); }
     }
     String moduleOf (int i)   { return slotTree (i).getProperty ("module", "").toString(); }
     bool powerOf (int i)      { return (bool) slotTree (i).getProperty ("power", true); }
@@ -125,7 +135,7 @@ public:
     // ---- automation: a slot's own number stays with it when it is moved (so its automation goes along) ----
     int uidOf (int i)
     {
-        auto t = slotTree (i);
+        auto t = slotTree (i); if (! t.isValid()) return -1;
         if (! t.hasProperty ("uid"))
         {
             StringArray used; for (auto c : state) if (c.hasType ("SLOT") && c.hasProperty ("uid")) used.add (c.getProperty ("uid").toString());
@@ -333,6 +343,7 @@ public:
     // (the window preview hook: the same path without a host)
     void preview (AudioBuffer<float>& b, double rate)
     {
+        handleUpdateNowIfNeeded();
         if (std::abs (rate - sr) > 0.5) { sr = rate; for (int i = 0; i < numSlots; ++i) rebuild (i); clearDry(); }
 
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i), true);
@@ -341,7 +352,7 @@ public:
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
         state.copyPropertiesAndChildrenFrom (v, nullptr);
-        for (int i = 0; i < numSlots; ++i) slotTree (i);
+        makeSlots();
         for (int i = 0; i < numSlots; ++i) { rebuild (i); makeParams (i); }
     }
 
@@ -401,7 +412,7 @@ private:
         if (id.isNotEmpty())
         {
             m = std::make_unique<maxdsp::RackModule>();
-            if (! m->create (id.toStdString(), sr, MaxState::fixed (state) ? 1 : 0)) m.reset();
+            if (! m->create (id.toStdString(), sr, MaxState::version (state))) m.reset();
             else
             {
                 m->hold (true);
@@ -426,6 +437,7 @@ private:
             { const ScopedLock sl (paramLock); for (auto& a : slotParams) a.clear(); }
             for (int i = 0; i < numSlots; ++i)
             {
+                rebuild (i);
                 const String pre = "s" + String (uidOf (i)) + "."; const ScopedLock sl (paramLock);
                 for (auto* p : getAutomatableParameters()) if (p->paramID.startsWith (pre)) slotParams[(size_t) i].add (p);
             }
@@ -449,7 +461,7 @@ private:
         const String n = p.toString();
         // (independent test 2026-11-12) only the slot that changed is built again; the others keep their state
         if (n == "module") { rebuild (i); makeParams (i); return; }
-        if (n == "index") { moving = true; for (int k = 0; k < numSlots; ++k) rebuild (k); triggerAsyncUpdate(); return; }   // a move swaps two slots' indices one after the other
+        if (n == "index") { moving = true; triggerAsyncUpdate(); return; }   // (dsp-2: built again once, when all have their places) a move swaps two slots' indices one after the other
         if (n == "power") { powerFlag[i] = powerOf (i); return; }
         if (n == "solo") { soloFlag[i] = soloOf (i); return; }
         if (n == "outDb") { outDb[i] = outDbOf (i); return; }
@@ -1229,12 +1241,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         mousePos = e.position;
-        // (2026-12-26, plugins-33) Shift pressed or let go in the middle: fine from here on, no jump
-        if (knobDrag.on && selDrag == nullptr && e.mods.isShiftDown() != fine)
-        {
-            fine = e.mods.isShiftDown(); knobDrag.startY = e.position.y;
-            knobDrag.start = angDrag != nullptr ? (double) angleOfValue (*angDrag, plugin.knobOf (knobDrag.slot, knobDrag.c)) : plugin.knobOf (knobDrag.slot, knobDrag.c);
-        }
+
         if (dragMod != nullptr) { dragging = e.getDistanceFromDragStart() > 4; repaint(); return; }
         if (slotDrag >= 0)
         {
@@ -1258,7 +1265,7 @@ public:
         if (knobDrag.on && faderDrag != nullptr)
         {
             const auto& c = knobDrag.c; const double per = (c.hi - c.lo) / jmax (1.0f, faderDrag->h * slotW / 214.0f);
-            plugin.setKnob (knobDrag.slot, c, jlimit (c.lo, c.hi, knobDrag.start + (knobDrag.startY - e.position.y) * per)); repaint(); return;
+            plugin.setKnob (knobDrag.slot, c, jlimit (c.lo, c.hi, knobDrag.start + FineDrag::up (e) * per)); repaint(); return;
         }
         if (sliderDrag != nullptr)
         {
@@ -1269,14 +1276,14 @@ public:
         if (knobDrag.on && angDrag != nullptr)
         {
             const float a = jlimit (angDrag->stops.front().angle, angDrag->stops.back().angle,
-                                    (float) knobDrag.start + (knobDrag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.27f : 1.35f));
+                                    (float) knobDrag.start + FineDrag::up (e) * 1.35f);
             plugin.setKnob (knobDrag.slot, knobDrag.c, valueOfAngle (*angDrag, a)); repaint(); return;
         }
         if (knobDrag.on)
         {
             const auto& c = knobDrag.c;
-            const double per = (c.hi - c.lo) * (e.mods.isShiftDown() ? 0.001 : 0.005);
-            plugin.setKnob (knobDrag.slot, c, knobDrag.start + (knobDrag.startY - e.position.y) * per);
+            const double per = (c.hi - c.lo) * 0.005;
+            plugin.setKnob (knobDrag.slot, c, knobDrag.start + FineDrag::up (e) * per);
             repaint();
         }
     }
@@ -1311,21 +1318,23 @@ public:
             if (const auto c = controlAt (i, e.position)) { knobDrag = {}; sliderDrag = nullptr; MaxUndo::begin (plugin, "Rack Default"); setDefault (i, *c); repaint(); return; }
         }
     }
+    Wheel::Pixels wheelList; Wheel::Steps wheelSlots, wheelSelector;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (side.contains (e.position) && e.position.y > 150)
         {
-            const float d = w.deltaY != 0 ? w.deltaY : -w.deltaX; if (d == 0) return;
-            listFirst = jlimit (0, jmax (0, (int) shown().size() - listRows), listTop() + (d < 0 ? 1 : -1)); repaint(); return;
+            const int n = wheelList.take (Wheel::amount (w) * 12.0); if (n == 0) return;        // (2026-12-26, control-18: a line per tiny move of a trackpad)
+            listFirst = jlimit (0, jmax (0, (int) shown().size() - listRows), listTop() - n); repaint(); return;
         }
         if (slotsArea().contains (e.position) && std::abs (w.deltaX) > std::abs (w.deltaY))
-        { first = jlimit (0, MaxRackPlugin::numSlots - 5, first + (w.deltaX < 0 ? 1 : -1)); repaint(); return; }
+        { if (const int n = wheelSlots.take (w); n != 0) { first = jlimit (0, MaxRackPlugin::numSlots - 5, first - n); repaint(); } return; }
+        if (w.isInertial) return;                                    // (no turning on by momentum)
         for (int i = first; i < first + 5; ++i)
             if (const auto* fk = faceKnobAt (i, e.position))
             {
                 const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin, &wheelOf[i], "Rack " + MaxRackInfo::label (c->name));
-                const float dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
-                if (fk->kind == MaxRackFaces::Kind::selector) { if (std::abs (dy) > 0.01f) stepSelector (i, *fk, selectorIndex (i, *fk) + (dy > 0 ? 1 : -1)); }
+                const float dy = Wheel::turn (w);
+                if (fk->kind == MaxRackFaces::Kind::selector) { if (const int n = wheelSelector.turn (w); n != 0) stepSelector (i, *fk, selectorIndex (i, *fk) + n); }
                 else if (! fk->stops.empty())
                     plugin.setKnob (i, *c, valueOfAngle (*fk, jlimit (fk->stops.front().angle, fk->stops.back().angle, angleOfValue (*fk, plugin.knobOf (i, *c)) + dy * (e.mods.isShiftDown() ? 3.0f : 14.0f))));
                 else plugin.setKnob (i, *c, plugin.knobOf (i, *c) + dy * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05));
@@ -1335,13 +1344,13 @@ public:
             if (const auto c = controlAt (i, e.position); c && ! c->isSwitch)
             {
                 MaxWheel::step (plugin, &wheelOf[i], "Rack " + MaxRackInfo::label (c->name));
-                const double d = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
+                const double d = Wheel::turn (w) * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
                 plugin.setKnob (i, *c, plugin.knobOf (i, *c) + d); repaint(); return;
             }
     }
 
 private:
-    MaxRackPlugin& plugin; char wheelOf[MaxRackPlugin::numSlots] {}; bool fine = false;
+    MaxRackPlugin& plugin; char wheelOf[MaxRackPlugin::numSlots] {};
     int first = 0, selected = 0, filter = -1, ogDrag = -1, listFirst = 0, slotDrag = -1, slotDragOver = -1; bool slotDragMenu = false;
     Point<float> mousePos { -100, -100 };
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;

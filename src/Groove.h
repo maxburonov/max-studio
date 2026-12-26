@@ -213,13 +213,10 @@ namespace Groove
         return jmax (2, sig.numerator.get() * 16 / jmax (1, sig.denominator.get()));
     }
 
-    inline double bpmFromName (const String& fileName, double fallback)
+    inline double bpmFromName (const String& fileName, double seconds, double fallback)
     {
-        auto tokens = StringArray::fromTokens (fileName.toLowerCase().replace ("bpm", " "), " _-.()[]", {});
-        for (auto t : tokens)
-            if (t.containsOnly ("0123456789.") && t.getDoubleValue() >= 60.0 && t.getDoubleValue() <= 200.0)
-                return t.getDoubleValue();
-        return fallback;
+        bool says; const double b = Tools::tempoInName (fileName, seconds, says);      // (2026-12-26, dsp-24: one rule for names)
+        return b > 0 ? b : fallback;
     }
 
     // simple energy-flux onset detector
@@ -285,7 +282,7 @@ namespace Groove
             if (reader == nullptr) return Result::fail ("Can't read this audio file");
             auto onsets = detectOnsetsSeconds (*reader);
             if (onsets.size() < 4) return Result::fail ("Not enough hits found in this file");
-            auto bpm = bpmFromName (f.getFileNameWithoutExtension(), edit.tempoSequence.getTempo (0)->getBpm());
+            auto bpm = bpmFromName (f.getFileNameWithoutExtension(), (double) reader->lengthInSamples / jmax (1.0, reader->sampleRate), edit.tempoSequence.getTempo (0)->getBpm());
             auto t0 = onsets.getFirst();     // first hit = downbeat
             for (auto t : onsets) beats.add ((t - t0) * bpm / 60.0);
         }

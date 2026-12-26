@@ -167,7 +167,7 @@ public:
     {
         const bool on = ! t.isMuted (false);
         const auto all = clickedWith (t);
-        if (all.size() < 2) { edit->getUndoManager().beginNewTransaction (on ? "Mute" : "Unmute"); t.setMute (on); return; }
+        if (all.size() < 2) { TrackSwitch::mute (t, on); return; }
         auto& um = edit->getUndoManager();
         um.beginNewTransaction (on ? "Mute tracks" : "Unmute tracks");
         for (auto& x : all) x->state.setProperty (te::IDs::mute, on, &um);
@@ -176,7 +176,7 @@ public:
     {
         const bool on = ! t.isSolo (false);
         const auto all = clickedWith (t);
-        if (all.size() < 2) { edit->getUndoManager().beginNewTransaction (on ? "Solo" : "Unsolo"); t.setSolo (on); return; }
+        if (all.size() < 2) { TrackSwitch::solo (t, on); return; }
         auto& um = edit->getUndoManager();
         um.beginNewTransaction (on ? "Solo tracks" : "Unsolo tracks");
         t.state.setProperty (te::IDs::solo, on, &um);
@@ -1601,7 +1601,7 @@ private:
             {
                 const int group = (int) v.getProperty ("maxGroup", 0);      // (2026-12-26, mixer-12) its own group is soloed with it
                 for (auto* t : te::getAllTracks (edit))
-                    if (t->state != v && t->isSolo (false) && (group == 0 || (int) t->state.getProperty ("maxGroup", 0) != group)) t->setSolo (false);
+                    if (t->state != v && t->isSolo (false) && (group == 0 || (int) t->state.getProperty ("maxGroup", 0) != group)) TrackSwitch::set (*t, te::IDs::solo, false);     // (2026-12-26, control-29: in the same undo step - Undo left the others silent)
             }
         }
         // (2026-12-26, mixer-17 / 26) several tracks soloed in one go: the later ones do not un-solo the first

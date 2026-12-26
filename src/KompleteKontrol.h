@@ -78,6 +78,7 @@ public:
     // the app's commands: "playStop", "record", "goStart", "toggleLoop", "toggleClick", "tapTempo", "undo", "redo",
     // "prevMarker", "nextMarker", "quantize", "deleteItems", "selectTrack" (the project selection changed)
     std::function<void (const char*)> action;
+    std::function<void()> moved;                 // (2026-12-26, control-8) the playhead was moved from here: the view goes along
     // shows a short message (status line)
     std::function<void (const String&)> notify;
     // tests: every message that would go to the keyboard
@@ -176,13 +177,13 @@ public:
             case KK::moveTransport: nudgeBeats (step > 0 ? 1.0 : -1.0); break;
             case KK::moveLoop:  shiftLoop (step > 0 ? 1 : -1); break;
             case KK::trackSelected: if (auto* t = slotTrack (v)) select (t); break;
-            case KK::trackMuted:    if (auto* t = slotTrack (v)) { edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;
-            case KK::trackSoloed:   if (auto* t = slotTrack (v)) { edit.getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case KK::trackMuted:    if (auto* t = slotTrack (v)) project.toggleMute (*t); break;
+            case KK::trackSoloed:   if (auto* t = slotTrack (v)) project.toggleSolo (*t); break;
             case KK::playClip:      focusBankOnSelection(); break;
             case KK::selVolume:     if (auto* t = selected()) changeVolume (*t, step); break;
             case KK::selPan:        if (auto* t = selected()) changePan (*t, step); break;
-            case KK::selMute:       if (auto* t = selected()) { edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;
-            case KK::selSolo:       if (auto* t = selected()) { edit.getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case KK::selMute:       if (auto* t = selected()) project.toggleMute (*t); break;
+            case KK::selSolo:       if (auto* t = selected()) project.toggleSolo (*t); break;
             default:
                 if (cmd >= KK::knobVolume0 && cmd < KK::knobVolume0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobVolume0))) changeVolume (*t, step); }
                 else if (cmd >= KK::knobPan0 && cmd < KK::knobPan0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobPan0))) changePan (*t, step); }
@@ -346,13 +347,22 @@ private:
         if (auto* v = volOf (t)) return v->getVolumeDb();
         return 0.0f;
     }
+    // (2026-12-26, dsp-33) a run of turns on one knob is one undo step with a name; still for half a second = the next step
+    void turn (te::Track& t, const char* what)
+    {
+        const auto key = t.itemID.toString() + what; const auto now = Time::getMillisecondCounter();
+        if (key != turnKey || now - turnAt > 500) project.getEdit().getUndoManager().beginNewTransaction (what);
+        turnKey = key; turnAt = now;
+    }
+    String turnKey; uint32 turnAt = 0;
     // one knob step = 1/200 of the fader's travel (about 0.3 dB around 0 dB, coarser lower down)
     void changeVolume (te::Track& t, int step)
     {
+        ControllerStep::next (t.edit.getUndoManager(), (int64) t.itemID.getRawID(), "Fader");       // (2026-12-26, control-25)
         if (auto* ft = dynamic_cast<te::FolderTrack*> (&t)) { TrackHelpers::setFolderSliderPos (*ft, jlimit (0.0f, 1.0f, TrackHelpers::folderSliderPos (*ft) + (float) step / 200.0f)); return; }
         if (auto* v = volOf (t)) v->setSliderPos (jlimit (0.0f, 1.0f, v->getSliderPos() + (float) step / 200.0f));
     }
-    void changePan (te::Track& t, int step) { if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
+    void changePan (te::Track& t, int step) { ControllerStep::next (t.edit.getUndoManager(), -(int64) t.itemID.getRawID(), "Pan"); if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
 
     void nudgeBeats (double beats)
     {
@@ -360,6 +370,7 @@ private:
         auto& tr = edit.getTransport();
         auto b = edit.tempoSequence.toBeats (tr.getPosition()).inBeats() + beats;
         tr.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (jmax (0.0, b))));
+        if (moved) moved();
     }
     void shiftLoop (int dir)
     {

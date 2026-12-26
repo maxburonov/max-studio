@@ -1342,4 +1342,5 @@
 - [ ] (2026-12-26 01:30) User: then one more tester checks the app against all standards; what does not keep them is to be told to him
 - [ ] (2026-12-26 02:07) User: after all this, the CODE too to 10 testers, studied from the start, faults fixed: "Mukammal ishlashi, mukammal boshqaruv, mukammal dizayn kerak. Xatolarga to'la dastur emas."
 - [ ] (2026-12-26 03:36) User's answers on handling: 1) wheel over plug-in knobs the same way as everywhere; 2) send: one click = type the value, double-click = 0 dB, everywhere; 3) ruler click on the grid with Snap on; 4) Scroll in Play waits when he scrolls away; 5) Shift in the chord lane as everywhere (off the grid)
-- [ ] Open question to him: main buttons of dialogs and tick boxes stay blue or grey? (blue until he answers)
+- [x] (2026-12-26 03:52) Main buttons of dialogs and tick boxes: blue (his answer: it does not matter, blue is fine); Create / Apply / Add / Save macro made blue too
+- [ ] (2026-12-26 03:53) User: "Tuzatishni davom et. Tez orada proyektlarni boshlashim kerak." -> a stable build first, the second round of testers after it

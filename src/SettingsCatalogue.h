@@ -489,7 +489,7 @@ namespace Prefs
 
         //============================================================================== settings that lived only in a window / menu
         add (toggle ("view.scrollInPlay", "Playback & Playhead", "Playhead", "Scroll in Play",
-                     "While playing, the playhead stays in the middle and the song glides under it", false));
+                     "While playing, the playhead stays in the middle and the song glides under it. Scrolled away, the view waits until the playhead is back in it", false));
         add (toggle ("prGhost", "Editing", "Piano roll", "Ghost notes", "The notes of the other MIDI clips, greyed, to play along with", true));
         add (toggle ("prVelColours", "Editing", "Piano roll", "Colour notes by velocity", "Quiet notes violet and blue, loud ones orange and red (off: the track colour)", true));
         add (toggle ("prScaleLock", "Editing", "Piano roll", "Scale lock", "New and moved notes always land on the project key's scale", false));

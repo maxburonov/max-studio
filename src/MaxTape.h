@@ -287,8 +287,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
-        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }   // (no jump when Shift changes)
-        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
+        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + FineDrag::up (e) * 0.005f), sendNotification);
         repaint();
     }
     void mouseUp (const MouseEvent&) override { if (drag.p != nullptr) drag.p->parameterChangeGestureEnd(); drag = {}; }
@@ -302,9 +301,9 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        if (auto* p = paramAt (e.position))
+        if (auto* p = paramAt (e.position); p != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             MaxWheel::step (plugin, p, "Max Tape " + p->getParameterName()),
-            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
+            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
 private:
@@ -323,7 +322,7 @@ private:
     // the meters (Glow's ballistics) and the reels
     float inDb = -100, outDb = -100, inPk = -100, outPk = -100, satShown = 0, h2 = -90, h3 = -90, spin = 0;
     double lastT = 0;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag; MaxUndo::Watch undoWatch;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag; MaxUndo::Watch undoWatch;
     struct K { Point<float> c; float r; te::AutomatableParameter* p; const char* name; String lo, hi; };
 
     bool slotBNow() const { return (int) plugin.state.getProperty ("abSlot", 0) == 1; }

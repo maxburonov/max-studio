@@ -442,6 +442,12 @@ public:
         dragging = false; dropBeat = -1;
         edge = 0;
         if (e.mods.isPopupMenu()) { showMenu (e.x); return; }
+        HeldDrag::begin (*this, [this]              // (2026-12-26, control-11) Esc: the section stays
+        {
+            if (edge != 0 && resized_) project.getEdit().getUndoManager().undoCurrentTransactionOnly();
+            selected = {}; edge = 0; dragging = false; dropBeat = -1; repaint();
+        });
+        resized_ = false;
         if (auto [s, side] = edgeAt (e.x); side != 0)       // (2026-12-26, arrange-40)
         {
             selected = s; edge = side;
@@ -450,14 +456,14 @@ public:
             return;
         }
         if (! selected.isValid())
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+            project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x, e.mods));
         repaint();
     }
 
     void mouseDrag (const MouseEvent& e) override
     {
         if (! selected.isValid() || e.getDistanceFromDragStart() < 6) return;
-        if (edge != 0) { resizeTo (e.x); return; }
+        if (edge != 0) { resized_ = true; resizeTo (e.x); return; }
         dragging = true;
         copyDrag = e.mods.isAltDown();
         dropBeat = boundaryNear (e.x);
@@ -466,6 +472,7 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
+        HeldDrag::end();
         if (dragging && selected.isValid() && dropBeat >= 0)
         {
             Arranger::moveSection (project.getEdit(), selected, dropBeat, e.mods.isAltDown());
@@ -480,6 +487,7 @@ public:
 
     // (2026-12-26, arrange-40) an end of a section dragged: its length to the nearest bar, up to the next section (the music stays)
     int edge = 0;                                          // -1 the start, 1 the end is held
+    bool resized_ = false;                                 // (it has changed since the press)
     std::pair<ValueTree, int> edgeAt (int x) const
     {
         for (auto s : Arranger::list (project.getEdit(), false))

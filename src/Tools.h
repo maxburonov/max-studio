@@ -132,8 +132,8 @@ namespace Tools
                     vp->setSliderPos ((float) tr.getProperty ("vol", vp->getSliderPos()));
                     vp->setPan ((float) tr.getProperty ("pan", vp->getPan()));
                 }
-                t->setMute ((bool) tr.getProperty ("mute"));
-                t->setSolo ((bool) tr.getProperty ("solo"));
+                TrackSwitch::set (*t, te::IDs::mute, (bool) tr.getProperty ("mute"));
+                TrackSwitch::set (*t, te::IDs::solo, (bool) tr.getProperty ("solo"));
                 for (auto pl : tr)
                     for (auto p : t->pluginList)
                         if (p->itemID.toString() == pl.getProperty ("id").toString())
@@ -247,6 +247,36 @@ namespace Tools
         else if (type == te::MidiControllerEvent::programChangeType)      m = MidiMessage::programChange (channel, jlimit (0, 127, v >> 7));
         else return false;
         return true;
+    }
+
+    // the tempo written in a file's name (2026-12-26, dsp-24). "92 bpm" / "92bpm" counts always; a bare number ("Loop 92", "Take 90") only
+    // for a loop: named one, or cut to 1, 2, 4, 8 or 16 bars at that tempo - never for a voice or a recorded take, nor over 45 s. 0: none
+    inline bool voiceName (const String& name)
+    {
+        const auto n = name.toLowerCase(); const auto w = StringArray::fromTokens (n, " _-.()[]0123456789", {});
+        for (auto* k : { "vox", "vocal", "vokal", "voice", "bgv", "adlib", "ad lib", "ad-lib", "acapella", "acappella", "choir" }) if (n.contains (k)) return true;
+        for (auto* k : { "voc", "vocs", "vc", "rap", "take", "takes", "rec", "comp" }) if (w.contains (k)) return true;
+        return false;
+    }
+    inline double tempoInName (const String& name, double seconds, bool& saysBpm)
+    {
+        saysBpm = false;
+        const auto t = StringArray::fromTokens (name.toLowerCase().replace ("bpm", " bpm "), " _-()[]", {});
+        StringArray w; for (auto x : t) { x = x.trimCharactersAtStart (".").trimCharactersAtEnd ("."); if (x.isNotEmpty()) w.add (x); }
+        auto fits = [] (const String& x) { return x.containsOnly ("0123456789.") && x.getDoubleValue() >= 60.0 && x.getDoubleValue() <= 200.0; };
+        for (int i = 0; i < w.size(); ++i) if (fits (w[i]) && w[i + 1] == "bpm") { saysBpm = true; return w[i].getDoubleValue(); }
+        for (int i = 0; i + 1 < w.size(); ++i) if (w[i] == "bpm" && fits (w[i + 1])) { saysBpm = true; return w[i + 1].getDoubleValue(); }
+        if (seconds <= 1.2 || seconds > 45.0 || voiceName (name)) return 0;
+        const bool loop = name.containsIgnoreCase ("loop");
+        StringArray bare; for (auto& x : w) if (! x.containsOnly ("0123456789.")) bare.addTokens (x, ".", {}); else if (! x.containsChar ('.')) bare.add (x);
+        for (auto& x : bare)
+            if (fits (x))
+            {
+                if (loop) return x.getDoubleValue();
+                for (double quarters : { 4.0, 3.0 }) for (int bars : { 1, 2, 4, 8, 16 })
+                    if (const double len = bars * quarters * 60.0 / x.getDoubleValue(); std::abs (seconds - len) < jmax (0.06, 0.005 * len)) return x.getDoubleValue();
+            }
+        return 0;
     }
 
     // (2026-12-26, midi-29) what a clip plays of its file, taken on the window's thread, so that a background thread can read it

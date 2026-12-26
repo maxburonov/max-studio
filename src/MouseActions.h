@@ -88,7 +88,8 @@ namespace MouseActions
                 { "menu",      "Open the track menu",                              ctrl,  plain },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "ruler", "Arrange", "Ruler - click / drag",
-              { { "locate",    "Move the playhead (drag: scrub)",                  none,  plain },
+              { { "locate",    "Move the playhead (on the grid with Snap on)",       none,  plain },
+                { "free",      "Move the playhead off the grid",                   cmd,   plain },
                 { "menu",      "Open the ruler menu",                              ctrl,  plain },
                 { "play",      "Play from here",                                   -1,    playFromHere },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
@@ -103,13 +104,13 @@ namespace MouseActions
             { "fader", "Mixer", "Fader - click / drag",
               { { "move",      "Move the fader",                                   none,  plain },
                 { "reset",     "Back to 0 dB",                                     alt,   plain },
-                { "fine",      "Fine: a slow drag",                                -1,    fineDrag },
+                { "fine",      "Fine: a slow drag",                                shift, fineDrag },
                 { "zero",      "Back to 0 dB (any key)",                           -1,    resetValue },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "pan", "Mixer", "Pan knob - click / drag",
               { { "move",      "Turn the knob",                                    none,  plain },
                 { "reset",     "Back to the centre",                               alt,   plain },
-                { "fine",      "Fine: a slow drag",                                -1,    fineDrag },
+                { "fine",      "Fine: a slow drag",                                shift, fineDrag },
                 { "zero",      "Back to the centre (any key)",                     -1,    resetValue },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "note", "Piano Roll", "Note - click / drag",
@@ -238,12 +239,27 @@ namespace MouseActions
                 this->setVelocityModeParameters (0.15, 1, 0.0, false);
                 fine = true;
             }
+            else this->setVelocityModeParameters (1.0, 1, 0.0, false);       // (Cmd was fine by JUCE's own way, which jumps when the key is let go: mouseDrag does it now)
+            // (2026-12-26, control-14) a fader is moved from where it stands: it jumped to the mouse, so taking the cap at its edge, or a click beside
+            // it, changed the level (of every selected track). Double-click = 0 dB, Option + click, the number to type in: as before
+            if (this->isHorizontal() || this->isVertical())
+            {
+                this->setSliderSnapsToMousePosition (false);
+                this->setMouseDragSensitivity (jmax (40, roundToInt (std::abs (this->getPositionOfValue (this->getMaximum()) - this->getPositionOfValue (this->getMinimum())))));
+            }
             Base::mouseDown (withMods (e0, r.mods));
         }
         void mouseDrag (const MouseEvent& e0) override
         {
             if (special == nothing || special == resetValue) return;
-            Base::mouseDrag (withMods (e0, resolve (mousePlace, e0.mods).mods));
+            const auto r = resolve (mousePlace, e0.mods);
+            if (fine) { Base::mouseDrag (withMods (e0, r.mods)); return; }
+            // Shift held = a fifth of the way, at any moment of the drag (as the knobs of our plug-ins)
+            const auto f = withMods (e0, e0.mods.isShiftDown() || e0.mods.isCommandDown() ? e0.mods.withFlags (ModifierKeys::shiftModifier) : e0.mods);
+            const Point<float> at (e0.mouseDownPosition.x + FineDrag::right (f), e0.mouseDownPosition.y - FineDrag::up (f));
+            const auto m = withMods (e0, r.mods.withoutFlags (ModifierKeys::shiftModifier));
+            Base::mouseDrag (MouseEvent (m.source, at, m.mods, m.pressure, m.orientation, m.rotation, m.tiltX, m.tiltY, m.eventComponent, m.originalComponent,
+                                         m.eventTime, m.mouseDownPosition, m.mouseDownTime, m.getNumberOfClicks(), m.mouseWasDraggedSinceMouseDown()));
         }
         void mouseUp (const MouseEvent& e0) override
         {
@@ -252,7 +268,7 @@ namespace MouseActions
             {
                 fine = false;
                 this->setVelocityBasedMode (false);
-                this->setVelocityModeParameters (1.0, 1, 0.0, true, ModifierKeys::ctrlAltCommandModifiers);
+                this->setVelocityModeParameters (1.0, 1, 0.0, false);
             }
             if (sp == nothing || sp == resetValue) return;
             Base::mouseUp (withMods (e0, resolve (mousePlace, e0.mods).mods));

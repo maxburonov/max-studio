@@ -552,13 +552,13 @@ inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large) { drawSp
 
 //==============================================================================
 // Full-screen analyzer (double-click the small one; double-click or Esc closes)
-class SpectrumWindow : public DocumentWindow, private Timer
+class SpectrumWindow : public DocumentWindow, private Timer, private DeletedAtShutdown
 {
 public:
     static void show()
     {
-        static std::unique_ptr<SpectrumWindow> w;
-        if (w == nullptr) w = std::make_unique<SpectrumWindow>();
+        auto*& w = instance();            // (2026-12-26, dsp-35: freed by JUCE before it shuts down, not by the program's end after it)
+        if (w == nullptr) w = new SpectrumWindow();
         w->setVisible (true);
         w->toFront (true);
     }
@@ -573,9 +573,11 @@ public:
         startTimerHz (30);
     }
 
+    ~SpectrumWindow() override { stopTimer(); instance() = nullptr; }
     void closeButtonPressed() override { setVisible (false); }
 
 private:
+    static SpectrumWindow*& instance() { static SpectrumWindow* w = nullptr; return w; }
     struct View : public Component
     {
         View() { setWantsKeyboardFocus (true); }

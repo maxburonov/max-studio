@@ -11,6 +11,7 @@
 namespace te = tracktion;
 using namespace juce;
 using namespace std::literals;
+#include "Handling.h"
 
 // (TODO 370) glass pop-ups: `on` mirrors the setting "ui.glass" (Mac only; set at start and when the setting changes), so the
 // look and feel can ask without reading settings. attachPane puts the system's blur under a see-through pop-up window.
@@ -1458,6 +1459,8 @@ namespace UI
     {
     public:
         using TextButton::TextButton;
+        // (user 2026-12-26 03:52) the one main button of a dialog (Create, Apply, Add, Save) is blue, as Render is
+        bool main = false;
         Colour onColour;         // (2026-12-26, design-16) not set: the neutral grey of a chosen button, in the theme's own tone
         bool useAccentWhenOn = true;
         bool dimWhenOff = false; // Power: no lit box when on (that is the normal state), a faint sign when off
@@ -1476,6 +1479,7 @@ namespace UI
             const bool dim = dimWhenOff && ! getToggleState();
             auto on = getToggleState() && ! dimWhenOff;
             Colour bg = on ? (onColour.isTransparent() ? P().neutralOn : onColour) : P().bg3;
+            if (main && isEnabled()) { bg = P().accent; on = true; }
             if (on && blinkWhenOn && ! blinkBright()) bg = bg.interpolatedWith (P().bg3, 0.6f);
             if (quiet && ! on)
             {
@@ -1998,7 +2002,7 @@ namespace SoloSafe
     inline void click (te::Track& t)
     {
         if (ModifierKeys::getCurrentModifiers().isAltDown()) toggle (t);
-        else { t.edit.getUndoManager().beginNewTransaction ("Solo"); t.setSolo (! t.isSolo (false)); }     // (2026-12-26, session-33)
+        else { TrackSwitch::solo (t, ! t.isSolo (false)); }     // (2026-12-26, session-33)
     }
 }
 

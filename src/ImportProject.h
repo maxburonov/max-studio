@@ -38,7 +38,7 @@ public:
         noneB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = false; list.repaint(); updateAddButton(); };
         addAndMakeVisible (settingsT);
         settingsT.setButtonText ("Import project settings (first tempo, signature, key)");
-        addAndMakeVisible (addB);
+        addAndMakeVisible (addB); addB.main = true;
         addAndMakeVisible (cancelB);
         addB.onClick = [this] { doImport(); };
         cancelB.onClick = [this] { close(); };

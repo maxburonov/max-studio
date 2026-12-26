@@ -246,8 +246,7 @@ namespace MaxModule
         {
             mousePos = e.position;
             if (drag.k == nullptr) { mouseDragExtra (e); return; }
-            if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = fracOf (*drag.k); drag.startY = e.position.y; }    // (no jump when Shift changes)
-            const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+            const float dy = FineDrag::up (e) * 0.005f;
             setFrac (*drag.k, jlimit (0.0f, 1.0f, drag.start + dy));
         }
         void mouseUp (const MouseEvent& e) override
@@ -267,10 +266,10 @@ namespace MaxModule
         }
         void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
         {
-            if (auto* k = knobAt (e.position))
+            if (auto* k = knobAt (e.position); k != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             {
                 MaxWheel::step (plugin, k, title + " " + k->label);
-                const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+                const float step = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
                 setFrac (*k, jlimit (0.0f, 1.0f, fracOf (*k) + step));
             }
         }
@@ -284,7 +283,7 @@ namespace MaxModule
         std::vector<std::unique_ptr<Knob>> knobs;
         std::vector<std::unique_ptr<Button>> buttons;
         std::vector<std::unique_ptr<Segment>> segments;
-        struct Drag { Knob* k = nullptr; float startY = 0, start = 0; bool fine = false; } drag;
+        struct Drag { Knob* k = nullptr; float startY = 0, start = 0; } drag;
         std::map<int, MaxLook::Smooth> hovers;
 
         virtual void paintDisplay (Graphics&) {}

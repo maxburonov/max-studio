@@ -794,8 +794,8 @@ namespace AutoFxUI
                 repaint (leftArea); return;
             }
             if (! lanesArea.contains (e.position)) return;
-            if (e.mods.isCommandDown() || e.mods.isCtrlDown()) { zoom.setValue (std::clamp (zoom.getValue() * (w.deltaY > 0 ? 1.15 : 1.0 / 1.15), 1.0, 16.0)); return; }
-            viewStart -= (w.deltaX != 0 ? w.deltaX : w.deltaY) * viewLen() * 0.25; clampView(); repaint (previewArea);
+            if (e.mods.isCommandDown() || e.mods.isCtrlDown()) { zoom.setValue (std::clamp (zoom.getValue() * std::exp ((double) Wheel::amount (w) * 2.2), 1.0, 16.0)); return; }       // (2026-12-26, control-3: by how far, not by how many moves)
+            viewStart -= Wheel::amount (w) * viewLen() * 0.25; clampView(); repaint (previewArea);
         }
         void mouseDown (const MouseEvent& e) override
         {

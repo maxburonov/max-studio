@@ -152,6 +152,27 @@ namespace maxdsp::notes
             }
         std::sort (n.begin(), n.end(), byStart);
 
+        // (2026-12-26, dsp-28) the range, the key and the grid can put two notes on one pitch at one time: they are one note
+        // when they sound together, else the first one ends where the second begins (a repeated note pulled to the grid)
+        if (o.foldRange || o.keyRoot >= 0 || o.useGrid)
+        {
+            std::vector<Note> out; std::vector<int> lastOf (128, -1);
+            for (auto& c : n)
+            {
+                const int l = c.pitch >= 0 && c.pitch < 128 ? lastOf[(size_t) c.pitch] : -1;
+                if (l >= 0 && c.start < out[(size_t) l].start + out[(size_t) l].len - 1.0e-6)
+                {
+                    auto& p = out[(size_t) l]; const double end = p.start + p.len, both = std::min (end, c.start + c.len) - c.start;
+                    if (c.start - p.start < 0.03 || both > 0.5 * std::min (p.len, c.len))
+                    { p.len = std::max (end, c.start + c.len) - p.start; p.vel = std::max (p.vel, c.vel); ++r.merged; continue; }
+                    p.len = c.start - p.start;
+                }
+                if (c.pitch >= 0 && c.pitch < 128) lastOf[(size_t) c.pitch] = (int) out.size();
+                out.push_back (c);
+            }
+            n = std::move (out);
+        }
+
         // mono: the earlier note ends where the next one begins
         if (o.mono)
             for (size_t i = 0; i + 1 < n.size(); ++i)

@@ -184,6 +184,7 @@ struct Work
 {
     const std::vector<Stem>& st; Song& s; std::vector<V> x22; std::vector<Cqt> C; std::map<std::string, std::vector<Hit>> H; double dur = 0, sp = 0.5; V drum;
     std::vector<std::vector<float>> sal;           // per part: [slot][NP]
+    std::vector<V> lvOf; std::vector<std::vector<char>> onOf;      // per stem: its level and whether it sounds, per bar
     int find (Kind k) const { for (size_t i = 0; i < st.size(); ++i) if (st[i].kind == k) return (int) i; return -1; }
     double T (double b) const { return s.off + b * sp; }
     int fr (double t) const { return (int) (t * SR / HOP); }
@@ -255,13 +256,15 @@ struct Work
             V lv; std::vector<char> o;
             for (int b = 0; b < s.bars; ++b) { const long a = std::max (0L, (long) (T (b * 4) * FS)), z = std::min ((long) m.x.size(), (long) (T (b * 4 + 4) * FS)); double q = 0; for (long i = a; i < z; ++i) q += (double) m.x[(size_t) i] * m.x[(size_t) i]; lv.push_back ((float) (20 * std::log10 (std::sqrt (q / (double) std::max (1L, z - a) + 1e-12) + 1e-6))); }
             const double th = std::max (-50.0, pct (lv, 90) - 22); for (auto v : lv) o.push_back (v > th);
-            s.level[m.name] = lv; s.on[m.name] = o;
+            onOf.push_back (o); lvOf.push_back (lv);        // (2026-12-26, dsp-34) by the stem's number: two stems may have one name
+            auto& L = s.level[m.name]; auto& O = s.on[m.name];
+            if (L.empty()) { L = lv; O = o; } else for (size_t b = 0; b < lv.size(); ++b) { L[b] = std::max (L[b], lv[b]); O[b] |= o[b]; }
         }
     }
     std::vector<std::vector<int>> groups() const
     {
         std::vector<std::pair<double, int>> n;
-        for (size_t i = 0; i < st.size(); ++i) if (st[i].kind == Kind::harmony) { const auto& o = s.on.at (st[i].name); if (std::count (o.begin(), o.end(), 1) < 4) continue; double q = 0; for (auto v : x22[i]) q += v * v; n.push_back ({ -q, (int) i }); }
+        for (size_t i = 0; i < st.size(); ++i) if (st[i].kind == Kind::harmony) { const auto& o = onOf[i]; if (std::count (o.begin(), o.end(), 1) < 4) continue; double q = 0; for (auto v : x22[i]) q += v * v; n.push_back ({ -q, (int) i }); }
         std::sort (n.begin(), n.end()); std::map<int, V> F; for (auto& [q, i] : n) F[i] = onsets (x22[(size_t) i], 512, 2048);
         std::vector<std::vector<int>> G;
         for (auto& [q, i] : n)
@@ -337,7 +340,7 @@ struct Work
 
     void form()
     {
-        std::vector<V> M; for (auto& m : st) { V a, l; const double k = m.kind == Kind::drums || m.kind == Kind::bass ? 2 : 1; for (int b = 0; b < s.bars; ++b) { a.push_back ((float) (s.on[m.name][(size_t) b] * k)); l.push_back (std::clamp ((s.level[m.name][(size_t) b] + 45) / 25, 0.0f, 1.0f)); } M.push_back (a); M.push_back (l); }
+        std::vector<V> M; for (auto& m : st) { V a, l; const double k = m.kind == Kind::drums || m.kind == Kind::bass ? 2 : 1; for (int b = 0; b < s.bars; ++b) { a.push_back ((float) (onOf[(size_t) (&m - st.data())][(size_t) b] * k)); l.push_back (std::clamp ((lvOf[(size_t) (&m - st.data())][(size_t) b] + 45) / 25, 0.0f, 1.0f)); } M.push_back (a); M.push_back (l); }
         D d ((size_t) s.bars, 0.0);
         for (int b = 2; b <= s.bars - 2; ++b) for (auto& m : M) { double x = 0, y = 0; const int a = std::max (0, b - 4), z = std::min (s.bars, b + 4); for (int i = a; i < b; ++i) x += m[(size_t) i]; for (int i = b; i < z; ++i) y += m[(size_t) i]; d[(size_t) b] += std::abs (x / (b - a) - y / (z - b)); }
         int ph = 0; double best = -1; for (int q = 0; q < 4; ++q) { D v; for (int b = q; b < s.bars; b += 4) v.push_back (d[(size_t) b]); std::sort (v.rbegin(), v.rend()); double x = 0; for (size_t i = 0; i < std::min<size_t> (8, v.size()); ++i) x += v[i]; if (x > best) { best = x; ph = q; } }
@@ -365,7 +368,7 @@ struct Work
         }
         auto sal_ = [&] (int q, int p) { return q >= 0 && q < n && p >= 0 && p < NP ? (double) S[(size_t) q * NP + (size_t) p] : 0.0; };
         D top; for (int i = 0; i < n; ++i) top.push_back (*std::max_element (S.begin() + (long) i * NP, S.begin() + (long) (i + 1) * NP)); const double ref = pct (top, 92) + 1e-9;
-        std::vector<char> lev ((size_t) n, 0); for (int i : g) for (int q = 0; q < n; ++q) lev[(size_t) q] |= s.on.at (st[(size_t) i].name)[(size_t) (q / 16)];
+        std::vector<char> lev ((size_t) n, 0); for (int i : g) for (int q = 0; q < n; ++q) lev[(size_t) q] |= onOf[(size_t) i][(size_t) (q / 16)];
         struct R { int p; double b, l, e, o, h; }; std::vector<R> raw; const long N = (long) P.t.size(); D b; for (auto t : P.t) b.push_back ((t - s.off) / sp);
         for (int p = 36; p < 98; ++p)
         {
@@ -496,7 +499,7 @@ struct Work
             D v ((size_t) n, -99.0), db; for (auto& h : H[k]) { const int i = (int) std::lround ((h.t - s.off) / sp * 4); if (i >= 0 && i < n) v[(size_t) i] = std::max (v[(size_t) i], h.db); db.push_back (h.db); }
             const double r = pct (db, 88); for (auto& x : v) x = std::clamp ((x - r + 24) / 24, 0.0, 1.15); lv[k] = v;
         }
-        const auto &K = lv["kick"], &Cc = lv["clap"], &Hh = lv["hat"]; std::vector<char> on ((size_t) n); for (auto& m : st) if (m.kind == Kind::drums) for (int i = 0; i < n; ++i) if (s.on[m.name][(size_t) (i / 16)]) on[(size_t) i] = 1;
+        const auto &K = lv["kick"], &Cc = lv["clap"], &Hh = lv["hat"]; std::vector<char> on ((size_t) n); for (auto& m : st) if (m.kind == Kind::drums) for (int i = 0; i < n; ++i) if (onOf[(size_t) (&m - st.data())][(size_t) (i / 16)]) on[(size_t) i] = 1;
         auto otsu = [] (const D& v, int steps, double& gap) { const double a = pct (v, 3), z = pct (v, 97); double best = -1, cut = a; gap = 0; for (int k = 0; k < steps; ++k) { const double t = a + (z - a) * k / (steps - 1); double x = 0, y = 0; int c = 0, d = 0; for (auto q : v) if (q <= t) { x += q; ++c; } else { y += q; ++d; } if (c == 0 || d == 0) continue; const double g = y / d - x / c, b = c * (double) d * g * g; if (b > best) { best = b; cut = t; gap = g; } } return cut; };
         auto split = [&] (const D& L, double& d) { D v; for (auto x : L) if (x > 0.12) v.push_back (x); if (v.size() < 30) { d = 0; return 0.6; } double g; const double c = otsu (v, 60, g); d = 24 * g; return c; };
         double ds, dk; const double xs = split (Cc, ds), xk = split (K, dk); std::vector<char> isS ((size_t) n), isK ((size_t) n), isH ((size_t) n);
@@ -529,7 +532,7 @@ struct Work
     {
         const int n = s.bars * 16; auto sal_ = [&] (int q, int p) { return q >= 0 && q < n && p >= 0 && p < NP ? (double) S[(size_t) q * NP + (size_t) p] : 0.0; };
         std::map<int, std::vector<const Note*>> Q; for (auto& x : notes) Q[(int) std::lround (x.beat * 4)].push_back (&x);
-        double many = 0; for (auto& [q, v] : Q) many += v.size() >= 3; many /= std::max<size_t> (1, Q.size()); const auto& on = s.on.at (st[(size_t) g[0]].name); const auto& lvl = s.level.at (st[(size_t) g[0]].name); const double bars = std::max<double> (1, (double) std::count (on.begin(), on.end(), 1));
+        double many = 0; for (auto& [q, v] : Q) many += v.size() >= 3; many /= std::max<size_t> (1, Q.size()); const auto& on = onOf[(size_t) g[0]]; const auto& lvl = lvOf[(size_t) g[0]]; const double bars = std::max<double> (1, (double) std::count (on.begin(), on.end(), 1));
         if (many < 0.3 || (double) notes.size() / bars < 40) return false;
         D top; for (int i = 0; i < n; ++i) top.push_back (*std::max_element (S.begin() + (long) i * NP, S.begin() + (long) (i + 1) * NP)); const double ref = pct (top, 92) + 1e-9;
         const auto y = mix (g); const auto o = onsets (y, 256, 1024); D os ((size_t) n, 0.0), rm;
@@ -587,7 +590,7 @@ const char* noteName (int p) { static const char* n[] = { "C", "C#", "D", "D#", 
 
 Song read (const std::vector<Stem>& in, double hint, const NoteNet& net, const std::function<bool (float, const char*)>& progress)
 {
-    Song s; Work w { in, s, {}, {}, {}, 0, 0.5, {}, {} }; auto step = [&] (float p, const char* t) { if (progress && ! progress (p, t)) { s.error = "stopped"; return false; } return true; };
+    Song s; Work w { in, s, {}, {}, {}, 0, 0.5, {}, {}, {}, {} }; auto step = [&] (float p, const char* t) { if (progress && ! progress (p, t)) { s.error = "stopped"; return false; } return true; };
     if (w.find (Kind::drums) < 0) { s.error = "no drum stem: the grid is read from it"; return s; }
     for (auto& m : in) { w.dur = std::max (w.dur, (double) m.x.size() / FS); if (m.kind == Kind::drums) { if (w.drum.size() < m.x.size()) w.drum.resize (m.x.size(), 0.0f); for (size_t i = 0; i < m.x.size(); ++i) w.drum[i] += m.x[i]; } }        // (2026-12-26, tools-16: kick, snare, hat ... as stems of their own: all of them)
     if (w.dur < 8) { s.error = "the stems are shorter than 8 seconds"; return s; }

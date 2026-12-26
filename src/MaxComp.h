@@ -541,8 +541,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         mousePos = e.position;
-        if (drag.what == Drag::param && drag.p != nullptr && e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }
-        const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+        const float dy = FineDrag::up (e) * 0.005f;
         if (drag.what == Drag::param && drag.p != nullptr) drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification);
         else if (drag.what == Drag::sc) setScIndex (jlimit (0, 4, roundToInt (drag.start + (drag.startY - e.position.y) / 24.0f)));
         else if (drag.what == Drag::character) plugin.characterV = jlimit (0, MagicComp::numChars - 1, roundToInt (drag.start + (drag.startY - e.position.y) / 24.0f));
@@ -562,13 +561,16 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        if (w.deltaY == 0.0f && w.deltaX == 0.0f) return;
-        const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+        if ((w.deltaY == 0.0f && w.deltaX == 0.0f) || w.isInertial) return;       // (2026-12-26, control-18: no turning on by momentum)
+        static Wheel::Steps notch;                                                // (a switch: one place a notch, not one per tiny move of a trackpad)
+        const int notches = paramAt (e.position) == nullptr ? notch.turn (w) : 0;
+        if (paramAt (e.position) == nullptr && notches == 0) return;
+        const float step = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         const void* target = paramAt (e.position) != nullptr ? (const void*) paramAt (e.position) : e.position.getDistanceFrom (scC) < 26 ? (const void*) &scC : (const void*) &charC;
         MaxWheel::step (plugin, target, "Max Comp");
         if (auto* p = paramAt (e.position)) p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + step), sendNotification);
-        else if (e.position.getDistanceFrom (scC) < 26) setScIndex (jlimit (0, 4, scIndex() + (step > 0 ? 1 : -1)));
-        else if (e.position.getDistanceFrom (charC) < 36) plugin.characterV = jlimit (0, MagicComp::numChars - 1, plugin.characterV.get() + (step > 0 ? 1 : -1));
+        else if (e.position.getDistanceFrom (scC) < 26) setScIndex (jlimit (0, 4, scIndex() + notches));
+        else if (e.position.getDistanceFrom (charC) < 36) plugin.characterV = jlimit (0, MagicComp::numChars - 1, plugin.characterV.get() + notches);
         repaint();
     }
 
@@ -585,7 +587,7 @@ private:
                            undoR { 564, 64, 30, 12 }, redoR { 598, 64, 30, 12 };
     const float meterR = 128;
     Point<float> pivot { 380, 198 };
-    struct Drag { enum What { none, param, sc, character } what = none; te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag;
+    struct Drag { enum What { none, param, sc, character } what = none; te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
 
     static float charAngle (int i)  { return -210.0f + 60.0f * (float) jlimit (0, MagicComp::numChars - 1, i); }
     static float meterAngle (float gr) { return 134.0f - 88.0f * std::log (1.0f + jlimit (0.0f, 20.0f, gr)) / std::log (21.0f); }   // degrees, y up
@@ -845,8 +847,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
-        if (e.mods.isShiftDown() != drag.fine) { drag.fine = ! drag.fine; drag.start = drag.p->getCurrentNormalisedValue(); drag.startY = e.position.y; }   // (no jump when Shift changes)
-        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
+        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + FineDrag::up (e) * 0.005f), sendNotification);
         repaint();
     }
     void mouseUp (const MouseEvent&) override { if (drag.p != nullptr) drag.p->parameterChangeGestureEnd(); drag = {}; }
@@ -860,9 +861,9 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        if (auto* p = paramAt (e.position))
+        if (auto* p = paramAt (e.position); p != nullptr && ! w.isInertial)       // (2026-12-26, control-18: no turning on by momentum)
             MaxWheel::step (plugin, p, "Max Compressor " + p->getParameterName()),
-            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
+            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
 private:
@@ -874,7 +875,7 @@ private:
     static constexpr float px0 = 150, px1 = 540, pyTop = 92, pyBot = 210, dbRange = 60;
     const Point<float> powerKey { 54, 386 }, autoKey { 666, 386 };
     static constexpr float keyR = 19.0f;
-    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; bool fine = false; } drag;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
     struct K { Point<float> c; float r; te::AutomatableParameter* p; String name, unit; std::function<String()> value; String lo, hi; };
 
     static Rectangle<float> charR (int i) { return { 22, 88.0f + 22.0f * (float) i, 86, 18 }; }

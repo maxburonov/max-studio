@@ -201,7 +201,7 @@ namespace maxdsp::vocal
     std::string HarmonicNet::builtInSource() const
     {
         std::string o = "// MaxF0 weights, written by mspitch_train (do not edit): " + version + "\n// " + trainedOn + "\n"
-                        "#include \"mspitch/ml/HarmonicNet.h\"\n\nnamespace maxdsp::vocal\n{\n    namespace\n    {\n";
+                        "#include \"maxdsp/vocal/HarmonicNet.h\"\n\nnamespace maxdsp::vocal\n{\n    namespace\n    {\n";
         auto arr = [&o] (const char* name, const std::vector<float>& v)
         {
             o += std::string ("        const float ") + name + "[] = {";
