@@ -318,7 +318,8 @@ void AutomatableEditItem::saveChangedParametersToState()
     }
 
     stream.flush();
-    auto um = &edit.getUndoManager();
+    // Max Studio (2026-12-26, app-8-1): not an undo step: with automation in the song every save and backup emptied Redo
+    juce::UndoManager* um = nullptr;
 
     if (stream.getDataSize() > 0)
         elementState.setProperty (IDs::parameters, stream.getMemoryBlock(), um);

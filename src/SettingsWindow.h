@@ -473,6 +473,8 @@ namespace PrefsUI
     class SettingsWindow : public Component, private ChangeListener, private TextEditor::Listener
     {
     public:
+        // (2026-12-26, app-8-3) opens ready to type: a typed word ran as shortcuts on the song
+        void parentHierarchyChanged() override { if (isShowing()) MessageManager::callAsync ([sp = SafePointer<SettingsWindow> (this)] { if (sp != nullptr && sp->isShowing()) sp->search.grabKeyboardFocus(); }); }
         SettingsWindow()
         {
             addAndMakeVisible (search);

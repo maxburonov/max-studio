@@ -1372,3 +1372,4 @@
 - [ ] Standards, left: contrast of red / blue words in Studio Grey and of names on bright clips (a picture first); Cmd+M / Cmd+F as on the Mac (his keys: ask); tags in AIFF / FLAC; momentary maximum up to 0.45 LU low; MIDI clock / MMC switch; MPE import; VoiceOver names
 - [x] App testers 7 and 9 (first two): crash when a song with a third-party plug-in is replaced, freeze at a tempo change while Max Sampler / Verb / Voice / Remix play, plug-ins reading freed memory, the renamed folder, a second copy beside the first: fixed in 0.1.184
 - [ ] Left from app-7: 5 (backups of a renamed song), 6 (a template's audio), 7 (each save rebuilds the views: 0.28 s in a big song)
+- [ ] app-8 LOWs left: 8 (rack without a pattern), 9 (silent commands), 10 (toolbar at 1280 px), 11 (cut-off texts), 12 (4/4 menu place), 13, 14, 15, 16 (wording) - for 0.1.185

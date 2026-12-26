@@ -6544,7 +6544,7 @@ public:
             setSize (560, 293); setWantsKeyboardFocus (true);
         }
         bool keyPressed (const KeyPress& k) override { if (k != KeyPress::returnKey) return false; ok.triggerClick(); return true; }      // (2026-12-26, app5-14)
-        void parentHierarchyChanged() override { if (isShowing() && ! nameEd.isEnabled()) MessageManager::callAsync ([s = SafePointer<BounceWindow> (this)] { if (s != nullptr) s->grabKeyboardFocus(); }); }
+        void parentHierarchyChanged() override { if (isShowing()) MessageManager::callAsync ([s = SafePointer<BounceWindow> (this)] { if (s != nullptr) { if (s->nameEd.isEnabled()) s->nameEd.grabKeyboardFocus(); else s->grabKeyboardFocus(); } }); }
         void close() { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); }
         void paint (Graphics& g) override
         {
@@ -6566,7 +6566,8 @@ public:
     void bounceDialog()
     {
         std::set<te::Track*> from; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) from.insert (c->getTrack());
-        if (from.empty() && project.selectedTrack == nullptr) { setStatus ("Select clips (or a track with clips) to bounce"); return; }
+        auto* only = from.empty() ? dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()) : nullptr;       // (2026-12-26, app-8-7: said before the window)
+        if (from.empty() && (only == nullptr || only->getClips().isEmpty())) { setStatus ("Select clips (or a track with clips) to bounce"); return; }
         auto* w = new BounceWindow ((from.empty() ? project.selectedTrack->getName() : (*from.begin())->getName()) + " bounce", from.size() > 1);
         w->go = [this] (const String& name) { MessageManager::callAsync ([this, name] { bounceInPlace (name); }); };
         showInWindow ("Bounce in Place", w, this);
@@ -18595,6 +18596,11 @@ class MainWindow : public DocumentWindow, private ChangeListener
     }
     void changeListenerCallback (ChangeBroadcaster*) override { applyTitleBar(); }
 public:
+    // (2026-12-26, app-8-4) the keyboard belongs to the content: on the bare window Space, I, M and Cmd+Z did nothing until a click
+    void focusGained (FocusChangeType) override
+    {
+        MessageManager::callAsync ([sp = SafePointer<MainWindow> (this)] { if (sp != nullptr && sp->hasKeyboardFocus (false)) if (auto* c = sp->getContentComponent()) c->grabKeyboardFocus(); });
+    }
     // startHidden: the Startup window comes first (user 2026-11-09 18:50); the main window appears with the chosen project
     MainWindow (Project& p, bool startHidden = false) : DocumentWindow ("Max Studio", Colours::black, DocumentWindow::allButtons), project (p)
     {

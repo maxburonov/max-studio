@@ -600,6 +600,15 @@ public:
         auto& um = edit().getUndoManager();
         auto mods = k.getModifiers();
         auto code = k.getKeyCode();
+        // (2026-12-26, app-8-5) a key with more modifiers is another command (New Audio Track, Slip, Move Clips...): not ours
+       #if JUCE_MAC
+        const bool ctrlToo = mods.isCtrlDown();
+       #else
+        const bool ctrlToo = false;
+       #endif
+        const bool cmdOnly = mods.isCommandDown() && ! mods.isShiftDown() && ! mods.isAltDown() && ! ctrlToo;
+        const bool arrow = code == KeyPress::upKey || code == KeyPress::downKey || code == KeyPress::leftKey || code == KeyPress::rightKey;
+        if (arrow && (mods.isAltDown() || ctrlToo || (mods.isCommandDown() && mods.isShiftDown()))) return false;
 
         if (code == KeyPress::deleteKey || code == KeyPress::backspaceKey)
         {
@@ -608,7 +617,7 @@ public:
             for (auto& s : selected) if (auto* n = noteFor (s)) clip->getSequence().removeNote (*n, &um);
             selected.clear(); repaint(); return true;
         }
-        if (code == 'A' && mods.isCommandDown())
+        if (code == 'A' && cmdOnly)
         {
             selected.clear();
             for (auto n : clip->getSequence().getNotes()) selected.add (n->state);
@@ -687,7 +696,7 @@ public:
             if (d > 0.0) growFor (selected);
             repaint(); return true;
         }
-        if (code == 'D' && mods.isCommandDown())
+        if (code == 'D' && cmdOnly)
         {
             um.beginNewTransaction ("Duplicate notes");
             double lo = 1e9, hi = -1e9;

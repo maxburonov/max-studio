@@ -167,6 +167,8 @@ private:
     }
 
     ApplicationCommandManager& commands;
+    // (2026-12-26, app-8-3) opens ready to type: a typed word ran as shortcuts on the song
+    void parentHierarchyChanged() override { if (isShowing()) MessageManager::callAsync ([sp = SafePointer<ShortcutSheet> (this)] { if (sp != nullptr && sp->isShowing()) sp->search.grabKeyboardFocus(); }); }
     TextEditor search;
     std::vector<Group> shown;
 };
