@@ -266,6 +266,7 @@ namespace ContextKeys
         ApplicationCommandManager* commands = nullptr;
         bool keyPressed (const KeyPress& k, Component* origin) override
         {
+            if (k.getKeyCode() == KeyPress::escapeKey && k.getModifiers().isAnyModifierKeyDown() && HeldDrag::escape()) return true;       // (2026-12-26, app-2-9) Esc in an Option-drag
             if (commands == nullptr || all().empty() || ! contextOf) return false;
             auto* focus = Component::getCurrentlyFocusedComponent();
             if (dynamic_cast<TextEditor*> (focus) != nullptr) return false;           // typing

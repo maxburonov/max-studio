@@ -297,6 +297,7 @@ namespace Tools
     {
         File file; double offset = 0, length = 0, speed = 1; bool reversed = false;
         std::vector<std::pair<double, double>> warp;       // (2026-12-26, c3-1) the stretch markers (source, warp: seconds of the file); empty: none moved
+        double loopFrom = 0, loopLength = 0;               // (2026-12-26, app-2-5) heardPart: the loop, in the seconds of offset; 0: none
         // a time through the markers (back = heard -> file); past the first and last one it runs on at its own speed, as the engine plays it
         double through (double x, bool back) const
         {
@@ -316,7 +317,8 @@ namespace Tools
         double readFrom() const           { return jmax (0.0, fileAt (0.0)); }          // where readPlain starts in the file
         String key (float sensitivity) const
         {
-            String w; for (auto& m : warp) w << "|" << String (m.first, 6) << ">" << String (m.second, 6);
+            String w; if (loopLength > 0.0) w << "|loop" << String (loopFrom, 6) << ">" << String (loopLength, 6);
+            for (auto& m : warp) w << "|" << String (m.first, 6) << ">" << String (m.second, 6);
             return w + "|" + file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (offset, 6) + "|" + String (length, 6)
                  + "|" + String (speed, 8) + (reversed ? "|r|" : "|") + String (sensitivity, 4);
         }
@@ -335,6 +337,19 @@ namespace Tools
             }
             if (! moved || p.warp.size() < 2) p.warp.clear();
         }
+        return p;
+    }
+
+    // (app-2-5) the same with the clip's loop: readClipAudio gives every round of it, as it is heard. (partOf leaves it out: what goes back to
+    // places in the file - Chop, Audio to MIDI, Warp - counts on)
+    inline ClipPart heardPart (te::WaveAudioClip& c)
+    {
+        auto p = partOf (c);
+        if (c.isLooping()) { p.loopFrom = c.getLoopRange().getStart().inSeconds(); p.loopLength = c.getLoopRange().getLength().inSeconds(); }
+        // (the engine's stretching reader takes the loop's start in the file's seconds, not in the clip's as its length - WaveNodeRealTime, loop.rescaled:
+        // at another speed the round is heard from there)
+        if (! c.getAutoTempo() && p.speed > 0.0) p.loopFrom /= p.speed;
+        if (p.loopLength < 0.02) p.loopLength = 0.0;
         return p;
     }
 
@@ -361,6 +376,17 @@ namespace Tools
     inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return readClipAudio (partOf (c), out, rate); }
     inline bool readClipAudio (const ClipPart& c, std::vector<float>& out, double& rate)       // (any thread)
     {
+        if (c.loopLength > 0.0)          // (app-2-5) one round is read, then laid behind itself from where the clip starts in it
+        {
+            auto once = c; once.offset = c.loopFrom; once.length = c.loopLength; once.loopLength = 0.0;
+            std::vector<float> round;
+            if (! readClipAudio (once, round, rate)) return false;
+            const double per = c.loopLength * c.speed * rate, from = std::fmod (jmax (0.0, c.offset), c.loopLength) * c.speed * rate;
+            out.assign ((size_t) jmax (0.0, c.length * c.speed * rate), 0.0f);
+            for (size_t i = 0; i < out.size(); ++i)
+                if (const auto k = (size_t) std::fmod (from + (double) i, per); k < round.size()) out[i] = round[k];
+            return ! out.empty();
+        }
         AudioBuffer<float> buf;
         if (! readPlain (c, buf, rate)) return false;
         const int len = buf.getNumSamples();
@@ -390,24 +416,26 @@ namespace Tools
     }
 
     // Normalise: peak → targetDb (e.g. -1), or gain staging: RMS → targetDb (e.g. -18)
-    inline bool normaliseClip (te::WaveAudioClip& c, float targetDb, bool useRms)
+    // missing: how many dB it stays under the target (a clip's gain ends at +24 dB, app-2-11)
+    inline bool normaliseClip (te::WaveAudioClip& c, float targetDb, bool useRms, float* missing = nullptr)
     {
         std::vector<float> a; double rate = 0;
-        if (! readClipAudio (c, a, rate)) return false;
+        if (! readClipAudio (heardPart (c), a, rate)) return false;
         double peak = 0, sum = 0;
         for (auto v : a) { peak = jmax (peak, (double) v); sum += (double) v * v; }
         auto level = useRms ? std::sqrt (sum / jmax ((size_t) 1, a.size())) : peak;
         if (level < 1.0e-6) return false;
         auto currentDb = (float) Decibels::gainToDecibels (level);
         c.setGainDB (jlimit (-40.0f, 30.0f, targetDb - currentDb));
+        if (missing != nullptr) *missing = targetDb - currentDb - c.getGainDB();
         return true;
     }
 
     // Strip silence: splits the clip around quiet passages and removes them
-    inline int stripSilence (te::WaveAudioClip& c, float thresholdDb = -45.0f, double minSilence = 0.25, double pad = 0.03)
+    inline int stripSilence (te::WaveAudioClip& c, float thresholdDb = -45.0f, double minSilence = 0.25, double pad = 0.03, bool newUndoStep = true)
     {
         std::vector<float> a; double rate = 0;
-        if (! readClipAudio (c, a, rate)) return 0;
+        if (! readClipAudio (heardPart (c), a, rate)) return 0;
         auto thr = Decibels::decibelsToGain (thresholdDb);
         auto speed = fileRate (c);
         const int hop = (int) (rate * 0.01);
@@ -437,8 +465,8 @@ namespace Tools
         auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
         if (ct == nullptr) return 0;
         auto clipStart = c.getPosition().getStart().inSeconds();
-        c.edit.getUndoManager().beginNewTransaction ("Strip silence");
-        int removed = 0;
+        if (newUndoStep) c.edit.getUndoManager().beginNewTransaction ("Strip silence");
+        Array<te::Clip::Ptr> doomed;
         // work from the end so earlier times stay valid
         te::Clip::Ptr current = &c;
         for (auto it = silent.rbegin(); it != silent.rend(); ++it)
@@ -454,10 +482,13 @@ namespace Tools
                 silencePart = ct->splitClip (*current, s);                // current keeps the part before
             else
                 current = nullptr;
-            if (silencePart != nullptr) { silencePart->removeFromParent(); ++removed; }
+            if (silencePart != nullptr) doomed.add (silencePart);
             juce::ignoreUnused (tail);
         }
-        return removed;
+        EdgeFades edges (c.edit);                // (2026-12-26, app-2-1)
+        for (auto& d : doomed) d->removeFromParent();
+        edges.settle();
+        return doomed.size();
     }
 
     //==============================================================================
@@ -645,7 +676,7 @@ namespace Tools
     {
         auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
         if (ct == nullptr) return 0;
-        auto hits = clipTransients (c, sensitivity);
+        auto hits = clipTransients (heardPart (c), sensitivity);        // (app-2-5: every round of a loop)
         auto clipStart = c.getPosition().getStart().inSeconds();
         auto clipEnd = c.getPosition().getEnd().inSeconds();
         const double pre = 0.005, xf = 0.006;
