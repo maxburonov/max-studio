@@ -5,6 +5,7 @@
 // Arranger track: song sections (Intro, Verse, Chorus...) above the tracks.
 // Drag a section to move everything inside it (all tracks), ⌥-drag copies it,
 // right-click: add / rename / duplicate / delete (the song closes up or opens up).
+inline bool frozenSaid (te::Track*);           // (Arrange.h)
 namespace Arranger
 {
     inline const Identifier listID ("MAXARRANGER"), sectionID ("SECTION"), nameID ("name"),
@@ -296,11 +297,36 @@ namespace Arranger
         }
     }
 
+    // (2026-12-26, c6-1) a chord held over a section's edge (or over the drop place) is two chords from there on, so each part goes with its music
+    inline void splitChordsAt (te::Edit& ed, double beat)
+    {
+        std::vector<ValueTree> rest;
+        for (auto c : Chords::list (ed, false))
+            if (const double b = c[Chords::beatID], l = c[Chords::lenID]; b < beat - 1.0e-6 && b + l > beat + 1.0e-6)
+            {
+                auto k = c.createCopy();
+                k.setProperty (Chords::beatID, beat, nullptr); k.setProperty (Chords::lenID, b + l - beat, nullptr);
+                rest.push_back (k);
+                c.setProperty (Chords::lenID, beat - b, &ed.getUndoManager());
+            }
+        putChords (ed, rest, 0.0);
+    }
+
+    // (2026-12-26, c6-4) time moves on every track: true = a frozen one has music after `fromSec` (it would go on playing the old order), and that was said
+    inline bool anyFrozen (te::Edit& ed, double fromSec)
+    {
+        for (auto ct : te::getClipTracks (ed))
+            for (auto c : ct->getClips())
+                if (c->getPosition().getEnd().inSeconds() > fromSec + 1.0e-6) { if (frozenSaid (ct)) return true; break; }
+        return false;
+    }
+
     inline void deleteSection (te::Edit& ed, ValueTree sec)
     {
         ed.getUndoManager().beginNewTransaction ("Delete section");
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        splitChordsAt (ed, sb); splitChordsAt (ed, sb + lb);
         const auto joints = readJoints (ed, { { sb, s, e } });
         take (ed, s, e, true);
         takeAutomation (ed, s, e, true);
@@ -316,6 +342,7 @@ namespace Arranger
         ed.getUndoManager().beginNewTransaction ("Duplicate section");
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        splitChordsAt (ed, sb); splitChordsAt (ed, sb + lb);
         const auto joints = readJoints (ed, { { sb + lb, e, s }, { sb + 2.0 * lb, e, e } });
         auto pieces = take (ed, s, e, false);
         auto autos = takeAutomation (ed, s, e, false);
@@ -337,6 +364,7 @@ namespace Arranger
         if (! copy && destBeat > sb - 1.0e-6 && destBeat < sb + lb + 1.0e-6) return;   // onto itself
         ed.getUndoManager().beginNewTransaction (copy ? "Copy section" : "Move section");
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        splitChordsAt (ed, sb); splitChordsAt (ed, sb + lb); splitChordsAt (ed, destBeat);
         const double d0 = toSec (ed, destBeat), to = ! copy && destBeat > sb ? destBeat - lb : destBeat;
         std::vector<Joint> js { { to, d0, s }, { to + lb, e, d0 } };
         if (! copy) js.push_back ({ destBeat > sb ? sb : sb + lb, s, e });
@@ -473,7 +501,8 @@ public:
     void mouseUp (const MouseEvent& e) override
     {
         HeldDrag::end();
-        if (dragging && selected.isValid() && dropBeat >= 0)
+        const double from = selected.isValid() ? (double) selected[Arranger::startID] : 0.0;
+        if (dragging && selected.isValid() && dropBeat >= 0 && ! blocked (e.mods.isAltDown() ? dropBeat : jmin (from, dropBeat)))
         {
             Arranger::moveSection (project.getEdit(), selected, dropBeat, e.mods.isAltDown());
             if (onStatus) onStatus (String (e.mods.isAltDown() ? "Copied" : "Moved") + " the section with everything in it");
@@ -515,6 +544,14 @@ public:
         if (edge > 0 && b > s + 0.5) selected.setProperty (Arranger::lenID, b - s, um);
         if (edge < 0 && b < e - 0.5) { selected.setProperty (Arranger::startID, b, um); selected.setProperty (Arranger::lenID, e - b, um); }
         repaint();
+    }
+
+    // (2026-12-26, c6-4 / c6-7) not under a recording, and not while a track with music after this beat is frozen
+    bool blocked (double fromBeat)
+    {
+        auto& ed = project.getEdit();
+        if (ed.getTransport().isRecording()) { if (onStatus) onStatus ("Stop the recording first"); return true; }
+        return Arranger::anyFrozen (ed, Arranger::toSec (ed, fromBeat));
     }
 
     void addAt (double sec) { selected = {}; showMenu ((int) view.secToX (sec)); }     // the + beside the lane's name
@@ -639,8 +676,8 @@ private:
                 e2.getTransport().setLoopRange ({ te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) });
                 e2.getTransport().looping = true;
             });
-            m.addItem ("Duplicate (the song gets longer)", [this, s] { Arranger::duplicateSection (project.getEdit(), s); if (onStatus) onStatus ("Section duplicated"); repaint(); });
-            m.addItem ("Delete with Its Music (the song closes up)", [this, s] { Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
+            m.addItem ("Duplicate (the song gets longer)", [this, s] { if (blocked ((double) s[Arranger::startID] + (double) s[Arranger::lenID])) return; Arranger::duplicateSection (project.getEdit(), s); if (onStatus) onStatus ("Section duplicated"); repaint(); });
+            m.addItem ("Delete with Its Music (the song closes up)", [this, s] { if (blocked ((double) s[Arranger::startID])) return; Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
             m.addItem ("Remove the Marker Only", [this, s] { auto& e2 = project.getEdit(); Arranger::list (e2, false).removeChild (s, &e2.getUndoManager()); repaint(); });
         }
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());

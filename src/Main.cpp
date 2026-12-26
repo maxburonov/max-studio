@@ -14081,6 +14081,7 @@ public:
             // (2026-12-26, tools-17) no room in front: one bar is put in before everything (as Insert Silence does), so MIDI, automation,
             // markers and song parts go along; it was the audio alone that moved a bar later
             const double bar = e.tempoSequence.toTime (te::BeatPosition::fromBeats (T::beatsPerBar (e))).inSeconds(), by = -err; const bool later = first + by < -1e-6;
+            if (Arranger::anyFrozen (e, 0.0)) return "a track is frozen: it would go on playing from its old place. Unfreeze it first";       // (2026-12-26, c6-4)
             if (later) te::insertSpaceIntoEdit (e, { te::TimePosition(), te::TimePosition::fromSeconds (bar) });
             for (auto* c : all) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (by), false, true);
             const double went = by + (later ? bar : 0.0); for (auto& r : kept->stems) for (auto& b : r.clips) b.at += went; kept->t0 += went;
@@ -15716,6 +15717,7 @@ public:
         auto& tr = e.getTransport();
         auto r = tr.getLoopRange();
         if (r.getLength().inSeconds() < 0.01) { setStatus ("Set a loop range first (Cmd+U from a marquee selection)"); return; }
+        if (Arranger::anyFrozen (e, r.getStart().inSeconds())) return;          // (2026-12-26, c6-4)
         e.getUndoManager().beginNewTransaction (cut ? "Cut Section" : "Insert Silence");
         // (2026-12-26, arrange-15) the song sections and the chords go with the music (the beats are read before the tempo map moves)
         const double sb = e.tempoSequence.toBeats (r.getStart()).inBeats(), eb = e.tempoSequence.toBeats (r.getEnd()).inBeats();
@@ -16539,6 +16541,7 @@ public:
             {
                 if (stopRecordingFirst()) break;            // (main-21)
                 if (copiedTime.seconds < 0.01) { setStatus ("Copy Time first (the range between the locators)"); break; }
+                if (Arranger::anyFrozen (project.getEdit(), project.getEdit().getTransport().getPosition().inSeconds())) break;       // (2026-12-26, c6-4)
                 auto n = pasteTimeCopy (copiedTime, project.getEdit().getTransport().getPosition(), "Paste Time");
                 setStatus ("Pasted " + String (copiedTime.seconds, 2) + " s at the playhead (" + String (n) + " clips); what was after it moved right");
                 break;
@@ -16548,6 +16551,7 @@ public:
                 if (stopRecordingFirst()) break;            // (main-21)
                 auto r = project.getEdit().getTransport().getLoopRange();
                 if (r.getLength().inSeconds() < 0.01) { setStatus ("Set the locators first (the loop range)"); break; }
+                if (Arranger::anyFrozen (project.getEdit(), r.getEnd().inSeconds())) break;       // (2026-12-26, c6-4)
                 auto n = pasteTimeRange (r, r.getEnd(), "Duplicate Time");
                 setStatus ("Duplicated " + String (r.getLength().inSeconds(), 2) + " s of every track after itself (" + String (n) + " clips)");
                 break;
