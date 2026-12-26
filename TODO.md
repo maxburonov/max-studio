@@ -1352,3 +1352,6 @@
 - [ ] The one drop left (05:57:47, playhead 195.6 s, block 24.8 ms): right after an edit while playing, when the new graph took over (window held 157 + 315 ms; readers of clip files opened in WaveNode::prepareToPlay). Next: a changed stretched clip under the playhead is filled before the new graph is used
 - [ ] Self-test on the Mac: "Word Stretch: one marker per word" needs words.wav that a later test writes (fails with an empty HOME): make the file first
 - [ ] (2026-12-26 06:11) User: "hamma xatolarni tuzat, keyinroq proyekt qilamiz" = go on: the known rest + the second round (10 code testers now, then the running app, standards, ideas)
+- [ ] Rack: some single measured settings are fitted badly (FG-Stress up to 69 dB, U73b 21, FG-116 13; Gate Drums 7 dB) - found by c8, in the fit tables: fit again from the renders on T9, null test
+- [ ] New Step Rack pattern / chord player made in a 6/8 song counts an eighth as its quarter; a MIDI clip moved by hand from a 4/4 into a 6/8 part changes speed (left by c2)
+- [ ] Grid to Audio (a clip dropped on the Tempo lane) still reads the file on the window's thread
