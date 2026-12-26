@@ -277,7 +277,7 @@ public:
             if (sl.area.contains (pos))
                 return ! sl.more.empty() ? String ("More plugins than rows: click for the list")
                      : sl.plugin == nullptr ? String ("Click to insert a plugin")
-                                            : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain and more"));
+                                            : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain, add another and more"));
         for (auto& sr : sendRects)
             if (sr.plugin != nullptr && sr.area.contains (pos))
                 return sendKnobArea (sr.area).expanded (2).contains (pos) || pos.x > sr.area.getX() + sr.area.getWidth() * 0.55f
@@ -343,10 +343,10 @@ public:
             fxBarB.setTooltip ("Add a plug-in to the next free slot");
             fxBarB.onClick = [this]
             {
-                if (! onEmptySlotClicked) return;
-                int next = 1;
-                for (auto& sl : slotRects) if (! sl.isInstrument && sl.plugin == nullptr) { next = sl.slot; break; }
-                onEmptySlotClicked (isMaster ? nullptr : currentTrack.get(), next, &fxBarB);
+                // (2026-12-26, c4-4) the one rule for a new one: the folded "+4 more" row was taken for a free slot
+                if (! onEmptySlotClicked || project.getEditPtr() == nullptr || (! isMaster && currentTrack == nullptr)) return;
+                auto* t = isMaster ? nullptr : currentTrack.get();
+                onEmptySlotClicked (t, TrackHelpers::nextSlot (project.getEdit(), t), &fxBarB);
             };
         }
         // (user 2026-12-22) the polarity button on the mixer's strips too (it was only in the inspector's strip)
@@ -444,7 +444,7 @@ public:
 
     // (2026-12-26, mixer-10) the master's mute pulls its fader down: the level it had is kept in the project (it was only in
     // memory: after reopening M gave back 0 dB), and it is one undo step
-    static inline const Identifier preMuteID { "maxPreMuteDb" };
+    static inline const Identifier& preMuteID = TrackHelpers::preMuteDb;
     static bool masterMuted (te::VolumeAndPanPlugin& vp) { return vp.getVolumeDb() < -90.0f; }
     void toggleMasterMute()
     {
@@ -522,7 +522,7 @@ public:
         auto ft = dynamic_cast<te::FolderTrack*> (&t);
         if (ft == nullptr) return nullptr;
         for (auto p : ft->pluginList) if (auto lm = dynamic_cast<te::LevelMeterPlugin*> (p)) return lm;
-        if (! ft->isSubmixFolder()) return nullptr;
+        if (ft->getVolumePlugin() == nullptr) return nullptr;      // (2026-12-26, c4-8: a plain folder with an insert stayed a bus for good)
         ft->pluginList.state.appendChild (te::LevelMeterPlugin::create(), nullptr);
         for (auto p : ft->pluginList) if (auto lm = dynamic_cast<te::LevelMeterPlugin*> (p)) return lm;
         return nullptr;
@@ -597,6 +597,7 @@ public:
         }
 
         if (watched.isValid()) watched.addListener (this);
+        fader.setEnabled (volume != nullptr); pan.setEnabled (volume != nullptr);      // (c4-8: an older plain folder with inserts, its level is on its header)
         if (style != Style::master) trkPhaseB.setToggleState (volume && volume->polarity.get(), dontSendNotification);
         if (style == Style::mixer)
         {
@@ -951,6 +952,7 @@ public:
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Fader");
                 vp->setVolumeDb ((float) *v);
+                TrackHelpers::forgetMuteLevel (*vp);
                 updateDb();
             }
         });
@@ -1213,6 +1215,8 @@ public:
             { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); plugin->flushPluginStateToValueTree(); }      // (2026-12-26, code-8)
             auto v = plugin->state.createCopy();
             v.removeProperty (te::IDs::id, nullptr);
+            // (2026-12-26, c4-17) switched off by "Bypass all" of the strip it comes from: the copy is on, without that strip's mark
+            if ((bool) v.getProperty ("maxBypassAll", false)) { v.removeProperty ("maxBypassAll", nullptr); v.setProperty (te::IDs::enabled, true, nullptr); }
             if (auto copy = edit.getPluginCache().createNewPlugin (v))
                 TrackHelpers::insertAtSlot (edit, target, copy, slot);
         }
@@ -1858,8 +1862,9 @@ private:
     static std::pair<int, int> consoleRows (te::Edit& e)
     {
         int fx = 0, sends = 0;
-        for (auto t : te::getAudioTracks (e))
+        for (auto t : te::getAllTracks (e))        // (2026-12-26, c4-14: the folder buses too)
         {
+            if (TrackHelpers::faderOf (*t) == nullptr) continue;
             auto sl = TrackHelpers::fxSlots (t->pluginList);
             if (! sl.isEmpty()) fx = jmax (fx, sl.getLast().first);
             int n = 0; for (auto p : t->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p)) ++n;
@@ -1868,8 +1873,9 @@ private:
         return { jlimit (3, 16, fx + 1), jlimit (2, 12, sends + 1) };
     }
     std::pair<int, int> laidRows { -1, -1 };
-    // the names of the rows for the mixer's left column: the text and the middle of its row
 public:
+    std::function<void()> onRowsChanged;       // (c4-12) laid out with another number of rows
+    // the names of the rows for the mixer's left column: the text and the middle of its row
     std::vector<std::pair<String, int>> rowNames() const
     {
         std::vector<std::pair<String, int>> v;
@@ -1952,7 +1958,8 @@ private:
             const int moreRows = jmax (0, (r.getHeight() - topNeeds - 6) / (rowH + 2));
             if (const int over = r.getHeight() - topNeeds - 6 - moreRows * (rowH + 2); over > 0) r.removeFromTop (over);
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
-            laidRows = consoleRows (project.getEdit());
+            const auto before = std::exchange (laidRows, consoleRows (project.getEdit()));
+            if (before != laidRows && onRowsChanged) onRowsChanged();
             int fxRows = laidRows.first + moreRows, sendRows = laidRows.second;
             {
                 // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box - fewer send
@@ -2047,13 +2054,14 @@ private:
             m.addSubMenu (p->getName() + (p->isEnabled() ? "" : "  (off)"), s);
         }
         m.addSeparator();
-        m.addItem (String (CharPointer_UTF8 ("Add a plugin\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)]
-        {
-            if (sp == nullptr || ! sp->onEmptySlotClicked || sp->project.getEditPtr() == nullptr) return;
-            auto* t = sp->isMaster ? nullptr : sp->currentTrack.get();
-            if (t != nullptr || sp->isMaster) sp->onEmptySlotClicked (t, TrackHelpers::nextSlot (sp->project.getEdit(), t), sp.getComponent());
-        });
+        m.addItem (String (CharPointer_UTF8 ("Add a plugin\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->addPluginAfter(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+    void addPluginAfter()
+    {
+        if (! onEmptySlotClicked || project.getEditPtr() == nullptr) return;
+        auto* t = isMaster ? nullptr : currentTrack.get();
+        if (t != nullptr || isMaster) onEmptySlotClicked (t, TrackHelpers::nextSlot (project.getEdit(), t), this);
     }
     void showMoreSends (const std::vector<te::Plugin::Ptr>& list)
     {
@@ -2172,7 +2180,7 @@ private:
         volume = &vp;
         fader.setRange (0.0, 1.0, 0.0);
         fader.setValue (vp.getSliderPos(), dontSendNotification);
-        fader.onValueChange = [this] { if (volume) { volume->setSliderPos ((float) fader.getValue()); if (auto t = track()) gang.moved (*t); updateDb(); } };
+        fader.onValueChange = [this] { if (volume) { volume->setSliderPos ((float) fader.getValue()); if (auto t = track()) gang.moved (*t); TrackHelpers::forgetMuteLevel (*volume); updateDb(); } };
         // each fader move is one undo step (Cmd+Z / Shift+Cmd+Z)
         fader.onDragStart = [this]
         {
@@ -2298,6 +2306,7 @@ private:
                 TrackHelpers::insertAtSlot (project.getEdit(), t, plugin, i);
             });
         m.addSubMenu ("Move to Slot", move);
+        m.addItem (String (CharPointer_UTF8 ("Add a plug-in\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->addPluginAfter(); });      // (2026-12-26, c4-11: a low strip that is full has no "+" row)
         m.addSeparator();
         m.addItem ("Remove", [plugin] { plugin->edit.getUndoManager().beginNewTransaction ("Remove " + plugin->getName()); plugin->deleteFromParent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
@@ -2344,7 +2353,7 @@ private:
     {
         auto area = Rectangle<int> (getMouseXYRelative(), getMouseXYRelative()).expanded (30, 8);
         for (auto& sr : sendRects) if (sr.plugin == send) area = sr.area;
-        Buses::showSendMenu (project, *send, *this, localAreaToGlobal (area), layoutAgain());
+        Buses::showSendMenu (project, *send, *this, localAreaToGlobal (area), layoutAgain(), [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->showAddSendMenu(); });      // (c4-11)
     }
     void askSendLevel (te::AuxSendPlugin& send, Rectangle<int> area) { Buses::askLevel (send, localAreaToGlobal (area), layoutAgain()); }
 
@@ -2358,8 +2367,14 @@ private:
         for (auto& [bus, hasReturn] : Buses::inUse (edit))
         {
             bool already = false;
-            if (me0 != nullptr) for (auto* p : me0->pluginList) if (auto sp = dynamic_cast<te::AuxSendPlugin*> (p)) if (sp->getBusNumber() == bus) already = true;
-            m.addItem (Buses::label (edit, bus, hasReturn), ! already, already, [this, b = bus]
+            bool own = false;            // (2026-12-26, c4-13: its own bus - the engine drops a send to itself)
+            if (me0 != nullptr)
+                for (auto* p : me0->pluginList)
+                {
+                    if (auto sp = dynamic_cast<te::AuxSendPlugin*> (p); sp != nullptr && sp->getBusNumber() == bus) already = true;
+                    if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && r->busNumber.get() == bus) own = true;
+                }
+            m.addItem (Buses::label (edit, bus, hasReturn), ! already && ! own, already, [this, b = bus]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Add send");
                 addSend (b);

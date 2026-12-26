@@ -84,7 +84,15 @@ public:
         else if (c == "pause") lm.paused = true;
         else if (c == "start") lm.paused = false;
         else if (c.startsWith ("preset:")) setPreset (c.fromFirstOccurrenceOf (":", false, false).getIntValue());
-        else if (c.startsWith ("follow:")) Settings::get().setValue ("dash.follow", c.endsWith ("1"));
+        else if (c.startsWith ("follow:"))
+        {
+            // (2026-12-26, c4-6) switched off, nothing would end the pause that Stop had set; switched on, it takes the state there is now
+            const bool on = c.endsWith ("1");
+            Settings::get().setValue ("dash.follow", on);
+            const bool pl = isPlaying && isPlaying();
+            lm.paused = on && ! pl;
+            wasPlaying = pl;
+        }
     }
 
     // phones (from the stream server, any thread) + the app window
@@ -110,7 +118,7 @@ private:
     Snap snap;
     std::atomic<int> phones { 0 }, app { 0 };
     double lastSecs = 0, lastTick = 0, holdTime[2] {}, tpTime[2] {};
-    bool wasPlaying = false;
+    std::optional<bool> wasPlaying;
 
     void apply()
     {
@@ -126,9 +134,10 @@ private:
     {
         if (! followsPlay() || ! isPlaying) return;
         const bool pl = isPlaying();
-        if (pl && ! wasPlaying) resetLoudness();
-        LoudnessMeter::get().paused = ! pl;
+        if (wasPlaying == pl) return;            // (2026-12-26, c4-6: only when Play / Stop changes - Pause and Start were undone 33 ms later)
         wasPlaying = pl;
+        if (pl) resetLoudness();
+        LoudnessMeter::get().paused = ! pl;
     }
 
     void timerCallback() override
@@ -190,10 +199,11 @@ private:
         }
         // loudness history for the radar (10 values a second)
         if (lm.seconds < lastSecs) { snap.hist.clear(); snap.histTotal = 0; lastSecs = lm.seconds; }      // (2026-12-26: a new measurement may have started while this window was closed)
+        const bool gap = lm.seconds - lastSecs > 1.0;        // (2026-12-26, c4-5) nobody watched: that time is empty, not this moment's value all over
         while (lastSecs + 0.1 <= lm.seconds)
         {
             lastSecs += 0.1;
-            snap.hist.push_back (lm.shortTerm > -99 ? lm.shortTerm : lm.momentary);
+            snap.hist.push_back (gap ? -100.0f : lm.shortTerm > -99 ? lm.shortTerm : lm.momentary);
             ++snap.histTotal;
             if (snap.hist.size() > 3000) snap.hist.erase (snap.hist.begin());
         }
@@ -277,11 +287,13 @@ namespace DashDraw
                 g.drawText ("last 60 s", gr.reduced (6, 2), Justification::topLeft);
                 auto n = (int) s.hist.size(), from = jmax (0, n - 600);
                 Path p;
+                bool pen = false;            // (c4-5: a new line after a part that was not measured)
                 for (int i = from; i < n; ++i)
                 {
+                    if (s.hist[(size_t) i] < -99) { pen = false; continue; }
                     auto x = gr.getRight() - gr.getWidth() * (float) (n - 1 - i) / 600.0f;
-                    auto y = gy (s.hist[(size_t) i] > -99 ? s.hist[(size_t) i] : lo);
-                    if (i == from) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                    auto y = gy (s.hist[(size_t) i]);
+                    if (! std::exchange (pen, true)) p.startNewSubPath (x, y); else p.lineTo (x, y);
                 }
                 g.setColour (lufsColour (s.S, target)); g.strokePath (p, PathStrokeType (1.6f));
             }

@@ -49,7 +49,7 @@ private:
     Project& project;
     std::vector<te::Clip::Ptr> clips;
 
-    void begin (const String& what) { project.getEdit().getUndoManager().beginNewTransaction ("Clip: " + what); }
+    void begin (const String& what) { project.getEdit().getUndoManager().beginNewTransaction (clips.empty() ? what : "Clip: " + what); }      // (2026-12-26, c4-18: a track's rows are not a clip's)
 
     //==============================================================================
     template <typename T> std::vector<T*> all() const
@@ -165,11 +165,14 @@ private:
                     }
                     for (auto m : self->all<te::MidiClip>())
                     {
-                        int cur = m->state.getProperty ("maxTranspose", 0);
+                        // (2026-12-26, c4-1) the clip moves as one, as far as its highest / lowest note can (as Clip Pitch): a chord at the end was squashed for good
+                        int cur = m->state.getProperty ("maxTranspose", 0), lowest = 127, highest = 0;
                         auto mv = (int) v - cur;
+                        for (auto n : m->getSequence().getNotes()) { lowest = jmin (lowest, n->getNoteNumber()); highest = jmax (highest, n->getNoteNumber()); }
+                        if (lowest <= highest) mv = jlimit (-lowest, 127 - highest, mv);
                         if (mv != 0)
-                            for (auto n : m->getSequence().getNotes()) n->setNoteNumber (jlimit (0, 127, n->getNoteNumber() + mv), &um);
-                        m->state.setProperty ("maxTranspose", (int) v, &um);
+                            for (auto n : m->getSequence().getNotes()) n->setNoteNumber (n->getNoteNumber() + mv, &um);
+                        m->state.setProperty ("maxTranspose", cur + mv, &um);
                     }
                 };
                 t.text = [t] { return signedText (t.get(), 0, ""); };
@@ -338,11 +341,14 @@ private:
             {
                 for (auto m : self->all<te::MidiClip>())
                 {
-                    int cur = m->state.getProperty ("maxVelOffset", 0);
+                    // (c4-1) all by the same step, as far as the softest / loudest note can
+                    int cur = m->state.getProperty ("maxVelOffset", 0), softest = 127, loudest = 0;
                     auto d = (int) v - cur;
+                    for (auto n : m->getSequence().getNotes()) { softest = jmin (softest, n->getVelocity()); loudest = jmax (loudest, n->getVelocity()); }
+                    if (softest <= loudest) d = jlimit (jmin (0, 1 - softest), jmax (0, 127 - loudest), d);
                     if (d != 0)
                         for (auto n : m->getSequence().getNotes()) n->setVelocity (jlimit (1, 127, n->getVelocity() + d), &um);
-                    m->state.setProperty ("maxVelOffset", (int) v, &um);
+                    m->state.setProperty ("maxVelOffset", cur + d, &um);
                 }
             };
             ve.text = [ve] { return signedText (ve.get(), 0, ""); };
@@ -372,7 +378,7 @@ private:
             // (2026-12-26, mixer-2: up to +6, as the fader; mixer-31: the lower end, "-inf", is really off)
             Row vol { "Volume", Kind::number, -60, 6, 0.5, {}, {}, {} };
             vol.get = [vp] { return jmax (-60.0, (double) vp->getVolumeDb()); };
-            vol.set = [vp] (double v) { vp->setVolumeDb (v <= -60.0 ? -100.0f : (float) v); };
+            vol.set = [vp] (double v) { vp->setVolumeDb (v <= -60.0 ? -100.0f : (float) v); TrackHelpers::forgetMuteLevel (*vp); };
             vol.text = [vol] { return vol.get() <= -59.9 ? String ("-inf dB") : signedText (vol.get(), 1, " dB"); };
             rows.push_back (vol);
             Row pn { "Pan", Kind::number, -100, 100, 2, {}, {}, {} };

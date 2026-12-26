@@ -66,6 +66,40 @@ namespace AutoRange
 
     inline float valueAt (te::AutomatableParameter& p, double t) { return p.getCurve().getValueAt (te::TimePosition::fromSeconds (jmax (0.0, t)), p.getCurrentBaseValue()); }
 
+    // (2026-12-26, c4-19) a bent segment that is cut by a range is first drawn with straight pieces that follow the bend (a point put on
+    // it changed the bend on one side and lost it on the other)
+    inline void straighten (te::AutomatableParameter& p, const double* cuts, int numCuts, UndoManager* um)
+    {
+        auto& c = p.getCurve();
+        std::vector<std::pair<double, float>> add;
+        std::vector<int> bent;
+        for (int i = 0; i + 1 < c.getNumPoints(); ++i)
+        {
+            const double a = c.getPointTime (i).inSeconds(), b = c.getPointTime (i + 1).inSeconds();
+            const float va = c.getPointValue (i), vb = c.getPointValue (i + 1);
+            if (std::abs (c.getPointCurve (i)) < 1.0e-6f || std::abs (vb - va) < 1.0e-9f) continue;
+            bool cut = false;                       // (one right before the segment's end leaves the bend as good as it is)
+            for (int k = 0; k < numCuts; ++k) cut = cut || (cuts[k] > a + 1.0e-5 && cuts[k] < b - 1.5 * gap);
+            if (! cut) continue;
+            bent.push_back (i);
+            const float tolerance = 0.004f * std::abs (vb - va);
+            std::function<void (double, float, double, float, int)> split = [&] (double s, float vs, double e, float ve, int depth)
+            {
+                bool straight = depth > 1;
+                for (double f : { 0.25, 0.5, 0.75 }) straight = straight && std::abs (valueAt (p, s + (e - s) * f) - (vs + (ve - vs) * (float) f)) <= tolerance;
+                if (straight || depth >= 12 || e - s < 0.004) return;
+                const double m = 0.5 * (s + e);
+                const float vm = valueAt (p, m);
+                split (s, vs, m, vm, depth + 1);
+                add.push_back ({ m, vm });
+                split (m, vm, e, ve, depth + 1);
+            };
+            split (a, va, b, vb, 0);
+        }
+        for (int i : bent) c.setCurveValue (i, 0.0f, um);
+        for (auto& [t, v] : add) c.addPoint (te::TimePosition::fromSeconds (t), v, 0.0f, um);
+    }
+
     // points at both ends, inside and just outside, with the values the line has there now
     inline void pin (te::AutomatableParameter& p, double s, double e, UndoManager* um)
     {
@@ -73,6 +107,7 @@ namespace AutoRange
         const double at[] = { s - gap, s, e, e + gap };
         float v[4];
         for (int i = 0; i < 4; ++i) v[i] = valueAt (p, at[i]);
+        straighten (p, at, 4, um);
         for (int i = 0; i < 4; ++i)
         {
             if (at[i] < 0.0) continue;
