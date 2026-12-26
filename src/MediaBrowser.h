@@ -118,7 +118,9 @@ public:
         watch.owner = this;
         buildPlaces();
         auto last = File (Settings::get().getValue ("browserFolder"));
+        const auto saved = category;                 // (2026-12-26, c10-8: open() clears it; the Library's page was never opened again)
         open (last.isDirectory() ? last : (placeList.isEmpty() ? File::getSpecialLocation (File::userMusicDirectory) : placeList[0].dir));
+        if (categories().contains (saved)) setCategory (saved);
     }
 
     ~MediaBrowser() override
@@ -606,6 +608,7 @@ private:
         folder = dir;
         if (remember && (history.isEmpty() || history.getLast() != dir)) history.add (dir);
         Settings::get().setValue ("browserFolder", dir.getFullPathName());
+        Settings::get().setValue ("browserCategory", String());          // (c10-8: the folder is the page now, whichever way it was opened)
         search.clear();
         refresh();
     }
@@ -646,6 +649,7 @@ private:
     {
         stopTimer();
         ++*searchNo;                      // (a search still running is not wanted any more)
+        rowWhenFound = File();
         items.clear();
         resized();
         // (2026-12-26, tools-23) the search works in Find similar and in Recent too
@@ -692,6 +696,7 @@ private:
                     if (sp == nullptr || no->load() != mine) return;
                     for (auto& f : found) { if (sp->items.size() >= 3000) break; if (sp->passesFilter (f)) sp->items.add ({ f, false }); }
                     sp->list.updateContent(); sp->list.repaint(); sp->repaint();
+                    if (const auto row = std::exchange (sp->rowWhenFound, File()); row != File() && sp->list.getNumSelectedRows() == 0) sp->chooseQuietly (row, true);
                 });
             });
         }
@@ -727,10 +732,14 @@ private:
     void refreshKeeping()
     {
         const int r = list.getSelectedRow();
-        const File keep = isPositiveAndBelow (r, items.size()) ? items.getReference (r).file : File();
+        const File keep = isPositiveAndBelow (r, items.size()) ? items.getReference (r).file : rowWhenFound;
         refresh();
-        if (keep != File()) chooseQuietly (keep, true);
+        if (keep == File()) return;
+        // (2026-12-26, c10-14) a search in a folder fills the list later: the row is chosen then
+        if (category.isEmpty() && similarTo == File() && ! showingRecent && searching()) rowWhenFound = keep;
+        else chooseQuietly (keep, true);
     }
+    File rowWhenFound;
     void chooseQuietly (const File& f, bool stay = false)
     {
         for (int i = 0; i < items.size(); ++i)
@@ -846,7 +855,7 @@ private:
                 {
                     if (sp == nullptr || sp->similarTo != f) return;
                     sp->similarItems = out; sp->similarBusy = ! done;
-                    sp->refresh();
+                    sp->refreshKeeping();          // (2026-12-26, c10-13)
                 });
             };
             int looked = 0, fresh = 0;
@@ -1287,12 +1296,14 @@ private:
     {
         if (readerSource == nullptr) return;
         withSong = false; songFixes = 0; songOff.clear();
-        const double q = made.audio != nullptr && made.beats > 0 && songB.getToggleState() ? BrowserPreview::songQuarter (project.getEdit()) : -1.0;
+        const double chosen = std::exchange (startAt, -1.0);          // (2026-12-26, c10-15) the place clicked in the wave, not the song's
+        const double q = chosen < 0 && made.audio != nullptr && made.beats > 0 && songB.getToggleState() ? BrowserPreview::songQuarter (project.getEdit()) : -1.0;
         if (q >= 0) { withSong = true; readerSource->setLooping (true); transport.setPosition (std::fmod (q, made.beats) * madeQuarter); }
         else
         {
             readerSource->setLooping (loopB.getToggleState());
-            if (transport.getCurrentPosition() >= transport.getLengthInSeconds() - 0.01) transport.setPosition (0);
+            if (chosen >= 0) transport.setPosition (chosen * transport.getLengthInSeconds());
+            else if (transport.getCurrentPosition() >= transport.getLengthInSeconds() - 0.01) transport.setPosition (0);
         }
         transport.start();
         playB.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xa0  Stop")));
@@ -1387,7 +1398,7 @@ private:
 
     void stopPreview()
     {
-        playMade = withSong = false;
+        playMade = withSong = false; startAt = -1.0;
         transport.stop();
         transport.setPosition (0);
         playB.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xb6  Play")));
@@ -1396,6 +1407,7 @@ private:
         repaint (previewArea);
     }
 
+    double startAt = -1.0;                    // where the next start begins (a part of the length), < 0: as usual
     bool animating = false;
     struct Anim : public Timer { MediaBrowser* owner = nullptr; void timerCallback() override { owner->tick(); } } anim;
 
@@ -1404,10 +1416,10 @@ private:
         auto wave = waveArea();
         if (wave.contains (e.getPosition()) && readerSource != nullptr)
         {
-            auto pos = (e.x - wave.getX()) / (double) jmax (1, wave.getWidth()) * transport.getLengthInSeconds();
+            const double part = (e.x - wave.getX()) / (double) jmax (1, wave.getWidth());
             withSong = false;                 // (he chose the place himself)
-            transport.setPosition (pos);
-            if (! transport.isPlaying()) playPreview();
+            transport.setPosition (part * transport.getLengthInSeconds());
+            if (! transport.isPlaying()) { startAt = part; playPreview(); }
             repaint (previewArea);
         }
     }

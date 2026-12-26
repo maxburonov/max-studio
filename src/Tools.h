@@ -668,19 +668,23 @@ namespace Tools
         };
         readInto (*rl, left, lp, 0);
         readInto (*rr, right, rp, 1);
+        auto* track = dynamic_cast<te::ClipTrack*> (left.getTrack());
+        if (track == nullptr) return {};
         folder.createDirectory();
-        auto f = folder.getNonexistentChildFile (left.getName() + " + " + right.getName() + " (stereo)", ".wav");
+        // (2026-12-26, c10-5) a "/" in a clip's name, or a full disk, gave a clip without a file and two muted originals
+        auto f = folder.getNonexistentChildFile (File::createLegalFileName (left.getName() + " + " + right.getName() + " (stereo)"), ".wav");
+        bool written = false;
         {
             WavAudioFormat wav;
             const int bits = out.getMagnitude (0, total) > 1.0f ? 32 : 24;           // (over 0 dB with the clip gain: float, nothing is cut off)
-            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, bits, {}, 0));
-            if (w == nullptr) return {};
-            w->writeFromAudioSampleBuffer (out, 0, total);
+            std::unique_ptr<OutputStream> os (f.createOutputStream());
+            std::unique_ptr<AudioFormatWriter> w (os != nullptr ? wav.createWriterFor (os.get(), sr, 2, bits, {}, 0) : nullptr);
+            if (w != nullptr) { os.release(); written = w->writeFromAudioSampleBuffer (out, 0, total) && w->flush(); }
         }
-        auto* track = dynamic_cast<te::ClipTrack*> (left.getTrack());
-        if (track == nullptr) return {};
+        if (! written) { f.deleteFile(); return {}; }
         auto clip = track->insertWaveClip (f.getFileNameWithoutExtension(), f,
                                            { { te::TimePosition::fromSeconds (start), te::TimeDuration::fromSeconds (end - start) }, {} }, false);
+        if (clip == nullptr) return {};
         left.setMuted (true);
         right.setMuted (true);
         return clip;

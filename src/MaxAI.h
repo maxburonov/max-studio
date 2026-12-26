@@ -803,6 +803,7 @@ namespace MaxAI
             busy = true; started = Time::getMillisecondCounterHiRes();
             askedBrain = brain();                             // (2026-12-26, main-11: one brain for the whole request)
             round = 0; request = text; looked.clear(); outcomes.clear(); wantMore = false;        // (2026-12-26, tools-8: nothing of the last request goes along)
+            if (! sideTracks.empty()) { sideTracks.clear(); showSide = false; resized(); if (onWanted) onWanted(); }      // (c10-11: the row belongs to the last request)
             if (host().state) host().state (true, true);
             list.relayout(); scrollToEnd();
             send();
@@ -1200,8 +1201,9 @@ namespace MaxAI
             if (err.isNotEmpty() || ! plan.isObject())
             {
                 busy = false;
-                if (host().state) host().state (true, false);
+                if (host().state) host().state (isVisible(), false);                   // (2026-12-26, c10-10: it may be closed by now)
                 msgs.push_back ({ false, err.isNotEmpty() ? err : "No answer.", {}, {}, true, 0.0f });
+                if (round > 0) { buildSide(); sideAge = 0.0f; refreshContext(); }       // (c10-11: what the rounds before did can be undone)
                 list.relayout(); scrollToEnd(); repaint();
                 return;
             }
@@ -1220,7 +1222,7 @@ namespace MaxAI
             if (! pending.empty() && round == 0 && host().beginUndo) { undoTitle = "Max AI: " + planTitle; host().beginUndo (undoTitle); }   // later rounds: the same Undo
             if (pending.empty())
             {
-                busy = false; if (host().state) host().state (true, false);
+                busy = false; if (host().state) host().state (isVisible(), false);
                 if (round > 0) { buildSide(); sideAge = 0.0f; refreshContext(); }
             }
             list.relayout(); scrollToEnd(); repaint();
@@ -1413,6 +1415,8 @@ namespace MaxAI
         void stopLive()
         {
             const bool step = waiting;
+            if (! msgs.empty()) for (size_t i = next + (step ? 1 : 0); i < msgs.back().steps.size(); ++i)      // (2026-12-26, c10-12)
+                if (auto& s = msgs.back().steps[i]; s.state == 0) { s.state = 2; s.why = "not run"; }
             if (next + (step ? 1 : 0) < pending.size()) pending.resize (next + (step ? 1 : 0));       // the steps not begun do not run
             endLive(); sessionId.clear(); sentFixed.clear();                                          // (cut in the middle: the next request starts a new session)
             if (step && host().cancel) host().cancel();

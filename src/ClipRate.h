@@ -14,4 +14,18 @@ namespace Tools
         }
         return jmax (0.001, c.getSpeedRatio());
     }
+    // (2026-12-26, c10-6) the clip does not follow the tempo any more and goes on as it was heard: the same speed, place, part of
+    // the file and loop (without it the speed goes back to 1)
+    inline void stopFollowing (te::AudioClipBase& c)
+    {
+        if (! c.getAutoTempo()) return;
+        const double rate = fileRate (c);
+        const auto pos = c.getPosition();
+        const bool looped = c.isLooping();
+        const auto loop = c.getLoopRange();
+        c.setAutoTempo (false);
+        c.setSpeedRatio (rate);
+        if (looped) c.setLoopRange (loop);
+        c.setPosition (pos);
+    }
 }

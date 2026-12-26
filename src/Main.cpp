@@ -6661,6 +6661,13 @@ public:
         for (auto t : te::getAllTracks (e))
             if (job.track != nullptr && t->state.getProperty ("maxAutoFx").toString() == job.track->itemID.toString()) previewMute (*t);
         tr.stop (false, false);
+        // (2026-12-26, c10-2) a cycle that does not hold this place would start the song elsewhere and the preview stayed silent:
+        // off for the preview (not an Undo step), on again after it. Marked, so a copy written meanwhile opens with it on
+        if (const auto lr = tr.getLoopRange(); tr.looping && (job.start + from < lr.getStart().inSeconds() || job.start + from > lr.getEnd().inSeconds() - 0.1))
+        {
+            tr.state.setProperty (Project::previewCycle, true, nullptr);
+            tr.looping = false;
+        }
         tr.setPosition (te::TimePosition::fromSeconds (job.start + from));
         autoFxPlayer.waiting = true;
         autoFxPlayer.set (std::move (mix), sr, from);
@@ -6705,6 +6712,11 @@ public:
         autoFxPlayer.clear();
         autoFxWatch.stopTimer();
         if (was && stopTransport) project.getEdit().getTransport().stop (false, false);
+        if (auto& tr = project.getEdit().getTransport(); tr.state.hasProperty (Project::previewCycle))      // (c10-2)
+        {
+            tr.state.removeProperty (Project::previewCycle, nullptr);
+            tr.looping = true;
+        }
         for (auto& t : autoFxMuted)
         {
             t->state.setProperty (te::IDs::mute, false, nullptr);
@@ -12102,6 +12114,13 @@ public:
    #endif
     // Match to Reference (user 2026-11-09): the selected vocal clip tuned toward a reference vocal, smart (MatchReference.h)
     Component::SafePointer<MatchRef::Panel> matchPanel;
+    // (2026-12-26, c10-9) where the sound the window holds begins on the timeline now: the clip may have been moved or trimmed since
+    static double matchStartNow (te::Clip* clip, const MatchRef::Vocal& v)
+    {
+        if (clip == nullptr || clip->getTrack() == nullptr) return v.editStart;
+        const auto pos = clip->getPosition();
+        return pos.getStart().inSeconds() - pos.getOffset().inSeconds() + (double) v.fileStart / v.rate;
+    }
     void matchToReference()
     {
         te::WaveAudioClip* c = nullptr;
@@ -12214,7 +12233,7 @@ public:
             safe->autoFxStopListening();
             // (2026-12-26, main-9) its AUTO FX quiet too, and from where the clip is now
             safe->previewMute (*t);
-            const double start = clip->getPosition().getStart().inSeconds();
+            const double start = matchStartNow (clip.get(), *v);        // (c10-9: trimmed meanwhile too)
             safe->autoFxListen ({ nullptr, t, start, start + v->length }, std::move (b), rate, from);
         };
         panel->onSongStop = [safe] { if (safe != nullptr) safe->autoFxStopListening(); };
@@ -12244,10 +12263,12 @@ public:
         auto& e = project.getEdit();
         e.getUndoManager().beginNewTransaction ("Match to Reference: places to check");
         int n = 0;
+        const double from = matchStartNow (clip.get(), v);          // (2026-12-26, c10-9: where the clip is now)
         for (auto& m : marks)
         {
             if (n >= 150) break;
-            auto mk = e.getMarkerManager().createMarker (-1, te::TimePosition::fromSeconds (v.editStart + m.time), {}, nullptr);
+            if (from + m.time < 0.0) continue;
+            auto mk = e.getMarkerManager().createMarker (-1, te::TimePosition::fromSeconds (from + m.time), {}, nullptr);
             if (mk == nullptr) break;
             mk->setName (m.kind == maxdsp::vocal::CheckMark::robot ? "Check: robot-like step" : m.kind == maxdsp::vocal::CheckMark::crackle ? "Check: crackle" : "Check: false note");
             ++n;
@@ -14364,7 +14385,7 @@ public:
                     const double ratio = newLen / jmax (0.001, pos.getLength().inSeconds());
                     if (auto* ac = dynamic_cast<te::AudioClipBase*> (c))
                     {
-                        if (ac->getAutoTempo()) ac->setAutoTempo (false);
+                        Tools::stopFollowing (*ac);          // (2026-12-26, c10-6: from the speed it is heard at)
                         if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*c));
                         ac->setSpeedRatio (ac->getSpeedRatio() / ratio);
                         c->setPosition ({ { pos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (pos.getOffset().inSeconds() * ratio) });
@@ -14788,8 +14809,9 @@ public:
                 if (TrackHelpers::findInstrument (t) == nullptr)
                     if (auto c = AI::mainClipOf (*t))
                     {
-                        const float db = AI::Mix::loudnessDb (e.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * c->getSpeedRatio(),
-                                                              c->getPosition().getLength().inSeconds() * c->getSpeedRatio()) + c->getGainDB();
+                        const double rate = Tools::fileRate (*c);           // (2026-12-26, c10-21)
+                        const float db = AI::Mix::loudnessDb (e.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * rate,
+                                                              c->getPosition().getLength().inSeconds() * rate) + c->getGainDB();
                         const float fader = t->getVolumePlugin() != nullptr ? t->getVolumePlugin()->getVolumeDb() : 0.0f;
                         info << t->getName() << ": " << String (db, 1) << " dBFS RMS, fader " << String (fader, 1) << " dB -> about "
                              << String (db + fader, 1) << " dBFS into the mix\n";
@@ -16548,6 +16570,7 @@ public:
                             project.getSelection().selectOnly (nc.get());
                             setStatus ("Merged to stereo: " + nc->getName() + " (originals muted)");
                         }
+                        else setStatus ("Merge to stereo failed: a file could not be read or written (is the disk full?) - nothing was changed");      // (2026-12-26, c10-5)
                         arrange.repaintClips();
                         break;
                     }
