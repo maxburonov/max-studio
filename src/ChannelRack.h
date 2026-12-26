@@ -492,7 +492,7 @@ private:
             if (c->state[IDs::patternId].toString() == id && c->getPosition().time.contains (pos))
             {
                 auto beats = e.tempoSequence.toBeats (pos).inBeats() - c->getStartBeat().inBeats();
-                return jlimit (0, (int) pat[IDs::lengthSteps] - 1, (int) std::floor (beats / PatternModel::stepBeats()));
+                return jlimit (0, (int) pat[IDs::lengthSteps] - 1, (int) std::floor (beats / PatternModel::stepBeats (c->state)));
             }
         return -1;
     }

@@ -1018,11 +1018,12 @@ public:
     // brings an older one back
     UndoManager* undoStep (const String& name) { auto& um = edit.getUndoManager(); um.beginNewTransaction (name); return &um; }
 
-    static double stepBeats()  { return 0.25; }
+    // (2026-12-26, c2-1) a 16th in the engine's beats; of a pattern or a clip made before the signature got another note (TempoEdit::beatScaleID)
+    static double stepBeats (const ValueTree& v = {})  { return 0.25 * (double) v.getProperty ("maxBeatScale", 1.0); }
 
     double patternLengthBeats (ValueTree pattern) const
     {
-        return (int) pattern[IDs::lengthSteps] * stepBeats();
+        return (int) pattern[IDs::lengthSteps] * stepBeats (pattern);
     }
 
     // Write the pattern into a MIDI clip's sequence
@@ -1035,13 +1036,14 @@ public:
         seq.clear (nullptr);
         int len = (int) pattern[IDs::lengthSteps];
         double swing = (double) pattern[IDs::swing];
+        const double step = stepBeats (mc.state);
 
         for (int i = 0; i < len; ++i)
         {
             int v = getStep (pattern, trackId, i);
             if (v <= 0) continue;
-            double start = i * stepBeats() + ((i % 2 == 1) ? swing * stepBeats() * 0.5 : 0.0);
-            seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (stepBeats() * 0.9),
+            double start = i * step + ((i % 2 == 1) ? swing * step * 0.5 : 0.0);
+            seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (step * 0.9),
                          v, 0, nullptr);
         }
     }
@@ -1070,6 +1072,7 @@ public:
             if (auto mc = t->insertMIDIClip (pattern[IDs::name].toString(), range, nullptr))
             {
                 mc->state.setProperty (IDs::patternId, pattern[IDs::patternId], nullptr);
+                if (pattern.hasProperty ("maxBeatScale")) mc->state.setProperty ("maxBeatScale", pattern["maxBeatScale"], nullptr);
                 mc->setColour (TrackHelpers::colourOf (*t));
                 fillClip (*mc, pattern);
             }

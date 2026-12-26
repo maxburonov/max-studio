@@ -401,9 +401,13 @@ namespace Players
         seq.clear (um);
         ChordPlay::Options o; o.humanise = 0.5f; o.seed = (unsigned) c.itemID.getRawID();
         int written = 0;
+        // (2026-12-26, c2-1) the styles are written in quarter notes: made in 4/4, the beat is an eighth now
+        const double scale = jmax (0.01, (double) c.state.getProperty ("maxBeatScale", 1.0));
+        for (auto& s : ch) { s.start /= scale; s.length /= scale; }
         // (played from the first chord on, so a part keeps the pattern's place in the bar)
-        for (auto& n : ChordPlay::play (styleFor (c), ch, first, jmin (last, to), o))
+        for (auto& n : ChordPlay::play (styleFor (c), ch, first / scale, jmin (last, to) / scale, o))
         {
+            n.beat *= scale; n.length *= scale;
             if (! whole && n.beat < from - 0.02) continue;
             seq.addNote (n.pitch, te::BeatPosition::fromBeats (jmax (0.0, n.beat - content)), te::BeatDuration::fromBeats (jmax (0.05, n.length)), n.velocity, 0, um);
             ++written;

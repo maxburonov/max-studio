@@ -100,6 +100,7 @@ namespace MaxClipboard
         for (auto b : editState.getChildWithName ("AUXBUSNAMES"))
             if (b[te::IDs::name].toString().isNotEmpty() && ! root.hasProperty (numbered ("maxBus", (int) b[te::IDs::bus]))) root.setProperty (numbered ("maxBus", (int) b[te::IDs::bus]), b[te::IDs::name].toString(), nullptr);
         if (auto t = editState.getChildWithName (te::IDs::TEMPOSEQUENCE); t.isValid()) root.appendChild (t.createCopy(), nullptr);
+        if (editState.hasProperty (TempoEdit::offsetsID)) root.setProperty (TempoEdit::offsetsID, 1, nullptr);
     }
 
     // buses: one that comes with its return gets a free number here (and its name); a send to one that stayed behind goes to the
@@ -199,15 +200,17 @@ namespace MaxClipboard
         for (auto c : tempoState)
         {
             const auto at = te::BeatPosition::fromBeats ((double) c[te::IDs::startBeat]);
-            if (c.hasType (te::IDs::TEMPO)) tempos.push_back ({ at, jmax (1.0, (double) c.getProperty (te::IDs::bpm, 120.0)), (float) c[te::IDs::curve] });
+            if (c.hasType (te::IDs::TEMPO)) tempos.push_back ({ at, jmax (1.0, (double) c.getProperty (te::IDs::bpm, 120.0)), (float) c[te::IDs::curve], (double) c.getProperty ("maxRampSteps", 0.0) });
             if (c.hasType (te::IDs::TIMESIG)) sigs.push_back ({ at, jmax (1, (int) c.getProperty (te::IDs::numerator, 4)), jmax (1, (int) c.getProperty (te::IDs::denominator, 4)), (bool) c[te::IDs::triplets] });
         }
         if (tempos.empty() || sigs.empty()) return;
+        // (2026-12-26, c2-1) another signature there: the same place and speed in quarter notes (from 4/4 into 6/8 the notes ran twice as fast)
+        const auto map = TempoEdit::BeatMap::between (TempoEdit::BeatMap::sigsOf (tempoState), TempoEdit::sigsNow (edit));
         const te::tempo::Sequence from (tempos, sigs, edit.engine.getEngineBehaviour().lengthOfOneBeatDependsOnTimeSignature()
                                                        ? te::tempo::LengthOfOneBeat::dependsOnTimeSignature : te::tempo::LengthOfOneBeat::isAlwaysACrotchet);
         auto& ts = edit.tempoSequence;
         auto beat = [&from] (double s) { return from.toBeats (te::TimePosition::fromSeconds (s)).inBeats(); };
-        auto time = [&ts] (double b) { return ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds(); };
+        auto time = [&ts, &map] (double b) { return ts.toTime (te::BeatPosition::fromBeats (map (b))).inSeconds(); };
         for (auto& t : trees)
             walk (t, [&] (ValueTree track)
             {
@@ -219,10 +222,15 @@ namespace MaxClipboard
                     if (c.hasType (te::IDs::AUDIOCLIP) && ! (bool) c[te::IDs::autoTempo]) { seconds = true; continue; }
                     musical = true;
                     const double s = c[te::IDs::start], len = c[te::IDs::length], off = c[te::IDs::offset];
-                    const double b = beat (s), at = time (b);
+                    const double b = beat (s), at = time (b), ownOff = off * (beat (s + 0.01) - b) / 0.01, k = map.factorAt (b);
                     c.setProperty (te::IDs::start, at, nullptr);
                     c.setProperty (te::IDs::length, time (beat (s + len)) - at, nullptr);
-                    c.setProperty (te::IDs::offset, off * (beat (s + 0.01) - b) / jmax (1.0e-6, ts.toBeats (te::TimePosition::fromSeconds (at + 0.01)).inBeats() - b), nullptr);
+                    c.setProperty (te::IDs::offset, ownOff * k * 0.01 / jmax (1.0e-6, ts.toBeats (te::TimePosition::fromSeconds (at + 0.01)).inBeats() - map (b)), nullptr);
+                    if (map.same) continue;
+                    const bool one = map.cuts (b, beat (s + len)).empty() || (double) c[te::IDs::loopLengthBeats] > 0.0;
+                    const auto content = [&, k, one] (double x) { return one || x <= ownOff ? x * k : ownOff * k + map (b - ownOff + x) - map (b); };
+                    TempoEdit::mapContent (c, k, content, content, nullptr);
+                    TempoEdit::mapQuantize (c, k);
                 }
                 if (! musical || seconds) return;
                 for (auto p : track)
@@ -271,7 +279,7 @@ namespace MaxClipboard
     }
 
     // (2026-12-24) MIDI and clips that follow the tempo are kept in beats: another project's tempo gave them a wrong length and place
-    inline const Identifier beatAtID ("maxClipBeat"), beatLenID ("maxClipBeats"), beatOffID ("maxClipBeatOffset");
+    inline const Identifier beatAtID ("maxClipBeat"), beatLenID ("maxClipBeats"), beatOffID ("maxClipBeatOffset"), beatNoteID ("maxClipBeatNote");
     inline void keepBeats (te::Edit& edit, te::Clip& c, ValueTree copy, double groupStart, double start, double length, double offset)
     {
         if (! TempoEdit::isMusical (c)) return;
@@ -279,6 +287,7 @@ namespace MaxClipboard
         auto beat = [&ts] (double s) { return ts.toBeats (te::TimePosition::fromSeconds (s)).inBeats(); };
         copy.setProperty (beatAtID, beat (start) - beat (groupStart), nullptr);
         copy.setProperty (beatLenID, beat (start + length) - beat (start), nullptr);
+        copy.setProperty (beatNoteID, ts.getTimeSigAt (te::TimePosition::fromSeconds (start + 1.0e-6)).denominator.get(), nullptr);      // (2026-12-26, c2-1)
         copy.setProperty (beatOffID, offset * ts.getBeatsPerSecondAt (te::TimePosition::fromSeconds (start)), nullptr);
     }
 
@@ -428,6 +437,7 @@ namespace MaxClipboard
         {
             const int gone = mapBuses (edit, root, trackTrees);
             if (sendsGone != nullptr) *sendsGone = gone;
+            if (! root.hasProperty (TempoEdit::offsetsID)) for (auto& t : trackTrees) TempoEdit::keepOldOffsets (t, root.getChildWithName (te::IDs::TEMPOSEQUENCE));      // (c2-1: a template from before)
             mapTempo (edit, root.getChildWithName (te::IDs::TEMPOSEQUENCE), trackTrees);
         }
         for (auto& t : trackTrees) te::EditItemID::remapIDs (t, nullptr, edit, &ids);
@@ -517,12 +527,16 @@ namespace MaxClipboard
             if (v.hasProperty (beatAtID))
             {
                 auto& ts = edit.tempoSequence;
-                const double b = ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats() + (double) v[beatAtID];
-                const auto s = ts.toTime (te::BeatPosition::fromBeats (b)), e = ts.toTime (te::BeatPosition::fromBeats (b + (double) v[beatLenID]));
+                // (c2-1) copied where the beat is another note (4/4 into 6/8): as long and as fast as it was
+                const double here = ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats(), was = v.getProperty (beatNoteID, 0);
+                const double k = was > 0.0 ? ts.getTimeSigAt (te::TimePosition::fromSeconds (at + 1.0e-6)).denominator.get() / was : 1.0;
+                if (k != 1.0) { const auto scaled = [k] (double x) { return x * k; }; TempoEdit::mapContent (v, k, scaled, scaled, nullptr); TempoEdit::mapQuantize (v, k); }
+                const double b = here + (double) v[beatAtID] * k;
+                const auto s = ts.toTime (te::BeatPosition::fromBeats (b)), e = ts.toTime (te::BeatPosition::fromBeats (b + (double) v[beatLenID] * k));
                 v.setProperty (te::IDs::start, s.inSeconds(), nullptr);
                 v.setProperty (te::IDs::length, (e - s).inSeconds(), nullptr);
-                v.setProperty (te::IDs::offset, (double) v[beatOffID] / jmax (0.001, ts.getBeatsPerSecondAt (s)), nullptr);
-                for (auto& id : { beatAtID, beatLenID, beatOffID }) v.removeProperty (id, nullptr);
+                v.setProperty (te::IDs::offset, (double) v[beatOffID] * k / jmax (0.001, ts.getBeatsPerSecondAt (s)), nullptr);
+                for (auto& id : { beatAtID, beatLenID, beatOffID, beatNoteID }) v.removeProperty (id, nullptr);
             }
             juce::ignoreUnused (len);
             if (auto nc = track->insertClipWithState (v))

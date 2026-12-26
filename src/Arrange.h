@@ -189,11 +189,16 @@ namespace GlobalDrop
 }
 
 // (2026-12-26, ui-17) a frozen track plays its render: what is put on it would not be heard. True = it is frozen, and that was said
+// (c2-6) the rule and its words in one place; empty = it is not frozen
+inline String frozenText (te::Track* t)
+{
+    return t != nullptr && t->isFrozen (te::Track::anyFreeze) ? "The track is frozen: unfreeze it to edit (" + t->getName() + ")" : String();
+}
 inline bool frozenSaid (te::Track* t)
 {
-    if (t == nullptr || ! t->isFrozen (te::Track::anyFreeze)) return false;
-    if (TrackHelpers::armStatus) TrackHelpers::armStatus ("The track is frozen: unfreeze it to edit (" + t->getName() + ")");
-    return true;
+    const auto why = frozenText (t);
+    if (why.isNotEmpty() && TrackHelpers::armStatus) TrackHelpers::armStatus (why);
+    return why.isNotEmpty();
 }
 
 //==============================================================================
@@ -5672,6 +5677,7 @@ public:
             if (cv != nullptr && isParentOf (cv))
             {
                 auto p = cv->getMouseXYRelative();
+                if (frozenSaid (cv->getClipRef().getTrack())) return;          // (2026-12-26, c2-6)
                 cv->addStretchMarkerAt ((float) p.x, free);
                 return;
             }
@@ -5681,6 +5687,7 @@ public:
             for (auto* cv : lane->getClipViews())
                 if (project.getSelection().isSelected (&cv->getClipRef()))
                 {
+                    if (frozenSaid (cv->getClipRef().getTrack())) continue;
                     auto pos = cv->getClipRef().getPosition();
                     if (pos.time.contains (te::TimePosition::fromSeconds (play)))
                         cv->addStretchMarkerAt ((float) ((play - pos.getStart().inSeconds()) * view.pxPerSec), free);

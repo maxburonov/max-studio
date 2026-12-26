@@ -101,6 +101,7 @@ public:
         sourceState = te::loadEditFromFile (project.engine, f, te::ProjectItemID {});
         if (! sourceState.isValid()) { info = "Could not read this project"; list.updateContent(); repaint(); return; }
         Project::dropLeftovers (sourceState);                 // (2026-12-26, main-3)
+        TempoEdit::keepOldOffsets (sourceState);              // (c2-1)
         int num = 0;
         std::function<void (ValueTree, int, int)> walk = [&] (ValueTree parent, int depth, int parentRow)
         {

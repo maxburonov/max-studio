@@ -104,8 +104,12 @@ public:
     /** Returns the tempo at a given position.
         N.B. This is the actual tempo at the time, including any curves.
         I.e. it is not just the bpm of the previous TempoSetting
+
+        Max Studio (2026-12-26, c2-1): true by default. A clip's offset was turned into quarter notes and then used as the sequence's beats:
+        in 6/8 (a beat is an eighth) a clip trimmed at its left began at the wrong place in its content. Older projects are converted on opening
+        (TempoEdit::keepOldOffsets), they sound as they did.
     */
-    double getBeatsPerSecondAt (TimePosition, bool lengthOfOneBeatDependsOnTimeSignature = false) const;
+    double getBeatsPerSecondAt (TimePosition, bool lengthOfOneBeatDependsOnTimeSignature = true) const;
 
     /** Returns true if the TempoSetting is triplets at the given time. */
     bool isTripletsAtTime (TimePosition) const;

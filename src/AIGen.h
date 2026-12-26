@@ -288,9 +288,9 @@ namespace AI::Gen
                 if (drumRole (*ct) == "kick" && pat.isValid())
                 {
                     int len = (int) pat[IDs::lengthSteps];
-                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats())
+                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats (pat))
                         for (int s = 0; s < len; ++s)
-                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats());
+                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats (pat));
                     break;
                 }
             if (hits.empty())
@@ -749,8 +749,8 @@ namespace AI::Mix
             {
                 if (auto c = AI::mainClipOf (*t))
                 {
-                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * c->getSpeedRatio(),
-                                           c->getPosition().getLength().inSeconds() * c->getSpeedRatio()) + c->getGainDB();
+                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * Tools::fileRate (*c),      // (2026-12-26, c2-9: a clip that follows the tempo)
+                                           c->getPosition().getLength().inSeconds() * Tools::fileRate (*c)) + c->getGainDB();
                     kind = t->state.getProperty (IDs::trackIcon).toString();
                     if (kind.isEmpty()) kind = AI::classify (edit.engine, c->getOriginalFile()).kind;
                 }
