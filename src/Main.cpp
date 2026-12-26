@@ -8909,12 +8909,7 @@ public:
             m.addSubMenu ("Bass Line on the Selected Track", bass);
         }
         m.addItem ("Melody on the selected track (follows the chords)", [this] { aiMelody(); });
-        addExtra (m, "Rebuild Song...");
-        {
-            PopupMenu sounds;                       // (2026-12-26, commands-39)
-            addExtra (sounds, "Learn my sounds..."); addExtra (sounds, "Learn my sounds: stop");
-            m.addSubMenu ("Learn my sounds", sounds);
-        }
+        // (2026-12-26, ideas-A) Rebuild Song and Learn my sounds: on hold, only in the Action List
         m.addSectionHeader ("MIX");
         m.addItem ("Balance the Mix (faders and pans from the sound)", [this] { aiMix(); });
         m.addSectionHeader ("SONG STRUCTURE (ARRANGER TRACK)");

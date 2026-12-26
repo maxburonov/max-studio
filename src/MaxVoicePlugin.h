@@ -1002,7 +1002,6 @@ public:
         pill (g, tuneChipR (0), plugin.tuneKeyName().toUpperCase() + " " + String::fromUTF8 ("\xe2\x96\xbe"), true);
         pill (g, tuneChipR (1), "AUTO KEY", plugin.tuneAuto());
         pill (g, tuneChipR (2), "VIBRATO", plugin.flag ("tuneVib", true));
-        pill (g, tuneChipR (3), "FORMANT", plugin.flag ("tuneForm", true));
         // the wheel: 12 notes, the scale's on (the root brightest), the note sung now marked on the ring
         const auto w = tuneWheelR(); const auto c = w.getCentre().translated (0, -14); const float R = jmin (w.getWidth(), w.getHeight() - 40) * 0.5f - 6, r0 = R * 0.36f;
         for (int pc = 0; pc < 12; ++pc)
@@ -1101,7 +1100,6 @@ public:
             plugin.set ("tuneAuto", a, {}); repaint(); return;
         }
         if (tuneChipR (2).contains (p)) { plugin.set ("tuneVib", ! plugin.flag ("tuneVib", true), "Max Voice Vibrato"); repaint(); return; }
-        if (tuneChipR (3).contains (p)) { plugin.set ("tuneForm", ! plugin.flag ("tuneForm", true), "Max Voice Formant"); repaint(); return; }
         if (const int pc = wheelNoteAt (p); pc >= 0)
         {
             MaxUndo::begin (plugin, "Max Voice Scale");
@@ -1857,7 +1855,7 @@ private:
     Rectangle<float> tuneRightR() const { const auto d = detailR(); return { d.getX() + 444, d.getY() + 54, d.getWidth() - 468, d.getHeight() - 74 }; }
     Rectangle<float> tuneKeysR() const  { const auto r = tuneRightR(); return r.withHeight (150); }
     Rectangle<float> tuneTraceR() const { const auto r = tuneRightR(); return { r.getX(), r.getY() + 162, r.getWidth(), detailR().getBottom() - 124 - (r.getY() + 162) }; }
-    Rectangle<float> tuneChipR (int i) const { const auto d = detailR(); const float w[4] { 128, 112, 100, 104 }; float x = d.getRight() - 24; for (int k = 3; k >= i; --k) x -= w[k] + 8; return { x + 8, d.getY() + 12, w[i], 30 }; }
+    Rectangle<float> tuneChipR (int i) const { const auto d = detailR(); const float w[3] { 128, 112, 100 }; float x = d.getRight() - 24; for (int k = 2; k >= i; --k) x -= w[k] + 8; return { x + 8, d.getY() + 12, w[i], 30 }; }
     Rectangle<float> colorModeR (int i) const { auto d = detailR(); return { d.getRight() - 24 - (3 - i) * 116.0f + 8, d.getY() + 12, 108, 30 }; }
     Rectangle<float> filterR (int k) const   // 0: the echo's filter (left panel), 1: the reverb's EQ (right panel)
     {
