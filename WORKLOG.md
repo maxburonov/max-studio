@@ -3139,3 +3139,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-26 22:04 user: "Render qilingan oxirgi papkalarni ham eslab qolishi kerak. Piano roll ham ishlashga ozgina noqulay hozir" (the Render window remembers the last folders; the piano roll is a little awkward to work in)
 - 2026-12-26 22:05 user: "Render oynasini maksimal qulay va zamonaviy qil. Reaper renderi yoqadi menga" (make the Render window as handy and modern as can be; he likes how that program renders: functions as a model, not its look)
 - 0.1.185 written to T9 (56 files, md5 right). Checks (Linux): all hooks 0 fails, monkey seeds 9 21 42 0 failed, maxdsp 162 test cases pass; last render folders remembered (rendertest). Not checked: the Mac build. New Render window: design/render_v3.png sent, waiting for his word; asked what is awkward in the piano roll
+- 2026-12-26 23:07 user: "Render oynasi yaxshi." -> the design render_v3.png is approved: code it (0.1.186)
