@@ -1003,11 +1003,43 @@ private:
         m.addItem ("Project Folder" + (pr != File() ? "  (" + pr.getParentDirectory().getFileName() + "/Renders)" : String ("  (save the project first)")),
                    pr != File(), intoProject, [this] { intoProject = true; Settings::get().setValue ("render.intoProject", true); updateSummary(); });
         m.addItem ("Folder: " + folder.getFullPathName(), true, ! intoProject, [this] { intoProject = false; Settings::get().setValue ("render.intoProject", false); updateSummary(); });
+        // (user 2026-12-26 22:04) the folders rendered into last, newest first
+        bool head = false;
+        for (auto& path : recentFolders())
+        {
+            const File f (path);
+            if (f == folder || f == pr) continue;
+            if (! head) { m.addSectionHeader ("Last Used"); head = true; }
+            m.addItem (f.getParentDirectory().getFileName() + "/" + f.getFileName(), true, false, [this, f] { useFolder (f); });
+        }
         m.addSeparator();
         m.addItem (String (CharPointer_UTF8 ("Choose Another Folder\xe2\x80\xa6")), [this] { pickFolder(); });
         m.addSeparator();
         m.addItem ("Replace a file of the same name (the old one goes to the Trash)", true, replaces(), [this] { Settings::get().setValue ("render.replace", ! replaces()); updateSummary(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderB));
+    }
+    static StringArray recentFolders()
+    {
+        auto a = StringArray::fromLines (Settings::get().getValue ("render.recentFolders"));
+        a.removeEmptyStrings();
+        for (int i = a.size(); --i >= 0;) if (! File::isAbsolutePath (a[i]) || ! File (a[i]).isDirectory()) a.remove (i);     // (a drive that is not plugged in is only left out of the menu)
+        return a;
+    }
+    static void rememberFolder (const File& f)
+    {
+        auto a = StringArray::fromLines (Settings::get().getValue ("render.recentFolders"));
+        a.removeEmptyStrings();
+        a.removeString (f.getFullPathName());
+        a.insert (0, f.getFullPathName());
+        if (a.size() > 10) a.removeRange (10, a.size() - 10);
+        Settings::get().setValue ("render.recentFolders", a.joinIntoString ("\n"));
+    }
+    void useFolder (const File& f)
+    {
+        folder = f; intoProject = false;
+        Settings::get().setValue ("render.folder", folder.getFullPathName());
+        Settings::get().setValue ("render.intoProject", false);
+        updateSummary();
     }
     void pickFolder()
     {
@@ -1015,7 +1047,7 @@ private:
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this] (const FileChooser& fc)
         {
             if (fc.getResult().isDirectory())
-            { folder = fc.getResult(); intoProject = false; Settings::get().setValue ("render.folder", folder.getFullPathName()); Settings::get().setValue ("render.intoProject", false); updateSummary(); }
+            useFolder (fc.getResult());
         });
     }
 
@@ -1616,6 +1648,7 @@ private:
         else if (done > 0 && ! notes.isEmpty())
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendered - worth a listen",
                                               notes.joinIntoString ("\n\n").substring (0, 1500));
+        if (done > 0) rememberFolder (folder);
         if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
         if (done > 0) close();
         else { busy = false; if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); } }

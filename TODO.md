@@ -1380,3 +1380,5 @@
 1 new take cuts the old one under it | 2 R records on the selected audio track | 3 Match to Reference takes a vocal of several clips | 4 Next Double | 5 a send onto all selected tracks | 6 mix + instrumental + a cappella in one render
 7 a song folder from the chat dropped onto the arrange | 8 Repeat to Fill | 9 layered kick | 10 duck under the kick | 11 the whole progression in one line | 12 bounce a bus folder to one track
 Take out / simplify: Formant chip (does nothing), Rebuild Song + Learn my sounds out of the menu, AI generators in one submenu
+- [ ] (user 22:04-22:05) Render window: new design, handy and modern (PNG first): presets, recent folders, the files listed before they are made, a second format, instrumental / a cappella, sources and ranges in one place
+- [ ] (user 22:04) Piano roll is a little awkward to work in: find what (asked), PNG first where the look changes

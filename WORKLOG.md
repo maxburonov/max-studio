@@ -3136,3 +3136,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - app7-1 itself (a third-party plug-in) could not be run here: by hand on the Mac.
 - 0.1.184 written to T9 (19 files, md5 right; juce_AlertWindow.cpp there had CRLF line ends only). Testers 1-10 and 13 are done; left: app9-3..7, app-8 LOWs, app-7 5-7, then ideas A-C.
 - 2026-12-26 20:32 user: "Boshla takliflarni ham qilishni" -> all 12 ideas + the three removals; order 1 2 3 7 10, then the rest
+- 2026-12-26 22:04 user: "Render qilingan oxirgi papkalarni ham eslab qolishi kerak. Piano roll ham ishlashga ozgina noqulay hozir" (the Render window remembers the last folders; the piano roll is a little awkward to work in)
+- 2026-12-26 22:05 user: "Render oynasini maksimal qulay va zamonaviy qil. Reaper renderi yoqadi menga" (make the Render window as handy and modern as can be; he likes how that program renders: functions as a model, not its look)
