@@ -27,7 +27,7 @@ namespace Automation
         {
             auto* plug = p->getPlugin();
             if (dynamic_cast<te::LevelMeterPlugin*> (plug) != nullptr) continue;
-            if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr) out.add (p);
+            if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr || dynamic_cast<te::VCAPlugin*> (plug) != nullptr) out.add (p);
             else rest.add (p);
         }
         out.addArray (rest);
@@ -46,6 +46,7 @@ namespace Automation
     {
         if (dynamic_cast<te::VolumeAndPanPlugin*> (p.getPlugin()) != nullptr)
             return p.getParameterName();                        // "Volume", "Pan"
+        if (dynamic_cast<te::VCAPlugin*> (p.getPlugin()) != nullptr) return "Volume";      // (a plain folder's fader)
         return p.getPluginAndParamName();
     }
 

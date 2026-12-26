@@ -13524,7 +13524,7 @@ public:
         if (root[MaxClipboard::kindID].toString() == "automation")       // (2026-12-26, arrange-38)
         {
             auto* t = project.selectedTrack.get();
-            auto* p = t != nullptr && ! t->isFolderTrack() ? Automation::current (*t) : nullptr;
+            auto* p = t != nullptr && ArrangeView::canAutomate (*t) ? Automation::current (*t) : nullptr;
             if (p == nullptr) { setStatus ("Select the track whose automation line gets the points"); return; }
             auto& e = project.getEdit(); auto& tr = e.getTransport();
             e.getUndoManager().beginNewTransaction ("Paste automation");
@@ -17042,7 +17042,7 @@ public:
             case Cmd::toggleAutomation:
                 if (auto t = project.selectedTrack)
                 {
-                    if (t->isFolderTrack()) { setStatus ("A folder has no automation lane: choose a track in it"); break; }       // (2026-12-26, arrange-25)
+                    if (! ArrangeView::canAutomate (*t)) { setStatus ("This track has no automation"); break; }
                     Automation::setShown (*t, ! Automation::isShown (*t)); arrange.view.changed();
                 }
                 else setStatus ("Select a track first");

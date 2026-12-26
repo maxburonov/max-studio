@@ -38,8 +38,13 @@ struct ArrangeView : public ChangeBroadcaster
         auto it = heights.find (t.itemID);
         return it != heights.end() ? it->second : defaultTrackH;
     }
-    // (2026-12-26, arrange-25) a folder has no automation lane: it opened an empty strip
-    static int automationHeight (te::Track& t) { return ! t.isFolderTrack() && (bool) t.state.getProperty ("maxAutoShown", false) ? 74 : 0; }
+    // (user 2026-12-26 10:54) a bus folder has its automation line too: its own fader, pan and effects
+    static bool canAutomate (te::Track& t)
+    {
+        if (auto* f = dynamic_cast<te::FolderTrack*> (&t)) return f->getVolumePlugin() != nullptr || f->getVCAPlugin() != nullptr;
+        return dynamic_cast<te::AudioTrack*> (&t) != nullptr;
+    }
+    static int automationHeight (te::Track& t) { return canAutomate (t) && (bool) t.state.getProperty ("maxAutoShown", false) ? 74 : 0; }
     int heightOf (te::Track& t) const { return baseHeightOf (t) + automationHeight (t); }
     // (2026-12-26, control-10) the vertical zoom: a track made taller by hand stays taller by the same ratio (its height was lost at the first swipe)
     std::map<te::EditItemID, double> ratios;
@@ -1165,7 +1170,7 @@ public:
         modeB.setTooltip ("Automation mode: Read / Touch / Latch / Write (click to choose)");
         modeB.onClick = [this]
         {
-            auto at = dynamic_cast<te::AudioTrack*> (track.get());
+            auto at = track.get();
             if (at == nullptr) return;
             PopupMenu m;
             const te::AutomationMode modes[] = { te::AutomationMode::read, te::AutomationMode::touch, te::AutomationMode::latch, te::AutomationMode::write };
@@ -1239,7 +1244,7 @@ public:
         volume.setPopupDisplayEnabled (true, false, nullptr);
         for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB, &phaseB }) b->quiet = true;   // they sit in pill groups (painted by the header)
         configHash = HeaderConfig::hash();
-        if (isFolder()) { recB.setVisible (false); autoB.setVisible (false); }
+        if (isFolder()) { recB.setVisible (false); autoB.setVisible (ArrangeView::canAutomate (*track)); }
         update();
         attachMeter();
         startTimerHz (30);
@@ -1414,7 +1419,7 @@ public:
         {
             refreshParamBox();
             auto row = autoArea.withTrimmedLeft (indent + numberW + 10).reduced (0, 8).withTrimmedRight (10).withHeight (24);
-            modeB.setVisible (dynamic_cast<te::AudioTrack*> (track.get()) != nullptr);
+            modeB.setVisible (true);
             if (modeB.isVisible()) { modeB.setBounds (row.removeFromLeft (52).reduced (0, 2)); row.removeFromLeft (6); updateModeButton(); }
             paramBox.setBounds (row);
         }
@@ -1458,7 +1463,7 @@ public:
         freezeB.setVisible (audio && on ("th.freeze"));
         phaseB.setVisible (audio && on ("th.phase"));
         recB.setVisible (audio && on ("th.record")); inputB.setVisible (audio && on ("th.input"));
-        autoB.setVisible (! isFolder() && on ("th.automation"));
+        autoB.setVisible (ArrangeView::canAutomate (*track) && on ("th.automation"));
         volume.setVisible (on ("th.volume"));
         r.removeFromTop (4);
         // (2026-11-14, review DS8, design/ds_fixes_2026-11-14.png) each button 26 x 24 px (was 21 x 18 in shared pills):
@@ -1980,7 +1985,7 @@ public:
             item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
             item ("Bounce in place", "bounce", "bounce", act ("bounce"));
         }
-        if (! track->isFolderTrack()) item ("Show automation", "auto", "automation", act ("automation"));       // (2026-12-26, arrange-25)
+        if (ArrangeView::canAutomate (*track)) item ("Show automation", "auto", "automation", act ("automation"));       // (2026-12-26, arrange-25)
         item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
         m.addSeparator();
@@ -2071,7 +2076,7 @@ private:
     // the automation mode button: Read green, Touch / Latch orange, Write red (2026-12-26, design-20: violet belongs to the transport)
     void updateModeButton()
     {
-        auto at = dynamic_cast<te::AudioTrack*> (track.get());
+        auto at = track.get();
         if (at == nullptr) return;
         auto m = at->automationMode.get();
         modeB.setButtonText (m == te::AutomationMode::read ? "Read" : m == te::AutomationMode::touch ? "Touch" : m == te::AutomationMode::latch ? "Latch" : "Write");
@@ -4701,6 +4706,7 @@ public:
         {
             // summary of child clips
             // (overlapping child clips are merged first, so the summary stays one soft tone)
+            const float ownH = (float) (getHeight() - ArrangeView::automationHeight (*track));
             if (auto f = dynamic_cast<te::FolderTrack*> (track.get()))
             {
                 std::vector<std::pair<double, double>> spans;
@@ -4718,12 +4724,12 @@ public:
                 {
                     const float x1 = std::round ((float) view.secToX (a)), x2 = std::round ((float) view.secToX (b));
                     g.setColour (col.interpolatedWith (c.lane, 0.72f));
-                    g.fillRoundedRectangle (x1, 2.0f, x2 - x1 - 1.0f, (float) getHeight() - 5.0f, 4.0f);
+                    g.fillRoundedRectangle (x1, 2.0f, x2 - x1 - 1.0f, ownH - 5.0f, 4.0f);
                 }
                 // (2026-12-22) what is inside: a thin row for every track of the folder, its clips in their own colours
                 std::vector<te::ClipTrack*> subs;
                 for (auto sub : f->getAllSubTracks (true)) if (auto ct = dynamic_cast<te::ClipTrack*> (sub); ct != nullptr && ! ct->getClips().isEmpty()) subs.push_back (ct);
-                const float room = (float) getHeight() - 13.0f;
+                const float room = ownH - 13.0f;
                 const int n = jmin ((int) subs.size(), (int) (room / 3.0f));
                 for (int i = 0; i < n; ++i)
                 {
@@ -4776,7 +4782,7 @@ public:
         }
 
         // automation lane under the clips
-        bool shown = Automation::isShown (*track) && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr;
+        bool shown = ArrangeView::automationHeight (*track) > 0;
         if (shown && autoLane == nullptr) { autoLane = std::make_unique<AutomationLane> (project, view, *track); addAndMakeVisible (*autoLane); }
         if (! shown) autoLane = nullptr;
         if (autoLane != nullptr) { autoLane->setBounds (0, baseH, getWidth(), getHeight() - baseH); autoLane->repaint(); }

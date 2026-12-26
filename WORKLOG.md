@@ -3111,3 +3111,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 
 - App tester 10: 0 HIGH, 3 MEDIUM, 1 LOW; all four fixed (fix-app). moveTo tried in a small program (MIDI + loop, 6/8 <-> 4/4, Undo): same speed. The WaveNode fix was run by the tester: 0 ms holes. The level fix: syntax only.
 - For the user's Mac: an input offset set by ear before 0.1.180 may have to go back (takes made while playing lie one buffer later now).
+- 2026-12-26 10:54 user: "buss papkadan avtomatizatsiya qilinmaydimi?" (automation on a bus folder)
