@@ -844,6 +844,7 @@ public:
         // Max Studio (2026-12-26, session-3): how the recording began. Cycle and Punch can be changed before it is stopped
         TimeRange loopAtStart;
         bool looped = false, punched = false;
+        std::optional<TimePosition> keepFrom;       // (app-1-9) the end of the pre-roll
 
         std::shared_ptr<choc::fifo::SingleReaderSingleWriterFIFO<juce::MidiMessage>> liveNotes;
 
@@ -869,6 +870,7 @@ public:
             recContext->loopAtStart = context.transport.getLoopRange();
             recContext->punched = edit.recordingPunchInOut;
             recContext->looped = context.transport.looping && ! recContext->punched;
+            recContext->keepFrom = context.transport.keepMidiFrom;
             results.emplace_back (std::move (recContext));
         }
 
@@ -1274,6 +1276,20 @@ public:
                 }
             }
 
+            // Max Studio (2026-12-26, app-1-9): what was played in the pre-roll went into the clip that lies there
+            if (recContext->keepFrom && ! isLooping && ! wasPunchRecording && *recContext->keepFrom > startPos)
+            {
+                if (endPos <= *recContext->keepFrom)
+                {
+                    for (juce::ScopedLock sl (consumerLock); auto c : consumers)
+                        c->discardRecordings (recContext->targetID);
+
+                    return createdClips;
+                }
+
+                startPos = *recContext->keepFrom;
+            }
+
             juce::Array<int> eventsToDelete;
             juce::Array<juce::MidiMessage> noteOffMessagesToAdd, mpeMessagesToAddAtStartPos;
 
@@ -1362,6 +1378,13 @@ public:
 
             recorded.sort();
             recorded.updateMatchedPairs();
+
+            // Max Studio (2026-12-26, app-1-3): a key let go in the count-in left its note-off before the clip: the clip was pulled
+            // back to it and lost its end. Everything that is wanted lies at startPos or behind it by now
+            for (int i = recorded.getNumEvents(); --i >= 0;)
+                if (recorded.getEventPointer (i)->message.getTimeStamp() < startPos.inSeconds())
+                    recorded.deleteEvent (i, false);
+
             recorded.addTimeToMessages (-startPos.inSeconds());
 
             if (recorded.getNumEvents() > 0)
@@ -1405,6 +1428,59 @@ public:
                 return {};
 
             sequence.updateMatchedPairs();
+
+            const auto midiTimeNow = juce::Time::getMillisecondCounterHiRes() * 0.001 + mi.getAdjustSecs();
+
+            // Max Studio (2026-12-26, app-1-10): in a cycle that has gone round, the passes were laid out one after the other before the
+            // playhead. They go onto the cycle as a recording does; only what was played before the cycle takes the way below
+            std::optional<TimeRange> cycle;
+            const auto unloopedNow = context.getTimeHeardAtMidiTime (midiTimeNow, true);
+
+            if (context.isPlaying() && context.isLooping() && ! isRecording())
+                if (const auto loopTimes = context.getLoopTimes(); loopTimes.getLength() > 0.1s && unloopedNow > loopTimes.getEnd())
+                    cycle = loopTimes;
+
+            if (cycle)
+            {
+                auto passes = std::make_unique<MidiRecordingContext> (context, track->itemID, TimeRange (cycle->getStart(), unloopedNow));
+                passes->loopAtStart = *cycle;
+                passes->looped = true;
+                juce::MidiMessageSequence before;
+                const auto toUnlooped = unloopedNow.inSeconds() - midiTimeNow;
+
+                for (int i = 0; i < sequence.getNumEvents(); ++i)
+                {
+                    const auto& e = *sequence.getEventPointer (i);
+
+                    if (e.message.isNoteOff())
+                        continue;
+
+                    auto& dest = e.message.getTimeStamp() + toUnlooped < cycle->getStart().inSeconds() ? before : passes->recorded;
+                    const auto offset = &dest == &before ? 0.0 : toUnlooped;
+                    dest.addEvent (e.message, offset);
+
+                    if (e.noteOffObject != nullptr)
+                        dest.addEvent (e.noteOffObject->message, offset);
+                }
+
+                const bool anyInCycle = passes->recorded.getNumEvents() > 0;
+
+                for (auto c : applyRecording (std::move (passes), unloopedNow, false))
+                    clips.addIfNotAlreadyThere (c);
+
+                // (merged into a clip that was there: that one is the result)
+                if (anyInCycle && clips.isEmpty())
+                    for (auto c : track->getClips())
+                        if (clips.isEmpty() && dynamic_cast<MidiClip*> (c) != nullptr && c->getEditTimeRange().overlaps (*cycle))
+                            clips.add (c);
+
+                before.updateMatchedPairs();
+                sequence.swapWith (before);
+
+                if (sequence.getNumEvents() == 0)
+                    continue;
+            }
+
             auto channelToApply = mi.recordToNoteAutomation ? mi.getChannelToUse()
                                                             : applyChannel (sequence, mi.getChannelToUse());
             auto timeAdjustMs = mi.getManualAdjustmentMs();
@@ -1414,7 +1490,6 @@ public:
 
             applyTimeAdjustment (sequence, timeAdjustMs);
 
-            const auto midiTimeNow = juce::Time::getMillisecondCounterHiRes() * 0.001 + mi.getAdjustSecs();
             const auto clipStart = midiTimeNow - retrospective->lengthInSeconds;
             sequence.addTimeToMessages (-clipStart);
 
@@ -1422,7 +1497,11 @@ public:
             double length = retrospective->lengthInSeconds;
             double offset = 0;
 
-            if (context.isPlaying())
+            if (cycle)
+            {
+                start = unloopedNow.inSeconds() - length;
+            }
+            else if (context.isPlaying())
             {
                 start = context.getTimeHeardAtMidiTime (midiTimeNow, false).inSeconds() - length;    // Max Studio (2026-12-26, c9-1)
             }
@@ -1449,12 +1528,18 @@ public:
                 length -= firstEventTime;
             }
 
+            if (cycle)
+                length = std::max (0.1, cycle->getStart().inSeconds() - start);
+
             if (start < 0)
             {
                 offset = -start;
                 start = 0;
                 length -= offset;
             }
+
+            if (cycle && length < 0.01)     // (all of it before the song's start)
+                continue;
 
             if (sequence.getNumEvents() > 0)
             {

@@ -487,9 +487,19 @@ namespace TempoEdit
         }
     }
 
+    // (2026-12-26, app-1-16) not under a take: the song's time changes and the rest of it no longer fits. true = refused (and said)
+    inline std::function<void()>& refused() { static std::function<void()> f; return f; }       // (set by the main window: the status line)
+    inline bool lockedByTake (te::Edit& e)
+    {
+        if (! e.getTransport().isRecording()) return false;
+        if (refused()) refused()();
+        return true;
+    }
+
     // the edit runs between the snapshot and the restore; it must not remap the edit itself (remap = false)
     inline void change (te::Edit& e, const std::function<void()>& edit)
     {
+        if (lockedByTake (e)) return;
         auto s = take (e);
         edit();
         bool tempoMoved = e.tempoSequence.getNumTempos() != (int) s.tempos.size();

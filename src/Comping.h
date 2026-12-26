@@ -249,6 +249,7 @@ private:
                 pieces.push_back (w);
             }
         std::sort (pieces.begin(), pieces.end(), [] (auto* x, auto* y) { return x->getPosition().getStart() < y->getPosition().getStart(); });
+        joinPieces (pieces, a, b, folded);
         // the joins: the same take on both sides plays straight through (no fades - they made a dip to silence);
         // where the take changes, the right piece starts 5 ms earlier and the two cross-fade over those 5 ms
         const auto xf = te::TimeDuration::fromSeconds (0.005);
@@ -271,6 +272,39 @@ private:
             }
         }
         repaint();
+    }
+
+    // (2026-12-26, app-1-18) two clips that are one: the same take, gain and settings, the sound goes on without a gap
+    static bool continues (te::WaveAudioClip& l, te::WaveAudioClip& r)
+    {
+        const auto p = l.getPosition(), q = r.getPosition();
+        if (std::abs ((p.getEnd() - q.getStart()).inSeconds()) > 1.0e-4) return false;
+        if (std::abs ((p.getStartOfSource() - q.getStartOfSource()).inSeconds()) > 1.0e-5) return false;
+        if (l.isLooping() || r.isLooping() || l.getIsReversed() || r.getIsReversed()) return false;
+        auto bare = [] (te::WaveAudioClip& c)
+        {
+            auto s = c.state.createCopy();
+            for (auto& id : { te::IDs::id, te::IDs::start, te::IDs::length, te::IDs::offset, te::IDs::fadeIn, te::IDs::fadeOut, te::IDs::fadeInType, te::IDs::fadeOutType,
+                              te::IDs::fadeInBehaviour, te::IDs::fadeOutBehaviour, Identifier ("maxNoFadeIn") }) s.removeProperty (id, nullptr);
+            return s;
+        };
+        return bare (l).isEquivalentTo (bare (r));
+    }
+    // only where this edit cut (as the crossfades below): cuts made by hand elsewhere stay
+    void joinPieces (std::vector<te::WaveAudioClip*>& pieces, double a, double b, const Array<te::WaveAudioClip::Ptr>& folded)
+    {
+        for (size_t i = 0; i + 1 < pieces.size();)
+        {
+            auto *l = pieces[i], *r = pieces[i + 1];
+            const double at = r->getPosition().getStart().inSeconds();
+            if (((at < a - 1.0e-3 || at > b + 1.0e-3) && ! folded.contains (te::WaveAudioClip::Ptr (r))) || ! continues (*l, *r)) { ++i; continue; }
+            const auto end = r->getPosition().getEnd();
+            const auto fade = r->getFadeOut(); const auto type = r->getFadeOutType(); const auto how = r->getFadeOutBehaviour();
+            r->removeFromParent();
+            l->setEnd (end, true);
+            l->setFadeOut (fade); l->setFadeOutType (type); l->setFadeOutBehaviour (how);
+            pieces.erase (pieces.begin() + (std::ptrdiff_t) i + 1);
+        }
     }
 
     void timerCallback() override { repaint(); }

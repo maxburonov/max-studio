@@ -35,6 +35,7 @@ namespace TempoEdit
     // bars and beats, as their notes do
     inline void set (te::Edit& e, double bpm, te::TimePosition pos)
     {
+        if (lockedByTake (e)) return;        // (app-1-16: before target() makes a tempo point)
         auto* t = target (e, pos);
         if (t == nullptr) return;
         TempoEdit::setBpm (e, *t, bpm);      // (review Q1: the one rule - see TempoEdit.h)
@@ -551,7 +552,7 @@ public:
         bpm = std::round (bpm * 100.0) / 100.0;
         if (dragTempo == nullptr)
         {
-            if (std::abs (bpm - dragStartBpm) < 0.005) return;
+            if (std::abs (bpm - dragStartBpm) < 0.005 || TempoEdit::lockedByTake (ed)) return;
             dragTempo = TempoEdit::target (ed, ed.getTransport().getPosition());
         }
         if (dragTempo != nullptr && dragTempo->state.getParent().isValid()) TempoEdit::setBpm (ed, *dragTempo, bpm);
@@ -1048,7 +1049,11 @@ public:
         startTimerHz (10);
     }
 
-    ~TopBar() override { ThemeManager::get().removeChangeListener (this); }
+    ~TopBar() override
+    {
+        ThemeManager::get().removeChangeListener (this);
+        if (watchedSerial == (int64) project.editSerial && project.getEditPtr() != nullptr) project.getEdit().getTransport().removeListener (&takeWatch);
+    }
 
     std::function<void()> onQuickFx, onQuickActions, onMaxAI;
 
@@ -1384,6 +1389,7 @@ private:
 public:
     std::function<void()> onToggleCycle;      // the Cycle button (Main makes a cycle when there is none)
     std::function<void()> onToggleLowLatency;
+    std::function<void (const Array<te::Clip::Ptr>&)> onTake;        // (app-1-12) the clips of the recording that has just stopped
 private:
     CpuMeter cpu;
 
@@ -1473,6 +1479,15 @@ public:
             whenNotRendering ([this] { startRecording(); });
             return;
         }
+        // (2026-12-26, app-1-17) nothing is armed: said in the status line, before the bar shows REC
+        t.ensureContextAllocated();
+        bool armed = false;
+        for (auto in : e.getAllInputDevices()) armed = armed || in->isRecordingActive();
+        if (! armed)
+        {
+            if (TrackHelpers::armStatus) TrackHelpers::armStatus ("Nothing is armed: click R on the track you want to record");
+            return;
+        }
         // (2026-12-26, c3-2) the playhead comes back to exactly this place after the take, whatever the engine does before it (count-in,
         // pre-roll, the cycle's or the punch's start). Within 2 ms of the last place it is that place (the engine settles after a stop)
         const bool wasStopped = ! t.isPlaying();
@@ -1485,7 +1500,8 @@ public:
             ignoreLocatesUntil = 0;
         }
         const int bars = (int) e.state.getProperty ("maxPreRoll", 0);
-        if (preRollOrigin) finishPreRoll();      // (a take stopped just now: the timer has not cut it yet)
+        finishTakes();                           // (a take stopped just now: the timer has not cut it yet)
+        watchTakes();
         sawRecording = false;
         // (2026-12-26, commands-15) not with the cycle on: the engine records from the cycle's start, and the part before the
         // playhead was hidden as if it were the pre-roll
@@ -1504,7 +1520,9 @@ public:
                 t.setPosition (start);
             }
         }
+        t.keepMidiFrom = preRollOrigin;          // (2026-12-26, app-1-9) what is played in the pre-roll is not kept
         t.record (false);
+        t.keepMidiFrom.reset();
         // (session-2) it could not begin (no input, a read-only drive): the playhead goes back to where it was
         if (wasStopped && ! t.isPlaying() && ! t.isRecording())
         {
@@ -1528,14 +1546,48 @@ private:
         preRollOrigin.reset();
         if (preRollSerial != (int64) project.editSerial) return;      // (another project is open now: its clips are not the take)
         auto& e = project.getEdit();
+        Array<te::Clip::Ptr> gone;
         for (auto at : te::getAudioTracks (e))
             for (auto c : at->getClips())
                 if (clipsBeforeRecording.count (c->itemID.getRawID()) == 0)
                 {
                     auto pos = c->getPosition();
-                    if (pos.getStart() < origin && pos.getEnd() > origin) c->setStart (origin, true, false);
+                    if (pos.getStart() >= origin) continue;
+                    // (2026-12-26, app-1-8) stopped in the pre-roll: a clip lay in front of the place he wanted (its file stays on the disk)
+                    if ((pos.getEnd() - origin).inSeconds() < 0.01) gone.add (c);
+                    else c->setStart (origin, true, false);
                 }
+        for (auto& c : gone) c->removeFromParent();
         clipsBeforeRecording.clear();
+    }
+
+    // (2026-12-26, app-1-12) the clips a recording made. With "Overlapping clips: layer them" off a take cuts what is under it, as a moved
+    // clip does, in the take's own undo step: called while the recording stops
+    struct TakeWatch : te::TransportControl::Listener
+    {
+        TopBar& bar;
+        TakeWatch (TopBar& b) : bar (b) {}
+        void recordingFinished (te::InputDeviceInstance&, te::EditItemID, const ReferenceCountedArray<te::Clip>& clips) override { for (auto c : clips) bar.takes.addIfNotAlreadyThere (c->itemID); }
+        void recordingStopped (te::SyncPoint, bool) override { bar.finishTakes(); }
+    } takeWatch { *this };
+    Array<te::EditItemID> takes;               // (by their ids: the project may be closed under a take)
+    std::optional<int64> watchedSerial;
+
+    void watchTakes()
+    {
+        if (watchedSerial == (int64) project.editSerial) return;
+        watchedSerial = (int64) project.editSerial;
+        takes.clear();
+        project.getEdit().getTransport().addListener (&takeWatch);
+    }
+    void finishTakes()
+    {
+        if (preRollOrigin) finishPreRoll();
+        Array<te::Clip::Ptr> made;
+        if (watchedSerial == (int64) project.editSerial)
+            for (auto& id : takes) if (auto* c = te::findClipForID (project.getEdit(), id)) made.add (c);
+        takes.clear();
+        if (! made.isEmpty() && onTake) onTake (made);
     }
 
     void timerCallback() override
@@ -1547,6 +1599,8 @@ private:
             if (t.isRecording()) sawRecording = true;
             else if (sawRecording) { sawRecording = false; finishPreRoll(); }
         }
+        watchTakes();
+        if (! takes.isEmpty() && ! t.isRecording()) finishTakes();      // (R taken off one of the tracks: no "stopped" is told)
         if (std::exchange (wasRecording, t.isRecording()) && ! wasRecording) project.followSelectionWithMidi();      // (2026-12-26, session-21)
         playB.setToggleState (t.isPlaying(), dontSendNotification);
         recB.setToggleState (t.isRecording(), dontSendNotification);
