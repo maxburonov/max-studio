@@ -46,7 +46,7 @@ Undo of a pass: steps for the pass alone, nothing else touched | Write: with "Re
 Bent line, Touch in the middle: the line outside the pass (6 bends) | not measured | within 0.03 dB; after Undo identical
 Frequency 50 -> 200 Hz ridden: the line against the moves | 1.7 % | 1.4 %
 Mixed track as a side-chain key, the keyed track goes down by, pan 0 / -1 / +1 | 4.42 / 5.72 / 5.72 dB | 4.42 dB at all three
-Compressor before the fader of a mixed track, near side, pan 0 / -1 / +1 | -24.08 / -23.39 / -22.65 | -24.08 at all three
+Compressor before the fader of a mixed track, near side, pan 0 / -1 / +1 | -24.08 / -22.65 / -22.65 | -24.08 at all three
 Pre-fader send of a mixed track, pan 0 / -1 / +1 | -18.06 / -18.06, -15.05 / -17.15, -17.15 / -15.05 | -18.06 / -18.06 at all three
 Post-fader, mono clip on a mixed track, pan -1 / -0.5 / 0 (alone: -15.05 / -15.74 / -18.06) | as alone | -18.06 / -18.06 / -18.06 (the price of app4-9: up to 3 dB lower when panned)
 Plain folder at -10, first insert (program) | -20.0 | -10.0, one Undo gives all back; with a line: heard, fader and line at -10.0
