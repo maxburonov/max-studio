@@ -8295,7 +8295,7 @@ public:
     // the Startup window's drop place: a song or stems -> each file on its own track from bar 1; the project's tempo and
     // key are read from the longest file first, so the files do not have to follow a wrong tempo
     std::function<void()> showStartup;          // (set by the app) File > Startup Window...
-    void startFromFiles (const StringArray& files)
+    void tempoAndKeyOf (const StringArray& files)          // (of the longest one)
     {
         auto& e = project.getEdit();
         File longest; double len = 0;
@@ -8306,6 +8306,23 @@ public:
             if (info.bpm >= 50 && info.bpm <= 220) if (auto* t = e.tempoSequence.getTempo (0)) TempoEdit::setBpm (e, *t, info.bpm);
             if (info.root >= 0 && info.keyConfidence > 0.5f) e.state.setProperty ("maxKey", String (Warp::names[info.root]) + (info.minor ? "m" : ""), nullptr);
         }
+    }
+    void startFromFiles (const StringArray& files)
+    {
+        // (2026-12-26, ideas-B 1) a song's folder: with its MIDI files, "Stems" and "MIDI" folders; the tempo is listened for when it is not written
+        if (SongFolder::hasFolder (files))
+        {
+            const auto plan = SongFolder::read (project.engine, files);
+            if (plan.audio.size() + plan.midi.size() <= (size_t) SongFolder::mostFiles)
+            {
+                StringArray heard; for (auto& a : plan.audio) heard.add (a.file.getFullPathName());
+                tempoAndKeyOf (heard);
+            }
+            arrange.dropSongFolder (files);
+            return;
+        }
+        tempoAndKeyOf (files);
+        auto& e = project.getEdit();
         e.getUndoManager().beginNewTransaction ("Song from files");
         // the empty first track of a new project is used for the first file
         te::AudioTrack* first = nullptr;

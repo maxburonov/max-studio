@@ -371,6 +371,8 @@ public:
     {
         dragOver = false;
         for (auto& f : files) if (File (f).hasFileExtension ("maxs")) { if (act.open) act.open (File (f)); return; }       // (session-25: a project was refused)
+        // (2026-12-26, ideas-B 1) a song's folder goes in whole: its MIDI files were left out
+        for (auto& f : files) if (File (f).isDirectory()) { if (act.dropFiles) act.dropFiles (files); return; }
         StringArray audio;
         for (auto& f : files)
         {
