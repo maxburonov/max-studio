@@ -1986,11 +1986,8 @@ public:
             sub ("All icons", "icons", icons);
         }
         m.addSeparator();
-        if (! track->isFolderTrack())
-        {
-            item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
-            item ("Bounce in place", "bounce", "bounce", act ("bounce"));
-        }
+        if (! track->isFolderTrack()) item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
+        item ("Bounce in place", "bounce", "bounce", act ("bounce"));          // (2026-12-26, ideas-C 39: a folder too, its sum on one track)
         if (ArrangeView::canAutomate (*track)) item ("Show automation", "auto", "automation", act ("automation"));       // (2026-12-26, arrange-25)
         item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
         item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
