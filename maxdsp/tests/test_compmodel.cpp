@@ -116,3 +116,22 @@ TEST_CASE ("CompModel long memory: off by default; when on, a steady tone is tur
     run (0.0, e0, l0); CHECK (l0 - e0 == Catch::Approx (0.0).margin (0.05));
     run (0.3, e1, l1); CHECK (l1 < e1 - 1.0);
 }
+
+// (2026-12-26, app6-7) the input and output gain glide when asked to; a gain that stands still is the same sound either way
+TEST_CASE ("CompModel: a gain that moves makes no steps")
+{
+    using namespace maxdsp;
+    const double sr = 48000; const int n = 48128;
+    auto render = [&] (bool glide, bool moves)
+    {
+        std::vector<float> x ((size_t) n); for (int i = 0; i < n; ++i) x[(size_t) i] = (float) (0.1 * std::sin (2 * 3.14159265358979 * 150 * i / sr));
+        CompModel m; CompModel::Params p; p.thresholdDb = 0; p.outputDb = 3; m.setGlide (glide); m.prepare (sr); m.set (p);
+        for (int i = 0; i < n; i += 512) { if (moves) { p.outputDb = 6.0 * i / n; m.set (p); } float* c[1] = { x.data() + i }; m.process (c, 1, 512); }
+        return x;
+    };
+    auto step = [] (const std::vector<float>& x) { double m = 0; for (size_t i = 24002; i < x.size(); ++i) m = std::max (m, std::abs ((double) x[i] - 2.0 * x[i - 1] + x[i - 2])); return m; };
+    CHECK (render (true, false) == render (false, false));
+    const double hard = step (render (false, true)), soft = step (render (true, true));
+    INFO (hard << " -> " << soft);
+    CHECK (soft < 0.5 * hard);
+}

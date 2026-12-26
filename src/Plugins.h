@@ -136,6 +136,8 @@ public:
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
+        float* all[2] = { rc.destBuffer->getWritePointer (0, rc.bufferStartSample), rc.destBuffer->getNumChannels() > 1 ? rc.destBuffer->getWritePointer (1, rc.bufferStartSample) : nullptr };
+        maxdsp::silenceBadSamples (all, 2, rc.bufferNumSamples);            // (2026-12-26, app6-1) one bad sample stayed in the followers for good
         const auto aTo = attackParam->getCurrentValue(), sTo = sustainParam->getCurrentValue();
         const auto mixTo = jlimit (0.0f, 1.0f, mixParam->getCurrentValue() / 100.0f);
         if (fresh) { aNow = aTo; sNow = sTo; mixNow = mixTo; fresh = false; }
@@ -178,6 +180,8 @@ public:
                 d[i] = dry + (wet - dry) * mix;
             }
         }
+        if (! maxdsp::goodOrSilent (all, 2, rc.bufferNumSamples))
+        { for (auto& v : fast) v = 0; for (auto& v : slow) v = 0; for (auto& v : gainSm) v = 1.0f; fresh = true; }
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override

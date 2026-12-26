@@ -57,8 +57,10 @@ namespace maxdsp
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         std::atomic<float> grDb { 0.0f };
+        void setSoftIn (bool on) { softIn = on; }              // (2026-12-26, app6-8) IN crossfades over 20 ms; false: at once
 
     private:
+        bool softIn = false; double inS = -1;                  // how much of the compressor is heard; < 0: as IN is
         double mkS = 0, mkGlide = 1; bool fresh = true;        // (2026-12-26, plugins-39) the make-up glides (20 ms), it stepped per block
         Knobs knobs;
         Fit fit = fitted();

@@ -32,7 +32,7 @@ namespace maxdsp
     void GBus::setKnobs (const Knobs& k) { knobs = k; knobs.attack = std::clamp (k.attack, 0, numAttack - 1);
                                            knobs.release = std::clamp (k.release, 0, numRelease - 1); knobs.ratio = std::clamp (k.ratio, 0, numRatio - 1); coeffs(); }
     void GBus::setFit (const Fit& f) { fit = f; coeffs(); }
-    void GBus::reset() { v1 = v2 = (logDet ? fit.floorDb : 0.0); grS = 0; fadeDb = 0.0; mkS = knobs.makeupDb; fresh = true; }   // a fade starts from where it is pressed
+    void GBus::reset() { v1 = v2 = (logDet ? fit.floorDb : 0.0); grS = 0; fadeDb = 0.0; mkS = knobs.makeupDb; fresh = true; inS = -1; }   // a fade starts from where it is pressed
 
     void GBus::coeffs()
     {
@@ -57,7 +57,10 @@ namespace maxdsp
 
     void GBus::process (float* const* ch, int numChannels, int numSamples)
     {
-        if (! knobs.in || ch == nullptr) return;
+        if (ch == nullptr) return;
+        const double inTo = knobs.in ? 1.0 : 0.0, inStep = 1.0 / (0.02 * sr);
+        if (! softIn || inS < 0) inS = inTo;
+        if (! knobs.in && inS <= 0.0) return;
         silenceBadSamples (ch, numChannels, numSamples);
         const double thr = knobs.thresholdDb - fit.detOffsetDb + fit.ratioThrDb[(size_t) knobs.ratio];
         const double lastSlope = fit.slope[(size_t) knobs.ratio][Fit::numNodes - 1];
@@ -91,7 +94,9 @@ namespace maxdsp
             grS += (gr - grS) * (gr > grS ? cga : cgr);
             if (knobs.fadeOut) fadeDb = std::max (-80.0, fadeDb - fadeStep); else fadeDb = std::min (0.0, fadeDb + fadeStep);
             const double g = std::exp ((mkS - grS + (fadeDb <= -80.0 ? -400.0 : fadeDb)) * 0.11512925464970229);
-            for (int c = 0; c < numChannels; ++c) ch[c][i] = (float) (ch[c][i] * g);
+            double w = 1.0;
+            if (inS != inTo || inS < 1.0) { inS = inTo > inS ? std::min (inTo, inS + inStep) : std::max (inTo, inS - inStep); w = inS * inS * (3.0 - 2.0 * inS); }
+            for (int c = 0; c < numChannels; ++c) ch[c][i] = w >= 1.0 ? (float) (ch[c][i] * g) : (float) (ch[c][i] * (1.0 + (g - 1.0) * w));
         }
         if (! goodOrSilent (ch, numChannels, numSamples)) reset();
         grDb.store ((float) grS);
