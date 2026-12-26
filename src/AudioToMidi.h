@@ -21,11 +21,14 @@ namespace AudioToMidi
         auto s0 = (int64) (c.offset * c.speed * rate);
         auto n = jmin ((int64) (c.length * c.speed * rate), r->lengthInSamples - s0);
         if (n <= 0) return false;
+        // (2026-12-26, left-6) a reversed clip plays the file backwards from its end: the offset counts from there, as in Tools::readClipAudio
+        if (c.reversed) s0 = jmax ((int64) 0, r->lengthInSamples - s0 - n);
         AudioBuffer<float> b ((int) r->numChannels, (int) n);
         r->read (&b, 0, (int) n, s0, true, true);
         out.assign ((size_t) n, 0.0f);
         for (int ch = 0; ch < b.getNumChannels(); ++ch)
             for (int i = 0; i < (int) n; ++i) out[(size_t) i] += b.getSample (ch, i) / (float) b.getNumChannels();
+        if (c.reversed) std::reverse (out.begin(), out.end());
         return true;
     }
     inline bool readUsed (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return readUsed (Tools::partOf (c), out, rate); }

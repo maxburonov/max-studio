@@ -1910,21 +1910,30 @@ juce::MidiMessageSequence MidiList::createDefaultPlaybackMidiSequence (const Mid
 
     {
         // Add cumulative controller events that are off the start
-        juce::Array<int> doneControllers;
+        // Max Studio (2026-12-26, left-6): the last value of each before the start, not the first: a pedal pressed and released before
+        // a cut stayed down. (Pressure of single keys: the last one of each key)
+        juce::Array<const MidiControllerEvent*> last;
+
+        auto isSameController = [] (const MidiControllerEvent& a, const MidiControllerEvent& b)
+        {
+            return a.getType() == b.getType()
+                    && (a.getType() != MidiControllerEvent::aftertouchType || a.getMetadata() == b.getMetadata());
+        };
 
         for (auto e : controllerEvents)
         {
-            auto beat = e->getBeatPosition();
+            if (e->getBeatPosition() >= firstNoteBeat)
+                continue;
 
-            if (beat < firstNoteBeat)
-            {
-                if (! doneControllers.contains (e->getType()))
-                {
-                    addToSequence (destSequence, clip, timeBase, *e, channelNumber);
-                    doneControllers.add (e->getType());
-                }
-            }
+            for (int i = last.size(); --i >= 0;)
+                if (isSameController (*last.getUnchecked (i), *e))
+                    last.remove (i);
+
+            last.add (e);       // (kept in the order of time: a bank stays before its program)
         }
+
+        for (auto e : last)
+            addToSequence (destSequence, clip, timeBase, *e, channelNumber);
     }
 
     // Add the real controller events:
