@@ -1360,3 +1360,4 @@
 - [x] app10-1..4 (what the fixes broke): fixed on branch fix-app, for 0.1.181: hole after Undo of a cut, clips moved between 4/4 and 6/8 parts keep their speed (TempoEdit::moveTo), instrument level in old projects, ramps in copied tempo maps
 - [x] Bus folders have an automation line (user 2026-12-26 10:54): A button, volume, pan, the folder's effects, Read / Touch / Latch / Write (0.1.181)
 - [ ] App testers 1 (3 HIGH), 2 (2 HIGH), 5 (5 HIGH): fixes for 0.1.181 (branches fix-app, fix-app1, fix-app2)
+- [ ] Left by app-2: a loop that does not start at 0 of its file plays from the wrong place at another speed (engine, WaveNodeRealTime; changes old projects' sound - with a version mark); new fades also for "Hear Only This Clip", deleted sections and stretched edges; Tab to Transient, Warp to grid, Chop, Audio to MIDI and Tempo Detect read a loop as if it ran on; a cut inside a long fade jumps in level (only said now)
