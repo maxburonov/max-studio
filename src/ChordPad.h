@@ -140,10 +140,12 @@ namespace ChordPad
             else tries = 0;
         }
         te::EditItemID triedFor; int tries = 0;
+        // (2026-12-26, c6-12) which way the messages go; Mod and Pitch ask too (moved before the first note they were not recorded)
+        void chooseWay() { if (soundingNotes().isEmpty()) throughInput = inputIsOn (dynamic_cast<te::AudioTrack*> (playing != nullptr ? playing.get() : target())); }
         void noteOn (int n)
         {
             if (! isPositiveAndBelow (n, 128)) return;
-            if (soundingNotes().isEmpty()) throughInput = inputIsOn (dynamic_cast<te::AudioTrack*> (playing != nullptr ? playing.get() : target()));
+            chooseWay();
             if (down[(size_t) n]++ == 0) send (MidiMessage::noteOn (1, n, (uint8) jlimit (1, 127, roundToInt (velocity * 127.0f))));
             repaint();
         }
@@ -342,8 +344,8 @@ namespace ChordPad
                 Settings::get().setValue ("chordPadOctave", octave); repaint(); return;
             }
             if (velArea.withTrimmedLeft (64.0f).contains (p)) { draggingVel = true; mouseDrag (e); return; }
-            if (modStrip.contains (p)) { draggingMod = true; mouseDrag (e); return; }
-            if (bendStrip.contains (p)) { draggingBend = true; mouseDrag (e); return; }
+            if (modStrip.contains (p)) { draggingMod = true; chooseWay(); mouseDrag (e); return; }
+            if (bendStrip.contains (p)) { draggingBend = true; chooseWay(); mouseDrag (e); return; }
             if (padArea.contains (p))
             {
                 const int rows = (int) sets()[(size_t) jlimit (0, (int) sets().size() - 1, set)].size();

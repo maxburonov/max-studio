@@ -347,14 +347,6 @@ private:
         if (auto* v = volOf (t)) return v->getVolumeDb();
         return 0.0f;
     }
-    // (2026-12-26, dsp-33) a run of turns on one knob is one undo step with a name; still for half a second = the next step
-    void turn (te::Track& t, const char* what)
-    {
-        const auto key = t.itemID.toString() + what; const auto now = Time::getMillisecondCounter();
-        if (key != turnKey || now - turnAt > 500) project.getEdit().getUndoManager().beginNewTransaction (what);
-        turnKey = key; turnAt = now;
-    }
-    String turnKey; uint32 turnAt = 0;
     // one knob step = 1/200 of the fader's travel (about 0.3 dB around 0 dB, coarser lower down)
     void changeVolume (te::Track& t, int step)
     {

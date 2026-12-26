@@ -422,10 +422,12 @@ public:
                 break;
             case DragMode::lasso:
             {
-                lasso = Rectangle<int> (dragStart, e.getPosition()).getIntersection (grid);
+                // (2026-12-26, c6-3) what has scrolled out of the view stays in the lasso; only the drawing is cut to the grid
+                const auto whole = Rectangle<int> (dragStart, grid.getConstrainedPoint (e.getPosition()));
+                lasso = whole.getIntersection (grid);
                 auto sel = lassoBase;
                 for (auto n : clip->getSequence().getNotes())
-                    if (noteRect (*n).toNearestInt().intersects (*lasso)) sel.addIfNotAlreadyThere (n->state);
+                    if (noteRect (*n).toNearestInt().intersects (whole)) sel.addIfNotAlreadyThere (n->state);
                 selected = sel;
                 repaint();
                 break;
@@ -514,7 +516,7 @@ public:
         lasso.reset();
         drag = {};
         lastPreviewDelta = 0;
-        Timer::callAfterDelay (180, [sp = SafePointer<PianoRoll> (this)] { if (sp) if (auto t = sp->audioTrack()) t->turnOffGuideNotes(); });
+        Timer::callAfterDelay (180, [sp = SafePointer<PianoRoll> (this)] { if (sp && sp->heldKey < 0) if (auto t = sp->audioTrack()) t->turnOffGuideNotes(); });      // (c6-10: not the key that is held again)
         repaint();
     }
 
@@ -603,6 +605,7 @@ public:
 
         if (code == KeyPress::deleteKey || code == KeyPress::backspaceKey)
         {
+            if (selected.isEmpty()) return true;            // (2026-12-26, c6-8: nothing edited, a chord player's clip stays one)
             um.beginNewTransaction ("Delete notes"); touched();
             for (auto& s : selected) if (auto* n = noteFor (s)) clip->getSequence().removeNote (*n, &um);
             selected.clear(); repaint(); return true;
@@ -638,7 +641,7 @@ public:
             // (2026-11-14, review Q9) only the selection (Up after Escape transposed the whole clip), and the group moves by
             // one amount that keeps every note in 0..127 (each note was clamped alone: a chord got squashed into one pitch)
             if (selected.isEmpty()) return true;
-            um.beginNewTransaction ("Transpose"); touched();
+            um.beginNewTransaction ("Transpose");
             if (lockBtn.getToggleState() && ! mods.isShiftDown())
             {
                 // (2026-12-26, midi-36) the scale lock: each note to the next scale note up / down (all or none)
@@ -652,6 +655,7 @@ public:
                         if (! isPositiveAndBelow (p, 128)) return true;
                         to.push_back ({ n, p });
                     }
+                if (! to.empty()) touched();
                 for (auto& t : to) t.first->setNoteNumber (t.second, &um);
                 repaint(); return true;
             }
@@ -659,6 +663,7 @@ public:
             int lo = 127, hi = 0;
             for (auto& s : selected) if (auto* n = noteFor (s)) { lo = jmin (lo, n->getNoteNumber()); hi = jmax (hi, n->getNoteNumber()); }
             d = jlimit (-lo, 127 - hi, d);
+            if (d != 0) touched();
             if (d != 0) for (auto& s : selected) if (auto* n = noteFor (s)) n->setNoteNumber (n->getNoteNumber() + d, &um);
             repaint(); return true;
         }
@@ -671,11 +676,12 @@ public:
         if (code == KeyPress::leftKey || code == KeyPress::rightKey)
         {
             if (selected.isEmpty()) return true;            // (review Q9: only the selection, by one amount)
-            um.beginNewTransaction ("Nudge"); touched();
+            um.beginNewTransaction ("Nudge");
             double d = (code == KeyPress::rightKey ? 1 : -1) * gridBeats();
             double earliest = 1.0e12;
             for (auto& s : selected) if (auto* n = noteFor (s)) earliest = jmin (earliest, n->getStartBeat().inBeats());
             d = jmax (d, -earliest);
+            if (d != 0.0) touched();
             if (d != 0.0)
                 for (auto& s : selected)
                     if (auto* n = noteFor (s))
@@ -764,14 +770,14 @@ private:
     }
 
     // (midi-5) the copied notes: start from the first one
-    struct ClipNote { int pitch; double start, length; int velocity; };
+    struct ClipNote { int pitch; double start, length; int velocity; bool mute; };
     static std::vector<ClipNote>& noteClipboard() { static std::vector<ClipNote> v; return v; }
     void copyNotes()
     {
         if (selected.isEmpty()) return;
         std::vector<ClipNote> v; double first = 1.0e12;
         for (auto& s : selected)
-            if (auto* n = noteFor (s)) { v.push_back ({ n->getNoteNumber(), n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getVelocity() }); first = jmin (first, v.back().start); }
+            if (auto* n = noteFor (s)) { v.push_back ({ n->getNoteNumber(), n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getVelocity(), n->isMute() }); first = jmin (first, v.back().start); }
         for (auto& n : v) n.start -= first;
         noteClipboard() = std::move (v);
         if (onStatus) onStatus (String ((int) noteClipboard().size()) + " note(s) copied - Cmd+V puts them at the playhead");
@@ -789,7 +795,7 @@ private:
         selected.clear();
         for (auto& n : v)
             if (auto* nn = clip->getSequence().addNote (n.pitch, BeatPosition::fromBeats (from + n.start), BeatDuration::fromBeats (n.length), n.velocity, 0, &um))
-                selected.add (nn->state);
+                { if (n.mute) nn->setMute (true, &um); selected.add (nn->state); }           // (2026-12-26, c6-9)
         repaint();
     }
 
@@ -947,7 +953,7 @@ private:
     // Pedal: drag over the upper half = down for that stretch, over the lower half = up. The others: draw the curve. Right-click /
     // drag, or Option: takes the points away.
     int lane = Settings::get().getIntValue ("pr.lane", -1);
-    double laneFrom = 0, laneTo = 0; float laneValue = 0; bool laneErase = false;
+    double laneFrom = 0, laneTo = 0, lanePass = 0; float laneValue = 0; bool laneErase = false;
     Rectangle<int> laneName() const { return velArea.isEmpty() ? Rectangle<int>() : velArea.withX (keys.getX()).withWidth (keyW); }
     static constexpr int pedal = 64, bend = te::MidiControllerEvent::pitchWheelType, pressure = te::MidiControllerEvent::channelPressureType;
     static String laneText (int type) { return type < 0 ? String ("Velocity") : type == pedal ? String ("Sustain") : type == 1 ? String ("Mod wheel") : type == bend ? String ("Pitch bend")
@@ -967,12 +973,20 @@ private:
         std::vector<te::MidiControllerEvent*> gone;
         for (auto e : clip->getSequence().getControllerEvents())
             if (e->getType() == lane && e->getBeatPosition().inBeats() >= a - 1.0e-6 && e->getBeatPosition().inBeats() < b - 1.0e-6) gone.push_back (e);
+        if (! gone.empty()) touched();
         for (auto e : gone) clip->getSequence().removeControllerEvent (*e, &edit().getUndoManager());
     }
     void laneSet (double at, float v) { clip->getSequence().addControllerEvent (BeatPosition::fromBeats (jmax (0.0, at)), lane, laneToEngine (lane, v), &edit().getUndoManager()); }
     float laneMouse (const MouseEvent& e) const { return jlimit (0.0f, 1.0f, (float) (velArea.getBottom() - 4 - e.y) / (float) (velArea.getHeight() - 10)); }
     double laneStep() const { return jlimit (1.0 / 64.0, 1.0, 3.0 / pxPerBeat); }      // (a point every three pixels)
 
+    // (2026-12-26, c6-2) in a looped clip the lane stays in the pass that was pressed: over the seam the place jumped back to the loop's start and
+    // the whole loop was wiped
+    double laneContent (double editBeat) const
+    {
+        const double c = toContentDelta (editBeat) - lanePass, ll = loopLen();
+        return ll > 0.0 ? jlimit (loopStart(), loopStart() + ll, c) : jmax (0.0, c);
+    }
     void laneDown (const MouseEvent& e)
     {
         drag.mode = DragMode::lane; drag.started = false;
@@ -980,15 +994,15 @@ private:
         laneValue = laneMouse (e);
         if (! laneErase && lane != bend && lane != pedal) laneValue = jmax (0.0f, laneValue);
         const double x = xToBeat (e.x);
-        laneFrom = laneTo = toContent (lane == pedal && ! laneErase ? snap (x, true) : x).inBeats();
-        touched();
+        laneFrom = laneTo = toContent (lane == pedal && ! laneErase ? snap (x, true) : x, &lanePass).inBeats();
+        if (! laneErase) touched();
         if (lane == pedal && ! laneErase) laneTo = laneFrom + gridBeats();
         else laneDrag (e);
         repaint();
     }
     void laneDrag (const MouseEvent& e)
     {
-        double at = toContent (jmax (0.0, xToBeat (e.x))).inBeats();
+        const double at = laneContent (jmax (0.0, xToBeat (e.x)));
         if (laneErase)
         {
             const double r = 5.0 / pxPerBeat;
@@ -998,7 +1012,7 @@ private:
         else if (lane == pedal)
         {
             // (written when the button is let go)
-            laneTo = jmax (laneFrom + gridBeats(), toContent (snap (xToBeat (e.x), false)).inBeats());
+            laneTo = jmax (laneFrom + gridBeats(), laneContent (snap (xToBeat (e.x), false)));
         }
         else
         {
@@ -1006,7 +1020,8 @@ private:
             const double step = laneStep(), a = std::floor (jmin (laneTo, at) / step) * step, b = std::floor (jmax (laneTo, at) / step) * step + step;
             const double from = laneTo; const float fromV = laneValue;
             laneClear (a, b);
-            for (double x = a; x < b - 1.0e-9; x += step)
+            const double end = loopLen() > 0.0 ? jmin (b, loopStart() + loopLen()) : b;           // (nothing after the loop's end)
+            for (double x = a; x < end - 1.0e-9; x += step)
                 laneSet (x, std::abs (at - from) < step ? v : fromV + (v - fromV) * (float) jlimit (0.0, 1.0, (x - from) / (at - from)));
             laneTo = at; laneValue = v;
         }
@@ -1015,6 +1030,8 @@ private:
     void laneUp()
     {
         if (laneErase || lane != pedal || laneTo <= laneFrom) return;
+        // (c6-2) up to the loop's end: the pedal comes up just before it (what stands on the end itself is not played, it would stay down)
+        if (loopLen() > 0.0) laneTo = jmax (laneFrom + 1.0e-3, jmin (laneTo, loopStart() + loopLen() - 1.0 / 64.0));
         const float after = laneAt (laneTo), before = laneAt (laneFrom - 1.0e-4);
         const bool down = laneValue >= 0.5f;
         laneClear (laneFrom, laneTo + 1.0e-3);
@@ -1291,7 +1308,7 @@ private:
     {
         if (clip == nullptr) return;
         auto& um = edit().getUndoManager();
-        um.beginNewTransaction ("Quantize"); touched();
+        um.beginNewTransaction ("Quantize");
         auto gb = gridStep();                   // (0 = to the bar lines)
         auto off = contentToEditOffset();
         auto& ts = edit().tempoSequence;
@@ -1309,6 +1326,8 @@ private:
                     for (double c : { base + pair * swing.getValue() / 100.0, base + pair }) if (std::abs (c - at) < std::abs (to - at)) to = c;
                 }
                 auto start = at + (to - at) * strength.getValue() / 100.0 - off;
+                if (std::abs (start - n->getStartBeat().inBeats()) < 1.0e-9) continue;
+                touched();                      // (2026-12-26, c6-8: only when a note moves)
                 n->setStartAndLength (BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um);
             }
         repaint();
@@ -1319,13 +1338,13 @@ private:
     {
         if (clip == nullptr) return;
         auto& um = edit().getUndoManager();
-        um.beginNewTransaction ("Scale quantize"); touched();
+        um.beginNewTransaction ("Scale quantize");
         for (auto& s : selectionOrAll())
             if (auto* n = noteFor (s); n != nullptr && ! inScale (n->getNoteNumber()))
                 for (int d = 1; d < 7; ++d)
                 {
-                    if (n->getNoteNumber() - d >= 0 && inScale (n->getNoteNumber() - d)) { n->setNoteNumber (n->getNoteNumber() - d, &um); break; }
-                    if (n->getNoteNumber() + d < 128 && inScale (n->getNoteNumber() + d)) { n->setNoteNumber (n->getNoteNumber() + d, &um); break; }
+                    if (n->getNoteNumber() - d >= 0 && inScale (n->getNoteNumber() - d)) { touched(); n->setNoteNumber (n->getNoteNumber() - d, &um); break; }
+                    if (n->getNoteNumber() + d < 128 && inScale (n->getNoteNumber() + d)) { touched(); n->setNoteNumber (n->getNoteNumber() + d, &um); break; }
                 }
         repaint();
     }
@@ -1335,7 +1354,7 @@ private:
     {
         if (clip == nullptr) return;
         auto& um = edit().getUndoManager();
-        um.beginNewTransaction ("Arpeggiate"); touched();
+        um.beginNewTransaction ("Arpeggiate");
         rate *= Tools::beatsPerQuarter (edit().tempoSequence, clip->getPosition().getStart());      // (midi-7: 1/8 is an eighth note in 6/8 too)
         auto& seq = clip->getSequence();
         // group by start
@@ -1347,6 +1366,7 @@ private:
         for (auto& [key, notes] : chords)
         {
             if (notes.size() < 2) continue;
+            touched();
             double start = notes[0]->getStartBeat().inBeats(), len = 0;
             int vel = 0;
             Array<int> pitches;
@@ -1392,7 +1412,6 @@ private:
     void velocityDrag (const MouseEvent& e)
     {
         drag.mode = DragMode::velocity;
-        touched();
         auto& um = edit().getUndoManager();
         auto v = jlimit (1, 127, roundToInt (127.0 * (velArea.getBottom() - 4 - e.y) / (velArea.getHeight() - 10)));
         lastVelocity = v;
@@ -1401,7 +1420,7 @@ private:
         {
             auto r = noteRect (*n);
             if (std::abs (r.getX() - (float) e.x) <= 5.0f && (! useSel || selected.contains (n->state)))
-                n->setVelocity (v, &um);
+                { touched(); n->setVelocity (v, &um); }
         }
         repaint();
     }

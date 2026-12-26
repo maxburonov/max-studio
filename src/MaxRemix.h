@@ -125,7 +125,16 @@ namespace RemixFX
                         const double t = srcPhase / (double) sliceLen;
                         const double v = std::sin (MathConstants<double>::twoPi * t * 2.0) * 1.6;
                         readPos = jlimit ((double) (anchor - ringLen + 4), (double) anchor, readPos + v);
-                        readFrac (readPos, sl, sr2);
+                        // (2026-12-26, c6-6) the piece under the hand is kept (kept[k] = k samples before the press) while the ring still has it: after
+                        // 8 s the ring had come round and the pad changed to other audio. The hand goes back a quarter of the slice at most
+                        if (srcPhase < jmin (sliceLen, ringLen)) { readAt (anchor - srcPhase, kept[0][(size_t) srcPhase], kept[1][(size_t) srcPhase]); readFrac (readPos, sl, sr2); }
+                        else
+                        {
+                            const double d = jlimit (0.0, (double) (jmin (sliceLen, ringLen) - 2), (double) anchor - readPos);
+                            const int k = (int) d; const float f = (float) (d - k);
+                            sl = kept[0][(size_t) k] + (kept[0][(size_t) k + 1] - kept[0][(size_t) k]) * f;
+                            sr2 = kept[1][(size_t) k] + (kept[1][(size_t) k + 1] - kept[1][(size_t) k]) * f;
+                        }
                     }
                     else if (source == tapeStop)
                     {

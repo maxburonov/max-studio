@@ -158,36 +158,34 @@ private:
     }
     void add (double sec)
     {
-        auto& e = project.getEdit();
-        e.getUndoManager().beginNewTransaction ("Add marker");
-        auto& mm = e.getMarkerManager();
-        if (auto m = mm.createMarker (-1, te::TimePosition::fromSeconds (sec), {}, nullptr))
+        // (2026-12-26, arrange-28 / c6-5) the name first, the marker with OK: one step in Undo, and none after Cancel
+        const auto name = "Marker " + String (project.getEdit().getMarkerManager().getMarkers().size() + 1);
+        auto* w = new AlertWindow ("Marker name", {}, MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", name);
+        w->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        Component::SafePointer<MarkerLane> self (this);
+        w->enterModalState (true, ModalCallbackFunction::create ([w, name, sec, self, ed = te::makeSafeRef (project.getEdit())] (int r)
         {
-            m->setName ("Marker " + String (mm.getMarkers().size()));
-            rename (m.get(), true);
-        }
-        repaint();
+            if (r != 1 || self == nullptr || ed.get() == nullptr || self->project.getEditPtr() != ed.get()) return;
+            const auto n = w->getTextEditorContents ("name").trim();
+            ed->getUndoManager().beginNewTransaction ("Add marker");
+            if (auto m = ed->getMarkerManager().createMarker (-1, te::TimePosition::fromSeconds (sec), {}, nullptr)) m->setName (n.isNotEmpty() ? n : name);
+            self->repaint();
+        }), true);
     }
-    void rename (te::Clip* m, bool isNew = false)
+    void rename (te::Clip* m)
     {
         auto* w = new AlertWindow ("Marker name", {}, MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", m->getName());
         w->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
         te::Clip::Ptr keep (m);
         Component::SafePointer<MarkerLane> self (this);
-        w->enterModalState (true, ModalCallbackFunction::create ([w, keep, self, isNew] (int r)
+        w->enterModalState (true, ModalCallbackFunction::create ([w, keep, self] (int r)
         {
             if (r == 1 && keep != nullptr)
             {
                 auto n = w->getTextEditorContents ("name").trim();
-                if (n.isNotEmpty()) { if (! isNew) keep->edit.getUndoManager().beginNewTransaction ("Rename marker"); keep->setName (n); }       // (a new one with its name: one step)
-            }
-            // (2026-12-26, arrange-28) Cancel on a new marker: no marker, and no step in Undo
-            if (r == 0 && isNew && self != nullptr && keep != nullptr && keep->getTrack() != nullptr)
-            {
-                auto& um = keep->edit.getUndoManager();
-                if (um.getUndoDescription() == "Add marker") um.undoCurrentTransactionOnly();
-                if (keep->getTrack() != nullptr && keep->state.getParent().isValid()) keep->removeFromParent();
+                if (n.isNotEmpty()) { keep->edit.getUndoManager().beginNewTransaction ("Rename marker"); keep->setName (n); }
             }
             if (self != nullptr) self->repaint();
         }), true);
