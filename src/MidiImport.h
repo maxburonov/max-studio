@@ -1,5 +1,6 @@
 #pragma once
 #include "Project.h"
+#include "Tools.h"
 #include <array>
 #include <set>
 
@@ -57,9 +58,11 @@ namespace MidiImport
         const int ppq = mf.getTimeFormat();
         if (ppq <= 0) { r.error = "this MIDI file counts in SMPTE time, not beats"; return r; }
         auto& ts = t.edit.tempoSequence;
-        // the engine counts beats in the time signature's note (an eighth in 6/8); a MIDI file counts quarter notes
-        const double qPerBeat = 4.0 / jmax (1, ts.getTimeSig (0) != nullptr ? ts.getTimeSig (0)->denominator.get() : 4);
-        const double bpb = ts.getTimeSig (0) != nullptr ? (double) ts.getTimeSig (0)->numerator.get() : 4.0;
+        // the engine counts beats in the time signature's note (an eighth in 6/8); a MIDI file counts quarter notes. (2026-12-26, app3-13) the
+        // signature where each note lands, not the song's first one: at: the file's quarter notes -> beats from the clip's start
+        const auto sigs = TempoEdit::sigsNow (t.edit);
+        const double q0 = TempoEdit::BeatMap::quarterAt (sigs, startBeat);
+        const auto at = [&] (double quarters) { return TempoEdit::BeatMap::beatAt (sigs, q0 + quarters) - startBeat; };
 
         MidiMessageSequence tempos; mf.findAllTempoEvents (tempos);
         if (tempos.getNumEvents() > 0) r.fileBpm = 60.0 / jmax (0.001, tempos.getEventPointer (0)->message.getTempoSecondsPerQuarterNote());
@@ -82,15 +85,15 @@ namespace MidiImport
                 if (! ev->message.isNoteOn())
                 {
                     const auto& m = ev->message;
-                    const double at = m.getTimeStamp() / (double) ppq / qPerBeat;
-                    if (m.isController() && m.getControllerNumber() < 120 && m.getControllerNumber() != 0 && m.getControllerNumber() != 32) cs.push_back ({ at, m.getControllerNumber(), m.getControllerValue() << 7 });
-                    else if (m.isPitchWheel()) cs.push_back ({ at, te::MidiControllerEvent::pitchWheelType, m.getPitchWheelValue() });
-                    else if (m.isChannelPressure()) cs.push_back ({ at, te::MidiControllerEvent::channelPressureType, m.getChannelPressureValue() << 7 });
+                    const double when = at (m.getTimeStamp() / (double) ppq);
+                    if (m.isController() && m.getControllerNumber() < 120 && m.getControllerNumber() != 0 && m.getControllerNumber() != 32) cs.push_back ({ when, m.getControllerNumber(), m.getControllerValue() << 7 });
+                    else if (m.isPitchWheel()) cs.push_back ({ when, te::MidiControllerEvent::pitchWheelType, m.getPitchWheelValue() });
+                    else if (m.isChannelPressure()) cs.push_back ({ when, te::MidiControllerEvent::channelPressureType, m.getChannelPressureValue() << 7 });
                     continue;
                 }
                 partsRead.insert (tr * 32 + ev->message.getChannel());
-                const double s = ev->message.getTimeStamp() / (double) ppq / qPerBeat;
-                double e = ev->noteOffObject != nullptr ? ev->noteOffObject->message.getTimeStamp() / (double) ppq / qPerBeat : s + 0.25 / qPerBeat;
+                const double sq = ev->message.getTimeStamp() / (double) ppq, s = at (sq);
+                double e = at (ev->noteOffObject != nullptr ? ev->noteOffObject->message.getTimeStamp() / (double) ppq : sq + 0.25);
                 if (e <= s) e = s + 0.05;
                 const int note = jlimit (0, 127, ev->message.getNoteNumber() + transpose);
                 ns.push_back ({ note, jlimit (1, 127, (int) ev->message.getVelocity()), s, e - s });
@@ -100,15 +103,22 @@ namespace MidiImport
         }
         if (ns.empty()) { r.error = f.getFileName() + " has no notes" + (channel > 0 ? " on channel " + String (channel) : String()); return r; }
 
-        const double bars = jmax (1.0, std::ceil (lastEnd / bpb - 0.0001));
+        // whole bars from where it begins, each as long as it is there
+        double end = startBeat, bars = 0;
+        while (bars < 1 || (startBeat + lastEnd > end + 0.0004 && bars < 20000))
+        {
+            const auto bar = Tools::barAtBeat (ts, end);
+            end += jmax (0.25, bar.end - bar.start); ++bars;
+        }
+        const double length = end - startBeat;
         auto mc = t.insertMIDIClip (name.isNotEmpty() ? name : f.getFileNameWithoutExtension(),
-                                    { ts.toTime (te::BeatPosition::fromBeats (startBeat)), ts.toTime (te::BeatPosition::fromBeats (startBeat + bars * bpb)) }, nullptr);
+                                    { ts.toTime (te::BeatPosition::fromBeats (startBeat)), ts.toTime (te::BeatPosition::fromBeats (end)) }, nullptr);
         if (mc == nullptr) { r.error = "could not make a MIDI clip"; return r; }
         for (auto& n : ns)
             mc->getSequence().addNote (n.note, te::BeatPosition::fromBeats (n.s), te::BeatDuration::fromBeats (n.len), n.vel, 0, nullptr);
         if (partsRead.size() == 1)
             for (auto& c : cs)
-                if (c.s < bars * bpb) mc->getSequence().addControllerEvent (te::BeatPosition::fromBeats (c.s), c.type, c.value, nullptr);
+                if (c.s < length) mc->getSequence().addControllerEvent (te::BeatPosition::fromBeats (c.s), c.type, c.value, nullptr);
         r.clip = mc.get(); r.notes = (int) ns.size(); r.bars = bars;
         return r;
     }

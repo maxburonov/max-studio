@@ -36,11 +36,14 @@ public:
         addAndMakeVisible (nextSample);
         addAndMakeVisible (loadSample);
 
-        for (auto s : { 16, 32, 64 }) stepsBox.addItem (String (s) + " steps", s);
         stepsBox.onChange = [this]
         {
             auto pat = pm().getSelected();
-            if (pat.isValid()) { pat.setProperty (IDs::lengthSteps, stepsBox.getSelectedId(), pm().undoStep ("Pattern length")); pm().regenerate (pat); resized(); }
+            if (! pat.isValid() || stepsBox.getSelectedId() <= 0) return;
+            // (2026-12-26, app3-9) its clips in the arrangement get longer / shorter with it
+            const int held = pm().setLength (pat, stepsBox.getSelectedId(), pm().undoStep ("Pattern length"));
+            if (held > 0) say (String (held) + (held == 1 ? " clip" : " clips") + " of " + pat[IDs::name].toString() + " could not get longer: another clip begins there");
+            resized(); repaint();
         };
 
         swing.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
@@ -56,19 +59,24 @@ public:
 
         newPattern.onClick = [this]
         {
-            pm().addPattern ("Pattern " + String (pm().numPatterns() + 1), 32, pm().undoStep ("New pattern"));      // (2026-12-26, mixer-36: undo)
+            pm().addPattern (freeName(), pm().newLength (project.getEdit().getTransport().getPosition()), pm().undoStep ("New pattern"));      // (2026-12-26, mixer-36: undo; app3-7: two bars)
             refresh();
         };
         clonePattern.onClick = [this] { if (auto pat = pm().getSelected(); pat.isValid()) { pm().clonePattern (pat, pm().undoStep ("Clone pattern")); refresh(); } };
         sendToPlaylist.onClick = [this]
         {
             auto pat = pm().getSelected();
-            if (! pat.isValid()) return;
+            if (! pat.isValid()) { say ("No pattern yet: + New pattern, or + Sample"); return; }
             auto& e = project.getEdit();
             auto pos = e.getTransport().getPosition();
             const auto b = ArrangeView::barOf (e.tempoSequence, e.tempoSequence.toBeats (pos).inBeats()).start;      // (2026-12-26, code-11: a bar of the time signature)
             pm().undoStep ("Pattern to Arrange");
-            pm().placePattern (pat, e.tempoSequence.toTime (te::BeatPosition::fromBeats (b)));
+            const auto done = pm().placePattern (pat, e.tempoSequence.toTime (te::BeatPosition::fromBeats (b)));
+            // (2026-12-26, app3-16) a second one was laid on top of the first (everything twice, 9.5 dB louder)
+            const auto where = pat[IDs::name].toString() + ", bar " + String (e.tempoSequence.toBarsAndBeats (e.tempoSequence.toTime (te::BeatPosition::fromBeats (b + 1.0e-6))).bars + 1);
+            if (done.made + done.there == 0) say ("No channels yet: + Sample");
+            else if (done.made == 0) say (where + ": it is there already");
+            else say (where + ": sent to the arrangement" + (done.over > 0 ? " - over other clips there, both play (Cmd+Z takes it back)" : ""));
         };
         addChannel.onClick = [this]
         {
@@ -78,8 +86,9 @@ public:
                 if (c.getResult().existsAsFile()) addSamples ({ c.getResult().getFullPathName() });
             });
         };
-        prevSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { project.stepRackSample (*t, -1); preview (*t); repaint(); } };
-        nextSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { project.stepRackSample (*t, +1); preview (*t); repaint(); } };
+        // (2026-12-26, app3-15) each one a step of its own in Undo
+        prevSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { pm().undoStep ("Previous sample"); project.stepRackSample (*t, -1); preview (*t); repaint(); } };
+        nextSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { pm().undoStep ("Next sample"); project.stepRackSample (*t, +1); preview (*t); repaint(); } };
         loadSample.onClick = [this]
         {
             if (auto t = (checkSelection(), selectedChannel))
@@ -89,7 +98,7 @@ public:
                 fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc, tp = te::Track::Ptr (t), id = t->itemID] (const FileChooser& c)
                 {
                     auto* t = project.getEditPtr() != nullptr ? dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), id)) : nullptr;
-                    if (t != nullptr && t == tp.get() && c.getResult().existsAsFile()) { project.setRackSample (*t, c.getResult()); t->setName (c.getResult().getFileNameWithoutExtension()); repaint(); }
+                    if (t != nullptr && t == tp.get() && c.getResult().existsAsFile()) { pm().undoStep ("Replace sample"); project.setRackSample (*t, c.getResult()); t->setName (c.getResult().getFileNameWithoutExtension()); repaint(); }
                 });
             }
         };
@@ -110,7 +119,7 @@ public:
     {
         if (patternsTree.isValid()) patternsTree.removeListener (this);
         patternsTree = {};
-        attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
+        letGo();
         setSelected (nullptr);
     }
 
@@ -122,9 +131,9 @@ public:
         patternsTree.addListener (this);
 
         auto pat = pm().getSelected();
+        fillStepsBox();
         if (pat.isValid())
         {
-            stepsBox.setSelectedId ((int) pat[IDs::lengthSteps], dontSendNotification);
             swing.setValue ((double) pat[IDs::swing], dontSendNotification);
         }
         auto chans = pm().getChannelTracks();
@@ -162,8 +171,12 @@ public:
         if (project.getEditPtr() == nullptr) return;
         project.getEdit().getUndoManager().beginNewTransaction ("Add channels to the Step Rack");
         te::AudioTrack* last = nullptr;
-        for (auto& f : files) if (isSample (f) && File (f).existsAsFile()) last = project.addRackChannel (File (f));
+        for (auto& f : files)
+            if (isSample (f) && File (f).existsAsFile())
+                if (auto* t = project.addRackChannel (File (f))) { pm().joinPlaces (*t); last = t; }          // (2026-12-26, app3-8)
         if (last == nullptr) return;
+        // (2026-12-26, app3-6) the first sample of an empty project: a pattern too, or the rack shows no row and no steps
+        if (pm().numPatterns() == 0) pm().addPattern ("Pattern 1", pm().newLength (project.getEdit().getTransport().getPosition()), &project.getEdit().getUndoManager());
         setSelected (last);
         scroll = 1 << 20;                  // (the new one is the last row; resized() holds it to the end)
         refresh();
@@ -187,7 +200,7 @@ public:
         if (selectedChannel == nullptr || project.getEditPtr() == nullptr) return true;
         if (pm().getChannelTracks().contains (selectedChannel)) return true;     // (safe: selectedHold keeps it alive)
         setSelected (nullptr);
-        attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
+        letGo();
         MessageManager::callAsync ([sp = Component::SafePointer<ChannelRack> (this)] { if (sp != nullptr) sp->refresh(); });
         return false;
     }
@@ -378,7 +391,7 @@ public:
         for (auto& chip : patternChips)
             if (chipArea.contains (e.getPosition()) && chip.area.contains (e.getPosition()))
             {
-                if (e.mods.isPopupMenu()) { renamePattern (chip.id); return; }
+                if (e.mods.isPopupMenu()) { patternMenu (chip.id); return; }
                 pm().select (chip.id); refresh(); return;
             }
 
@@ -406,7 +419,7 @@ public:
                 {
                     paintVelocity = PatternModel::getStep (pat, t->itemID, s) > 0 ? 0 : 110;
                     if (e.mods.isShiftDown()) paintVelocity = 70;     // ghost note
-                    dragRow = row;
+                    dragRow = row; dragX = e.x;
                     pm().undoStep (paintVelocity > 0 ? "Add steps" : "Remove steps");
                     pm().setStep (pat, t->itemID, s, paintVelocity, &pm().edit.getUndoManager());
                     if (paintVelocity > 0) preview (*t);
@@ -422,15 +435,45 @@ public:
         auto pat = pm().getSelected();
         auto chans = pm().getChannelTracks();
         if (! pat.isValid() || dragRow >= chans.size()) return;
+        // (2026-12-26, app3-22) every step between the last place of the mouse and this one: a quick drag left holes
+        const int from = jmin (dragX, e.x), to = jmax (dragX, e.x);
+        dragX = e.x;
+        bool any = false;
         for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s)
-            if (stepRect (dragRow, s).contains (Point<int> (e.x, rowY (dragRow) + rowH / 2)))
+            if (const auto r = stepRect (dragRow, s); r.getX() <= to && r.getRight() > from)
                 if (PatternModel::getStep (pat, chans[dragRow]->itemID, s) != paintVelocity)
-                { pm().setStep (pat, chans[dragRow]->itemID, s, paintVelocity, &pm().edit.getUndoManager()); repaint(); }
+                { pm().setStepNoRegen (pat, chans[dragRow]->itemID, s, paintVelocity, &pm().edit.getUndoManager()); any = true; }
+        if (any) { pm().regenerate (pat); repaint(); }
     }
 
     void mouseUp (const MouseEvent&) override { dragRow = -1; }
 
+    std::function<void (const String&)> onStatus;      // a line for the status bar
+
 private:
+    void say (const String& s) { if (onStatus) onStatus (s); }
+    String freeName() { for (int n = pm().numPatterns() + 1;; ++n) if (const auto s = "Pattern " + String (n); ! pm().getPatternsTree().getChildWithProperty (IDs::name, s).isValid()) return s; }
+
+    // (2026-12-26, app3-7) the lengths: 16 / 32 / 64, and where a bar is not 16 steps also 1, 2 and 4 bars of this time signature; a length a
+    // pattern has already stays in the list
+    int barSteps = 0;
+    void fillStepsBox()
+    {
+        auto& e = project.getEdit();
+        auto& sig = e.tempoSequence.getTimeSigAt (e.getTransport().getPosition());
+        barSteps = pm().stepsInBar (e.getTransport().getPosition());
+        const auto pat = pm().getSelected();
+        std::set<int> bars, plain { 16, 32, 64 };
+        if (barSteps != 16) for (int n : { 1, 2, 4 }) bars.insert (barSteps * n);
+        for (int i = 0; i < pm().numPatterns(); ++i) plain.insert (jmax (1, (int) pm().getPattern (i)[IDs::lengthSteps]));
+        stepsBox.clear (dontSendNotification);
+        if (! bars.empty()) stepsBox.addSectionHeading ("1, 2, 4 bars of " + String (sig.numerator.get()) + "/" + String (sig.denominator.get()));
+        for (int s : bars) stepsBox.addItem (String (s) + " steps", s);
+        if (! bars.empty()) stepsBox.addSectionHeading ("Other lengths");
+        for (int s : plain) if (bars.count (s) == 0) stepsBox.addItem (String (s) + " steps", s);
+        if (pat.isValid()) stepsBox.setSelectedId ((int) pat[IDs::lengthSteps], dontSendNotification);
+    }
+
     Project& project;
     UI::FlatButton newPattern { "+ New pattern" }, clonePattern { "Clone" }, sendToPlaylist { juce::CharPointer_UTF8 ("Send to Arrange \xe2\x86\xb5") },
                    addChannel { "+ Sample" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
@@ -444,6 +487,9 @@ private:
     {
         return const_cast<ChannelRack*> (this)->checkSelection() && selectedChannel != nullptr ? selectedChannel->pluginList.findFirstPluginOfType<TransientPlugin>() : nullptr;
     }
+    // (2026-12-26, app3) the plug-in whose parameters the knobs show lives as long as they show it
+    te::Plugin::Ptr bound;
+    void letGo() { attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr); bound = nullptr; }
     te::AudioTrack* selectedChannel = nullptr;
     te::Track::Ptr selectedHold;        // keeps the selected track object alive, so the pointer above never dangles
     void setSelected (te::AudioTrack* t) { selectedChannel = t; selectedHold = t; }
@@ -454,8 +500,9 @@ private:
     Rectangle<int> rackArea, detailArea;
     int gridTop = 0;
     static constexpr int rowH = 44;
-    int dragRow = -1, paintVelocity = 110;
-    int lastStep = -2;
+    int dragRow = -1, dragX = 0, paintVelocity = 110;
+    int lastStep = -2, hiddenTicks = 0;
+    String shownSample;
 
     PatternModel& pm() { return project.getPatterns(); }
 
@@ -488,18 +535,23 @@ private:
         auto pos = tr.getPosition();
         auto chans = pm().getChannelTracks();
         if (chans.isEmpty()) return -1;
-        for (auto c : chans.getFirst()->getClips())
-            if (c->state[IDs::patternId].toString() == id && c->getPosition().time.contains (pos))
-            {
-                auto beats = e.tempoSequence.toBeats (pos).inBeats() - c->getStartBeat().inBeats();
-                return jlimit (0, (int) pat[IDs::lengthSteps] - 1, (int) std::floor (beats / PatternModel::stepBeats (c->state)));
-            }
+        // (2026-12-26, app3-18) the first channel that has a clip of it here; the place in the clip's content (a trimmed or looped clip stayed on the last step)
+        for (auto t : chans)
+            for (auto c : t->getClips())
+                if (c->state[IDs::patternId].toString() == id && c->getPosition().time.contains (pos))
+                {
+                    double beats = e.tempoSequence.toBeats (pos).inBeats() - c->getStartBeat().inBeats() + c->getOffsetInBeats().inBeats();
+                    if (const double loop = c->isLooping() ? c->getLoopLengthBeats().inBeats() : 0.0; loop > 1.0e-6)
+                        beats = c->getLoopStartBeats().inBeats() + std::fmod (jmax (0.0, beats) + 1.0e-6, loop);
+                    const int s = (int) std::floor (beats / PatternModel::stepBeats (c->state) + 1.0e-6);
+                    return isPositiveAndBelow (s, (int) pat[IDs::lengthSteps]) ? s : -1;
+                }
         return -1;
     }
 
     void bindTransient()
     {
-        attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
+        letGo();
         if (! checkSelection() || selectedChannel == nullptr) return;
         auto tp = selectedChannel->pluginList.findFirstPluginOfType<TransientPlugin>();
         if (tp == nullptr)
@@ -511,6 +563,7 @@ private:
             }
         if (tp != nullptr)
         {
+            bound = tp;
             attackK.bind (tp->attackParam.get()); sustainK.bind (tp->sustainParam.get());
             speedK.bind (tp->speedParam.get()); mixK.bind (tp->mixParam.get());
             guardB.setToggleState (tp->guardValue.get() > 0.5f, dontSendNotification);
@@ -524,10 +577,31 @@ private:
         // audition the channel's sample through its own track
         if (auto s = t.pluginList.findFirstPluginOfType<te::SamplerPlugin>())
         {
+            s->flushPendingUpdates();           // (2026-12-26, app3-15: a sample chosen just now is the one that is heard)
+            const bool whole = Project::playsWhole (t);
+            // (2026-12-26, app3-17) while the song plays nothing is stopped: the song's own sounds of this channel ended with the preview. A channel that
+            // plays only the step has no sound of its own to add there
+            if (project.getEdit().getTransport().isPlaying())
+            {
+                if (whole) { s->playNotes (BigInteger().setBit (PatternModel::note)); s->playNotes ({}); }
+                return;
+            }
+            // (app3-1) stopped: the whole hit is heard, at most 3 s of a long sound
+            s->allNotesOff();
             s->playNotes (BigInteger().setBit (PatternModel::note));
-            Timer::callAfterDelay (300, [sp = te::Plugin::Ptr (s)] { if (auto smp = dynamic_cast<te::SamplerPlugin*> (sp.get())) smp->allNotesOff(); });
+            previewed = t.itemID;
+            Timer::callAfterDelay (whole ? 3000 : 300, [mine = ++previewCount, id = t.itemID, edit = project.getEditPtr(), rack = Component::SafePointer<ChannelRack> (this)]
+            {
+                // (looked up again: the project may be closed by then; a newer preview of the same channel ends itself)
+                if (rack == nullptr || rack->project.getEditPtr() == nullptr || rack->project.getEditPtr() != edit) return;
+                if ((rack->previewCount != mine && rack->previewed == id) || edit->getTransport().isPlaying()) return;
+                if (auto* track = dynamic_cast<te::AudioTrack*> (te::findTrackForID (*edit, id)))
+                    if (auto* smp = track->pluginList.findFirstPluginOfType<te::SamplerPlugin>()) smp->allNotesOff();
+            });
         }
     }
+    int previewCount = 0;
+    te::EditItemID previewed;
 
     void channelMenu (te::AudioTrack& track)
     {
@@ -581,6 +655,29 @@ private:
             }
             pm().regenerate (pat); repaint();
         });
+        // (2026-12-26, app3-1) how long a hit sounds: this channel, or all of them
+        if (Project::rackSampler (track) != nullptr)
+        {
+            auto set = [this, live] (bool whole, bool all)
+            {
+                auto* t = live(); if (t == nullptr) return;
+                pm().undoStep (whole ? "Play the whole sample" : "Play only the step");
+                int n = 0;
+                for (auto* c : pm().getChannelTracks()) if (all || c == t) if (Project::rackSampler (*c) != nullptr) { Project::setPlaysWhole (*c, whole); ++n; }
+                say ((all ? String (n) + " channels" : t->getName()) + (whole ? ": every hit plays the whole sample" : ": the sample stops at the end of the step"));
+            };
+            int whole = 0, of = 0;
+            for (auto* c : pm().getChannelTracks()) if (Project::rackSampler (*c) != nullptr) { ++of; whole += Project::playsWhole (*c) ? 1 : 0; }
+            const bool mine = Project::playsWhole (track);
+            PopupMenu len;
+            len.addItem ("Whole Sample", true, mine, [set] { set (true, false); });
+            len.addItem ("Only the Step", true, ! mine, [set] { set (false, false); });
+            len.addSeparator();
+            len.addItem ("All Channels: Whole Sample", true, whole == of, [set] { set (true, true); });
+            len.addItem ("All Channels: Only the Step", true, whole == 0, [set] { set (false, true); });
+            m.addSeparator();
+            m.addSubMenu ("How Long a Hit Plays", len);
+        }
         m.addSeparator();
         m.addItem ("Delete Channel", [this, live]
         {
@@ -603,8 +700,27 @@ private:
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
+    // (2026-12-26, app3-27) a right-click on a pattern
+    void patternMenu (const String& id)
+    {
+        PopupMenu m;
+        m.addItem (String (juce::CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this, id] { renamePattern (id); });
+        m.addItem ("Delete Pattern", [this, id]
+        {
+            if (project.getEditPtr() == nullptr) return;
+            auto pat = pm().getPatternById (id);
+            if (! pat.isValid()) return;
+            const auto name = pat[IDs::name].toString();
+            const int kept = pm().deletePattern (pat, pm().undoStep ("Delete pattern"));
+            say (name + " deleted" + (kept > 0 ? "; its " + String (kept) + (kept == 1 ? " clip keeps its" : " clips keep their") + " notes as ordinary MIDI" : String()));
+            refresh();
+        });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
+
     void renamePattern (const String& id)
     {
+        if (project.getEditPtr() == nullptr) return;
         auto pat = pm().getPatternById (id);
         auto* aw = new AlertWindow ("Rename pattern", {}, MessageBoxIconType::NoIcon);
         aw->addTextEditor ("n", pat[IDs::name].toString());
@@ -620,7 +736,15 @@ private:
 
     void timerCallback() override
     {
-        if (isShowing()) checkSelection();          // a deleted channel: the knobs let go of its plugin at once
+        // a deleted channel: the knobs let go of its plugin at once. (2026-12-26, app3) with the rack closed too: + Sample, F6, Cmd+Z crashed, the engine
+        // deletes the plug-in within a second and the knobs still held its parameters
+        if (isShowing() || ++hiddenTicks % 6 == 0) checkSelection();
+        if (isShowing() && project.getEditPtr() != nullptr)
+        {
+            if (! stepsBox.isPopupActive() && pm().stepsInBar (project.getEdit().getTransport().getPosition()) != barSteps) fillStepsBox();       // (2026-12-26, app3-7)
+            // (app3-15) the sample's name after Undo
+            if (const auto now = selectedChannel != nullptr ? selectedChannel->state[IDs::sample].toString() + selectedChannel->getName() : String(); now != shownSample) { shownSample = now; repaint(); }
+        }
         auto s = currentStep();
         if (s != lastStep) { lastStep = s; repaint (rackArea); }
     }

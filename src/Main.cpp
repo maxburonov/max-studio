@@ -368,6 +368,7 @@ public:
         addChildComponent (smart);
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
         piano.onStatus = [this] (const String& m) { setStatus (m); };
+        rack.onStatus = [this] (const String& m) { setStatus (m); };
         addChildComponent (audioEd);
         audioEd.onClose = [this] { closeAudioEditor(); };
         audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
@@ -393,7 +394,7 @@ public:
         ClipView::splitSelected = [this] { commands.invokeDirectly (Cmd::split, false); };
         TrackHelpers::routeMidiForArm = [this] (te::AudioTrack& t) { project.routeMidiTo (&t); };       // (midi-1)
         TrackHelpers::armStatus = [this] (const String& m) { setStatus (m); };
-        project.onBeforeWrite = [this] { arrange.storeView(); };                                        // (arrange-14)
+        project.onBeforeWrite = [this] { arrange.storeView(); if (auto* e = project.getEditPtr()) Groove::keepCopy (*e); };                                        // (arrange-14)
         top.onToggleCycle = [this] { toggleCycle(); };
         top.lcd.onToggleCycle = [this] { toggleCycle(); };          // (commands-27)
         ChannelStrip::onStream = [] { StreamWindow::show(); };
@@ -8362,7 +8363,7 @@ public:
         auto& e = project.getEdit();
         auto& um = e.getUndoManager();
         const double gb = arrange.view.gridBeats;
-        int notes = 0, hits = 0;
+        int notes = 0, hits = 0, ownNow = 0;                // (app3-2: pattern clips that do not follow the Step Rack any more)
         if (frozenClips()) return;                          // (2026-12-26, main-19)
         um.beginNewTransaction ("Quantize");
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
@@ -8372,16 +8373,17 @@ public:
                 // (2026-12-26, midi-3 / 6 / 7) from the loop's own start, and the grid in the bars of the time signature
                 const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats() - (mc->isLooping() ? mc->getLoopStartBeats().inBeats() : 0.0);
                 if (mc->state.hasProperty (Players::playerID)) mc->state.removeProperty (Players::playerID, &um);      // (midi-25: his notes now)
+                const int before = notes;
                 const double step = gb >= 4.0 - 1.0e-6 ? 0.0 : gb * Tools::beatsPerQuarter (e.tempoSequence, mc->getPosition().getStart());
                 for (auto* n : mc->getSequence().getNotes())
                 {
                     const double start = Tools::snapInBar (e.tempoSequence, n->getStartBeat().inBeats() + off, step, false) - off;
-                    if (std::abs (start - n->getStartBeat().inBeats()) > 1.0e-6) { n->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um); ++notes; }
+                    if (std::abs (start - n->getStartBeat().inBeats()) > 1.0e-6) { if (notes == before && PatternModel::detach (*mc)) ++ownNow; n->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um); ++notes; }
                 }
             }
             else if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) hits += Tools::quantizeAudio (*w, gb, 1.0f);
         }
-        setStatus ("Quantize: " + String (notes) + " notes, " + String (hits) + " audio hits to the grid");
+        setStatus ("Quantize: " + String (notes) + " notes, " + String (hits) + " audio hits to the grid" + (ownNow > 0 ? "; " + String (ownNow) + (ownNow == 1 ? " clip does" : " clips do") + " not follow the Step Rack any more" : String()));
         arrange.repaintClips();
     }
 
@@ -13421,6 +13423,7 @@ public:
                 double by = dir * stepBeats;
                 for (auto n : mc->getSequence().getNotes()) by = jmax (by, -n->getStartBeat().inBeats());
                 if (dir < 0 && by > -1.0e-9) { ++atStart; continue; }
+                PatternModel::detach (*mc);                              // (2026-12-26, app3-2)
                 for (auto n : mc->getSequence().getNotes())
                     n->setStartAndLength (n->getStartBeat() + te::BeatDuration::fromBeats (by), n->getLengthBeats(), &e.getUndoManager());
                 // (2026-12-26, main-20) pedal, bends, aftertouch and sysex go with the notes (copied lists: a move sorts them again)
@@ -13480,6 +13483,7 @@ public:
         for (auto n : mc.getSequence().getNotes()) { lowest = jmin (lowest, n->getNoteNumber()); highest = jmax (highest, n->getNoteNumber()); }
         if (lowest <= highest)
             if (const int can = jlimit (-lowest, 127 - highest, move); can != move) { atEnd = true; move = can; }
+        if (move != 0) PatternModel::detach (mc);                         // (2026-12-26, app3-2: his notes now, no step writes them again)
         if (move != 0) for (auto n : mc.getSequence().getNotes()) n->setNoteNumber (n->getNoteNumber() + move, um);
         const int target = (int) mc.state.getProperty ("maxTranspose", 0) + move;
         mc.state.setProperty ("maxTranspose", target, um);
@@ -14603,6 +14607,7 @@ public:
             String was = "new channel";
             if (ch != nullptr) { was = File (ch->state[IDs::sample].toString()).getFileNameWithoutExtension(); project.setRackSample (*ch, f); }
             else if ((ch = project.addRackChannel (f)) == nullptr) return "could not add a Step Rack channel";
+            else project.getPatterns().joinPlaces (*ch);                        // (2026-12-26, app3-8)
             const String nm = drum == "kick" ? "Kick" : drum == "snare" ? "Snare" : drum == "clap" ? "Clap" : drum == "hat" ? "Hat" : drum == "openhat" ? "Open Hat" : drum == "perc" ? "Perc" : f.getFileNameWithoutExtension();
             ch->setName (nm);
             rack.refresh();
@@ -14761,6 +14766,7 @@ public:
                     }
                     else if (auto* mc = dynamic_cast<te::MidiClip*> (c))
                     {
+                        PatternModel::detach (*mc);                      // (2026-12-26, app3-2)
                         for (auto* nt : mc->getSequence().getNotes())
                             nt->setStartAndLength (te::BeatPosition::fromBeats (nt->getStartBeat().inBeats() * ratio), te::BeatDuration::fromBeats (jmax (0.01, nt->getLengthBeats().inBeats() * ratio)), &e.getUndoManager());
                         // (2026-12-26, c2-8) pedal, bends and sysex go with the notes (copied lists: a move sorts them again)
@@ -14793,6 +14799,7 @@ public:
                     if (auto* mc = dynamic_cast<te::MidiClip*> (c))
                         for (auto* nt : mc->getSequence().getNotes())
                         {
+                            PatternModel::detach (*mc);                  // (2026-12-26, app3-2)
                             if (op == "quantize")
                             {
                                 const double a = nt->getStartBeat().inBeats(), at = mc->getContentStartBeat().inBeats(), snapped = std::round ((a + at) / grid) * grid - at;     // (the song's grid, not the clip's)
@@ -18367,7 +18374,13 @@ private:
             browser.followProject();
             // (2026-12-26, tools-62) clips open in the external editor follow its saves after the project is opened again, too
             if (project.getEditPtr() != nullptr && std::exchange (watchedSerial, project.editSerial) != project.editSerial) ClipProperties::ExternalEditWatcher::resume (project);
-            if (auto* now = project.getEditPtr(); now != nullptr && now != boundEdit) Groove::fitToSignature (*now);       // (the grooves in this song's signature)
+            if (auto* now = project.getEditPtr(); now != nullptr && now != boundEdit)
+            {
+                Groove::fitToSignature (*now);       // (the grooves in this song's signature)
+                if (! Groove::ensureKnown (*now))    // (2026-12-26, app3-3)
+                    MessageManager::callAsync ([sp = Component::SafePointer<MainComponent> (this), name = Groove::current (*now)]
+                    { if (sp != nullptr) sp->setStatus ("The swing \"" + name + "\" of this song is not on this computer: it plays straight. Choose a swing again (Swing menu)"); });
+            }
             if (grooveWatcher.following() != project.getEditPtr()) grooveWatcher.follow (project.getEditPtr());                  // (midi-23)
             if (piano.getClip() != nullptr && &piano.getClip()->edit != project.getEditPtr()) piano.setClip (nullptr);
         }

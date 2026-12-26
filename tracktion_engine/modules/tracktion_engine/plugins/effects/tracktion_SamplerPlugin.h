@@ -109,6 +109,7 @@ private:
     juce::ReferenceCountedArray<SampledNote> playingNotes;
     juce::OwnedArray<SamplerSound> soundList;
     juce::BigInteger highlightedNotes;
+    bool hatChoke = false;      // [Max Studio] (2026-12-26, app3-26) state "maxHatChoke": a closed hat (42, 44) stops an open one (46)
 
     juce::ValueTree getSound (int index) const;
 
