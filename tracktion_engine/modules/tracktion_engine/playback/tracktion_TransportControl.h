@@ -466,6 +466,12 @@ private:
 
     void timerCallback() override;
 
+public:
+    /** [Max Studio] (2026-12-26, app-1-9) With a pre-roll the recording begins earlier than the user asked for: MIDI played
+        before this place is not kept. Set just before record(), read when the recording begins, cleared by whoever set it. */
+    std::optional<TimePosition> keepMidiFrom;
+
+private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransportControl)
 };
 

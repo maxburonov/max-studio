@@ -303,6 +303,43 @@ void VolumeAndPanPlugin::gainsFor (float sliderPos, float& gainL, float& gainR) 
     }
 }
 
+float VolumeAndPanPlugin::getMonoClipCentreGain() const
+{
+    const auto law = getPanLaw();
+    float l = 1.0f, r = 1.0f;
+
+    if (law != PanLawLinear && rtPanMode.load() != 2 && ! isMasterVolume && isEnabled())
+        getGainsFromVolumeFaderPositionAndPan (decibelsToVolumeFaderPosition (0.0f), 0.0f, law, l, r);
+
+    return l;
+}
+
+void VolumeAndPanPlugin::addMonoClipGains (float& left, float& right) const
+{
+    const auto law = getPanLaw();
+    const int mode = rtPanMode.load();
+
+    // (the "0 dB" law is balance for mono sources too, and dual pan places both sides of every source by the law)
+    if (law == PanLawLinear || mode == 2 || isMasterVolume || ! isEnabled())
+        return;
+
+    const float p = juce::jlimit (-0.999f, 0.999f, getPan());
+    float l, r;
+    getGainsFromVolumeFaderPositionAndPan (decibelsToVolumeFaderPosition (0.0f), p, law, l, r);
+    l /= juce::jmin (1.0f, 1.0f - p);
+    r /= juce::jmin (1.0f, 1.0f + p);
+
+    if (mode == 1)      // stereo pan folds the far side into the near one first
+    {
+        const float a = std::abs (p);
+        if (p > 0.0f) r = r * (1.0f + a) - a * l;
+        else          l = l * (1.0f + a) - a * r;
+    }
+
+    left  *= juce::jlimit (0.0f, 2.0f, l);
+    right *= juce::jlimit (0.0f, 2.0f, r);
+}
+
 void VolumeAndPanPlugin::setSmoothedValueTargets (TimePosition time, bool updateGain)
 {
     auto sliderPos = getSliderPos() + getVCAPosDelta (time);

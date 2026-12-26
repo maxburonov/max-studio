@@ -960,6 +960,26 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
         return false;
     }();
 
+    // Max Studio (2026-12-26, app-1-1): mono clips on a track that is played as stereo
+    const bool needsMonoClipLaw = params.includePlugins && [&]
+    {
+        bool anyMono = false, anyOther = false;
+
+        for (auto clip : clips)
+            (MonoClipLaw::isMono (*clip) ? anyMono : anyOther) = true;
+
+        return anyMono && anyOther;
+    }();
+
+    auto createMonoClipLaw = [&]() -> std::unique_ptr<MonoClipLaw>
+    {
+        if (needsMonoClipLaw)
+            if (auto at = dynamic_cast<AudioTrack*> (clips.getFirst()->getTrack()))
+                return MonoClipLaw::create (*at);
+
+        return {};
+    };
+
     // Upmix any clip nodes with fewer channels than the max so they sum correctly
     auto matchChannelCounts = [] (std::vector<std::unique_ptr<Node>>& nodes)
     {
@@ -986,7 +1006,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
         for (auto clip : clips)
             if (params.allowedClips == nullptr || params.allowedClips->contains (clip))
                 if (auto clipNode = createNodeForClip (*clip, trackMuteState, params, ClipRole::arranger))
+                {
+                    if (MonoClipLaw::isMono (*clip))
+                        if (auto law = createMonoClipLaw())
+                            clipNode = makeNode<MonoToStereoNode> (std::move (clipNode), std::move (law));
+
                     clipNodes.push_back (std::move (clipNode));
+                }
 
         matchChannelCounts (clipNodes);
 
@@ -1018,13 +1044,8 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
         }
     }
 
-    struct ClipNodeEntry
-    {
-        std::unique_ptr<Node> node;
-        TimeRange timeRange;
-    };
-
-    std::vector<ClipNodeEntry> clipEntries;
+    // Max Studio (app-1-1): the combiner itself plays a mono clip on all its channels (matchChannelCounts is for the summing node above only)
+    auto combiner = std::make_unique<CombiningNode> (trackID, params.processState);
 
     for (auto clip : clips)
         if (params.allowedClips == nullptr || params.allowedClips->contains (clip))
@@ -1033,23 +1054,14 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
                 auto timeRange = clip->getPosition().time;
                 timeRange = timeRange.withStart (timeRange.getStart() - clip->getHead())
                                      .withEnd (timeRange.getEnd() + clip->getTail());
-                clipEntries.push_back ({ std::move (clipNode), timeRange });
+
+                if (MonoClipLaw::isMono (*clip))
+                    combiner->addMonoInput (std::move (clipNode), timeRange);
+                else
+                    combiner->addInput (std::move (clipNode), timeRange);
             }
 
-    // Extract nodes, match channels, then put back
-    std::vector<std::unique_ptr<Node>> nodeVec;
-    for (auto& e : clipEntries)
-        nodeVec.push_back (std::move (e.node));
-
-    matchChannelCounts (nodeVec);
-
-    for (size_t i = 0; i < clipEntries.size(); ++i)
-        clipEntries[i].node = std::move (nodeVec[i]);
-
-    auto combiner = std::make_unique<CombiningNode> (trackID, params.processState);
-
-    for (auto& e : clipEntries)
-        combiner->addInput (std::move (e.node), e.timeRange);
+    combiner->setMonoClipLaw (createMonoClipLaw());
 
     return combiner;
 }
@@ -1273,9 +1285,13 @@ std::unique_ptr<tracktion::graph::Node> createLiveInputsNode (AudioTrack& track,
     if (! params.forRendering)
         if (auto context = track.edit.getCurrentPlaybackContext())
             for (auto in : context->getAllInputs())
+            {
+                in->setLivePlayInGraph (track.itemID, in->isLivePlayEnabled (track));       // Max Studio (app-1-4)
+
                 if ((in->isLivePlayEnabled (track) || in->getInputDevice().isTrackDevice()) && in->getTargets().contains (track.itemID))
                     if (auto node = createLiveInputNodeForDevice (*in, playHeadState, params, track.itemID))
                         nodes.push_back (std::move (node));
+            }
 
     if (nodes.empty())
         return {};
@@ -1696,10 +1712,34 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at,
             return {};
     }
 
+    // Max Studio (2026-12-26, app-1-1): a mono side of a sum goes to both channels, not to the left one only
+    auto widenIfMono = [] (std::unique_ptr<Node>& n, std::unique_ptr<MonoClipLaw> law)
+    {
+        if (n->getNodeProperties().numberOfChannels == 1)
+            n = makeNode<MonoToStereoNode> (std::move (n), std::move (law));
+    };
+
     if (liveInputNode)
     {
         if (node)
         {
+            const int nodeChannels = node->getNodeProperties().numberOfChannels, liveChannels = liveInputNode->getNodeProperties().numberOfChannels;
+
+            if (nodeChannels > 1 && liveChannels == 1)
+            {
+                // (the fader is a balance when one clip is not mono, and the law else)
+                bool anyOther = false;
+
+                for (auto clip : at.getClips())
+                    anyOther = anyOther || ! MonoClipLaw::isMono (*clip);
+
+                widenIfMono (liveInputNode, anyOther && params.includePlugins ? MonoClipLaw::create (at) : nullptr);
+            }
+            else if (nodeChannels == 1 && liveChannels > 1)
+            {
+                widenIfMono (node, nullptr);
+            }
+
             auto sumNode = std::make_unique<SummingNode>();
             sumNode->addInput (std::move (node));
             sumNode->addInput (std::move (liveInputNode));
@@ -1716,7 +1756,10 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at,
         auto sumNode = std::make_unique<SummingNode>();
 
         if (node)
+        {
+            widenIfMono (node, nullptr);
             sumNode->addInput (std::move (node));
+        }
 
         for (auto inputTrack : inputTracks)
             if (auto n = createNodeForTrack (*inputTrack, params))

@@ -31,7 +31,11 @@ void InputDevice::setMonitorMode (MonitorMode newMode)
         return;
 
     monitorMode = newMode;
-    TransportControl::restartAllTransports (engine, false);
+
+    // Max Studio (2026-12-26, app-1-5): only a new graph: a recording goes on (it was stopped here; the take does not mind the rebuild)
+    for (auto tc : TransportControl::getAllActiveTransports (engine))
+        tc->edit.restartPlayback();
+
     changed();
     saveProps();
 }
@@ -201,6 +205,14 @@ bool InputDeviceInstance::isLivePlayEnabled (const Track& t) const
     return false;
 }
 
+void InputDeviceInstance::setLivePlayInGraph (EditItemID trackID, bool isInGraph)
+{
+    if (isInGraph)
+        livePlayTracks.addIfNotAlreadyThere (trackID);
+    else
+        livePlayTracks.removeAllInstancesOf (trackID);
+}
+
 void InputDeviceInstance::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id)
 {
     if (v.getParent() == state)
@@ -278,10 +290,10 @@ void InputDeviceInstance::updateRecordingStatus()
         const bool isLivePlayActive = isLivePlayEnabled (*track);
 
         // This logic rebuilds the audio graph if the monitor state changes as it's a static node-type in the graph
-        if (destinationsChanged || (! wasRecording && wasLivePlayActive != isLivePlayActive))
+        // Max Studio (2026-12-26, app-1-4): compared with what the graph really has, track by track (one mark for the whole input
+        // was not brought up to date by setMonitorMode: the singer did not hear himself)
+        if (destinationsChanged || (! wasRecording && livePlayTracks.contains (targetID) != isLivePlayActive))
             restartPlayback = true;
-
-        wasLivePlayActive = isLivePlayActive;
 
         if (! wasRecording && isRecordingEnabled (targetID))
             prepareAndPunchRecord (*this, targetID);

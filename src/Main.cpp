@@ -423,8 +423,11 @@ public:
             o.content.setOwned (new MacroEditor (commands, -1, [this] { commands.registerAllCommandsForTarget (this); }));
             o.launchAsync();
         };
+        top.onTake = [this] (const Array<te::Clip::Ptr>& made) { arrange.cutUnder (made, {}); };      // (2026-12-26, app-1-12: with layers off)
+        TempoEdit::refused() = [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->setStatus ("Stop the recording first"); };      // (app-1-16)
         top.onToggleLowLatency = [this]
         {
+            if (stopRecordingFirst()) return;        // (2026-12-26, app-1-6)
             auto& e = project.getEdit();
             auto on = ! TrackHelpers::lowLatencyOn (e);
             const double limits[] = { 1.0, 3.0, 5.0, 10.0, 20.0 };
@@ -6249,7 +6252,7 @@ public:
     }
 
     // (2026-11-14, review D11) after a crash: takes recorded after the last saved / recovery copy are on disk but not in
-    // the project - offered back on new tracks (their place in the song was not saved: they start at the beginning)
+    // the project - offered back on new tracks, (2026-12-26, app-1-13) at the place where they were recorded: it stands in the file
     void offerOrphanedRecordings (Time since)
     {
         Component::SafePointer<MainComponent> safe (this);
@@ -6264,7 +6267,7 @@ public:
             AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Recordings found",
                 String (files.size()) + " audio file" + (files.size() > 1 ? "s were" : " was") + " recorded after the last saved copy and "
                 + (files.size() > 1 ? "are" : "is") + " not in the project:\n\n" + names
-                + "\nAdd them on new tracks? (Their place in the song was not saved: they start at the beginning - move them where they belong.)",
+                + "\nAdd them on new tracks, at the place in the song where they were recorded?",
                 "Add on new tracks", "Not now", nullptr,
                 ModalCallbackFunction::create ([safe, files] (int r)
                 {
@@ -6277,7 +6280,9 @@ public:
                         if (t == nullptr) continue;
                         t->setName (f.getFileNameWithoutExtension());
                         te::AudioFile af (e.engine, f);
-                        t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { te::TimePosition(), te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
+                        const double rate = af.getSampleRate(), at = rate > 0 ? af.getMetadata()[WavAudioFormat::bwavTimeReference].getDoubleValue() / rate : 0.0;
+                        const auto start = te::TimePosition::fromSeconds (at > 0.0 && at < 6.0 * 3600.0 ? at : 0.0);        // (more: a clock time of another recorder)
+                        t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { start, te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
                     }
                     safe->setStatus (String (files.size()) + " recovered recording(s) added on new tracks");
                 }));
@@ -8581,7 +8586,7 @@ public:
         return r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
     }
     // monoPart: the mono clips' own render; File(): `out` is mono clips only
-    static bool fixMonoGlue (const File& out, const File& monoPart)
+    static bool fixMonoGlue (const File& out, const File& monoPart, float monoGain = 1.0f)
     {
         AudioBuffer<float> buf, result; double sr = 44100.0;
         if (! readGlue (out, buf, sr)) return false;
@@ -8597,7 +8602,7 @@ public:
             if (! readGlue (monoPart, mono, monoRate)) return false;
             result.makeCopyOf (buf);
             for (int c = 0; c < jmin (2, result.getNumChannels()); ++c)
-                result.addFrom (c, 0, mono, 0, 0, jmin (mono.getNumSamples(), result.getNumSamples()));
+                result.addFrom (c, 0, mono, 0, 0, jmin (mono.getNumSamples(), result.getNumSamples()), monoGain);
         }
         auto tmp = out.getSiblingFile (out.getFileNameWithoutExtension() + ".tmp.wav");
         bool ok = false;
@@ -8680,7 +8685,9 @@ public:
         if (! out.existsAsFile()) return "the render failed";
         if (! mono.isEmpty())
         {
-            const bool ok = (! mixed || monoPart.existsAsFile()) && fixMonoGlue (out, monoPart);
+            float monoGain = 1.0f;                           // (2026-12-26, app-1-1) the glued file is stereo and leaves the pan law: the mono clips take its centre with them
+            for (auto v : ct.pluginList.getPluginsOfType<te::VolumeAndPanPlugin>()) monoGain *= v->getMonoClipCentreGain();
+            const bool ok = (! mixed || monoPart.existsAsFile()) && fixMonoGlue (out, monoPart, monoGain);
             if (mixed) monoPart.deleteFile();                // (the temporary render made just above)
             if (! ok) { out.deleteFile(); return "the glued file could not be written"; }
         }
@@ -12059,6 +12066,7 @@ public:
                 // (user 2026-11-19 02:37) an audio clip let go on the tempo lane: Grid to Audio at once, on the beats
                 // (Follow 100 %, the first hit = the first downbeat); the clip stays where it is; one undo
                 if (w == nullptr) { setStatus ("Tempo: let go an audio clip here (a MIDI clip has no tempo of its own)"); return; }
+                if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
                 MouseCursor::showWaitCursor();
                 auto an = GridToAudio::analyse (e, *w);
                 MouseCursor::hideWaitCursor();
@@ -12193,6 +12201,7 @@ public:
         // write the tempo
         auto startStep = std::round (target / period);    // bars before the recording keep the average tempo
         int points = 0;
+        if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
         TempoEdit::change (project.getEdit(), [&]          // (review Q1: the one rule)
         {
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (0.001), te::TimePosition::fromSeconds (1.0e6) }, false);
@@ -14465,6 +14474,7 @@ public:
         const auto d = st.getProperty ("do", var()).toString();
         auto num = [&] (const char* k, double def) { const auto v = st.getProperty (k, var()); return v.isVoid() ? def : (double) v; };
         auto onOff = [&] { const auto v = st.getProperty ("on", var()); return v.isVoid() ? true : (bool) v; };
+        if ((d == "tempo" || d == "timeSig") && e.getTransport().isRecording()) return "stop the recording first";       // (2026-12-26, app-1-16)
         if (d == "tempo")
         {
             const double bpm = num ("bpm", 0);
@@ -15596,6 +15606,7 @@ public:
             if (w == nullptr || w->getTrack() == nullptr) return;
             gridLineWhole = GridToAudio::lineWholeFor (project.getEdit(), L.stepBeats);
             project.getEdit().getUndoManager().beginNewTransaction ("Grid to Audio");
+            if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
             const auto r = GridToAudio::apply (project.getEdit(), *w, *an, L);
             setStatus (r.error.isNotEmpty() ? "Grid to Audio: " + r.error
                        : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + ", "

@@ -494,6 +494,13 @@ void DeviceManager::applyNewMidiDeviceList()
         }
     }
 
+    // Max Studio (2026-12-26, app-1-7): a keyboard switched on or off stopped the song: it goes on from where it was
+    std::vector<std::pair<EditPlaybackContext*, TimePosition>> playing;
+
+    for (auto c : activeContexts)
+        if (c->isPlaying())
+            playing.emplace_back (c, c->getPosition());
+
     clearAllContextDevices();
 
     {
@@ -504,6 +511,15 @@ void DeviceManager::applyNewMidiDeviceList()
     }
 
     reloadAllContextDevices();
+
+    for (auto& [context, position] : playing)
+    {
+        if (activeContexts.contains (context))
+        {
+            context->postPosition (position);
+            context->play();
+        }
+    }
 
     int enabledMidiOuts = 0;
 
