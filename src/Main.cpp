@@ -5319,6 +5319,7 @@ public:
                     }
                     auto clipFile = [this] { for (auto t : te::getAudioTracks (project.getEdit())) for (auto c : t->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) return w->getSourceFileReference().getFile(); return File(); };
                     project.newProject (false);
+                    if (te::getAudioTracks (project.getEdit()).isEmpty()) project.getEdit().insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (project.getEdit()), nullptr);      // (a new project has no tracks)
                     if (auto t = te::getAudioTracks (project.getEdit())[0]) t->insertWaveClip ("src", src, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.0) }, {} }, false);
                     const auto dir = Settings::projectsDir().getChildFile ("filetest"); dir.deleteRecursively();
                     const auto pf = dir.getChildFile ("filetest.maxs");
