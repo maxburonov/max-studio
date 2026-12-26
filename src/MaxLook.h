@@ -346,7 +346,7 @@ namespace MaxAB
     inline const StringArray& hostProps()
     {
         static const StringArray s { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type",
-                                     "macroParameters", "remapOnTempoChange" };
+                                     "macroParameters", "remapOnTempoChange", "maxPinned" };       // (2026-12-26, c7-8: Keep on top is no part of the sound)
         return s;
     }
     inline bool skipped (const String& id, const StringArray& extra) { return id.startsWith ("ab") || id.startsWith ("maxEditor") || hostProps().contains (id) || extra.contains (id); }
@@ -358,7 +358,7 @@ namespace MaxAB
             const auto id = state.getPropertyName (i);
             if (! skipped (id.toString(), extra)) o->setProperty (id, state.getProperty (id));
         }
-        return JSON::toString (var (o.get()), true);
+        return JSON::toString (var (o.get()), true, 0);          // (2026-12-26, c7-8: every digit, as the state writes them; one digit less was "changed" after A - B - A)
     }
     // to = 0 (A) or 1 (B); before: called just before the other slot is put in (e.g. to clear derived state)
     inline void switchTo (te::Plugin& p, int to, const StringArray& extra = {}, std::function<void()> before = {})
@@ -378,7 +378,7 @@ namespace MaxAB
                 if (! skipped (id.toString(), extra) && ! obj->hasProperty (id)) gone.add (id.toString());
             }
             for (auto& id : gone) state.removeProperty (Identifier (id), nullptr);
-            for (auto& nv : obj->getProperties()) state.setProperty (nv.name, nv.value, nullptr);
+            for (auto& nv : obj->getProperties()) if (! skipped (nv.name.toString(), extra)) state.setProperty (nv.name, nv.value, nullptr);     // (c7-8: a slot stored before has the pin in it)
             for (auto prm : p.getAutomatableParameters()) prm->updateFromAttachedValue();
         }
         state.setProperty ("abSlot", to, nullptr);

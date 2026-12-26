@@ -422,15 +422,17 @@ private:
         return img;
     }
 
-    int lastPos = -1; float lastSig = -1;
+    int lastPos = -1; int64 lastSig = -1;
     void timerCallback() override
     {
         auto& core = plugin.getCore();
         const int p = core.historyPos.load();
         if (p != lastPos) { lastPos = p; repaint (display.toNearestInt()); }
-        const float sig = plugin.under->getCurrentNormalisedValue() + plugin.maxCut->getCurrentNormalisedValue() * 3.0f + plugin.sensitivity->getCurrentNormalisedValue() * 7.0f
-                        + (plugin.listenV.get() ? 100.0f : 0.0f) + (plugin.learnV.get() ? 200.0f : 0.0f) + (plugin.isEnabled() ? 400.0f : 0.0f)
-                        + (core.learned.load() ? 800.0f : 0.0f) + (MaxPresets::changed (plugin) ? 50.0f : 0.0f) + (undoWatch.moved (plugin) ? 25.0f : 0.0f) + std::round (core.voiceDb.load() * 10.0f) * 1000.0f + std::round (core.floorDb.load()) * 1.0e6f;
+        // (2026-12-26, c7-11) whole numbers: as one float the learnt room level swallowed the knobs
+        int64 sig = MaxState::shown (plugin);
+        for (int part : { plugin.listenV.get() ? 1 : 0, plugin.learnV.get() ? 1 : 0, core.learned.load() ? 1 : 0, MaxPresets::changed (plugin) ? 1 : 0, undoWatch.moved (plugin) ? 1 : 0,
+                          roundToInt (jlimit (-300.0f, 300.0f, core.voiceDb.load()) * 10.0f), roundToInt (jlimit (-300.0f, 300.0f, core.floorDb.load())) })
+            sig = sig * 31 + part;
         if (sig != lastSig) { lastSig = sig; repaint(); }
     }
 };

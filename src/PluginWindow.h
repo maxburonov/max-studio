@@ -56,6 +56,15 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
 
     struct Row : public Component, private te::AutomatableParameter::Listener
     {
+        struct Change : public UndoableAction             // (2026-12-26, c7-12) found by its ID: the parameters are made again by "Reload"
+        {
+            Change (te::Plugin& p, String i, float o, float n) : plugin (&p), id (std::move (i)), oldV (o), newV (n) {}
+            bool perform() override { return set (newV); }
+            bool undo() override    { return set (oldV); }
+            bool set (float v) { if (auto prm = plugin->getAutomatableParameterByID (id)) prm->setParameter (v, sendNotification); return true; }     // (not there now: the rest of Undo goes on)
+            te::Plugin::Ptr plugin; const String id; const float oldV, newV;
+        };
+        float before = 0;
         Row (te::AutomatableParameter& p) : hold (&p), param (p)
         {
             addAndMakeVisible (label);
@@ -71,7 +80,22 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
             slider.textFromValueFunction = [this] (double) { return param.getCurrentValueAsString(); };
             // (2026-12-26, plugins-14) a typed text is read the way the value is shown ("-12 dB", "25 %"), not as 0..1
             slider.valueFromTextFunction = [this] (const String& t) { return (double) param.stringToValue (t); };
-            slider.onDragStart = [this] { if (auto* pl = param.getPlugin()) MaxUndo::begin (*pl, pl->getName() + ": " + param.getParameterName()); };
+            // (2026-12-26, c7-12) the slider tells this for every move of the wheel and for a typed value too: a run of the wheel is one step
+            slider.onDragStart = [this]
+            {
+                auto* pl = param.getPlugin(); if (pl == nullptr) return;
+                const auto name = pl->getName() + ": " + param.getParameterName();
+                if (slider.isMouseButtonDown()) MaxUndo::begin (*pl, name); else MaxWheel::step (*pl, &slider, name);
+                before = param.getCurrentValue();
+            };
+            // (c7-12) an outside plug-in's own parameters are not in the project's state: Undo took back whatever was done before instead
+            slider.onDragEnd = [this]
+            {
+                auto* ext = dynamic_cast<te::ExternalPlugin*> (param.getPlugin());
+                if (ext == nullptr || &param == ext->wetGain.get() || &param == ext->dryGain.get()) return;
+                if (const float now = param.getCurrentValue(); std::abs (now - before) > 1.0e-6f)
+                    ext->edit.getUndoManager().perform (new Change (*ext, param.paramID, before, now));
+            };
             param.addListener (this);
         }
         ~Row() override { param.removeListener (this); }
@@ -229,7 +253,7 @@ public:
         starB.setTooltip ("Favourite preset: favourites come first in the preset menu");
         aB.onClick = [this] { goAB (0); };
         bB.onClick = [this] { goAB (1); };
-        copyB.onClick = [this] { copyAB(); if (ext != nullptr && ext->wetGain != nullptr) abMix[1 - abSlot] = ext->wetGain->getCurrentValue(); keepAB(); };
+        copyB.onClick = [this] { copyAB(); };
         aB.setTooltip ("A / B: compare two settings (the other one is remembered)"); bB.setTooltip (aB.getTooltip());
         copyB.setTooltip ("Copy the settings you hear into the other slot (A to B, or B to A)");
         undoB.onClick = [this] { if (undoIsOurs (false)) plugin.edit.getUndoManager().undo(); updateLabels(); };
@@ -737,8 +761,9 @@ private:
         redoB.enabledFn = [this] { return undoIsOurs (true); };
         undoB.setTooltip (undoIsOurs (false) ? "Undo " + plugin.edit.getUndoManager().getUndoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Undo (this plug-in's changes only)"));
         redoB.setTooltip (undoIsOurs (true) ? "Redo " + plugin.edit.getUndoManager().getRedoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Redo (this plug-in's changes only)"));
-        copyB.label = String (abSlot == 0 ? "A" : "B") + String (CharPointer_UTF8 ("\xe2\x86\x92")) + String (abSlot == 0 ? "B" : "A");
-        presetB.label = presetName;
+        const auto nowMs = Time::getMillisecondCounter();
+        copyB.label = nowMs < copiedUntil ? String ("Copied") : copyText();
+        presetB.label = nowMs < flashUntil ? flashText : presetName;
         presetB.modified = changedSinceLoad.load();
         if (auto* t = plugin.getOwnerTrack())
         {
@@ -842,9 +867,13 @@ private:
         auto* pi = ext->getAudioPluginInstance();
         if (pi == nullptr) return;
         pi->getStateInformation (abState[1 - abSlot]);
-        copyB.label = "Copied"; copyB.repaint();
-        Timer::callAfterDelay (900, [sp = SafePointer<PluginFrame> (this)] { if (sp != nullptr) sp->updateLabels(); });
+        if (ext->wetGain != nullptr) abMix[1 - abSlot] = ext->wetGain->getCurrentValue();      // (2026-12-26, c7-7: here, for the menu's line too)
+        keepAB();
+        copiedUntil = Time::getMillisecondCounter() + 900; updateLabels();
     }
+    String copyText() const { return String (abSlot == 0 ? "A" : "B") + String (CharPointer_UTF8 ("\xe2\x86\x92")) + String (abSlot == 0 ? "B" : "A"); }
+    // (2026-12-26, c7-9) a message in the header stays its time: the timer writes the labels 4 times a second
+    String flashText; uint32 flashUntil = 0, copiedUntil = 0;
 
     // ---- presets
     void showPresetMenu()
@@ -1024,7 +1053,7 @@ private:
         }
         if (ext != nullptr && ! copyB.isVisible())
         {
-            m.addItem ("Copy Settings " + copyB.label, [this] { copyAB(); }); any = true;
+            m.addItem ("Copy Settings " + copyText(),[this] { copyAB(); }); any = true;
         }
         if (ext != nullptr && ! starB.isVisible())
         {
@@ -1080,9 +1109,8 @@ private:
 
     void flash (const String& msg)
     {
-        auto old = presetName;
-        presetB.label = msg; presetB.repaint();
-        Timer::callAfterDelay (1200, [sp = SafePointer<PluginFrame> (this), old] { if (sp != nullptr) { sp->presetB.label = old; sp->presetB.repaint(); } });
+        flashText = msg; flashUntil = Time::getMillisecondCounter() + 1200;
+        updateLabels();                                     // (the timer puts the name back)
     }
 };
 
@@ -1356,7 +1384,7 @@ struct GenericPluginPanel : public Component
 };
 
 // (2026-12-26, plugins-13) an ordinary window over the program (it was a modal dialog: nothing else could be used)
-struct GenericPluginWindow : public DocumentWindow
+struct GenericPluginWindow : public DocumentWindow, private Timer
 {
     static Array<GenericPluginWindow*>& open() { static Array<GenericPluginWindow*> w; return w; }
     GenericPluginWindow (te::Plugin::Ptr p) : DocumentWindow (p->getDisplayName() + " - controls", P().bg1, DocumentWindow::closeButton, true), plugin (p)
@@ -1367,8 +1395,11 @@ struct GenericPluginWindow : public DocumentWindow
         setUsingNativeTitleBar (true); setResizable (true, false); setAlwaysOnTop (true);
         setContentOwned (new GenericPluginPanel (p), true);
         centreWithSize (getWidth(), getHeight()); setVisible (true);
+        startTimer (250);
     }
-    ~GenericPluginWindow() override { open().removeFirstMatchingValue (this); }
+    ~GenericPluginWindow() override { stopTimer(); open().removeFirstMatchingValue (this); }
+    // (2026-12-26, c7-1) the plug-in (or its track) was deleted: its controls close too. Only its state is asked, not the project
+    void timerCallback() override { if (! plugin->state.getRoot().hasType (te::IDs::EDIT)) { stopTimer(); closeButtonPressed(); } }
     void closeButtonPressed() override { MessageManager::callAsync ([sp = SafePointer<GenericPluginWindow> (this)] { delete sp.getComponent(); }); }
     bool keyPressed (const KeyPress& k) override
     {

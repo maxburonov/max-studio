@@ -52,6 +52,7 @@ namespace MaxSamp
         float glideMs = 0, motionPitch = 0, motionCut = 0, motionPan = 0;
         double bpm = 120.0;
         bool pedalWheel = true;      // (2026-12-26, midi-28) sustain pedal and pitch wheel; off in samplers made before that day, so old songs sound as they did
+        bool sliceFade = true;       // (2026-12-26, c7-13) Slice with Loop on has its Fade Out too; off in samplers made before (maxVersion under 3)
     };
 
     // (2026-12-26, midi-27) a loop's tempo from its audio, found in the background (set by the main window); 0 = none
@@ -230,7 +231,7 @@ namespace MaxSamp
                     const double fromA = (v.pos - v.a) / v.sound->sampleRate * 1000.0, toB = (v.b - v.pos) / v.sound->sampleRate * 1000.0;
                     float fade = 1.0f;
                     if (L.fadeIn > 0 && fromA < L.fadeIn) fade *= (float) (fromA / L.fadeIn);
-                    if (L.fadeOut > 0 && toB < L.fadeOut && ! (L.loop && st.mode != oneShot)) fade *= (float) (toB / L.fadeOut);
+                    if (L.fadeOut > 0 && toB < L.fadeOut && ! (st.sliceFade ? loops : L.loop && st.mode != oneShot)) fade *= (float) (toB / L.fadeOut);
                     // envelope
                     if (v.released) { v.env -= v.relStep > 0 ? v.relStep : (v.relStep = jmax (1.0e-6f, v.env / rel)); if (v.env <= 0) { v.active = false; break; } }
                     else if (v.stage == 0) { v.env += 1.0f / att; if (v.env >= 1.0f) { v.env = 1.0f; v.stage = 1; } }
@@ -463,7 +464,7 @@ public:
         MaxSamp::Settings s;
         // (straight from the state: when the listener runs, the CachedValues may not have their new value yet)
         s.mode = jlimit (0, MaxSamp::numModes - 1, (int) state.getProperty ("mode", (int) MaxSamp::chromatic));
-        s.pedalWheel = (bool) state.getProperty ("pedalWheel", false);
+        s.pedalWheel = (bool) state.getProperty ("pedalWheel", false); s.sliceFade = MaxState::version (state) >= 3;
         s.voices = jlimit (1, 16, (int) state.getProperty ("voices", 8));
         s.glideMs = (float) state.getProperty ("glide", 0.0f); s.motionRate = jlimit (0, 4, (int) state.getProperty ("motionRate", 2));
         s.motionPitch = (float) state.getProperty ("motionPitch", 0.0f); s.motionCut = (float) state.getProperty ("motionCut", 0.0f); s.motionPan = (float) state.getProperty ("motionPan", 0.0f);
@@ -848,7 +849,8 @@ public:
     // and rate stop at whole numbers, a slow wheel would never leave one
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        const float d = w.deltaY != 0.0f ? w.deltaY : -w.deltaX; auto ks = knobsForTab();
+        if (w.isInertial) return;                                    // (2026-12-26, c7-6: the same way round as everywhere, not by momentum)
+        const float d = Wheel::turn (w); auto ks = knobsForTab();
         for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
             if (knobR[i].contains (e.position) && d != 0.0f)
             {

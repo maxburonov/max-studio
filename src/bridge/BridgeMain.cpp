@@ -572,9 +572,16 @@ private:
             // (2026-12-26, plugins-43) the text of any value (automation, generic controls), and a typed text as a value
             case MaxBridge::paramText:
             {
-                const auto idx = in.readInt(); const auto v = in.readFloat(); String text;
-                if (proc != nullptr) if (auto* p = proc->getParameters()[idx]) { text = p->getText (v, 64); if (const auto l = p->getLabel(); l.isNotEmpty() && ! text.endsWithIgnoreCase (l)) text << " " << l; }
-                sendMessageToCoordinator (MaxBridge::make (MaxBridge::paramText, 0, [&] (MemoryOutputStream& o) { o.writeInt (idx); o.writeFloat (v); o.writeString (text.trim()); }));
+                const auto idx = in.readInt(); const auto v = in.readFloat();
+                auto answer = [this, idx, v]
+                {
+                    String text;
+                    if (proc != nullptr) if (auto* p = proc->getParameters()[idx]) { text = p->getText (v, 64); if (const auto l = p->getLabel(); l.isNotEmpty() && ! text.endsWithIgnoreCase (l)) text << " " << l; }
+                    sendMessageToCoordinator (MaxBridge::make (MaxBridge::paramText, 0, [&] (MemoryOutputStream& o) { o.writeInt (idx); o.writeFloat (v); o.writeString (text.trim()); }));
+                };
+                // (2026-12-26, c7-10) VST2 has only the text of the value it is at: the move (it comes another way) may not be here yet
+                auto* now = vst2 != nullptr ? proc->getParameters()[idx] : nullptr;
+                if (now != nullptr && std::abs (now->getValue() - v) > 0.0011f) Timer::callAfterDelay (60, answer); else answer();
                 break;
             }
             case MaxBridge::paramFromText:
