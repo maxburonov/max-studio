@@ -70,6 +70,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "TestDevice.h"
 #include "Everyday.h"
 #include "RegionTools.h"
+#include "KickDuck.h"
 
 //==============================================================================
 namespace Cmd
@@ -330,6 +331,7 @@ public:
                 String gone; const int n = ChainClipboard::pasteRouting (e, ats, &gone);
                 setStatus ("Pasted the routing onto " + String (n) + " track(s)" + (gone.isNotEmpty() ? "; not in this project, left out: " + gone : String())); return;
             }
+            if (a == "duck") { duckUnderKick (&t); return; }          // (the whole selection)
             project.selectTrack (&t);
             if (a == "freeze") { toggleFreeze(); return; }
             const int id = a == "newBelow" ? (int) Cmd::addTrack : a == "bounce" ? (int) Cmd::bounceInPlace
@@ -16376,6 +16378,7 @@ public:
         });
         add ("Learn my sounds: stop", "Track", [this] { if (learn != nullptr) { learn->cancel = true; if (learn->render != nullptr) learn->render.reset(); } });
         add ("Bounce in Place at Once (last settings)", "Item", [this] { bounceInPlace(); });
+        add ("Duck Under the Kick", "Track", [this] { duckUnderKick(); });         // (2026-12-26, ideas-B 6)
         {
             using namespace RegionTools;
             auto now = [this] { Clips a; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) a.add (c); return a; };
@@ -17738,6 +17741,36 @@ public:
     }
 
     // an action of the Action List in a menu, with its key
+    // (2026-12-26, ideas-B 6) the selected tracks step back under the kick (KickDuck.h); which kick is asked when there is not exactly one
+    void duckUnderKick (te::Track* clicked = nullptr)
+    {
+        const auto tracks = FinderSel::withoutInner (FinderSel::chosenTracks (project, clicked));
+        if (tracks.isEmpty()) { setStatus ("Select the tracks that step back under the kick"); return; }
+        auto& e = project.getEdit();
+        auto found = KickDuck::kicks (e);
+        if (found.size() == 1) { duckUnder (tracks, *found[0]); return; }
+        PopupMenu m;
+        m.addSectionHeader (found.isEmpty() ? "No track is named Kick. Duck under:" : "Duck under:");
+        for (auto* k : found.isEmpty() ? te::getAudioTracks (e) : found)
+        {
+            const bool free = std::any_of (tracks.begin(), tracks.end(), [k] (auto& t) { return t.get() != k && ! KickDuck::inTheWay (*t, *k); });
+            m.addItem (k->getName(), free, false, [sp = SafePointer<MainComponent> (this), tracks, id = k->itemID, serial = project.editSerial]
+            {
+                if (sp == nullptr || sp->project.getEditPtr() == nullptr || sp->project.editSerial != serial) return;
+                if (auto* kick = dynamic_cast<te::AudioTrack*> (te::findTrackForID (sp->project.getEdit(), id))) sp->duckUnder (tracks, *kick);
+            });
+        }
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+    void duckUnder (const Array<te::Track::Ptr>& tracks, te::AudioTrack& kick)
+    {
+        auto live = tracks;
+        for (int i = live.size(); --i >= 0;) if (! live[i]->state.getParent().isValid()) live.remove (i);
+        const auto r = KickDuck::apply (project.getEdit(), live, kick);
+        setStatus (KickDuck::text (r, kick.getName()));
+        if (live.size() == 1 && r.first != nullptr) r.first->showWindowExplicitly();         // (one track: its knob is the next thing)
+    }
+
     void addExtra (PopupMenu& m, const String& key) { for (auto& x : extras) if (x.key == key) { m.addCommandItem (&commands, x.id); return; } }
 
     PopupMenu legacyMenu (int index)
@@ -17934,6 +17967,7 @@ public:
                     auto at = project.selectedAudioTrack();
                     m.addItem ("Freeze Track (render to audio, frees CPU)", at != nullptr, at != nullptr && at->isFrozen (te::Track::individualFreeze), [this] { toggleFreeze(); });
                 }
+                addExtra (m, "Duck Under the Kick");
                 m.addItem ("Capture MIDI (keep what was just played)", [this] { captureMidi(); });
                 m.addSeparator();
                 m.addSubMenu (String (juce::CharPointer_UTF8 ("\xe2\x9c\xa6 AI")), aiTrackMenu());

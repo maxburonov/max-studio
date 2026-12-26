@@ -1878,6 +1878,8 @@ public:
             c.addSeparator();
             c.addItem ("Copy Routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
             c.addItem ("Paste Routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
+            c.addSeparator();
+            c.addItem ("Duck Under the Kick", act ("duck"));          // (2026-12-26, ideas-B 6)
             sub ("Plug-ins and routing", "dup", c);
         }
         {
