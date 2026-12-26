@@ -439,7 +439,7 @@ namespace RenderView
     // Returns the name of a clip that did not get ready
     inline String waitForClips (te::Edit& e)
     {
-        const ScopedBusy hold;           // (2026-12-26, the monkey test: commands ran while it waited and took the clips away)
+        std::unique_ptr<ScopedBusy> hold;           // (2026-12-26, the monkey test: commands ran while it waited and took the clips away)
         std::set<te::EditItemID> asked;
         for (const auto until = Time::getMillisecondCounter() + 60000;;)
         {
@@ -453,6 +453,7 @@ namespace RenderView
                     }
             if (open.isEmpty() || Time::getMillisecondCounter() > until) return open;
            #if JUCE_MODAL_LOOPS_PERMITTED
+            if (hold == nullptr) hold = std::make_unique<ScopedBusy> (nullptr);
             MessageManager::getInstance()->runDispatchLoopUntil (20);
            #else
             return open;
