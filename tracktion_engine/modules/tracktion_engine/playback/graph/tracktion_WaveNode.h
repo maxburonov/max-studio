@@ -21,6 +21,7 @@ class ResamplerReader;
 class PitchAdjustReader;
 class SpeedFadeEditReader;
 class PreparedStretchReader;        // [Max Studio]
+struct StretchVoices;
 
 struct WarpPoint
 {
@@ -264,6 +265,8 @@ private:
     ResamplerReader* resamplerReader = nullptr;
     PitchAdjustReader* pitchAdjustReader = nullptr;
     PreparedStretchReader* preparedStretch = nullptr;       // [Max Studio] (sound-13)
+    std::vector<std::shared_ptr<StretchVoices>> voicesBefore;   // [Max Studio] (left-1) the clip's stretchers in the graph that is replaced, while this one is made
+    int newGraphNumber = 0;
     std::shared_ptr<std::array<float, 2>> lastGains;        // [Max Studio] the clip's gain, when it is applied after the stretcher
     std::shared_ptr<SpeedFadeEditReader> editReader;
     std::shared_ptr<std::vector<float>> channelState;

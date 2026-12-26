@@ -1814,6 +1814,23 @@ public:
                         juce::ignoreUnused (a);
                         while (tA->getClips().size() > 0) tA->getClips()[0]->removeFromParent();
                     }
+                    // (2026-12-26, left-5) Paste Time where the song is slower: the MIDI clip keeps its beats, the recording its seconds
+                    {
+                        auto& ts = e.tempoSequence;
+                        const double was = ts.getTempo (0)->getBpm();
+                        TempoEdit::change (e, [&] { ts.getTempo (0)->set (te::BeatPosition(), 120.0, 1.0f, false); ts.insertTempo (te::BeatPosition::fromBeats (16.0), 60.0, 1.0f); });       // (8 s)
+                        auto a = addClip (*tA, tone, 0, 4);
+                        auto m = tB->insertMIDIClip ("beats", { S (1.0), S (3.0) }, nullptr);
+                        pasteTimeRange ({ S (0.0), S (4.0) }, S (10.0), "t");
+                        String l; bool okM = false, okA = false;
+                        for (auto* c : tB->getClips()) { const auto q = c->getPosition(); l << " midi " << String (q.getStart().inSeconds(), 3) << "-" << String (q.getEnd().inSeconds(), 3); okM = okM || (std::abs (q.getStart().inSeconds() - 12.0) < 1.0e-3 && std::abs (q.getEnd().inSeconds() - 16.0) < 1.0e-3); }
+                        for (auto* c : tA->getClips()) { const auto q = c->getPosition(); l << " audio " << String (q.getStart().inSeconds(), 3) << "-" << String (q.getEnd().inSeconds(), 3); okA = okA || (std::abs (q.getStart().inSeconds() - 10.0) < 1.0e-3 && std::abs (q.getEnd().inSeconds() - 14.0) < 1.0e-3); }
+                        check (okM && okA, "Paste Time at another tempo (120 to 60): MIDI in beats, a recording in seconds:" + l);
+                        juce::ignoreUnused (a, m);
+                        while (tA->getClips().size() > 0) tA->getClips()[0]->removeFromParent();
+                        while (tB->getClips().size() > 0) tB->getClips()[0]->removeFromParent();
+                        TempoEdit::change (e, [&] { while (ts.getNumTempos() > 1) ts.removeTempo (ts.getNumTempos() - 1, false); ts.getTempo (0)->set (te::BeatPosition(), was, 1.0f, false); });
+                    }
                     // Ripple per track: a crossfaded pair deleted closes one gap; a clip that stays keeps its automation
                     {
                         const int wasRipple = rippleMode();
@@ -3351,6 +3368,7 @@ public:
                     for (auto t : te::getAudioTracks (e)) if (t->getName() == "Vocals") voc = t;
                     auto c = voc->insertWaveClip ("free", File ("/tmp/mshome/free.wav"), { { te::TimePosition(), te::TimeDuration::fromSeconds (37.0) }, {} }, false);
                     project.getSelection().selectOnly (c.get());
+                    Warp::analyse (project.engine, c->getOriginalFile()); Tools::clipTransients (*c, 0.5f);      // (2026-12-26, left-4)
                     smartTempo (true);
                     auto& ts = e.tempoSequence;
                     { String o; for (int i = 0; i < ts.getNumTempos(); ++i) o << String (ts.getTempo (i)->getBpm(), 1) << " "; std::cout << "ST all " << o << std::endl; } std::cout << "ST n=" << ts.getNumTempos() << " first=" << ts.getTempo (0)->getBpm() << " last=" << ts.getTempo (ts.getNumTempos() - 1)->getBpm() << " status=" << statusMessage << std::endl;
@@ -4423,6 +4441,7 @@ public:
                     const int markersBefore = e.getMarkerManager().getMarkers().size();
                     globalDrop (GlobalLanes::markers, *c, bar3);
                     check (e.getMarkerManager().getMarkers().size() == markersBefore + 1, "a marker at the clip's start");
+                    Warp::analyse (project.engine, c->getOriginalFile());       // (2026-12-26, left-4: known already = at once)
                     globalDrop (GlobalLanes::signature, *c, bar3);
                     check (e.state.getProperty ("maxKey").toString().isNotEmpty(), "the key from the clip: " + e.state.getProperty ("maxKey").toString() + " - " + statusMessage);
                     // the lane under a screen point: the tempo lane's middle
@@ -5765,7 +5784,7 @@ public:
 
     //==============================================================================
     // File > Export MIDI: the selected MIDI clips (or all of them), one MIDI track per Max track, with the tempo
-    bool writeMidiFile (const File& dest, bool selectedOnly, String* why = nullptr)
+    bool writeMidiFile (const File& dest, bool selectedOnly, String* why = nullptr, int* sysexLeftOut = nullptr)
     {
         auto& e = project.getEdit();
         const int ppq = 960;
@@ -5834,6 +5853,10 @@ public:
                     const double clipStart = mc->getStartBeat().inBeats(), clipEnd = mc->getEndBeat().inBeats();
                     const double offset = ts.toBeats (mc->getTimeOfContentBeat (te::BeatPosition())).inBeats();
                     auto& played = mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence();      // (every pass of a looped clip)
+                    // (2026-12-26, left-10) sysex stays behind (it belongs to one device): said in the status line
+                    if (sysexLeftOut != nullptr)
+                        for (auto ev : played.getSysexEvents())
+                            if (const double b = ev->getBeatPosition().inBeats() + offset; b >= clipStart - 1.0e-6 && b < clipEnd) ++*sysexLeftOut;
                     // (2026-12-26, midi-12) pedal, mod wheel, pitch bend, aftertouch: were left out
                     std::map<std::pair<int, int>, MidiMessage> before;        // (c1-4) as they stand at the clip's start, as glueMidi and playback have them
                     std::vector<MidiMessage> inside;
@@ -5889,8 +5912,9 @@ public:
             auto f = fc.getResult();
             if (f == File()) return;
             f = f.withFileExtension ("mid");
-            String why;
-            setStatus (writeMidiFile (f, sel, &why) ? "MIDI exported: " + f.getFileName() : why);
+            String why; int sysex = 0;
+            setStatus (writeMidiFile (f, sel, &why, &sysex) ? "MIDI exported: " + f.getFileName()
+                                                               + (sysex > 0 ? " (" + String (sysex) + " sysex message" + (sysex == 1 ? "" : "s") + " left out)" : String()) : why);
         });
     }
     std::unique_ptr<FileChooser> midiChooser;
@@ -8737,13 +8761,19 @@ public:
         auto t = project.selectedAudioTrack();
         auto c = t != nullptr ? AI::mainClipOf (*t) : nullptr;
         if (c == nullptr) { setStatus ("AI: select an audio track with a clip"); return; }
-        auto r = AI::classify (project.engine, c->getOriginalFile());
-        auto info = Warp::analyse (project.engine, c->getOriginalFile());
-        String msg = "AI: " + t->getName() + " sounds like " + r.name + " (" + r.why + ", " + String (roundToInt (r.confidence * 100)) + "% sure)";
-        const String dot (juce::CharPointer_UTF8 ("  \xc2\xb7  "));
-        if (info.bpm > 0 && ! info.oneShot) msg << dot << String (info.bpm, 1) << " BPM";
-        if (info.root >= 0) msg << dot << "key " << Warp::keyName (info.root, info.minor);
-        setStatus (msg);
+        // (2026-12-26, left-4: the file is read in the background; both keep what they found)
+        runInBackground ("Listening to " + t->getName(),
+                         [f = c->getOriginalFile(), &engine = project.engine] { AI::classify (engine, f); Warp::analyse (engine, f); },
+                         [this, f = c->getOriginalFile(), name = t->getName()]
+        {
+            auto r = AI::classify (project.engine, f);
+            auto info = Warp::analyse (project.engine, f);
+            String msg = "AI: " + name + " sounds like " + r.name + " (" + r.why + ", " + String (roundToInt (r.confidence * 100)) + "% sure)";
+            const String dot (juce::CharPointer_UTF8 ("  \xc2\xb7  "));
+            if (info.bpm > 0 && ! info.oneShot) msg << dot << String (info.bpm, 1) << " BPM";
+            if (info.root >= 0) msg << dot << "key " << Warp::keyName (info.root, info.minor);
+            setStatus (msg);
+        });
     }
 
     Random aiRandom { Time::currentTimeMillis() };
@@ -10269,9 +10299,24 @@ public:
                    "AI naming: a song stays unnamed (" + rs.why + "), a drum loop is '" + rl.kind + "', the song track keeps its name: " + String (kept ? "yes" : "NO"));
         }
         // Word Stretch leaves one marker per moved word: unneeded helper anchors are removed
+        // (2026-12-26, left-11) three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); used by the test further down too. The file was
+        // made only there: this one failed the first time on a computer
+        auto writeWords = []
+        {
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex"); dir.createDirectory();
+            auto f = dir.getChildFile ("words.wav"); f.deleteFile();
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+            AudioBuffer<float> b (1, 44100 * 3); b.clear();
+            for (auto wd : { 0.50, 1.10, 1.75 })
+                for (int i = (int) (wd * 44100); i < (int) ((wd + 0.35) * 44100); ++i)
+                    b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / 44100.0));
+            if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            return f;
+        };
         {
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
-            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex").getChildFile ("words.wav");
+            auto f = writeWords();
             bool ok = false; String info;
             if (f.existsAsFile())
                 if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("w", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (3.0) }, {} }, false).get()))
@@ -10988,18 +11033,7 @@ public:
         // Word Stretch: three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); a click on the late one pulls it onto the beat,
         // the anchors at its neighbours keep the other two exactly where they were
         {
-            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex"); dir.createDirectory();
-            auto f = dir.getChildFile ("words.wav"); f.deleteFile();
-            const double words[] = { 0.50, 1.10, 1.75 };
-            {
-                WavAudioFormat wav;
-                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
-                AudioBuffer<float> b (1, 44100 * 3); b.clear();
-                for (auto wd : words)
-                    for (int i = (int) (wd * 44100); i < (int) ((wd + 0.35) * 44100); ++i)
-                        b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / 44100.0));
-                if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
-            }
+            const auto f = writeWords(), dir = f.getParentDirectory();
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
             t->setName ("Lead Vocal");                                  // a voice: Soloist, as for a real vocal
             auto beat = e.tempoSequence.toTime (te::BeatPosition::fromBeats (1.0)).inSeconds();
@@ -12047,13 +12081,20 @@ public:
             case GlobalLanes::signature:
             {
                 if (w == nullptr) { setStatus ("Key: let go an audio clip here"); return; }
-                auto info = Warp::analyse (project.engine, w->getOriginalFile());
-                if (info.root < 0) { setStatus ("Key: no key found in " + c.getName()); return; }
-                const auto k = Warp::keyName (info.root, info.minor);
-                e.getUndoManager().beginNewTransaction ("Project key from " + c.getName());
-                e.state.setProperty ("maxKey", k, &e.getUndoManager());
-                setStatus ("Project key from \"" + c.getName() + "\": " + k + " (sure " + String (roundToInt (info.keyConfidence * 100.0f)) + " %) - Cmd+Z undoes it");
-                arrange.repaint();
+                auto take = [this, name = c.getName(), file = w->getOriginalFile()]
+                {
+                    auto info = Warp::analyse (project.engine, file);
+                    if (info.root < 0) { setStatus ("Key: no key found in " + name); return; }
+                    const auto k = Warp::keyName (info.root, info.minor);
+                    auto& edit = project.getEdit();
+                    edit.getUndoManager().beginNewTransaction ("Project key from " + name);
+                    edit.state.setProperty ("maxKey", k, &edit.getUndoManager());
+                    setStatus ("Project key from \"" + name + "\": " + k + " (sure " + String (roundToInt (info.keyConfidence * 100.0f)) + " %) - Cmd+Z undoes it");
+                    arrange.repaint();
+                };
+                // (2026-12-26, left-4) the file is read in the background
+                if (Warp::Info x; Warp::known (w->getOriginalFile(), x)) take();
+                else runInBackground ("Listening to " + c.getName(), [f = w->getOriginalFile(), &engine = project.engine] { Warp::analyse (engine, f); }, take);
                 return;
             }
             default: return;
@@ -12065,7 +12106,24 @@ public:
         te::WaveAudioClip* c = nullptr;
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Select the audio clip that was played without a click"); return; }
+        smartTempo (follow, *c);
+    }
+
+    void smartTempo (bool follow, te::WaveAudioClip& clip)
+    {
+        auto* c = &clip;
         if (const auto why = frozenText (c->getTrack()); why.isNotEmpty()) { setStatus (why); return; }      // (2026-12-26, c2-6)
+        // (2026-12-26, left-4) the file is read in the background first; what is found is kept, so the rest below is done at once
+        if (Warp::Info x; ! Warp::known (c->getOriginalFile(), x) || ! Tools::knowsTransients (Tools::partOf (*c)))
+        {
+            runInBackground ("Listening to " + c->getName(),
+                             [part = Tools::partOf (*c), &engine = project.engine] { Warp::analyse (engine, part.file); Tools::clipTransients (part, 0.5f); },
+                             [this, follow, id = c->itemID]
+                             {
+                                 if (auto* now = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), id))) smartTempo (follow, *now);
+                             });
+            return;
+        }
         auto info = Warp::analyse (project.engine, c->getOriginalFile());
         if (info.bpm <= 0) { setStatus ("No steady beat found in " + c->getName()); return; }
         auto hits = Tools::clipTransients (*c, 0.5f);
@@ -13233,7 +13291,23 @@ public:
         Array<te::WaveAudioClip*> clips;
         for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) clips.add (c);
         if (clips.isEmpty()) { setStatus ("Select one or more audio clips first"); return; }
-        showInWindow ("Tempo Match", new TempoMatch (project, clips), this, false, true);
+        // (2026-12-26, left-4) the files are read in the background before the window opens
+        auto ids = std::make_shared<Array<te::EditItemID>>();
+        auto files = std::make_shared<Array<File>>();
+        for (auto* c : clips)
+        {
+            ids->add (c->itemID);
+            if (Warp::Info x; ! Warp::known (c->getOriginalFile(), x)) files->addIfNotAlreadyThere (c->getOriginalFile());
+        }
+        auto open = [this, ids]
+        {
+            Array<te::WaveAudioClip*> now;
+            for (auto& id : *ids) if (auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), id))) now.add (c);
+            if (! now.isEmpty()) showInWindow ("Tempo Match", new TempoMatch (project, now), this, false, true);
+        };
+        if (files->isEmpty()) { open(); return; }
+        runInBackground ("Listening to " + (files->size() == 1 ? (*files)[0].getFileName() : String (files->size()) + " files"),
+                         [files, &engine = project.engine] { for (auto& f : *files) Warp::analyse (engine, f); }, open);
     }
 
     // Tab to Transient: jumps the playhead to the next / previous hit in the audio clips
@@ -15812,9 +15886,10 @@ public:
     struct TimeCopy
     {
         struct Piece { te::EditItemID track; ValueTree state; double at = 0; };                  // at: seconds from the start of the range
-        struct Point { double at; float value, curve; };
+        struct Point { double at, beat; float value, curve; };
         struct Auto { te::EditItemID owner; String param; float startV = 0, endV = 0; std::vector<Point> points; };
-        double seconds = 0;
+        double seconds = 0, beats = 0;                 // (2026-12-26, left-5) both: MIDI and what follows the tempo keep their beats
+        int note = 4;                                  // the note its beats are (the signature's lower number)
         std::vector<Piece> pieces;
         std::vector<Auto> autos;
         std::vector<ValueTree> chords;                 // (arrange-15) the range's chords, by beats from its start
@@ -15829,6 +15904,9 @@ public:
         auto& ts = e.tempoSequence;
         TimeCopy out;
         out.seconds = src.getLength().inSeconds();
+        const double firstBeat = ts.toBeats (src.getStart()).inBeats();
+        out.beats = ts.toBeats (src.getEnd()).inBeats() - firstBeat;
+        out.note = jmax (1, ts.getTimeSigAt (src.getStart() + te::TimeDuration::fromSeconds (1.0e-6)).denominator.get());
         if (e.editFileRetriever) out.base = e.editFileRetriever();
         for (auto* t : te::getAllTracks (e))
             for (auto* p : t->getAllAutomatableParams())
@@ -15837,7 +15915,7 @@ public:
                 if (c.getNumPoints() == 0) continue;
                 TimeCopy::Auto a { p->getOwnerID(), p->paramID, c.getValueAt (src.getStart(), p->getCurrentValue()), c.getValueAt (src.getEnd(), p->getCurrentValue()), {} };
                 for (auto& pt : c.getPointsInRegion (src))
-                    a.points.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), pt.value, pt.curve });
+                    a.points.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), te::toBeats (pt.time, ts).inBeats() - firstBeat, pt.value, pt.curve });
                 out.autos.push_back (std::move (a));
             }
         out.chords = Arranger::takeChords (e, ts.toBeats (src.getStart()).inBeats(), ts.toBeats (src.getEnd()).inBeats(), false);
@@ -15857,6 +15935,7 @@ public:
                 else if (v.hasProperty (te::IDs::fadeIn)) v.setProperty (te::IDs::fadeIn, jmin ((double) v[te::IDs::fadeIn], ne - ns), nullptr);
                 if (ne < ce - 1.0e-6) v.setProperty (te::IDs::fadeOut, 0.0, nullptr);
                 else if (v.hasProperty (te::IDs::fadeOut)) v.setProperty (te::IDs::fadeOut, jmin ((double) v[te::IDs::fadeOut], ne - ns), nullptr);
+                MaxClipboard::keepBeats (e, *c, v, rs, ns, ne - ns, (double) v[te::IDs::offset]);       // (left-5)
                 out.pieces.push_back ({ ct->itemID, v, ns - rs });
             }
         return out;
@@ -15867,12 +15946,25 @@ public:
     int pasteTimeCopy (const TimeCopy& copy, te::TimePosition at, const String& undoName)
     {
         auto& e = project.getEdit();
-        const auto len = te::TimeDuration::fromSeconds (copy.seconds);
+        auto& ts = e.tempoSequence;
         if (copy.seconds < 0.01) return 0;
         auto* um = &e.getUndoManager();
         um->beginNewTransaction (undoName);
         // (2026-12-26, arrange-15) the sections and the chords make room too, and the range's chords come along
-        const double atBeat = e.tempoSequence.toBeats (at).inBeats();
+        const double atBeat = ts.toBeats (at).inBeats();
+        // (2026-12-26, left-5) at another tempo: MIDI and clips that follow the tempo keep their beats, recordings their seconds. The room is
+        // the range's beats; with a recording in it the longer of the two, so nothing lies over what comes after
+        auto timeOf = [&ts, atBeat] (double b) { return ts.toTime (te::BeatPosition::fromBeats (atBeat + b)); };
+        // (the room gets the tempo and the signature that are there just before it; where the beat is another note, 4/4 into 6/8, as in Paste)
+        const auto justBefore = jmax (te::TimePosition(), at - te::TimeDuration::fromSeconds (0.0001));
+        const double noteHere = ts.getTimeSigAt (justBefore).denominator.get(), rangeK = noteHere / copy.note;
+        double beatSeconds = copy.beats * rangeK / jmax (0.001, ts.getBeatsPerSecondAt (justBefore));
+        if (std::abs (beatSeconds - copy.seconds) < 1.0e-6) beatSeconds = copy.seconds;
+        const bool otherTempo = beatSeconds != copy.seconds;
+        std::set<te::EditItemID> inBeats, inSeconds;           // the tracks with such clips
+        for (auto& piece : copy.pieces) (piece.state.hasProperty (MaxClipboard::beatAtID) ? inBeats : inSeconds).insert (piece.track);
+        const auto len = te::TimeDuration::fromSeconds (inSeconds.empty() && ! inBeats.empty() ? beatSeconds
+                                                         : inBeats.empty() ? copy.seconds : jmax (copy.seconds, beatSeconds));
         te::insertSpaceIntoEdit (e, { at, len });
         Arranger::openTime (e, atBeat, e.tempoSequence.toBeats (at + len).inBeats() - atBeat);
         Arranger::putChords (e, copy.chords, atBeat);
@@ -15886,20 +15978,40 @@ public:
             if (moved) Project::absoluteSources (v, copy.base);
             te::EditItemID::remapIDs (v, nullptr, e);
             v.setProperty (te::IDs::start, at.inSeconds() + piece.at, nullptr);
+            if (v.hasProperty (MaxClipboard::beatAtID))
+            {
+                // (the tempo may change inside the range, there or here: the beats count then as well)
+                const double was = v.getProperty (MaxClipboard::beatNoteID, 0), k = was > 0.0 ? noteHere / was : 1.0;
+                if (k != 1.0) { const auto scaled = [k] (double x) { return x * k; }; TempoEdit::mapContent (v, k, scaled, scaled, nullptr); TempoEdit::mapQuantize (v, k); }
+                const double b = (double) v[MaxClipboard::beatAtID] * rangeK;
+                const auto s = timeOf (b), en = timeOf (b + (double) v[MaxClipboard::beatLenID] * k);
+                if (std::abs (s.inSeconds() - at.inSeconds() - piece.at) > 1.0e-6 || std::abs ((en - s).inSeconds() - (double) v[te::IDs::length]) > 1.0e-6)
+                {
+                    v.setProperty (te::IDs::start, s.inSeconds(), nullptr);
+                    v.setProperty (te::IDs::length, (en - s).inSeconds(), nullptr);
+                    v.setProperty (te::IDs::offset, (double) v[MaxClipboard::beatOffID] * k / jmax (0.001, ts.getBeatsPerSecondAt (s)), nullptr);
+                }
+                for (auto& id : { MaxClipboard::beatAtID, MaxClipboard::beatLenID, MaxClipboard::beatOffID, MaxClipboard::beatNoteID }) v.removeProperty (id, nullptr);
+            }
             if (te::insertClipCopy (*ct, te::ClipCopy::fromClipboardState (v, false)) != nullptr) ++copies;
         }
         if (! copy.autos.empty())
             for (auto* t : te::getAllTracks (e))
+            {
+                // (left-5) with the clips of its track, when nothing on it stays in seconds
+                const bool byBeats = otherTempo && inBeats.count (t->itemID) > 0 && inSeconds.count (t->itemID) == 0;
+                const auto autoLen = te::TimeDuration::fromSeconds (byBeats ? beatSeconds : copy.seconds);
                 for (auto* p : t->getAllAutomatableParams())
                     for (auto& a : copy.autos)
                     {
                         if (a.owner != p->getOwnerID() || a.param != p->paramID) continue;
                         auto& c = p->getCurve();
                         c.addPoint (at, a.startV, 0.0f, um);
-                        for (auto& pt : a.points) c.addPoint (at + te::TimeDuration::fromSeconds (pt.at), pt.value, pt.curve, um);
-                        c.addPoint (at + len - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
+                        for (auto& pt : a.points) c.addPoint (byBeats ? timeOf (pt.beat * rangeK) : at + te::TimeDuration::fromSeconds (pt.at), pt.value, pt.curve, um);
+                        c.addPoint (at + autoLen - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
                         break;
                     }
+            }
         arrange.repaintClips();
         return copies;
     }
@@ -18639,12 +18751,30 @@ public:
         {
             splash = std::make_unique<SplashWindow>();
             splash->show();
-            splash->stage (String (CharPointer_UTF8 ("Starting the audio engine and reading the plug-in list\xe2\x80\xa6")), 0.08f);
+            // (2026-12-26, left-12) the first start of a build: macOS asks for the microphone, and the audio system holds everything until
+            // it is answered (29 s without a window). Said on the start-up window
+            const bool newBuild = Settings::get().getValue ("startup.lastBuild") != String (JUCE_APPLICATION_VERSION_STRING);
+            Settings::get().setValue ("startup.lastBuild", String (JUCE_APPLICATION_VERSION_STRING));
+            splash->stage (String (CharPointer_UTF8 (newBuild ? "Waiting for the audio system (macOS may ask for the microphone)\xe2\x80\xa6"
+                                                              : "Starting the audio engine and reading the plug-in list\xe2\x80\xa6")), 0.08f);
+           #if JUCE_MAC
+            // a window comes onto the screen only when the message loop runs: the rest of the start, in the same order as ever, is
+            // the loop's first work, a moment after it
+            Timer::callAfterDelay (100, [this, commandLine] { MessageManager::callAsync ([this, commandLine] { startEngineAndWindow (commandLine, false); }); });
+            return;
+           #endif
         }
+        startEngineAndWindow (commandLine, testMode);
+    }
+
+    String openedEarly;             // (left-12) a project double-clicked before there was an engine
+    void startEngineAndWindow (const String& commandLine, bool testMode)
+    {
         StartupLog::stage ("  making the engine...");
         project = std::make_unique<Project>();
         stage ("engine + project");
         auto arg = commandLine.unquoted().trim();
+        if (openedEarly.isNotEmpty()) arg = openedEarly;
         auto recent = project->getRecent();
         // the project to open: the one double-clicked, else the last one (continue where you left off). It is
         // opened before the window is made, so the views are built once (not for an empty project first)
@@ -18785,6 +18915,7 @@ public:
     void anotherInstanceStarted (const String& commandLine) override
     {
         auto arg = commandLine.unquoted().trim();
+        if (project == nullptr && ! isScanner && arg.endsWithIgnoreCase (".maxs")) { openedEarly = arg; return; }
         if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile() && project)
         {
             // (2026-11-14, review W2 / D9) a project double-clicked in Finder: unsaved work is asked about first (it was

@@ -466,10 +466,20 @@ namespace Tools
     // (2026-12-26, midi-29) from a ClipPart on any thread; the last ones are kept, so what a window has found in the background is
     // there at once when it is applied
     inline std::vector<double> findPartTransients (const ClipPart& c, float sensitivity);
+    struct KeptTransients { std::mutex lock; std::vector<std::pair<String, std::vector<double>>> kept; };
+    inline KeptTransients& keptTransients() { static KeptTransients k; return k; }
+    // (2026-12-26, left-4) are they known already, without reading the file?
+    inline bool knowsTransients (const ClipPart& c, float sensitivity = 0.5f)
+    {
+        auto& [lock, kept] = keptTransients();
+        const auto key = c.key (sensitivity);
+        const std::lock_guard<std::mutex> g (lock);
+        for (auto& k : kept) if (k.first == key) return true;
+        return false;
+    }
     inline std::vector<double> clipTransients (const ClipPart& c, float sensitivity = 0.5f)
     {
-        static std::mutex lock;
-        static std::vector<std::pair<String, std::vector<double>>> kept;
+        auto& [lock, kept] = keptTransients();
         const auto key = c.key (sensitivity);
         {
             const std::lock_guard<std::mutex> g (lock);
