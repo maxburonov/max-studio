@@ -977,6 +977,7 @@ public:
         p.setProperty (IDs::name, name, nullptr);
         p.setProperty (IDs::lengthSteps, lengthSteps, nullptr);
         p.setProperty (IDs::swing, 0.0, nullptr);
+        if (const double k = beatScaleAt (te::TimePosition()); k != 1.0) p.setProperty ("maxBeatScale", k, nullptr);      // (2026-12-26, app3: made in 6/8 a 16th was a 32nd)
         patterns.appendChild (p, um);
         select (p[IDs::patternId].toString());
         return p;
@@ -1056,6 +1057,110 @@ public:
         return (int) pattern[IDs::lengthSteps] * stepBeats (pattern);
     }
 
+    // (2026-12-26, app3) the engine's beats in a quarter note at a place (an eighth is its beat in 6/8)
+    double beatScaleAt (te::TimePosition t) const { return jmax (1, edit.tempoSequence.getTimeSigAt (t).denominator.get()) / 4.0; }
+    // the 16ths in a bar at a place, and a new pattern's length: two bars (app3-7)
+    int stepsInBar (te::TimePosition t) const
+    {
+        auto& sig = edit.tempoSequence.getTimeSigAt (t);
+        return jlimit (1, 64, sig.numerator.get() * 16 / jmax (1, sig.denominator.get()));
+    }
+    int newLength (te::TimePosition t) const { return stepsInBar (t) * 2; }
+
+    // (2026-12-26, app3-2) notes of a pattern's clip are changed by hand: the clip is his now, no step writes it again. In the edit's own undo step,
+    // called before the first note is changed. Redo finds the very notes that were changed there, also when the pattern was written into the
+    // clip in between (their undo steps hold them)
+    struct SameNotes : public UndoableAction
+    {
+        explicit SameNotes (const ValueTree& s) : seq (s) { for (auto n : s) nodes.push_back (n); }
+        bool perform() override
+        {
+            bool same = seq.getNumChildren() == (int) nodes.size();
+            for (int i = 0; same && i < seq.getNumChildren(); ++i) same = seq.getChild (i) == nodes[(size_t) i];
+            if (same) return true;
+            seq.removeAllChildren (nullptr);
+            for (auto& n : nodes) { if (n.getParent().isValid()) n.getParent().removeChild (n, nullptr); seq.appendChild (n, nullptr); }
+            return true;
+        }
+        bool undo() override { return true; }
+        int getSizeInUnits() override { return 1 + (int) nodes.size(); }
+        ValueTree seq; std::vector<ValueTree> nodes;
+    };
+    static bool detach (te::Clip& c)
+    {
+        if (! c.state.hasProperty (IDs::patternId)) return false;
+        auto& um = c.edit.getUndoManager();
+        c.state.removeProperty (IDs::patternId, &um);
+        if (auto* mc = dynamic_cast<te::MidiClip*> (&c)) um.perform (new SameNotes (mc->getSequence().state));
+        return true;
+    }
+
+    // (2026-12-26, app3-9) another length: the pattern's clips that were exactly as long as it go with it, up to the next clip on their track.
+    // Returns how many could not grow the whole way
+    int setLength (ValueTree pattern, int steps, UndoManager* um)
+    {
+        const int was = (int) pattern[IDs::lengthSteps];
+        pattern.setProperty (IDs::lengthSteps, steps, um);
+        int held = 0;
+        auto& ts = edit.tempoSequence;
+        for (auto t : getChannelTracks())
+            for (auto c : t->getClips())
+            {
+                if (c->state[IDs::patternId] != pattern[IDs::patternId] || c->isLooping() || std::abs (c->getOffsetInBeats().inBeats()) > 1.0e-3) continue;
+                const double step = stepBeats (c->state), start = c->getStartBeat().inBeats();
+                if (std::abs (c->getLengthInBeats().inBeats() - was * step) > 1.0e-3) continue;
+                auto end = ts.toTime (te::BeatPosition::fromBeats (start + steps * step));
+                const auto now = c->getPosition();
+                for (auto o : t->getClips())
+                    if (const auto at = o->getPosition().getStart(); o != c && at > now.getStart() && at < end - te::TimeDuration::fromSeconds (1.0e-6))
+                    { end = jmax (at, jmin (end, now.getEnd())); }
+                if (steps > was && end < ts.toTime (te::BeatPosition::fromBeats (start + steps * step)) - te::TimeDuration::fromSeconds (1.0e-6)) ++held;
+                if (end > now.getStart()) c->setEnd (end, true);
+            }
+        regenerate (pattern);
+        return held;
+    }
+
+    // (2026-12-26, app3-8) a channel made now: an empty clip of each pattern wherever the other channels have one, so its steps are heard there too
+    void joinPlaces (te::AudioTrack& fresh)
+    {
+        for (auto t : getChannelTracks())
+        {
+            if (t == &fresh) continue;
+            for (auto c : t->getClips())
+            {
+                auto* from = dynamic_cast<te::MidiClip*> (c);
+                if (from == nullptr || ! findPatternForClip (*c).isValid()) continue;
+                const auto pos = c->getPosition();
+                bool there = false;
+                for (auto o : fresh.getClips())
+                    there = there || (o->state[IDs::patternId] == c->state[IDs::patternId] && std::abs ((o->getPosition().getStart() - pos.getStart()).inSeconds()) < 1.0e-4);
+                if (there) continue;
+                if (auto mc = fresh.insertMIDIClip (c->getName(), pos.time, nullptr))
+                {
+                    mc->setPosition (pos);
+                    if (from->isLooping()) mc->setLoopRangeBeats ({ from->getLoopStartBeats(), from->getLoopLengthBeats() });
+                    mc->state.setProperty (IDs::patternId, c->state[IDs::patternId], nullptr);
+                    if (c->state.hasProperty ("maxBeatScale")) mc->state.setProperty ("maxBeatScale", c->state["maxBeatScale"], nullptr);
+                    mc->setMuted (c->isMuted());
+                    mc->setColour (TrackHelpers::colourOf (fresh));
+                    fillClip (*mc, findPatternForClip (*c));
+                }
+            }
+        }
+    }
+
+    // (2026-12-26, app3-27) a pattern taken away: its clips stay and keep their notes, as ordinary MIDI clips. Returns how many
+    int deletePattern (ValueTree pattern, UndoManager* um)
+    {
+        int kept = 0;
+        for (auto t : te::getAudioTracks (edit))
+            for (auto c : t->getClips())
+                if (c->state[IDs::patternId] == pattern[IDs::patternId]) { detach (*c); ++kept; }
+        patterns.removeChild (pattern, um);
+        return kept;
+    }
+
     // Write the pattern into a MIDI clip's sequence
     void fillClip (te::MidiClip& mc, ValueTree pattern)
     {
@@ -1101,24 +1206,40 @@ public:
                         fillClip (*mc, pattern);
     }
 
-    // Place the pattern on every channel track at the given time
-    void placePattern (ValueTree pattern, te::TimePosition start)
+    // Place the pattern on every channel track at the given time. (2026-12-26, app3-16) a channel that has this pattern there already keeps
+    // the one it has; over: how many new ones lie over another clip
+    struct Placed { int made = 0, there = 0, over = 0; };
+    Placed placePattern (ValueTree pattern, te::TimePosition start)
     {
+        Placed out;
         auto& ts = edit.tempoSequence;
         auto startBeat = ts.toBeats (start);
-        auto endBeat = startBeat + te::BeatDuration::fromBeats (patternLengthBeats (pattern));
+        // (app3: in a part with another note under the line its 16ths are the 16ths there)
+        const double scale = (double) pattern.getProperty ("maxBeatScale", 1.0) * beatScaleAt (start + te::TimeDuration::fromSeconds (1.0e-6)) / beatScaleAt (te::TimePosition());
+        auto endBeat = startBeat + te::BeatDuration::fromBeats ((int) pattern[IDs::lengthSteps] * 0.25 * scale);
         te::TimeRange range (start, ts.toTime (endBeat));
 
         for (auto t : getChannelTracks())
         {
+            bool there = false, over = false;
+            for (auto c : t->getClips())
+            {
+                const auto p = c->getPosition().time;
+                if (c->state[IDs::patternId] == pattern[IDs::patternId] && std::abs ((p.getStart() - start).inSeconds()) < 1.0e-4) there = true;
+                over = over || (p.getStart() < range.getEnd() - te::TimeDuration::fromSeconds (1.0e-4) && p.getEnd() > start + te::TimeDuration::fromSeconds (1.0e-4));
+            }
+            if (there) { ++out.there; continue; }
             if (auto mc = t->insertMIDIClip (pattern[IDs::name].toString(), range, nullptr))
             {
                 mc->state.setProperty (IDs::patternId, pattern[IDs::patternId], nullptr);
-                if (pattern.hasProperty ("maxBeatScale")) mc->state.setProperty ("maxBeatScale", pattern["maxBeatScale"], nullptr);
+                if (scale != 1.0) mc->state.setProperty ("maxBeatScale", scale, nullptr);
                 mc->setColour (TrackHelpers::colourOf (*t));
                 fillClip (*mc, pattern);
+                ++out.made;
+                if (over) ++out.over;
             }
         }
+        return out;
     }
 
     ValueTree findPatternForClip (te::Clip& c) const

@@ -404,8 +404,11 @@ namespace Players
         // (2026-12-26, c2-1) the styles are written in quarter notes: made in 4/4, the beat is an eighth now
         const double scale = jmax (0.01, (double) c.state.getProperty ("maxBeatScale", 1.0));
         for (auto& s : ch) { s.start /= scale; s.length /= scale; }
+        // (2026-12-26, app3-10) the bar lines too: a pattern of four beats ran across the bars of 3/4 and 5/4
+        std::vector<double> bars;
+        for (auto& bar : Tools::barsBetween (ts, first, jmin (last, to))) { if (bars.empty()) bars.push_back (bar.start / scale); bars.push_back (bar.end / scale); }
         // (played from the first chord on, so a part keeps the pattern's place in the bar)
-        for (auto& n : ChordPlay::play (styleFor (c), ch, first / scale, jmin (last, to) / scale, o))
+        for (auto& n : ChordPlay::play (styleFor (c), ch, first / scale, jmin (last, to) / scale, o, bars))
         {
             n.beat *= scale; n.length *= scale;
             if (! whole && n.beat < from - 0.02) continue;
@@ -420,11 +423,21 @@ namespace Players
     {
         // (which ones follow the whole song is asked before the first is written: writing moves clips)
         std::vector<std::pair<te::MidiClip*, bool>> all;
+        if (spans (e).empty()) return 0;                // (app3-20: nothing to play, they keep what they have)
         for (auto t : te::getAudioTracks (e))
             for (auto clip : t->getClips())
                 if (auto mc = dynamic_cast<te::MidiClip*> (clip); mc != nullptr && mc->state.hasProperty (playerID)) all.push_back ({ mc, coversAll (*mc) });
         for (auto& p : all) write (*p.first, p.second);
         return (int) all.size();
+    }
+
+    // (2026-12-26, app3-20) no chord is left, but there are players: what to say about them (empty = nothing)
+    inline String leftAlone (te::Edit& e)
+    {
+        if (! spans (e).empty()) return {};
+        int n = 0;
+        for (auto t : te::getAudioTracks (e)) for (auto c : t->getClips()) if (c->state.hasProperty (playerID)) ++n;
+        return n == 0 ? String() : "No chords any more: " + String (n) + (n == 1 ? " player keeps its notes" : " players keep their notes") + " until there is a chord again";
     }
 
     // a new track playing the chords: role + style (pattern = a user's notes written over `refChord`)
@@ -450,6 +463,8 @@ namespace Players
         if (clip == nullptr) return "Could not add a clip";
         clip->setColour (TrackHelpers::colourOf (*t));
         clip->state.setProperty (playerID, (int) role * 100 + style, &um);
+        // (2026-12-26, app3) the styles count in quarter notes; the beat is an eighth in 6/8: made there they played twice as fast
+        if (const double k = Tools::beatsPerQuarter (ts, ts.toTime (te::BeatPosition::fromBeats (spans (e).front().start + 1.0e-6))); k != 1.0) clip->state.setProperty ("maxBeatScale", k, &um);
         if (pattern != nullptr)
         {
             ValueTree pat (patternID);
@@ -476,16 +491,19 @@ namespace Players
         for (auto& s : spans (e)) if (s.start <= startBeat + 1.0e-6 && startBeat < s.start + s.length) refRoot = s.root;
         std::vector<ChordPlay::Note> notes;
         auto len = src.getLengthInBeats().inBeats();
-        for (auto n : src.getSequence().getNotes())
+        const double per = Tools::beatsPerQuarter (ts, src.getPosition().getStart());            // (app3: a pattern is kept in quarter notes)
+        // (2026-12-26, app3-19) every pass of a loop, and no muted note
+        for (auto n : (src.isLooping() ? src.getSequenceLooped() : src.getSequence()).getNotes())
         {
+            if (n->isMute()) continue;
             auto b = n->getStartBeat().inBeats() - (src.getStartBeat() - src.getContentStartBeat()).inBeats();      // (a clip trimmed on the left)
-            if (b < -1.0e-6 || b >= len) continue;
+            if (b < -1.0e-6 || b >= len - 1.0e-6) continue;
             b = jmax (0.0, b);
-            notes.push_back ({ b, n->getLengthBeats().inBeats(), n->getNoteNumber() - refRoot, n->getVelocity() });
+            notes.push_back ({ b / per, n->getLengthBeats().inBeats() / per, n->getNoteNumber() - refRoot, n->getVelocity() });
         }
         if (notes.empty()) return "The selected MIDI clip has no notes";
         // a pattern is one bar or more: round its length to whole beats
-        return create (e, role, 0, &notes, jmax (1.0, std::round (len)));
+        return create (e, role, 0, &notes, jmax (1.0, std::round (len)) / per);
     }
 }
 
@@ -637,6 +655,7 @@ public:
             edit.getUndoManager().beginNewTransaction ("Delete chord");
             Chords::list (edit, false).removeChild (idx, &edit.getUndoManager());
             Players::refreshAll (edit);
+            if (const auto s = Players::leftAlone (edit); s.isNotEmpty()) status (s);
             selected = -1;
         }
         else
@@ -766,6 +785,7 @@ private:
                 ed.getUndoManager().beginNewTransaction ("Delete chord");
                 Chords::list (ed, false).removeChild (idx, &ed.getUndoManager());
                 Players::refreshAll (ed);
+                if (const auto s = Players::leftAlone (ed); s.isNotEmpty()) status (s);
                 selected = -1; repaint();
             });
             PopupMenu tr;
@@ -773,7 +793,8 @@ private:
                 tr.addItem ((st > 0 ? "+" : "") + String (st) + " semitone" + (std::abs (st) > 1 ? "s" : ""), [this, st] { transposeAll (st); });
             m.addSubMenu ("Transpose All Chords", tr);
         }
-        m.addItem ("Clear Chord Track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint(); });
+        m.addItem ("Clear Chord Track", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Clear chords"); Chords::clear (project.getEdit()); selected = -1; repaint();
+            if (const auto s = Players::leftAlone (project.getEdit()); s.isNotEmpty()) status (s); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 

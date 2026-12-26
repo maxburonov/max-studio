@@ -53,6 +53,7 @@ namespace MaxSamp
         double bpm = 120.0;
         bool pedalWheel = true;      // (2026-12-26, midi-28) sustain pedal and pitch wheel; off in samplers made before that day, so old songs sound as they did
         bool sliceFade = true;       // (2026-12-26, c7-13) Slice with Loop on has its Fade Out too; off in samplers made before (maxVersion under 3)
+        bool softSteal = true;       // (2026-12-26, app3-12) a voice taken over fades out in 3 ms; off in samplers made before
     };
 
     // (2026-12-26, midi-27) a loop's tempo from its audio, found in the background (set by the main window); 0 = none
@@ -130,7 +131,7 @@ namespace MaxSamp
     class Engine
     {
     public:
-        void prepare (double sampleRate) { sr = sampleRate; for (auto& v : voices) v = {}; }
+        void prepare (double sampleRate) { sr = sampleRate; for (auto& v : voices) v = {}; for (auto& v : fading) v = {}; }
         void setSound (int layer, SoundPtr s) { std::atomic_store (&sounds[(size_t) layer], std::move (s)); }
         SoundPtr sound (int layer) const { return std::atomic_load (&sounds[(size_t) layer]); }
         void set (const Settings& s) { st = s; }
@@ -200,7 +201,8 @@ namespace MaxSamp
             freeBeat = beat + n * st.bpm / 60.0 / sr;
             const double rateBeats = std::pow (0.5, st.motionRate) * 4.0;      // 1/1 = 4 beats ... 1/16 = 0.25
             const double glideCoef = st.glideMs > 0 ? 1.0 - std::exp (-1.0 / (st.glideMs * 0.001 * sr)) : 1.0;
-            for (auto& v : voices)
+            for (auto* bank : { &voices, &fading })
+            for (auto& v : *bank)
             {
                 if (! v.active) continue;
                 const auto& L = st.layers[(size_t) v.layer];
@@ -303,13 +305,24 @@ namespace MaxSamp
                 else if (free == nullptr) free = &v;
             }
             Voice* take = used >= limit ? oldest : (free != nullptr ? free : oldestAny);
-            if (take != nullptr && take->active) { take->sound = nullptr; take->active = false; }
+            if (take != nullptr && take->active)
+            {
+                // (2026-12-26, app3-12) the note before stopped in one sample, a loud click with an 808: it goes on beside the new one for 3 ms
+                if (st.softSteal && take->sound != nullptr && take->env > 0.0f)
+                {
+                    auto* f = &fading[0];
+                    for (auto& v : fading) { if (! v.active) { f = &v; break; } if (v.env < f->env) f = &v; }
+                    *f = *take;
+                    f->released = true; f->relStep = jmax (1.0e-6f, f->env / (0.003f * (float) sr));
+                }
+                take->sound = nullptr; take->active = false;
+            }
             return take;
         }
         double sr = 48000.0, freeBeat = 0, bend = 0;
         bool pedal = false;
         Settings st;
-        std::array<Voice, 16> voices;
+        std::array<Voice, 16> voices, fading;       // (fading: voices taken over, on their way out)
         std::array<std::atomic<float>, numLayers> playheads { -1.0f, -1.0f, -1.0f, -1.0f };
         std::atomic<int> activeCount { 0 };
         std::array<SoundPtr, numLayers> sounds;
@@ -328,6 +341,7 @@ public:
     {
         auto um = getUndoManager();
         if (info.isNewPlugin) state.setProperty ("pedalWheel", true, nullptr);       // (midi-28: only samplers made from now on)
+        if (info.isNewPlugin) state.setProperty ("softSteal", true, nullptr);        // (app3-12: the same)
         volV.referTo (state, "volume", um, 0.0f);
         volume = addParam ("volume", "Volume", { -40.0f, 12.0f }, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; },
                            [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); });
@@ -465,6 +479,7 @@ public:
         // (straight from the state: when the listener runs, the CachedValues may not have their new value yet)
         s.mode = jlimit (0, MaxSamp::numModes - 1, (int) state.getProperty ("mode", (int) MaxSamp::chromatic));
         s.pedalWheel = (bool) state.getProperty ("pedalWheel", false); s.sliceFade = MaxState::version (state) >= 3;
+        s.softSteal = (bool) state.getProperty ("softSteal", false);
         s.voices = jlimit (1, 16, (int) state.getProperty ("voices", 8));
         s.glideMs = (float) state.getProperty ("glide", 0.0f); s.motionRate = jlimit (0, 4, (int) state.getProperty ("motionRate", 2));
         s.motionPitch = (float) state.getProperty ("motionPitch", 0.0f); s.motionCut = (float) state.getProperty ("motionCut", 0.0f); s.motionPan = (float) state.getProperty ("motionPan", 0.0f);

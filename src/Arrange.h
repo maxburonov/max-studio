@@ -3370,6 +3370,8 @@ public:
         {
             auto& um = project.getEdit().getUndoManager();
             for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start), te::BeatDuration::fromBeats (sn.length), nullptr);
+            PatternModel::detach (*clip);               // (2026-12-26, app3-2)
+            for (auto& g : group) if (g.first != nullptr) PatternModel::detach (*g.first);
             for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start + jmax (slipBeats, -sn.first)), te::BeatDuration::fromBeats (sn.length), &um);
         }
         // (2026-12-24) the same for MIDI notes stretched with the clip's edge: Undo put the clip back but not its notes
@@ -3384,7 +3386,7 @@ public:
                         notes[i]->setStartAndLength (te::BeatPosition::fromBeats (stretchNotes[(size_t) i].first * k),
                                                      te::BeatDuration::fromBeats (k == 1.0 ? stretchNotes[(size_t) i].second : jmax (0.01, stretchNotes[(size_t) i].second * k)), u);
                 };
-                put (1.0, nullptr); put (stretchRatio, um2);
+                put (1.0, nullptr); PatternModel::detach (*mc); put (stretchRatio, um2);        // (app3-2)
             }
         if (mode == Mode::trimStart) keepUpbeats();
         if ((mode == Mode::trimStart || mode == Mode::trimEnd) && editStepOpen && fadeEdges) fadeEdges->settle();       // (app-2-1)
@@ -3441,6 +3443,7 @@ public:
                 if (const int t = clip->state.getProperty ("maxTranspose", 0); t != 0)     // (2026-12-24: the badge stayed at its transpose)
                 {
                     auto& um = project.getEdit().getUndoManager();
+                    PatternModel::detach (*mc);          // (2026-12-26, app3-2)
                     for (auto n : mc->getSequence().getNotes()) n->setNoteNumber (jlimit (0, 127, n->getNoteNumber() - t), &um);
                     clip->state.setProperty ("maxTranspose", 0, &um);
                 }
@@ -4399,7 +4402,7 @@ private:
             m.addItem ("Split at playhead", under && splitSelected != nullptr, false, [] { if (splitSelected) splitSelected(); });
         }
         if (clip->state.hasProperty (IDs::patternId))
-            m.addItem ("Make Unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
+            m.addItem ("Make Unique", [this] { project.getEdit().getUndoManager().beginNewTransaction ("Make unique"); PatternModel::detach (*clip); repaint(); });      // (2026-12-26, app3-2: with Undo)
         if (ClipMenuExtras::add) ClipMenuExtras::add (m, *clip);       // the app's own entries (Auto FX: another FX here)
         {
             PopupMenu env;

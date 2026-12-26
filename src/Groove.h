@@ -41,9 +41,55 @@ namespace Groove
     {
         return jmax (1, (eighthSteps ? 8 : 16) / jmax (1, edit.tempoSequence.getTimeSig (0)->denominator.get()));
     }
+    // (2026-12-26, app3-3) the song's swing travels with the song: the list of grooves is in the settings of one computer, on another Mac the
+    // song played straight. "maxGrooveData" = notes per beat : latenesses
+    inline const Identifier dataID ("maxGrooveData");
+    inline String current (te::Edit& edit)        { return edit.state.getProperty ("maxGroove", {}).toString(); }
+    inline String dataOf (te::Engine& e, const String& name)
+    {
+        auto* t = name.isEmpty() ? nullptr : manager (e).getTemplateByName (name);
+        if (t == nullptr || t->isEmpty()) return {};
+        StringArray v;
+        for (int i = 0; i < t->getNumberOfNotes(); ++i) v.add (String (t->getLatenessProportion (i, 1.0f), 5));
+        return String (t->getNotesPerBeat()) + ":" + v.joinIntoString (" ");
+    }
+    inline void ensureBuiltIns (te::Engine&);
+    inline bool parseMpc (const String&, bool&, double&);
+    inline String makeMpc (te::Engine&, bool, double);
+    // the groove the song names is made known here; false = it is nowhere (the song plays straight)
+    inline bool ensureKnown (te::Edit& edit)
+    {
+        const auto name = current (edit);
+        if (name.isEmpty()) return true;
+        auto& m = manager (edit.engine);
+        bool sixteenths; double percent;
+        if (name == sixEightName) ensureBuiltIns (edit.engine);
+        else if (parseMpc (name, sixteenths, percent)) { if (m.getTemplateByName (name) == nullptr) makeMpc (edit.engine, sixteenths, percent); }
+        else if (const auto data = edit.state[dataID].toString(); data.isNotEmpty())
+        {
+            // (the song's own copy wins over another groove of the same name; the notes per beat may differ, fitToSignature sees to them)
+            const auto known = dataOf (edit.engine, name);
+            if (known.fromFirstOccurrenceOf (":", false, false) != data.fromFirstOccurrenceOf (":", false, false))
+            {
+                Array<float> lat;
+                for (auto& t : StringArray::fromTokens (data.fromFirstOccurrenceOf (":", false, false), " ", {})) lat.add (t.getFloatValue());
+                if (! lat.isEmpty()) addTemplate (edit.engine, name, jmax (1, data.getIntValue()), lat);
+            }
+        }
+        return m.getTemplateByName (name) != nullptr;
+    }
+
+    // (a song from before gets its own copy with its next save)
+    inline void keepCopy (te::Edit& edit)
+    {
+        if (current (edit).isNotEmpty() && ! edit.state.hasProperty (dataID))
+            if (const auto data = dataOf (edit.engine, current (edit)); data.isNotEmpty()) edit.state.setProperty (dataID, data, nullptr);
+    }
+
     inline void fitToSignature (te::Edit& edit)
     {
         auto& m = manager (edit.engine);
+        ensureKnown (edit);
         for (auto& name : m.getTemplateNames())
         {
             if (name.startsWith ("Basic ")) continue;
@@ -109,7 +155,6 @@ namespace Groove
         return true;
     }
 
-    inline String current (te::Edit& edit)        { return edit.state.getProperty ("maxGroove", {}).toString(); }
     inline float strength (te::Edit& edit)        { return (float) (double) edit.state.getProperty ("maxGrooveStrength", 1.0); }
 
     inline void applyToClips (te::Edit& edit)
@@ -121,6 +166,8 @@ namespace Groove
             for (auto c : t->getClips())
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))
                 {
+                    // (2026-12-26, app3-5) the swing is written into its notes already: never a second time on top
+                    if (mc->state.hasProperty ("maxOwnGroove")) { if (mc->getGrooveTemplate().isNotEmpty()) mc->setGrooveTemplate ({}); continue; }
                     if (mc->getGrooveTemplate() != name) mc->setGrooveTemplate (name);
                     if (std::abs (mc->getGrooveStrength() - s) > 0.001f) mc->setGrooveStrength (s);
                 }
@@ -130,6 +177,8 @@ namespace Groove
     {
         edit.state.setProperty ("maxGroove", name, &edit.getUndoManager());
         edit.state.setProperty ("maxGrooveStrength", s, &edit.getUndoManager());
+        if (const auto data = dataOf (edit.engine, name); data.isNotEmpty()) edit.state.setProperty (dataID, data, &edit.getUndoManager());       // (app3-3)
+        else edit.state.removeProperty (dataID, &edit.getUndoManager());
         applyToClips (edit);
     }
 

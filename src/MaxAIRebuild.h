@@ -186,7 +186,7 @@ namespace MaxAI::Rebuild
                     const Array<te::MidiNote*> ns (m->getSequence().getNotes());
                     for (auto* n : ns)
                         if (const double b = off + n->getStartBeat().inBeats(); TrackHelpers::noteHeard (*m, *n) && b >= r0 - 1.0e-6 && b < r1 - 1.0e-6)
-                        { m->getSequence().removeNote (*n, &e.getUndoManager()); ++gone; }
+                        { PatternModel::detach (*m); m->getSequence().removeNote (*n, &e.getUndoManager()); ++gone; }          // (2026-12-26, app3-2)
                 }
             if (removed != nullptr && (gone > 0 || goneClips > 0))
                 *removed = "taken out first: " + (goneClips > 0 ? String (goneClips) + " MIDI clip(s)" : String()) + (goneClips > 0 && gone > 0 ? " and " : "") + (gone > 0 ? String (gone) + " notes" : String())

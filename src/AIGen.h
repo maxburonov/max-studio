@@ -224,7 +224,7 @@ namespace AI::Gen
             pm.select (id);
         }
         int len = jmax (32, (int) pat[IDs::lengthSteps]);
-        pat.setProperty (IDs::lengthSteps, len, um);
+        if (len != (int) pat[IDs::lengthSteps]) pm.setLength (pat, len, um);      // (2026-12-26, app3-9: with its clips)
         pat.setProperty (IDs::swing, st.bpm < 100 ? 0.12 : 0.0, um);      // a little swing for the slow grooves
         StringArray missing { "kick", "snare / clap", "hat" };
         for (auto t : pm.getChannelTracks())

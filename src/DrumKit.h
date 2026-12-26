@@ -199,6 +199,14 @@ namespace DrumKit
         return jlimit (-18.0f, 12.0f, target - ft.rmsDb);
     }
 
+    // (2026-12-26, app3-26) another sound on a key that has one: how much louder or softer than usual he has set it stays
+    inline float keptGain (te::SamplerPlugin& s, int key, const File& f)
+    {
+        const int i = soundOnKey (s, key);
+        const auto was = i < 0 ? File() : te::SourceFileReference::findFileFromString (s.edit, s.state.getChildWithProperty (te::IDs::keyNote, key)[te::IDs::source].toString());
+        return levelGain (key, f) + (was.existsAsFile() ? s.getSoundGainDb (i) - levelGain (key, was) : 0.0f);
+    }
+
     // the kit from the picks: the first candidate of each sound (a sound with no candidate keeps the built-in one), each at its level
     inline bool build (te::Edit& e, te::Track& t, std::vector<Sound>& sounds, const String& style)
     {
@@ -217,6 +225,7 @@ namespace DrumKit
             put (*s, so.key, f, levelGain (so.key, f));
         }
         save (*s, sounds, style);
+        s->state.setProperty ("maxHatChoke", true, nullptr);         // (2026-12-26, app3-26) the closed hat stops the open one; kits made before stay as they were
         return s->getNumSounds() > 0;
     }
 
@@ -366,6 +375,7 @@ namespace DrumKit
 
         void audition (int i)
         {
+            plugin.flushPendingUpdates();           // (app3-26: a sound put there just now is the one that is heard; it was silenced as it was loaded)
             plugin.allNotesOff();
             BigInteger keys; keys.setBit (sounds[(size_t) i].key);
             plugin.playNotes (keys);
@@ -398,7 +408,7 @@ namespace DrumKit
         {
             auto& s = sounds[(size_t) i];
             plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: " + String (keyName (s.key)));
-            put (plugin, s.key, f, levelGain (s.key, f));
+            put (plugin, s.key, f, keptGain (plugin, s.key, f));
             save (plugin, sounds, style);
             refreshRows();
             audition (i);
@@ -453,7 +463,7 @@ namespace DrumKit
                     sp->sounds = *snapshot; sp->busy = false;
                     // (2026-12-26, midi-37) one undo step for all of them, and none is played by itself
                     sp->plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: pick all again");
-                    for (auto& s : sp->sounds) if (! s.cands.empty()) put (sp->plugin, s.key, s.cands[0].file, levelGain (s.key, s.cands[0].file));
+                    for (auto& s : sp->sounds) if (! s.cands.empty()) put (sp->plugin, s.key, s.cands[0].file, keptGain (sp->plugin, s.key, s.cands[0].file));
                     save (sp->plugin, sp->sounds, sp->style);
                     sp->refreshRows();
                 });

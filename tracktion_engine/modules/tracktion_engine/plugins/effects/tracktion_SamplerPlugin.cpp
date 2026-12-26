@@ -217,6 +217,7 @@ void SamplerPlugin::handleAsyncUpdate()
         const juce::ScopedLock sl (lock);
         allNotesOff();
         soundList.swapWith (newSounds);
+        hatChoke = state["maxHatChoke"];        // [Max Studio] (app3-26)
 
         sourceMediaChanged();
     }
@@ -322,6 +323,12 @@ void SamplerPlugin::applyToBuffer (const PluginRenderContext& fc)
                                                                                  noteTimeSample));
                             highlightedNotes.clearBit (note);
                         }
+
+                        // [Max Studio] (2026-12-26, app3-26)
+                        if (hatChoke && (note == 42 || note == 44) && playingNote->note == 46)
+                            playingNote->samplesLeftToPlay = std::min (playingNote->samplesLeftToPlay,
+                                                                       std::max (minimumSamplesToPlayWhenStopping,
+                                                                                 noteTimeSample));
                     }
 
                     for (auto ss : soundList)
@@ -710,6 +717,13 @@ void SamplerPlugin::SamplerSound::setExcerpt (double startTime_, double length_)
 
         if (fadeLen > 0)
             AudioFadeCurve::applyCrossfadeSection (audioData, 0, fadeLen, AudioFadeCurve::concave, 0.0f, 1.0f);
+
+        // [Max Studio] (2026-12-26, app3-1) a slice that rings to its end (Chop to Step Rack) ends in the middle of the sound: 3 ms out, not a click
+        if (openEnded && fileStartSample + fileLengthSamples < audioFile.getLengthInSamples() - 1)
+        {
+            const int out = std::min (fileLengthSamples / 4, juce::roundToInt (audioFile.getSampleRate() * 0.003));
+            AudioFadeCurve::applyCrossfadeSection (audioData, fileLengthSamples - out, out, AudioFadeCurve::linear, 1.0f, 0.0f);
+        }
     }
     else
     {

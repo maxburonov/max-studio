@@ -170,6 +170,7 @@ private:
                         auto mv = (int) v - cur;
                         for (auto n : m->getSequence().getNotes()) { lowest = jmin (lowest, n->getNoteNumber()); highest = jmax (highest, n->getNoteNumber()); }
                         if (lowest <= highest) mv = jlimit (-lowest, 127 - highest, mv);
+                        if (mv != 0) PatternModel::detach (*m);          // (2026-12-26, app3-2)
                         if (mv != 0)
                             for (auto n : m->getSequence().getNotes()) n->setNoteNumber (n->getNoteNumber() + mv, &um);
                         m->state.setProperty ("maxTranspose", cur + mv, &um);
@@ -346,6 +347,7 @@ private:
                     auto d = (int) v - cur;
                     for (auto n : m->getSequence().getNotes()) { softest = jmin (softest, n->getVelocity()); loudest = jmax (loudest, n->getVelocity()); }
                     if (softest <= loudest) d = jlimit (jmin (0, 1 - softest), jmax (0, 127 - loudest), d);
+                    if (d != 0) PatternModel::detach (*m);               // (2026-12-26, app3-2)
                     if (d != 0)
                         for (auto n : m->getSequence().getNotes()) n->setVelocity (jlimit (1, 127, n->getVelocity() + d), &um);
                     m->state.setProperty ("maxVelOffset", cur + d, &um);

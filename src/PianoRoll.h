@@ -294,7 +294,7 @@ public:
 
         double pass = 0;                         // (midi-4) how many beats later the clicked pass of a loop plays
         auto* hit = noteAt (e.position, &pass);
-        bool copied = false;
+        bool copied = false, drew = false;
 
         if (e.mods.isPopupMenu())
         {
@@ -321,8 +321,14 @@ public:
 
         if (hit == nullptr)
         {
+            // (2026-12-26, app3-24) before the clip's start a note is not heard: it was put onto the start, far from the mouse
+            if (xToBeat (e.x) < clipStartBeat() - 1.0e-6)
+            {
+                if (onStatus) onStatus ("That is before the clip: it starts at bar " + String (Tools::barAtBeat (edit().tempoSequence, clipStartBeat()).number) + " (drag its left edge in the arrange to begin earlier)");
+                return;
+            }
             // add note (or chord)
-            auto beat = snap (xToBeat (e.x), true);
+            auto beat = jmax (clipStartBeat(), snap (xToBeat (e.x), true));
             auto pitch = yToNote (e.y);
             selected.clear(); touched();
             const auto at = toContent (beat, &pass);
@@ -330,9 +336,10 @@ public:
             {
                 auto p = iv == 0 ? lockToScale (pitch + iv) : lockToScale (lockToScale (pitch) + iv);
                 if (! isPositiveAndBelow (p, 128)) continue;
-                if (auto* n = clip->getSequence().addNote (p, at, BeatDuration::fromBeats (lastLength), lastVelocity, 0, &um))
+                if (auto* n = clip->getSequence().addNote (p, at, BeatDuration::fromBeats (lastLength * perAt (beat)), lastVelocity, 0, &um))
                     selected.add (n->state);
             }
+            drew = true;
             preview (pitch);
             hit = noteFor (selected.isEmpty() ? juce::ValueTree() : selected.getFirst());
             if (hit == nullptr) return;
@@ -356,28 +363,16 @@ public:
             if (! selected.contains (hit->state)) { selected.clear(); selected.add (hit->state); }
             setNoteAnchor (hit->state, true);
             preview (hit->getNoteNumber());
-            lastLength = hit->getLengthBeats().inBeats();
+            lastLength = hit->getLengthBeats().inBeats() / perAt (fromContent (hit->getStartBeat().inBeats()));
             lastVelocity = hit->getVelocity();
 
-            if (e.mods.isAltDown())
-            {
-                // copy: originals stay, copies get dragged (always moved, never stretched)
-                touched();
-                Array<juce::ValueTree> copies;
-                juce::ValueTree mine;                   // the copy of the clicked note (2026-12-24: the first copy was taken, so a later note was stretched)
-                for (auto& s : selected)
-                    if (auto* n = noteFor (s))
-                        if (auto* nn = clip->getSequence().addNote (n->getNoteNumber(), n->getStartBeat(), n->getLengthBeats(), n->getVelocity(), n->getColour(), &um))
-                        { if (n->isMute()) nn->setMute (true, &um); copies.add (nn->state); if (s == hit->state) mine = nn->state; }
-                selected = copies;
-                hit = noteFor (mine.isValid() ? mine : copies.getFirst());
-                if (hit == nullptr) return;
-                copied = true;
-            }
+            // copy: originals stay, copies get dragged (always moved, never stretched). (2026-12-26, app3-23) made when the drag begins: a click alone
+            // left a second note exactly on the first
+            copied = e.mods.isAltDown();
         }
 
         // remember originals
-        drag.anchor = hit->state;
+        drag.anchor = hit->state; drag.copies = copied; drag.drew = drew;
         drag.orig.clear();
         for (auto& s : selected)
             if (auto* n = noteFor (s))
@@ -439,7 +434,9 @@ public:
                 int anchorPitch = 0;
                 for (auto& o : drag.orig) if (o.state == drag.anchor) anchorPitch = o.pitch;
                 // (2026-12-26, midi-9) the distance is snapped, not the place: a played note keeps its feel
-                const double rawDelta = (e.x - dragStart.x) / pxPerBeat, gb = gridBeats();
+                double anchorAt = -1;
+                for (auto& o : drag.orig) if (o.state == drag.anchor) anchorAt = fromContent (o.start);
+                const double rawDelta = (e.x - dragStart.x) / pxPerBeat, gb = gridBeats (anchorAt);
                 auto delta = snapBtn.getToggleState() ? std::round (rawDelta / gb) * gb : rawDelta;
                 auto dp = yToNote (e.y) - yToNote (dragStart.y);
                 if (maSpecial == MouseActions::timeOnly)  dp = 0;
@@ -469,9 +466,9 @@ public:
                     if (auto* n = o.note)
                     {
                         auto endEdit = snap (fromContent (o.start + o.length) + dx, false);      // (midi-9: to the nearest line, not always the one before)
-                        auto len = jmax (gridBeats() * (snapBtn.getToggleState() ? 1.0 : 0.25), toContentDelta (endEdit) - o.start);
+                        auto len = jmax (gridBeats (fromContent (o.start)) * (snapBtn.getToggleState() ? 1.0 : 0.25), toContentDelta (endEdit) - o.start);
                         n->setStartAndLength (BeatPosition::fromBeats (o.start), BeatDuration::fromBeats (len), &um);
-                        if (o.state == drag.anchor) lastLength = len;
+                        if (o.state == drag.anchor) lastLength = len / perAt (fromContent (o.start));
                     }
                 repaint();
                 break;
@@ -511,6 +508,7 @@ public:
         HeldDrag::end();
         if (drag.mode == DragMode::lane) laneUp();
         if (drag.mode == DragMode::erase && ! drag.started) showEditMenu (true);
+        if ((drag.mode == DragMode::move || drag.mode == DragMode::resize) && (drag.started || drag.drew)) growFor (selected);
         maSpecial = 0; maPlace = {};
         if (heldKey >= 0) { if (auto t = audioTrack()) t->turnOffGuideNotes(); heldKey = -1; }
         lasso.reset();
@@ -677,15 +675,16 @@ public:
         {
             if (selected.isEmpty()) return true;            // (review Q9: only the selection, by one amount)
             um.beginNewTransaction ("Nudge");
-            double d = (code == KeyPress::rightKey ? 1 : -1) * gridBeats();
             double earliest = 1.0e12;
             for (auto& s : selected) if (auto* n = noteFor (s)) earliest = jmin (earliest, n->getStartBeat().inBeats());
+            double d = (code == KeyPress::rightKey ? 1 : -1) * gridBeats (fromContent (earliest));
             d = jmax (d, -earliest);
             if (d != 0.0) touched();
             if (d != 0.0)
                 for (auto& s : selected)
                     if (auto* n = noteFor (s))
                         n->setStartAndLength (BeatPosition::fromBeats (n->getStartBeat().inBeats() + d), n->getLengthBeats(), &um);
+            if (d > 0.0) growFor (selected);
             repaint(); return true;
         }
         if (code == 'D' && mods.isCommandDown())
@@ -695,13 +694,13 @@ public:
             for (auto& s : selected) if (auto* n = noteFor (s)) { lo = jmin (lo, n->getStartBeat().inBeats()); hi = jmax (hi, n->getEndBeat().inBeats()); }
             if (hi < lo) return true;
             touched();
-            auto span = std::ceil ((hi - lo) / gridBeats() - 1e-6) * gridBeats();
+            const double gb = gridBeats (fromContent (lo)), span = std::ceil ((hi - lo) / gb - 1e-6) * gb;
             Array<juce::ValueTree> copies;
             for (auto& s : selected)
                 if (auto* n = noteFor (s))
                     if (auto* nn = clip->getSequence().addNote (n->getNoteNumber(), n->getStartBeat() + BeatDuration::fromBeats (span), n->getLengthBeats(), n->getVelocity(), n->getColour(), &um))
                         { if (n->isMute()) nn->setMute (true, &um); copies.add (nn->state); }
-            selected = copies; repaint(); return true;
+            selected = copies; growFor (selected); repaint(); return true;
         }
         if (code == KeyPress::escapeKey) { selected.clear(); repaint(); return true; }
         return false;
@@ -723,7 +722,7 @@ private:
     static constexpr int toolbarH = 36, keyW = 64, velH = 80, sideW = 196, rulerH = 22;
     int noteH = 14, scrollY = 60 * 14;
     double pxPerBeat = 80.0, startBeat = 0.0;
-    double lastLength = 0.25;
+    double lastLength = 0.25;       // (in quarter notes: 2026-12-26, app3-21, the first note drawn in 6/8 was a 32nd)
     int lastVelocity = jlimit (1, 127, (int) Prefs::number ("pr.velocity"));
     Rectangle<int> keys, grid, velArea, side, rulerArea;
     Array<juce::ValueTree> selected;
@@ -737,7 +736,7 @@ private:
     bool doubleOnNote = false;
     enum class DragMode { none, move, resize, erase, lasso, velocity, ruler, lane };
     struct Orig { juce::ValueTree state; double start, length; int pitch; te::MidiNote* note = nullptr; };      // (note: only after resolveNotes)
-    struct Drag { DragMode mode = DragMode::none; juce::ValueTree anchor; Array<Orig> orig; bool started = false; } drag;
+    struct Drag { DragMode mode = DragMode::none; juce::ValueTree anchor; Array<Orig> orig; bool started = false, copies = false, drew = false; } drag;
     Array<juce::ValueTree> lassoBase;
     bool followHeld = false;
     String quantText;
@@ -749,6 +748,24 @@ private:
         if (! reallyDragged (e)) return false;
         drag.started = true;
         touched();
+        if (drag.copies)                    // (app3-23)
+        {
+            auto& um = edit().getUndoManager();
+            Array<Orig> now; Array<juce::ValueTree> made;
+            juce::ValueTree mine;                   // the copy of the clicked note (2026-12-24: the first copy was taken, so a later note was stretched)
+            for (auto& o : drag.orig)
+                if (auto* n = noteFor (o.state))
+                {
+                    const bool mute = n->isMute();
+                    if (auto* nn = clip->getSequence().addNote (n->getNoteNumber(), n->getStartBeat(), n->getLengthBeats(), n->getVelocity(), n->getColour(), &um))
+                    {
+                        if (o.state == drag.anchor) mine = nn->state;
+                        made.add (nn->state); now.add ({ nn->state, o.start, o.length, o.pitch, nullptr });
+                        if (mute) nn->setMute (true, &um);
+                    }
+                }
+            if (! made.isEmpty()) { drag.orig = now; drag.anchor = mine.isValid() ? mine : made.getFirst(); selected = made; }
+        }
         return true;
     }
     // (midi-42) the dragged notes, looked up once per mouse move (each one was searched in the whole list, and the list
@@ -764,7 +781,10 @@ private:
     // (inside the edit's undo step)
     void touched()
     {
-        if (clip == nullptr || ! clip->state.hasProperty (Players::playerID)) return;
+        if (clip == nullptr) return;
+        // (2026-12-26, app3-2) the same for a clip of a Step Rack pattern: the next step clicked wiped his notes, and Undo did not bring them back
+        if (PatternModel::detach (*clip) && onStatus) onStatus (clip->getName() + ": edited by hand, this clip does not follow the Step Rack any more");
+        if (! clip->state.hasProperty (Players::playerID)) return;
         clip->state.removeProperty (Players::playerID, &edit().getUndoManager());
         if (onStatus) onStatus (clip->getName() + ": edited by hand, it does not follow the chord track any more");
     }
@@ -796,7 +816,33 @@ private:
         for (auto& n : v)
             if (auto* nn = clip->getSequence().addNote (n.pitch, BeatPosition::fromBeats (from + n.start), BeatDuration::fromBeats (n.length), n.velocity, 0, &um))
                 { if (n.mute) nn->setMute (true, &um); selected.add (nn->state); }           // (2026-12-26, c6-9)
+        growFor (selected);
         repaint();
+    }
+
+    // (2026-12-26, app3-14) notes put after the clip's end were silent: the clip gets longer, to the end of their bar, in the same undo step; at most up to
+    // the next clip on the track. A loop repeats instead, and a note that only rings over the end changes nothing
+    void growFor (const Array<juce::ValueTree>& notes)
+    {
+        if (clip == nullptr || clip->isLooping()) return;
+        auto& ts = edit().tempoSequence;
+        const double end = clipEndBeat();
+        double want = end;
+        for (auto& s : notes)
+            if (auto* n = noteFor (s))
+                if (const double a = fromContent (n->getStartBeat().inBeats()), z = a + n->getLengthBeats().inBeats(); a > end - 1.0e-4)
+                    want = jmax (want, Tools::barAtBeat (ts, a).end, z > a + 0.1 ? Tools::barAtBeat (ts, z - 0.05).end : 0.0);
+        if (want <= end + 1.0e-6) return;
+        const auto was = clip->getPosition().getEnd(), full = ts.toTime (BeatPosition::fromBeats (want));
+        auto to = full;
+        if (auto* t = clip->getClipTrack())
+            for (auto* o : t->getClips())
+                if (const auto at = o->getPosition().getStart(); o != clip.get() && at >= was - te::TimeDuration::fromSeconds (1.0e-4)) to = jmin (to, at);
+        if (to > was + te::TimeDuration::fromSeconds (1.0e-4)) clip->setEnd (to, true);
+        if (to >= full) return;
+        int silent = 0;
+        for (auto& s : notes) if (auto* n = noteFor (s)) if (fromContent (n->getStartBeat().inBeats()) > clipEndBeat() - 1.0e-4) ++silent;
+        if (silent > 0 && onStatus) onStatus (String (silent) + (silent == 1 ? " note is" : " notes are") + " after the clip's end and not heard: another clip begins there");
     }
 
     // (midi-45) small tools for the selected notes (or all)
@@ -869,11 +915,11 @@ private:
         {
             double start = v[i].start, len = v[i].len;
             if (what == 0) { for (size_t k = i + 1; k < v.size(); ++k) if (v[k].start > start + 0.02) { len = v[k].start - start; break; } }
-            else if (what == 1) len = gridBeats();
+            else if (what == 1) len = gridBeats (start + off);
             else if (what == 3)
             {
-                const double end = Tools::snapInBar (edit().tempoSequence, start + len + off, gridStep(), false) - off;
-                len = end > start + 0.01 ? end - start : gridBeats();
+                const double end = Tools::snapInBar (edit().tempoSequence, start + len + off, gridStep (start + len + off), false) - off;
+                len = end > start + 0.01 ? end - start : gridBeats (start + off);
             }
             else
             {
@@ -931,6 +977,7 @@ private:
                     note->setStartAndLength (BeatPosition::fromBeats (start), BeatDuration::fromBeats (len), &um);
                     if (const int v = field ("vel").getIntValue(); v > 0) note->setVelocity (jlimit (1, 127, v), &um);
                 }
+            sp->growFor (notes);
             sp->repaint();
         }), true);
     }
@@ -1172,24 +1219,26 @@ private:
 
     // the grid in the engine's beats; "Bar" = 0 (the bar lines themselves)
     // (2026-12-26, midi-7) a 1/8 is an eighth note in 6/8 too, where the engine's beat is an eighth
-    double gridStep() const
+    // (app3-21) at: a beat of the song; the signature there counts, not the one at the clip's start (< 0)
+    double perAt (double at) const { return clip == nullptr ? 1.0 : Tools::beatsPerQuarter (clip->edit.tempoSequence, at < 0.0 ? clip->getPosition().getStart() : clip->edit.tempoSequence.toTime (BeatPosition::fromBeats (at + 1.0e-6))); }
+    double gridStep (double at = -1.0) const
     {
         const double steps[] = { 1.0, 0.5, 0.25, 0.125, 1.0 / 3.0, 1.0 / 6.0, 0.0 };
         const double q = steps[jlimit (0, 6, gridBox.getSelectedId() - 1)];
-        return clip == nullptr ? q : q * Tools::beatsPerQuarter (clip->edit.tempoSequence, clip->getPosition().getStart());
+        return q * perAt (at);
     }
-    double gridBeats() const
+    double gridBeats (double at = -1.0) const
     {
-        if (const double s = gridStep(); s > 0.0) return s;
+        if (const double s = gridStep (at); s > 0.0) return s;
         if (clip == nullptr) return 4.0;
-        const auto bar = Tools::barAtBeat (clip->edit.tempoSequence, clipStartBeat());
+        const auto bar = Tools::barAtBeat (clip->edit.tempoSequence, at < 0.0 ? clipStartBeat() : at);
         return jmax (0.25, bar.end - bar.start);
     }
 
     double snap (double editBeat, bool floorIt) const
     {
         if (! snapBtn.getToggleState() || clip == nullptr) return editBeat;
-        return Tools::snapInBar (clip->edit.tempoSequence, editBeat, gridStep(), floorIt);      // (midi-6: the bars of the time signature)
+        return Tools::snapInBar (clip->edit.tempoSequence, editBeat, gridStep (jmax (0.0, editBeat)), floorIt);      // (midi-6: the bars of the time signature)
     }
 
     te::MidiNote* noteFor (const juce::ValueTree& v) const
@@ -1309,13 +1358,12 @@ private:
         if (clip == nullptr) return;
         auto& um = edit().getUndoManager();
         um.beginNewTransaction ("Quantize");
-        auto gb = gridStep();                   // (0 = to the bar lines)
         auto off = contentToEditOffset();
         auto& ts = edit().tempoSequence;
         for (auto& s : selectionOrAll())
             if (auto* n = noteFor (s))
             {
-                const double at = n->getStartBeat().inBeats() + off;
+                const double at = n->getStartBeat().inBeats() + off, gb = gridStep (jmax (0.0, at));        // (0 = to the bar lines)
                 double to;
                 if (gb <= 0.0 || swing.getValue() <= 50.0) to = Tools::snapInBar (ts, at, gb, false);
                 else
@@ -1323,7 +1371,9 @@ private:
                     // pairs of steps: the second one comes at the swing's share of the pair
                     const double pair = 2.0 * gb, base = Tools::snapInBar (ts, at, pair, true);
                     to = base;
-                    for (double c : { base + pair * swing.getValue() / 100.0, base + pair }) if (std::abs (c - at) < std::abs (to - at)) to = c;
+                    // (2026-12-26, app3-11) in 3/4, 7/8 ... the last pair of a bar does not fit: its places end at the bar line, which is one of them
+                    const double bar = Tools::barAtBeat (ts, at).end;
+                    for (double c : { base + pair * swing.getValue() / 100.0, jmin (bar, base + pair) }) if (c <= bar + 1.0e-6 && std::abs (c - at) < std::abs (to - at)) to = c;
                 }
                 auto start = at + (to - at) * strength.getValue() / 100.0 - off;
                 if (std::abs (start - n->getStartBeat().inBeats()) < 1.0e-9) continue;
@@ -1515,8 +1565,9 @@ private:
         }
 
         // (2026-12-26, midi-6) bar by bar, in the song's time signature (a bar was always four beats)
-        const auto gb = gridStep();
         for (auto& bar : Tools::barsBetween (edit().tempoSequence, startBeat, xToBeat (grid.getRight())))
+        {
+            const auto gb = gridStep (bar.start);                 // (app3-21)
             for (double b = bar.start; b < bar.end - 1.0e-6 && beatToX (b) < grid.getRight(); b += gb > 0.0 ? gb : bar.end - bar.start)
             {
                 auto x = PlayheadLook::snap (g, beatToX (b));
@@ -1525,6 +1576,7 @@ private:
                 g.setColour (Colours::white.withAlpha (isBar ? 0.18f : isBeat ? 0.12f : 0.07f));
                 g.fillRect (x, (float) grid.getY(), 1.0f, (float) grid.getHeight());
             }
+        }
 
         // chord track guide: chord tones tinted under each chord, its name along the top
         if (auto cl = Chords::list (edit(), false); cl.isValid())

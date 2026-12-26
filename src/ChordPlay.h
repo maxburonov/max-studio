@@ -186,7 +186,8 @@ namespace ChordPlay
     }
 
     // notes for [from, to) (beats, song time) — the result is in song beats
-    inline std::vector<Note> play (const Style& st, const std::vector<Span>& chords, double from, double to, const Options& o = {})
+    // bars: the bar lines from .. to, for a time signature where the pattern does not fit a whole number of times into the bar (2026-12-26, app3-10)
+    inline std::vector<Note> play (const Style& st, const std::vector<Span>& chords, double from, double to, const Options& o = {}, const std::vector<double>& bars = {})
     {
         std::vector<Note> out;
         if (chords.empty() || to <= from) return out;
@@ -239,10 +240,33 @@ namespace ChordPlay
             for (auto& n : st.pattern) groups[(long) std::llround (n.beat * 960.0)].push_back (n);
             std::vector<int> prevVoicing;
             std::vector<std::pair<double, double>> parts;
-            for (double loop = from; loop < to - 1.0e-6; loop += st.lengthBeats)
+            // where the pattern is laid: end to end from the first chord, or (3/4, 5/4 ...: app3-10) anew on every bar line, cut at the next one. A two-bar
+            // pattern gives its second half to every second bar; a longer bar goes on from the start of that half
+            struct Pass { double at, end, skip, len; };
+            std::vector<Pass> passes;
+            auto fits = [] (double a, double b) { const double k = a / b; return k > 0.5 && std::abs (k - std::round (k)) < 1.0e-4; };
+            bool whole = true;
+            for (size_t i = 0; i + 1 < bars.size(); ++i)
+            {
+                const double w = bars[i + 1] - bars[i];
+                if (w > 1.0e-6) whole = whole && std::abs (w - (bars[1] - bars[0])) < 1.0e-4 && (fits (st.lengthBeats, w) || fits (w, st.lengthBeats));
+            }
+            if (whole)
+                for (double loop = from; loop < to - 1.0e-6; loop += st.lengthBeats) passes.push_back ({ loop, to, 0.0, 1.0e12 });
+            else
+            {
+                const int parts = std::max (1, (int) std::lround (st.lengthBeats / 4.0));
+                const double part = st.lengthBeats / parts;
+                for (size_t i = 0; i + 1 < bars.size(); ++i)
+                    for (double at = std::max (from, bars[i]); at < std::min (to, bars[i + 1]) - 1.0e-6; at += part)
+                        passes.push_back ({ at, std::min (to, bars[i + 1]), (double) ((int) i % parts) * part, part });
+            }
+            for (auto& pass : passes)
                 for (auto& [tick, notes] : groups)
                 {
-                    const double b = loop + (double) tick / 960.0;
+                    const double in = (double) tick / 960.0 - pass.skip;
+                    if (in < -1.0e-6 || in >= pass.len - 1.0e-6) continue;
+                    const double b = pass.at + in, to = pass.end;               // (its notes end with the bar)
                     if (b >= to - 1.0e-6) continue;
                     // a note just before the chord change (a push, up to an 8th early) plays the coming chord
                     const Span* c = chordAt (chords, b);

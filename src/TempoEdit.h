@@ -50,6 +50,18 @@ namespace TempoEdit
             }
             return beat;
         }
+        // (2026-12-26, app3-13) and back: the beat at so many quarter notes
+        static double beatAt (const std::vector<Sig>& s, double quarter)
+        {
+            double q = 0;
+            for (size_t i = 0; i < s.size(); ++i)
+            {
+                const double beat = s[i].beat + (quarter - q) * s[i].den / 4.0;
+                if (i + 1 >= s.size() || beat <= s[i + 1].beat) return beat;
+                q += (s[i + 1].beat - s[i].beat) * 4.0 / s[i].den;
+            }
+            return quarter;
+        }
         // (both begin at beat 0)
         static BeatMap between (const std::vector<Sig>& was, const std::vector<Sig>& now)
         {

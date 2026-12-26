@@ -2167,7 +2167,8 @@ private:
         for (int i = 0; i < chans.size() && i < (int) kit.size(); ++i)
             pm.setPatternString (beatA, chans[i]->itemID, kit[i].defaultSteps, 110);
 
-        auto barLen = e.tempoSequence.toTime (te::BeatPosition::fromBeats (8.0));
+        const double k = pm.beatScaleAt (te::TimePosition());                 // (2026-12-26, app3: written in quarter notes; 6/8 counts eighths)
+        auto barLen = e.tempoSequence.toTime (te::BeatPosition::fromBeats (pm.patternLengthBeats (beatA)));
         pm.placePattern (beatA, te::TimePosition());
         pm.placePattern (beatA, barLen);
         pm.select (beatA[IDs::patternId].toString());
@@ -2184,26 +2185,30 @@ private:
             s->setSoundParams (0, 29, 0, 127);
         }
 
+        // (2026-12-26, app3-25) the starter was over full scale as delivered: the drums and the chords 6 dB down, their balance as it was
+        TrackHelpers::setFolderLevelDb (*drums, -6.0f);
+
         // Synth track
         auto synth = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
         synth->setName ("Synth");
         synth->setColour (TrackPalette::instrument());
         if (auto p = e.getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
             synth->pluginList.insertPlugin (p, 0, nullptr);
+        if (auto v = synth->getVolumePlugin()) v->setVolumeDb (-6.0f);
 
         // a starter chord progression (Cm - Ab - Eb - Bb), editable in the piano roll (F7)
         {
             auto& ts = e.tempoSequence;
             auto clipRange = te::TimeRange (ts.toTime (tracktion::core::BeatPosition::fromBeats (0.0)),
-                                            ts.toTime (tracktion::core::BeatPosition::fromBeats (16.0)));
+                                            ts.toTime (tracktion::core::BeatPosition::fromBeats (16.0 * k)));
             if (auto mc = synth->insertMIDIClip (clipRange, nullptr))
             {
                 mc->setName ("Chords");
                 const int chords[4][3] = { { 60, 63, 67 }, { 56, 60, 63 }, { 63, 67, 70 }, { 58, 62, 65 } };
                 for (int c = 0; c < 4; ++c)
                     for (auto n : chords[c])
-                        mc->getSequence().addNote (n, tracktion::core::BeatPosition::fromBeats (c * 4.0),
-                                                   tracktion::core::BeatDuration::fromBeats (3.5), 92, 0, nullptr);
+                        mc->getSequence().addNote (n, tracktion::core::BeatPosition::fromBeats (c * 4.0 * k),
+                                                   tracktion::core::BeatDuration::fromBeats (3.5 * k), 92, 0, nullptr);
             }
         }
 
@@ -2221,7 +2226,7 @@ private:
         makeBus ("Delay Bus",  1, te::DelayPlugin::xmlTypeName,  TrackPalette::named ("Slate"));
 
         auto& tr = e.getTransport();
-        tr.setLoopRange ({ te::TimePosition(), e.tempoSequence.toTime (te::BeatPosition::fromBeats (16.0)) });
+        tr.setLoopRange ({ te::TimePosition(), e.tempoSequence.toTime (te::BeatPosition::fromBeats (16.0 * k)) });
         tr.looping = true;
     }
 
@@ -2263,12 +2268,29 @@ public:
         {
             sampler->addSound (sampleFile.getFullPathName(), sampleFile.getFileNameWithoutExtension(), 0.0, 0.0, 1.0f);
             sampler->setSoundParams (0, PatternModel::note, PatternModel::note, PatternModel::note);
+            sampler->setSoundOpenEnded (0, true);
         }
-        else
+        else if (auto was = sampler->state.getChildWithName (te::IDs::SOUND); was[te::IDs::source].toString() != sampleFile.getFullPathName())
         {
             sampler->setSoundMedia (0, sampleFile.getFullPathName());
+            sampler->setSoundName (0, sampleFile.getFileNameWithoutExtension());
+            sampler->setSoundExcerpt (0, 0.0, 0.0);                      // (2026-12-26, app3-4: a slice's place in the file before; the new sample was cut there)
+            if (! t.state.hasProperty ("maxOnlyStep")) sampler->setSoundOpenEnded (0, true);
         }
-        t.state.setProperty (IDs::sample, sampleFile.getFullPathName(), nullptr);
+        t.state.setProperty (IDs::sample, sampleFile.getFullPathName(), &e.getUndoManager());        // (app3-15: Undo brings the name back too)
+    }
+
+    // (2026-12-26, app3-1) a Step Rack channel plays the whole sample, however short the step is (it was cut after 0.9 of a 16th). Channels of a
+    // project made before keep the short sound until he chooses it, or gives the channel another sample. "maxOnlyStep": he chose the short one himself
+    static te::SamplerPlugin* rackSampler (te::AudioTrack& t) { auto* s = t.pluginList.findFirstPluginOfType<te::SamplerPlugin>(); return s != nullptr && s->getNumSounds() > 0 ? s : nullptr; }
+    static bool playsWhole (te::AudioTrack& t) { auto* s = rackSampler (t); return s != nullptr && s->isSoundOpenEnded (0); }
+    static void setPlaysWhole (te::AudioTrack& t, bool whole)            // (inside the caller's undo step)
+    {
+        auto* s = rackSampler (t);
+        if (s == nullptr) return;
+        auto* um = &t.edit.getUndoManager();
+        for (int i = 0; i < s->getNumSounds(); ++i) s->setSoundOpenEnded (i, whole);
+        if (whole) t.state.removeProperty ("maxOnlyStep", um); else t.state.setProperty ("maxOnlyStep", true, um);
     }
 
     // Next / previous sample in the same folder (for the channel rack arrows)
@@ -2281,7 +2303,11 @@ public:
         int idx = files.indexOf (current);
         if (idx < 0 || files.isEmpty()) return;
         idx = (idx + delta + files.size()) % files.size();
+        // (2026-12-26, app3-15) the channel's name goes with the sample while it is the sample's name; one he wrote himself stays
+        auto plain = [] (const String& s) { return s.toLowerCase().removeCharacters (" _-"); };
+        const bool named = plain (t.getName()) == plain (current.getFileNameWithoutExtension());
         setRackSample (t, files[idx]);
+        if (named) t.setName (files[idx].getFileNameWithoutExtension());
     }
 
     te::AudioTrack* addRackChannel (const File& sample)
