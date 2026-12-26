@@ -1348,3 +1348,6 @@
 - [ ] Mixer: more height for the faders (design-40): a picture first
 - [ ] Several automation lanes per track (arrange-38): a picture first
 - [ ] Freeze and the side-chain key: check in the app (render-settings-1 added a hook, the sound fixer measured without it)
+- [x] (2026-12-26 06:09) User: "ozgina play qildim, tekshir" -> 0.1.178 on his Mac: built; "Pourquoi tu mens" (287 clips that follow the tempo, 67 plug-ins) played 177 s, 1 buffer dropped (0.1.171: 30 a minute, 0.1.168: 2.6 a minute, 0.1.173: 0.3); playback graph rebuilt in 14.7 ms on average, longest 108 (0.1.173: 294 / 1500)
+- [ ] The one drop left (05:57:47, playhead 195.6 s, block 24.8 ms): right after an edit while playing, when the new graph took over (window held 157 + 315 ms; readers of clip files opened in WaveNode::prepareToPlay). Next: a changed stretched clip under the playhead is filled before the new graph is used
+- [ ] Self-test on the Mac: "Word Stretch: one marker per word" needs words.wav that a later test writes (fails with an empty HOME): make the file first
