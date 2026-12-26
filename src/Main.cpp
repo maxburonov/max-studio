@@ -5740,7 +5740,7 @@ public:
                         Players::create (project.getEdit(), ChordPlay::Role::arp, 2);
                     }
                 }
-                if (shot.contains ("tempo"))
+                if (shot.contains ("tempo") && ! shot.contains ("temporule"))
                 {
                     arrange.setShowTempo (true);
                     auto& ts = project.getEdit().tempoSequence;

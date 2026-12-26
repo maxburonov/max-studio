@@ -3102,3 +3102,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-26 05:30 0.1.178: all fixes of the big test merged (arrange, mixer, midi, render, tools, commands, session, plug-ins, sound, design, code, handling). Linux: self-test 0 failed, logic 0, monkey seeds 1 / 7 / 23 0 failed. Written to T9, waiting for his build.
 - 2026-12-26 06:15 0.1.178 built and played on the Mac: log read, 1 drop in 177 s of his heaviest project (numbers in TODO).
 - 2026-12-26 08:20 0.1.179 (quick fix): Match to reference crashed in 0.1.178 (an ID compared with nullptr; its own test was not run before the delivery), Generic Controls after a project change. All checking hooks run from now on before a delivery (/tmp/runhooks.sh list).
+
+## 2026-12-26 09:25 - 0.1.180
+- Round two of the code reading: c1-c10 and the leftovers merged. Linux: selftest 0 failed, logictest 0, matchref 0, monkey 4 seeds x 2000 steps 0 failed, maxdsp 157 cases passed, all other hooks ok.
+- mvsong still says "median pitch" (octave names, outdated test). temporule: the "tempo" picture hook ran with it (6/8 already there) - test fixed; the same steps in a program of their own: right.
+- Not tried on a Mac. To be heard by the user: takes with count-in, MIDI takes, edits while playing, new racks (FG-Stress, The Monster, FG-2A louder).
