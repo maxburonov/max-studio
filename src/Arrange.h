@@ -5828,9 +5828,13 @@ private:
                 return x + 8;
             };
             int x = group (8, { { "edit", "Edit", "", true, false, {} }, { "functions", "Functions", "", true, false, {} }, { "view", "View", "", true, false, {} } });
-            x = group (x, { { "globals", "", "Global tracks: tempo, chords, markers... on / off (Shift+G)", false, false, {} }, { "tall", "", "Tall tracks / normal tracks", false, false, {} } });
-            x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
-            x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it. Scrolled away, the view waits until the playhead is back in it", false, false, {} } });
+            // (2026-12-26, left-7) snap is always there: with the browser open on a small screen the playhead's two buttons give way first,
+            // then automation / Word Stretch, then the global tracks (all of them are in the View and Track menus and have keys)
+            const int pair = 32 * 2 + 8, snapW = 32 + GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (12.0f))), "1/16 bars") + 34 + 4;
+            const int pairs = jlimit (0, 3, ((right > 0 ? right : getWidth()) - x - snapW) / pair);
+            if (pairs > 0) x = group (x, { { "globals", "", "Global tracks: tempo, chords, markers... on / off (Shift+G)", false, false, {} }, { "tall", "", "Tall tracks / normal tracks", false, false, {} } });
+            if (pairs > 1) x = group (x, { { "automation", "", "Automation on the tracks", false, false, {} }, { "stretch", "", String (CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): drag a word onto the beat")), false, false, {} } });
+            if (pairs > 2) x = group (x, { { "follow", "", "The view follows the playhead (F)", false, false, {} }, { "scroll", "", "Scroll in Play: the playhead stays in the middle, the song glides under it. Scrolled away, the view waits until the playhead is back in it", false, false, {} } });
             // (2026-12-26, design-3) snap with the grid first: he needs it more often than the tools. What finds no place goes in this
             // order: more, the Cmd tool, the tool, the two fits, snap
             int end = right > 0 ? right : getWidth();
