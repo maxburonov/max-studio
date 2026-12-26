@@ -1,4 +1,5 @@
 #include "maxdsp/GBus.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -56,7 +57,8 @@ namespace maxdsp
 
     void GBus::process (float* const* ch, int numChannels, int numSamples)
     {
-        if (! knobs.in) return;
+        if (! knobs.in || ch == nullptr) return;
+        silenceBadSamples (ch, numChannels, numSamples);
         const double thr = knobs.thresholdDb - fit.detOffsetDb + fit.ratioThrDb[(size_t) knobs.ratio];
         const double lastSlope = fit.slope[(size_t) knobs.ratio][Fit::numNodes - 1];
         mkGlide = 1.0 - std::exp (-1.0 / (0.02 * sr));
@@ -91,6 +93,7 @@ namespace maxdsp
             const double g = std::exp ((mkS - grS + (fadeDb <= -80.0 ? -400.0 : fadeDb)) * 0.11512925464970229);
             for (int c = 0; c < numChannels; ++c) ch[c][i] = (float) (ch[c][i] * g);
         }
+        if (! goodOrSilent (ch, numChannels, numSamples)) reset();
         grDb.store ((float) grS);
     }
 }

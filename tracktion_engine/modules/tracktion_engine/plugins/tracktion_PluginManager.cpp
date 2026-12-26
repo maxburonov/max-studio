@@ -363,7 +363,7 @@ Plugin::Ptr PluginManager::createNewPlugin (Edit& ed, const juce::String& type, 
             // [Max Studio] (2026-12-26) our own plug-ins: a new instance has the sound fixes of this date; a state without
             // this (a project or chain saved before) keeps its old sound (MaxState::fixed)
             if (type.startsWith ("Max"))
-                v.setProperty ("maxVersion", 2, nullptr);     // (2: dsp-21, the rack compressors' Mix)
+                v.setProperty ("maxVersion", 3, nullptr);     // (2: dsp-21, the rack compressors' Mix; 3: c8-1, their default)
 
             if (auto p = builtIn->create (PluginCreationInfo (ed, v, true)))
                 return p;

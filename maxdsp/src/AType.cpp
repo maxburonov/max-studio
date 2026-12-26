@@ -1,5 +1,6 @@
 // Max A-Type: see AType.h. The fitted constants are in ATypeFit.inc (written by tools/atypefit/fit_dynamic.py).
 #include "maxdsp/AType.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 
@@ -124,6 +125,7 @@ namespace maxdsp
     {
         if (! knobs.power || numChannels <= 0) return;
         fresh = false;
+        silenceBadSamples (ch, std::min (numChannels, 2), numSamples);
         float maxGr = 0.0f, peak = 0.0f; bool broken = false;
         for (int at = 0; at < numSamples;)
         {

@@ -14,7 +14,9 @@ using namespace maxdsp;
 static thread_local bool counting = false; static thread_local int allocations = 0;
 #ifndef MAXDSP_TSAN     // (the thread sanitizer has its own)
 void* operator new (std::size_t n) { if (counting) ++allocations; if (void* p = std::malloc (n > 0 ? n : 1)) return p; throw std::bad_alloc(); }
+void* operator new (std::size_t n, const std::nothrow_t&) noexcept { if (counting) ++allocations; return std::malloc (n > 0 ? n : 1); }     // (c8-7) std::stable_sort takes this one
 void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, const std::nothrow_t&) noexcept { std::free (p); }
 void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 #endif
 

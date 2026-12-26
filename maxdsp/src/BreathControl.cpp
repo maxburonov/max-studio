@@ -1,4 +1,5 @@
 #include "maxdsp/BreathControl.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 
@@ -203,6 +204,7 @@ namespace maxdsp
     {
         if (numChannels <= 0 || ch == nullptr || target.empty()) return;
         const bool stereo = numChannels > 1;
+        silenceBadSamples (ch, stereo ? 2 : 1, numSamples);
         const double c = smoothCoef;
         for (int i = 0; i < numSamples; ++i)
         {

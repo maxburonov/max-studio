@@ -209,7 +209,8 @@ namespace MaxLook
 
 //==============================================================================
 // (2026-12-26) the sound version of one of our plug-ins: a new instance has "maxVersion" (PluginManager writes it); a
-// project, chain or preset saved before has none and keeps its old sound. 2 (dsp-21): the rack compressors' Mix is a real blend
+// project, chain or preset saved before has none and keeps its old sound. 2 (dsp-21): the rack compressors' Mix is a real blend.
+// 3 (c8-1): the rack's compressors and gates as opened are their measured default
 namespace MaxState { inline int version (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0); }
                      inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; }
                      // (2026-12-26, dsp-16) what a window's knobs show, as one number: its timer draws them again when automation moves them

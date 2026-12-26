@@ -1,4 +1,5 @@
 #include "maxdsp/Tape.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -326,6 +327,7 @@ namespace maxdsp
     {
         if (kernels.empty()) return;
         numChannels = std::min (numChannels, 2);
+        silenceBadSamples (ch, numChannels, numSamples);
         const double sm = 1.0 - std::exp (-1.0 / (0.02 * sr));
         const int W = (int) wowLine[0].size(), D = (int) dryLine[0].size();
         double outSq = 0, outPk = 0;
@@ -372,6 +374,7 @@ namespace maxdsp
             wowPos = (wowPos + 1) % W; dryPos = (dryPos + 1) % D;
             if (++bufPos == block) { bufPos = 0; processBlock (numChannels); }
         }
+        if (! goodOrSilent (ch, numChannels, numSamples)) { reset(); outSq = outPk = 0; }
         if (numSamples > 0)
         {
             outRmsDb.store ((float) (10 * std::log10 (outSq / (numSamples * std::max (1, numChannels)) + 1e-20)));
