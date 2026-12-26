@@ -45,10 +45,12 @@ namespace Automation
         // (2026-12-26, app4-15) the copy of a track or folder: its plug-ins have new IDs. The same parameter of the plug-in at the same place
         // (a line chosen in an older version has no place: the fader's Volume / Pan only)
         const auto id = key.fromFirstOccurrenceOf ("/", false, false);
-        const int place = t.state.getProperty (placeID, -1);
+        const auto from = t.state.getProperty (placeID).toString();
+        const bool copied = from.isNotEmpty() && ! from.startsWith (t.itemID.toString() + ":");       // (else the plug-in was removed: Volume)
+        const int place = from.fromLastOccurrenceOf (":", false, false).getIntValue();
         for (auto p : all)
             if (auto* plug = p->getPlugin(); plug != nullptr && p->paramID == id
-                && (place >= 0 ? t.pluginList.indexOf (plug) == place : dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr)) return p;
+                && (copied ? t.pluginList.indexOf (plug) == place : from.isEmpty() && dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr)) return p;
         return all.isEmpty() ? nullptr : all.getFirst();     // default: volume
     }
 
@@ -56,7 +58,7 @@ namespace Automation
     inline void choose (te::Track& t, te::AutomatableParameter& p)
     {
         t.state.setProperty (paramID, keyFor (p), nullptr);
-        t.state.setProperty (placeID, p.getPlugin() != nullptr ? t.pluginList.indexOf (p.getPlugin()) : -1, nullptr);
+        t.state.setProperty (placeID, t.itemID.toString() + ":" + String (p.getPlugin() != nullptr ? t.pluginList.indexOf (p.getPlugin()) : -1), nullptr);
     }
 
     inline String displayName (te::AutomatableParameter& p)

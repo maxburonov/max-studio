@@ -1285,7 +1285,7 @@ void AutomatableParameter::valueTreePropertyChanged (juce::ValueTree& v, const j
 
 void AutomatableParameter::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& newChild)
 {
-    if (parent == getCurve().state)
+    if (parent == getCurve().state || newChild == getCurve().state)     // (the curve joins the plug-in with its first point)
         curveSource->pointsChanged();
 
     if (parent == getCurve().state || parent == modifiersState)

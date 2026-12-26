@@ -384,7 +384,6 @@ namespace tracktion::inline engine
 
                     sections.addRange ({ sectionStart, sectionEnd });
                     auto& curve = parameter.getCurve();
-                    const float tolerance = 0.003f * parameter.getValueRange().getLength();
 
                     for (auto r : sections.getRanges())
                     {
@@ -404,7 +403,7 @@ namespace tracktion::inline engine
                             while (b < to && curve.getPointCurve (b) == 0.0f)
                                 ++b;
 
-                            findUnneeded (curve, a, b, tolerance, unneeded);
+                            findUnneeded (curve, a, b, unneeded);
                             a = std::max (b, a + 1);
                         }
 
@@ -496,12 +495,8 @@ namespace tracktion::inline engine
                     if (const int i = curve.nextIndexAfter (start) - 1; i >= 0 && i < curve.getNumPoints() - 1 && isBent (curve.getPointCurve (i)))
                     {
                         const auto t = curve.getPointTime (i);
-                        std::vector<Change> pieces;
-
-                        for (int k = 0; k < numPieces; ++k)
-                            pieces.push_back ({ t + (start - t) * (k / (double) numPieces), curve.getValueAt (t + (start - t) * (k / (double) numPieces), 0.0f) });
-
-                        pieces.front().value = curve.getPointValue (i);
+                        std::vector<Change> pieces { { t, curve.getPointValue (i) } };
+                        addPieces (curve, t, start, pieces);
                         curve.removePoint (i, nullptr);
 
                         for (auto& piece : pieces)
@@ -539,16 +534,66 @@ namespace tracktion::inline engine
                     const auto i2 = curve.nextIndexAfter (t + 1us);
 
                     if (i2 >= curve.getNumPoints() || curve.getPointTime (i2) > next - TimeDuration (1us))
-                        for (int k = numPieces; --k > 0;)
-                            add (t + (next - t) * (k / (double) numPieces), line->getValueAt (t + (next - t) * (k / (double) numPieces), originalValue));
+                    {
+                        std::vector<Change> pieces;
+                        addPieces (*line, t, next, pieces);
 
+                        for (auto& piece : pieces)
+                            add (piece.time, piece.value);
+                    }
+
+                    clear (t - TimeDuration (1us), t);
                     add (t, line->getValueAt (t, originalValue));
                 }
 
-                static constexpr int numPieces = 24;
+                /** Straight pieces that follow a bent one between two times (without the points at both ends). */
+                void addPieces (const AutomationCurve& curve, TimePosition start, TimePosition end, std::vector<Change>& pieces) const
+                {
+                    const auto edge = TimeDuration (50us);      // (the steepest shapes jump at one end)
+
+                    if (end - start < edge * 4.0)
+                        return;
+
+                    auto at = [&curve] (double t) { return curve.getValueAt (TimePosition::fromSeconds (t), 0.0f); };
+                    const double s = (start + edge).inSeconds(), e = (end - edge).inSeconds();
+
+                    std::function<void (double, float, double, float, int)> split = [&] (double t1, float v1, double t2, float v2, int depth)
+                    {
+                        bool straight = depth > 2;
+
+                        for (double f : { 0.25, 0.5, 0.75 })
+                            straight = straight && distance (at (t1 + (t2 - t1) * f), v1 + (v2 - v1) * (float) f) <= 0.0005f;
+
+                        if (straight || depth >= 12 || t2 - t1 < 0.002)
+                            return;
+
+                        const double m = 0.5 * (t1 + t2);
+                        const float v = at (m);
+                        split (t1, v1, m, v, depth + 1);
+                        pieces.push_back ({ TimePosition::fromSeconds (m), v });
+                        split (m, v, t2, v2, depth + 1);
+                    };
+
+                    pieces.push_back ({ TimePosition::fromSeconds (s), at (s) });
+                    split (s, at (s), e, at (e), 0);
+                    pieces.push_back ({ TimePosition::fromSeconds (e), at (e) });
+                }
+
                 static bool isBent (float c)                { return c != 0.0f && std::abs (c) < 0.999f; }
 
-                static void findUnneeded (const AutomationCurve& curve, int a, int b, float tolerance, std::vector<int>& result)
+                /** How far two values are from each other as the knob shows them (a frequency's range is far from even). */
+                float distance (float a, float b) const
+                {
+                    const auto limits = parameter.getValueRange();
+                    a = limits.clipValue (a);
+                    b = limits.clipValue (b);
+                    const float d = std::abs (parameter.valueRange.convertTo0to1 (a) - parameter.valueRange.convertTo0to1 (b));
+
+                    // Frequencies and times: 2 % of the value counts as 0.3 % of the range, whatever the range's shape is
+                    return limits.getStart() > 0.0f ? std::max (d, 0.15f * std::abs (a - b) / std::min (a, b)) : d;
+                }
+
+                void findUnneeded (const AutomationCurve& curve, int a, int b, std::vector<int>& result) const
                 {
                     std::vector<std::pair<int, int>> todo { { a, b } };
 
@@ -570,14 +615,14 @@ namespace tracktion::inline engine
                             const double t = curve.getPointTime (i).inSeconds();
                             const float expected = t <= t1 ? v1 : t >= t2 ? v2 : v1 + (float) ((t - t1) / (t2 - t1)) * (v2 - v1);
 
-                            if (const float d = std::abs (curve.getPointValue (i) - expected); d > furthest)
+                            if (const float d = distance (curve.getPointValue (i), expected); d > furthest)
                             {
                                 furthest = d;
                                 index = i;
                             }
                         }
 
-                        if (furthest > tolerance && t2 > t1)
+                        if (furthest > 0.003f && t2 > t1)
                         {
                             todo.push_back ({ from, index });
                             todo.push_back ({ index, to });

@@ -6903,7 +6903,11 @@ public:
         bool first = true;
         // (2026-12-26, ui-22) under an open folder's own row (the line is between it and its first track): inside, as the first one
         const int row = headers.indexOf (target);
-        const bool inside = ! before && dest->isFolderTrack() && row + 1 < headers.size() && headers[row + 1]->getTrack()->getParentFolderTrack() == dest;
+        // (app4, gap) an empty folder has no first track: the lower half of its own row is inside, the free space below it is not
+        bool empty = dest->isFolderTrack();
+        for (auto* t : dest->getAllSubTracks (false)) empty = empty && ! t->isAudioTrack() && ! t->isFolderTrack();
+        const bool inside = ! before && dest->isFolderTrack() && ((empty && screenY < target->getScreenBounds().getBottom())
+                                                                  || (row + 1 < headers.size() && headers[row + 1]->getTrack()->getParentFolderTrack() == dest));
         for (auto& m : moving)
         {
             edit.moveTrack (m, first && inside ? te::TrackInsertPoint (dest, nullptr) : te::TrackInsertPoint (*anchor, first && before));
