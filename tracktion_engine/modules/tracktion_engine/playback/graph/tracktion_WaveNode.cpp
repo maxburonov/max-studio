@@ -718,14 +718,19 @@ public:
 
         untouched = false;
 
-        for (;;)
+        // Max Studio (2026-12-26): in pieces that fit into the fifo: more was asked for at the edge of a tape stop / start, and the render
+        // never came to an end
+        for (choc::buffer::FrameCount done = 0; done < numFramesToDo;)
         {
+            const auto numThisTime = std::min (numFramesToDo - done, (choc::buffer::FrameCount) chunkSize);
+
             // If there are enough output samples in the fifo, read them out
-            if (outputFifo.getNumReady() >= int (numFramesToDo))
+            if (outputFifo.getNumReady() >= int (numThisTime))
             {
-                auto destAudioBuffer = toAudioBuffer (destBuffer);
+                auto destAudioBuffer = toAudioBuffer (destBuffer.getFrameRange ({ done, done + numThisTime }));
                 outputFifo.read (destAudioBuffer, 0);
-                break;
+                done += numThisTime;
+                continue;
             }
 
             if (! feedAndProcess())
@@ -2298,6 +2303,40 @@ public:
         if (! shouldWarp() || editTimeRange.isEmpty())
             return reader->read (editBeatRange, editTimeRange, destBuffer, isContiguous, playbackSpeedRatio);
 
+        // Max Studio (2026-12-26): a block over the clip's edge: only the part inside it is read. The ramp begins (ends) half its length away
+        // from the edge, so that half was squeezed into this one block: a chirp at the end of a tape stop, at the start of a tape start
+        if (const auto numFramesInBlock = destBuffer.getNumFrames(); numFramesInBlock > 0)
+        {
+            const auto partAt = [&] (TimePosition t) { return (t - editTimeRange.getStart()) / editTimeRange.getLength(); };
+            const auto from = fadeDesc.inTimeRange.isEmpty() ? 0 : utils::numFramesBefore (numFramesInBlock, partAt (fadeDesc.inTimeRange.getStart()));
+            const auto to = fadeDesc.outTimeRange.isEmpty() ? numFramesInBlock : utils::numFramesBefore (numFramesInBlock, partAt (fadeDesc.outTimeRange.getEnd()));
+
+            if (from >= to)
+            {
+                destBuffer.clear();
+                return true;
+            }
+
+            if (from > 0 || to < numFramesInBlock)
+            {
+                const auto start = fadeDesc.inTimeRange.isEmpty() ? editTimeRange.getStart() : std::max (editTimeRange.getStart(), fadeDesc.inTimeRange.getStart());
+                const auto end = fadeDesc.outTimeRange.isEmpty() ? editTimeRange.getEnd() : std::min (editTimeRange.getEnd(), fadeDesc.outTimeRange.getEnd());
+                destBuffer.clear();
+                auto inside = destBuffer.getFrameRange ({ from, to });
+                return end <= start || readWarped (editBeatRange, { start, end }, inside, isContiguous, playbackSpeedRatio);
+            }
+        }
+
+        return readWarped (editBeatRange, editTimeRange, destBuffer, isContiguous, playbackSpeedRatio);
+    }
+
+private:
+    bool readWarped (BeatRange editBeatRange,
+                     TimeRange editTimeRange,
+                     choc::buffer::ChannelArrayView<float>& destBuffer,
+                     bool isContiguous,
+                     double playbackSpeedRatio)
+    {
         const auto originalDuration = editTimeRange.getLength();
         std::tie (editBeatRange, editTimeRange) = warpTimeRanges (editBeatRange, editTimeRange);
 
@@ -2336,7 +2375,6 @@ public:
         return ok;
     }
 
-private:
     std::unique_ptr<EditReader> reader;
 
     SpeedFadeDescription fadeDesc;
