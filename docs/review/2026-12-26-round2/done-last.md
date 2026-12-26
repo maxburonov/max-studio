@@ -42,7 +42,7 @@ Causes were read in the code first, then fixed. How it was checked: T = thread s
 | A, a 2 - 6 s clip trimmed onto its start (Snap 1/4 at 120) / Snap off | 0.01 s by the code | 0.5 s / 0.05 s |
 | A, tempo heard on made-up drums of 90, 123, 126.5, 127, 128, 140 BPM | - | the same numbers; a made-up pad, noise and phrases: nothing said |
 | A, Action List numbers of the old table | - | 121 kept, 0 moved (Auto FX is a command now) |
-In the reversed-clip run 12 files were not valid when they were looked at, in both programs (the test's own look, not followed up). Two other reports per run stay in it, one each in two other runs or so: old engine noise, see app-9.md.
+In the reversed-clip run 12 files were not valid when they were looked at, in both programs (the test's own look, not followed up). Reports of other kinds that stay with the fixes: 1 (automation), 3 (folder), 0 (Save As), 2 (reversed clips); only the first was opened (AudioFileCache, the file mapper: known noise, app-9.md).
 
 ## Seen on the way, NOT changed
 - A backup opened from File > Open (and by the code a recovery copy too) is marked "edited" at first and loses the mark within 0.4 s: `edit->markAsChanged()` is taken back by the engine's own timer after loading (tracktion_Edit.cpp, changeResetterTimer).
