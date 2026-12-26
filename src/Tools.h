@@ -675,7 +675,9 @@ namespace Tools
             const int bits = out.getMagnitude (0, total) > 1.0f ? 32 : 24;           // (over 0 dB with the clip gain: float, nothing is cut off)
             std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, bits, {}, 0));
             if (w == nullptr) return {};
-            w->writeFromAudioSampleBuffer (out, 0, total);
+            const bool written = w->writeFromAudioSampleBuffer (out, 0, total) && w->flush();       // (2026-12-26, c5-5: a full drive)
+            w.reset();
+            if (! written) { f.deleteFile(); return {}; }
         }
         auto* track = dynamic_cast<te::ClipTrack*> (left.getTrack());
         if (track == nullptr) return {};

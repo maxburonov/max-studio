@@ -6096,12 +6096,20 @@ public:
     // and the clips point to the copy (Undo points them back; the copies stay). -1 = the project is not saved yet.
     // File > Clean Unused Audio...: the project folder's audio that nothing refers to, listed first, then moved to the
     // Trash (see UnusedAudio.h for what counts as used)
+    // the names of all audio the open project needs: what its state holds now, and (2026-12-26, c5-8) what a clip that Undo or Redo can bring back plays
+    String audioRefs()
+    {
+        String refs;
+        UnusedAudio::collectStrings (project.getEdit().state, refs);
+        if (auto& um = project.getEdit().getUndoManager(); um.canUndo() || um.canRedo())
+            for (auto& path : project.audioSeen) refs << File (path).getFileName().toLowerCase() << "\n";
+        return refs;
+    }
     void cleanUnusedAudio()
     {
         if (! project.hasFile()) { setStatus ("Save the project first, then clean its unused audio"); return; }
         const auto folder = project.getFile().getParentDirectory();
-        String refs;
-        UnusedAudio::collectStrings (project.getEdit().state, refs);
+        const String refs = audioRefs();
         Array<File> also { project.recoveryFile() };
         auto result = std::make_shared<UnusedAudio::Result>();
         Component::SafePointer<MainComponent> safe (this);
@@ -6125,17 +6133,22 @@ public:
                 "(this project, its versions, its backups, the recovery copy). They go to the Trash - nothing is deleted - and a list of them "
                 "is written next to the project.\n\nKept: " + String (r.used) + " used files"
                 + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed in the last 24 hours" : String()) + ". The Renders folder is never touched.\n"
-                "A sample loaded into another maker's sampler from this folder cannot be seen here: check the list.",
+                "A sample loaded into another maker's sampler from this folder cannot be seen here: check the list."
+                + (project.getEdit().getUndoManager().canUndo() ? "\nUndo brings a deleted clip back without its sound when its file is in the Trash." : ""),
                 MessageBoxIconType::QuestionIcon);
             aw->addTextBlock (list);
             aw->addButton ("Move to Trash", 1);
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
             auto files = r.unused;
-            aw->enterModalState (true, ModalCallbackFunction::create ([this, folder, files] (int res)
+            aw->enterModalState (true, ModalCallbackFunction::create ([this, folder, files, serial = project.editSerial] (int res)
             {
-                if (res != 1) return;
+                if (res != 1 || project.editSerial != serial) return;
+                // (2026-12-26, c5-8) looked at again: what is used by now (Undo pressed while it searched) stays
+                const auto now = audioRefs();
+                auto files2 = files;
+                files2.removeIf ([&now] (const File& f) { return UnusedAudio::namedIn (now, f); });
                 StringArray failed;
-                const int n = UnusedAudio::moveToTrash (folder, files, failed);
+                const int n = UnusedAudio::moveToTrash (folder, files2, failed);
                 setStatus (String (n) + " unused audio files moved to the Trash" + (failed.isEmpty() ? String() : " - could not move: " + failed.joinIntoString (", ")));
             }), true);
         });
@@ -6315,12 +6328,14 @@ public:
         auto go = [then] { if (then) then(); };
         if (! project.getFile().existsAsFile() || (! asked && ! Prefs::flag ("project.collect"))) { go(); return; }
         if (collectRunning) { if (then) collectWaiting.push_back (then); return; }
+        // (2026-12-26, c5-7) quitting, or another song: a take begun meanwhile becomes a clip first, and is saved
+        if (then && project.getEdit().getTransport().isRecording()) project.getEdit().getTransport().stop (false, false);
         collectFailed.clear();
         const auto from = audioOutside();
         if (from.isEmpty())
         {
             const int n = collectMedia();
-            finishCollect (n, n > 0, then, asked);
+            finishCollect (n, n > 0 || (then && project.hasChanged()), then, asked);
             return;
         }
         struct Work { std::map<String, File> to; StringArray failed; };
@@ -6345,8 +6360,11 @@ public:
             auto all = [then, waiting] { if (then) then(); for (auto& w : waiting) w(); };
             const bool someoneWaits = then != nullptr || ! waiting.empty();
             int n = 0;
-            const bool changedMeanwhile = project.hasChanged();
             auto& e = project.getEdit();
+            // (c5-7) quitting while a render runs: never saved in the middle of it (plug-ins are switched off for it), and not lost: after it
+            if (someoneWaits && e.isRendering()) { whenNotRendering ([this, all] { collectThen (all); }); return; }
+            if (someoneWaits && e.getTransport().isRecording()) e.getTransport().stop (false, false);
+            const bool changedMeanwhile = project.hasChanged();
             // (not under a recording or a render: the copies are found there at the next save)
             if (project.getFile() == pf && ! e.isRendering() && ! e.getTransport().isRecording())
             {
@@ -6355,7 +6373,7 @@ public:
                 collectReady.clear();
             }
             // (worked on since the save, and nobody waits: written with the next save, it was not asked for now)
-            finishCollect (n, n > 0 && (someoneWaits || ! changedMeanwhile), someoneWaits ? std::function<void()> (all) : std::function<void()>(), asked);
+            finishCollect (n, someoneWaits ? n > 0 || changedMeanwhile : n > 0 && ! changedMeanwhile, someoneWaits ? std::function<void()> (all) : std::function<void()>(), asked);
         },
                          [this, serial = project.editSerial]
         {
@@ -6363,6 +6381,12 @@ public:
             if (project.editSerial != serial)            // (another project now: whoever waits is served by a new round)
                 for (auto& w : std::exchange (collectWaiting, {})) collectThen (w);
         });
+    }
+
+    void whenNotRendering (std::function<void()> f)
+    {
+        if (project.getEditPtr() == nullptr || ! project.getEdit().isRendering()) { f(); return; }
+        Timer::callAfterDelay (300, [safe = SafePointer<MainComponent> (this), f] { if (safe != nullptr) safe->whenNotRendering (f); });
     }
 
     void finishCollect (int n, bool write, std::function<void()> then, bool asked)
@@ -6390,6 +6414,12 @@ public:
         else if (asked || collectSaid != collectFailed)          // (the same ones are not said again at every save)
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Audio not collected", text);
         collectSaid = collectFailed;
+    }
+    // (2026-12-26, c5-10) the queue renders the project's file: nothing is added when it could not be written (save says so)
+    void addSongToQueue (bool cycleOnly)
+    {
+        if (! project.saveAndWait()) { setStatus ("Not added to the render queue: the project could not be saved"); return; }
+        RenderQueue::add (project.getFile(), cycleOnly); setStatus ("Added to render queue");
     }
     void saySaveFailed()
     {
@@ -6497,12 +6527,12 @@ public:
             p.tracksToDo = only;
             String err;
             // what is left out of the file is switched off while it is made (no undo step, put back at once)
-            std::vector<std::pair<ValueTree, var>> off;
+            RenderDialog::PluginsOff off;
             for (auto* pl : src->pluginList)
             {
                 const bool isVol = dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr;
                 if ((isVol && ! withVol) || (! isVol && ! withFx && ! pl->isSynth() && dynamic_cast<te::LevelMeterPlugin*> (pl) == nullptr))
-                { off.push_back ({ pl->state, pl->state.getProperty (te::IDs::enabled) }); pl->state.setProperty (te::IDs::enabled, false, nullptr); }
+                    off.add (*pl);
             }
             // (2026-12-24) clips chosen: only the clips that lie inside the range are in the file, and only those are muted / removed after
             Array<te::Clip::Ptr> done2;
@@ -6531,7 +6561,7 @@ public:
                 out = RenderView::render (p, err);
             }
             if (tail > 0 && out.existsAsFile()) RenderView::offWindow ([&out = out, keep = range.getLength().inSeconds()] { RenderDialog::cutSilentEnd (out, keep); });
-            for (auto& [st, was] : off) { if (was.isVoid()) st.removeProperty (te::IDs::enabled, nullptr); else st.setProperty (te::IDs::enabled, was, nullptr); }
+            off.putBack();
             if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
             pieces.push_back ({ src, range, out, done2 });
         }
@@ -7010,7 +7040,7 @@ public:
         b.copyFrom (0, 0, ev.left.data(), b.getNumSamples()); b.copyFrom (1, 0, ev.right.data(), b.getNumSamples());
         WavAudioFormat wav;
         std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, 32, {}, 0));
-        return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()) && w->flush();
     }
     File autoFxDir (const String& vocalName)
     {
@@ -8444,7 +8474,9 @@ public:
             WavAudioFormat wav;
             std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (tmp), sr, (unsigned int) result.getNumChannels(), 32, {}, 0));
             if (w == nullptr) { tmp.deleteFile(); return; }
-            w->writeFromAudioSampleBuffer (result, 0, result.getNumSamples());
+            const bool written = w->writeFromAudioSampleBuffer (result, 0, result.getNumSamples()) && w->flush();       // (2026-12-26, c5-5: a full drive: a cut-off file replaced the whole one)
+            w.reset();
+            if (! written) { tmp.deleteFile(); return; }
         }
         if (! tmp.moveFileTo (out)) tmp.deleteFile();
     }
@@ -12491,7 +12523,7 @@ public:
                     WavAudioFormat wav;
                     const int bits = buf.getMagnitude (0, buf.getNumSamples()) >= 1.0f ? 32 : 24;          // (over 0 dBFS: float, nothing is cut off)
                     std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), rate, 2, bits, {}, 0));
-                    return w != nullptr && w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                    return w != nullptr && w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples()) && w->flush();
                 };
                 bool all = true;
                 for (auto& o : *outs)
@@ -15941,8 +15973,7 @@ public:
         add ("Add to Render Queue", "File", [this]
         {
             if (! project.hasFile()) { setStatus ("Save the project first: the render queue works from the project's file"); return; }       // (2026-12-26, code-25)
-            project.save(); project.waitForWrites();
-            RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue");
+            addSongToQueue (false);
         });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
         // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height
@@ -16448,7 +16479,10 @@ public:
             case Cmd::openProject:      confirmDiscard ([this] { openDialog(); }); break;
             case Cmd::save:             doSave(); break;
             case Cmd::saveAs:           saveAsDialog(); break;
-            case Cmd::saveNewVersion:   if (project.saveNewVersion()) setStatus ("Saved " + project.getFile().getFileName()); else saveAsDialog(); break;
+            case Cmd::saveNewVersion:   if (project.saveNewVersion()) setStatus ("Saved " + project.getFile().getFileName());
+                                        else if (project.hasFile()) saySaveFailed();        // (2026-12-26, c5-16)
+                                        else saveAsDialog();
+                                        break;
             case Cmd::saveTemplate:     saveTemplateDialog(); break;
             case Cmd::newFromTemplate:  confirmDiscard ([this] { newFromTemplateMenu(); }); break;
             case Cmd::render:           renderDialog(); break;
@@ -17278,8 +17312,8 @@ public:
                 m.addSeparator();
                 add (Cmd::importFromProject); m.addSeparator();
                 add (Cmd::render); add (Cmd::backupNow);
-                m.addItem ("Add to Render Queue (whole song)", project.hasFile(), false, [this] { project.save(); project.waitForWrites(); RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); });
-                m.addItem ("Add to Render Queue (cycle range)", project.hasFile(), false, [this] { project.save(); project.waitForWrites(); RenderQueue::add (project.getFile(), true); setStatus ("Added to render queue"); });
+                m.addItem ("Add to Render Queue (whole song)", project.hasFile(), false, [this] { addSongToQueue (false); });
+                m.addItem ("Add to Render Queue (cycle range)", project.hasFile(), false, [this] { addSongToQueue (true); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Render Queue\xe2\x80\xa6")), [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
                 {
                     // restore an earlier version from this project's Backups folder (newest first)
@@ -17684,6 +17718,7 @@ public:
     {
         // (2026-12-24) a take being recorded becomes a clip first, so the question is asked and the save has it
         if (project.getEditPtr() != nullptr && project.getEdit().getTransport().isRecording()) project.getEdit().getTransport().stop (false, false);
+        project.settleWrites();       // (2026-12-26, c5-6)
         if (! project.hasChanged()) { then(); return; }
         saveQuestionOpen = true;
         AlertWindow::showYesNoCancelBox (MessageBoxIconType::QuestionIcon, "Save changes?",

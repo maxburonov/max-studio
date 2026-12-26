@@ -17,10 +17,10 @@ namespace ChainClipboard
 
     // (2026-11-14, review W9) which open project a copy came from: track IDs are only matched inside the same one
     // (IDs are numbered 1, 2, 3 ... in every project, so another project's ID pointed at an unrelated track)
-    inline String projectToken (te::Edit& edit)
+    inline String projectToken (te::Edit&)       // (always the open one; 2026-12-26, c5-4: its serial, the address can come back)
     {
         static const String session = String::toHexString (Random::getSystemRandom().nextInt64());
-        return session + ":" + String::toHexString ((pointer_sized_int) &edit);
+        return session + ":" + String (LiveEdit::serial);
     }
 
     // a copied plug-in's state made ready for this project: no automation (it belonged to the other track's

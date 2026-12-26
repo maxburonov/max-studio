@@ -7,7 +7,9 @@
 namespace MissingAudio
 {
     // everything in the project that names an audio file: clips, takes, sampler and Step Rack sounds
-    struct Ref { ValueTree node; Identifier prop; File file; double needed = 0; };      // needed: seconds used of it (0 = not known)
+    struct Ref { ValueTree node; Identifier prop; File file; double needed = 0; bool second = false; };      // needed: seconds used of it (0 = not known); second: only a note of what the sampler plays
+
+    // (2026-12-26, c5-3) the track of a Step Rack channel names the sample again: what plays is the sampler's own
 
     inline void collect (te::Edit& e, const ValueTree& v, std::vector<Ref>& out)
     {
@@ -29,7 +31,13 @@ namespace MissingAudio
             for (int i = 0; i < v.getNumProperties(); ++i)
                 if (const auto n = v.getPropertyName (i); n.toString().endsWithIgnoreCase ("file")) add (n, 0.0);
         }
-        else if (te::TrackList::isTrack (v) && v.hasProperty (IDs::sample)) add (IDs::sample, 0.0);
+        else if (te::TrackList::isTrack (v) && v.hasProperty (IDs::sample)) 
+        {
+            add (IDs::sample, 0.0);
+            for (const auto& p : v)
+                if (p.hasType (te::IDs::PLUGIN) && p[te::IDs::type].toString() == te::SamplerPlugin::xmlTypeName && p.getChildWithName (te::IDs::SOUND)[te::IDs::source].toString().isNotEmpty())
+                    if (! out.empty() && out.back().node == v) out.back().second = true;
+        }
         for (auto c : v) collect (e, c, out);
     }
 
@@ -42,6 +50,7 @@ namespace MissingAudio
         std::set<String> there;
         for (auto& r : refs)
         {
+            if (r.second) continue;
             const auto p = r.file.getFullPathName();
             if (there.count (p) > 0) continue;
             if (by.count (p) == 0 && r.file.existsAsFile()) { there.insert (p); continue; }

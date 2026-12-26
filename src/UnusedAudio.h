@@ -60,6 +60,12 @@ namespace UnusedAudio
         return out;
     }
 
+    inline bool namedIn (const String& refs, const File& f)
+    {
+        const auto name = f.getFileName().toLowerCase();
+        return refs.contains (name) || refs.contains (composed (name));
+    }
+
     struct Result
     {
         Array<File> unused;
@@ -83,8 +89,7 @@ namespace UnusedAudio
         Array<File> open;
         for (auto& f : candidates)
         {
-            const auto name = f.getFileName().toLowerCase();
-            if (projectRefs.contains (name) || projectRefs.contains (composed (name))) { ++r.used; continue; }
+            if (namedIn (projectRefs, f)) { ++r.used; continue; }
             if (f.getLastModificationTime() > dayAgo || f.getCreationTime() > dayAgo) { ++r.keptRecent; continue; }
             open.add (f);
         }
