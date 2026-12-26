@@ -3101,3 +3101,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-26 03:35 Mac log of 25 Dec read: blocks of 11 - 20 ms at 5 - 10 % load at the same song places (46 s three times) - fits sound-1; given to the sound fixer. Freeze 08:12:20 = Nexus searching its own folders.
 - 2026-12-26 05:30 0.1.178: all fixes of the big test merged (arrange, mixer, midi, render, tools, commands, session, plug-ins, sound, design, code, handling). Linux: self-test 0 failed, logic 0, monkey seeds 1 / 7 / 23 0 failed. Written to T9, waiting for his build.
 - 2026-12-26 06:15 0.1.178 built and played on the Mac: log read, 1 drop in 177 s of his heaviest project (numbers in TODO).
+- 2026-12-26 08:20 0.1.179 (quick fix): Match to reference crashed in 0.1.178 (an ID compared with nullptr; its own test was not run before the delivery), Generic Controls after a project change. All checking hooks run from now on before a delivery (/tmp/runhooks.sh list).
