@@ -861,6 +861,13 @@ public:
 
         bool isIdle() const     { return state.load (std::memory_order_acquire) == idle; }
 
+        // taken back, if nobody works on it at this moment (never waits)
+        bool tryTake()
+        {
+            int expected = waiting;
+            return state.compare_exchange_strong (expected, idle) || expected == idle;
+        }
+
         // the reader is used now (or goes)
         void take()
         {
@@ -900,6 +907,43 @@ public:
             t.join();
     }
 
+    // (2026-12-26, left-1 / 2) how long filling one stretcher of this kind takes (the audio thread fills it itself only when that is short)
+    std::atomic<float>& cost (TimeStretcher::Mode mode)     { return costs[(size_t) std::clamp ((int) mode, 0, (int) costs.size() - 1)]; }
+
+    void wasFilled (TimeStretcher::Mode mode, double ms)
+    {
+        auto& c = cost (mode);
+        c = c.load() <= 0.0f ? (float) ms : 0.7f * c.load() + 0.3f * (float) ms;
+    }
+
+    // may the audio thread spend this much in the block it is in? (a fifth of a block, for all clips together)
+    bool fitsIntoBlock (double ms, double blockMs)
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+
+        if (now - spentSince.load() > blockMs * 0.75)
+        {
+            spentSince = now;
+            spent = 0.0f;
+        }
+
+        if (ms <= 0.0 || spent.load() + ms > blockMs * 0.2)
+            return false;
+
+        spent = spent.load() + (float) ms;
+        return true;
+    }
+
+    // seconds until a stretcher that is asked for now is filled, roughly
+    double getDelay (TimeStretcher::Mode mode)
+    {
+        return cost (mode).load() * (1.0 + (double) numWaiting.load() / (double) threads.size()) * 0.001;
+    }
+
+    void wake()     { condition.notify_one(); }      // (the audio thread: without the lock; a wake that comes too early is made up for by the 10 ms)
+
+    std::atomic<int> numWaiting { 0 };               // clips that are silent until they are filled
+
     std::shared_ptr<Job> add (std::function<bool()> fill)
     {
         auto job = std::make_shared<Job>();
@@ -927,6 +971,9 @@ private:
     std::mutex mutex;
     std::condition_variable condition;
     std::vector<std::shared_ptr<Job>> jobs;
+    std::array<std::atomic<float>, 32> costs {};
+    std::atomic<float> spent { 0.0f };
+    std::atomic<double> spentSince { 0.0 };
     bool stopping = false;
 
     void run()
@@ -955,7 +1002,7 @@ private:
                     if (jobs.empty())
                         condition.wait (sl);
                     else
-                        condition.wait_for (sl, std::chrono::milliseconds (20));
+                        condition.wait_for (sl, std::chrono::milliseconds (10));
 
                     continue;
                 }
@@ -1001,6 +1048,9 @@ public:
                                   stretchMode, stretchOptions, true);
         latencySamples = timeStretcher.getLatencySamples();
     }
+
+    double getExactPosition() const     { return readPosition; }
+    bool isPlaying() const              { return made && ! untouched; }
 
     // from here on the sound that starts at this place, at this speed and pitch, comes out
     void fillAt (SampleCount position, double speed, double pitch)
@@ -1211,49 +1261,155 @@ public:
 };
 
 //==============================================================================
+using MakeStretchInput = std::function<std::unique_ptr<AudioReader>()>;
+
+// one stretcher with its place on the filler's list
+struct StretchVoice
+{
+    StretchVoice (StretchFiller& f, std::unique_ptr<ReadAheadTimeStretchReader> r, MakeStretchInput makeInput,
+           TimeStretcher::Mode mode, TimeStretcher::ElastiqueProOptions options, int blockSize)
+        : filler (f), reader (std::move (r))
+    {
+        job = filler.add ([this, makeInput = std::move (makeInput), mode, options, blockSize]
+        {
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+
+            if (reader == nullptr)
+            {
+                auto in = makeInput ? makeInput() : std::unique_ptr<AudioReader>();
+
+                if (in == nullptr)
+                    return false;
+
+                reader = std::make_unique<ReadAheadTimeStretchReader> (std::move (in), mode, options, blockSize);
+            }
+
+            reader->fillAt (position, speed, pitch);
+
+            if (! reader->primeFailed)
+                filler.wasFilled (mode, juce::Time::getMillisecondCounterHiRes() - start);
+
+            return ! reader->primeFailed;
+        });
+    }
+
+    ~StretchVoice()    { filler.remove (job); }
+
+    StretchFiller& filler;
+    std::unique_ptr<ReadAheadTimeStretchReader> reader;
+    std::shared_ptr<StretchFiller::Job> job;
+    SampleCount position = 0;       // what it was asked for last
+    double speed = 1.0, pitch = 0.0;
+    bool asked = false;
+};
+
+// The two stretchers of a clip. The clip's node in the next graph holds on to them too
+struct StretchVoices
+{
+    juce::SharedResourcePointer<StretchFiller> filler;      // (goes last)
+    std::unique_ptr<StretchVoice> voice[2];
+    int active = 0;
+    size_t soundHash = 0;                           // the same = the same samples go into the stretcher
+    choc::buffer::ChannelCount numChannels = 0;
+    std::atomic<double> lastRead { -1.0e9 };        // ms
+    std::atomic<int> keptIn { 0 };                  // the last new graph it plays on in unchanged: nobody else may have it then
+    std::atomic<const void*> claimedBy { nullptr }; // the one clip of the next graph that uses it (its StretchVoices)
+
+    // What the clip played with before, until it sounds itself for the first time (played: the audio thread does not look at these
+    // any more, and they are let go on the message thread). Two of them: of quick changes one after the other the last one may not
+    // have come to sound yet
+    std::atomic<bool> played { false };
+    std::shared_ptr<StretchVoices> before, beforeThat;
+    int newGraph = 0;
+
+    void setBefore (std::shared_ptr<StretchVoices> last, int graphNumber)
+    {
+        newGraph = graphNumber;
+
+        if (last == nullptr)
+            return;
+
+        if (last->played.load (std::memory_order_acquire))
+        {
+            last->before.reset();
+            last->beforeThat.reset();
+        }
+        else if (last->before != nullptr)
+        {
+            beforeThat = last->before->played ? last->before : last->beforeThat;
+        }
+
+        const auto soundsNow = [now = juce::Time::getMillisecondCounterHiRes()] (const std::shared_ptr<StretchVoices>& v) { return v != nullptr && now - v->lastRead.load() < 1000.0; };
+
+        if (beforeThat != nullptr && (beforeThat->numChannels != numChannels || ! soundsNow (beforeThat)))
+            beforeThat.reset();
+
+        if (last->numChannels == numChannels && (soundsNow (last) || beforeThat != nullptr))
+            before = std::move (last);
+        else
+            beforeThat.reset();
+    }
+};
+
+//==============================================================================
 /*  Max Studio (2026-12-26, sound-13): the stretcher of a clip that plays live, filled for the next place it is needed at BEFORE the
     playhead comes there, on the StretchFiller threads. At every cut and every pass of the cycle it was filled inside the audio
     block (8 clips at one place: 26 - 84 ms of a 10 ms block). A clip that sounds up to the jump gets a second stretcher,
-    and the two change places at the jump. When the place was not known ahead (a click into the middle of a clip while it plays) it
-    fills itself in the block, as before.
+    and the two change places at the jump.
+
+    (left-1, left-2) When the place was not known ahead (a click into the middle of a clip while it plays, a clip changed under the
+    playhead) it is not filled in the block any more, unless that takes less than a fifth of it. The filler's threads fill it for a
+    place a little further on, and the clip comes in there with a short fade. Until then:
+    - a clip that goes on as it was (cut, trimmed, faded) takes over the stretcher that sounds in the old graph: nothing is filled
+    - one that was changed otherwise lets the old stretcher sound until its own is ready
+    - after a jump it is silent (some 10 - 50 ms)
 */
 class PreparedStretchReader final  : public TimeStretchReaderBase
 {
 public:
-    using MakeInput = std::function<std::unique_ptr<AudioReader>()>;
+    using MakeInput = MakeStretchInput;
+    using Voice = StretchVoice;
+    using Voices = StretchVoices;
 
-    PreparedStretchReader (std::unique_ptr<AudioReader> input, MakeInput makeSecondInput,
-                           TimeStretcher::Mode mode, TimeStretcher::ElastiqueProOptions options, int blockSize, double pitchToStartWith)
-        : TimeStretchReaderBase (std::make_unique<Empty> (input->getNumChannels(), input->getSampleRate())),
-          makeInput (std::move (makeSecondInput)), pitch (pitchToStartWith)
+
+    // The number of the graph that is made in the place of this one (that one is alive meanwhile, so two after each other never look the same)
+    static int getNumberOfGraphAfter (const void* oldGraph)
     {
-        slots[0].reader = std::make_unique<ReadAheadTimeStretchReader> (std::move (input), mode, options, blockSize);
+        static std::mutex mutex;
+        static const void* last = nullptr;
+        static int number = 0;
 
-        for (auto& s : slots)
-        {
-            s.job = filler->add ([this, &s, mode, options, blockSize]
-            {
-                if (s.reader == nullptr)
-                {
-                    auto in = makeInput();
+        const std::scoped_lock sl (mutex);
 
-                    if (in == nullptr)
-                        return false;
+        if (std::exchange (last, oldGraph) != oldGraph)
+            ++number;
 
-                    s.reader = std::make_unique<ReadAheadTimeStretchReader> (std::move (in), mode, options, blockSize);
-                }
+        return number;
+    }
 
-                s.reader->fillAt (s.position, s.speed, s.pitch);
-                return ! s.reader->primeFailed;
-            });
-        }
+    PreparedStretchReader (std::unique_ptr<AudioReader> input, MakeInput makeSecondInput, size_t soundHash,
+                           TimeStretcher::Mode mode_, TimeStretcher::ElastiqueProOptions options, int blockSize_, double pitchToStartWith,
+                           std::shared_ptr<Voices> voicesBefore, int newGraphNumber)
+        : TimeStretchReaderBase (std::make_unique<Empty> (input->getNumChannels(), input->getSampleRate())),
+          voices (std::make_shared<Voices>()), canMakeSecond (makeSecondInput != nullptr),
+          mode (mode_), blockSize (std::max (1, blockSize_)), pitch (pitchToStartWith)
+    {
+        voices->soundHash = soundHash;
+        voices->numChannels = input->getNumChannels();
+
+        auto first = std::make_unique<ReadAheadTimeStretchReader> (std::move (input), mode, options, blockSize_);
+        voices->voice[0] = std::make_unique<Voice> (*voices->filler, std::move (first), nullptr, mode, options, blockSize_);
+        voices->voice[1] = std::make_unique<Voice> (*voices->filler, nullptr, std::move (makeSecondInput), mode, options, blockSize_);
+
+        voices->setBefore (std::move (voicesBefore), newGraphNumber);
     }
 
     ~PreparedStretchReader() override
     {
-        for (auto& s : slots)
-            filler->remove (s.job);
+        stopWaiting();
     }
+
+    const std::shared_ptr<Voices>& getVoices() const    { return voices; }
 
     // This is needed there, in so many seconds. sounding = it plays until then: the other stretcher is taken
     void prepare (SampleCount position, double newSpeed, double secondsAhead, bool sounding)
@@ -1267,16 +1423,16 @@ public:
 
         loop.secondsAhead = never;
 
-        if (secondsAhead > furthest || (sounding && ! makeInput))
+        if (secondsAhead > furthest || (sounding && ! canMakeSecond && other().reader == nullptr))
             return;
 
-        ask (slots[sounding ? 1 - active : active], position, newSpeed, secondsAhead);
+        ask (sounding ? other() : own(), position, newSpeed, secondsAhead);
     }
 
     // the same on the message thread, before anything is played
     void fillNow (SampleCount position, double newSpeed)
     {
-        auto& s = slots[active];
+        auto& s = own();
         speed = newSpeed;
         s.job->take();
         s.reader->fillAt (position, newSpeed, pitch);
@@ -1288,7 +1444,7 @@ public:
     void fillLater (SampleCount position, double newSpeed, double secondsAhead)
     {
         speed = newSpeed;
-        ask (slots[active], position, newSpeed, secondsAhead);
+        ask (own(), position, newSpeed, secondsAhead);
     }
 
     void loopComes (SampleCount position, double newSpeed, double secondsAhead) override
@@ -1298,35 +1454,60 @@ public:
 
     SampleCount getPosition() override
     {
-        return own().getPosition();
+        return waiting ? (SampleCount) (wanted + 0.5) : take (own()).getPosition();
     }
 
     void setPosition (SampleCount t) override
     {
-        auto& now = own();
-
-        if (now.goesOnAt (t, speed))
+        if (waiting)
         {
-            now.setSpeed (speed);
+            if (std::abs ((double) t - wanted) <= 10.0)
+                return;
+
+            stopWaiting();
+        }
+
+        // (it is not filled in the block, but a loop shorter than the filling takes would never come to sound)
+        const bool canWait = ! WarpReaderWatch::fillAtOnce && restarts <= 3;
+
+        if (! canWait)
+            own().job->take();
+
+        if (own().job->tryTake() && own().reader->goesOnAt (t, speed))
+        {
+            own().reader->setSpeed (speed);
             return;
         }
 
         // the other one was filled for this place (or is being filled for it at this moment)
-        auto& other = slots[1 - active];
+        auto& second = other();
+        const bool isForHere = second.asked && std::abs (second.position - t) <= 10;
 
-        if (! other.job->isIdle() && other.job->state.load() == StretchFiller::Job::waiting)
-            other.job->take();
-        else if (other.asked && std::abs (other.position - t) <= 10)
-            other.job->take();
+        if (isForHere && ! canWait)
+            second.job->take();
 
-        if (other.job->isIdle() && other.reader != nullptr && other.reader->isReadyAt (t, speed, pitch))
+        const bool isFree = second.job->tryTake();
+
+        if (isFree ? (second.reader != nullptr && second.reader->isReadyAt (t, speed, pitch)) : isForHere)
         {
-            active = 1 - active;
-            other.reader->setSpeed (speed);
+            voices->active = 1 - voices->active;
+
+            if (isFree)
+                second.reader->setSpeed (speed);
+            else
+                startWaiting (t);
+
             return;
         }
 
-        now.fillAt (t, speed, pitch);
+        if (takeOverAt (t))
+            return;
+
+        if (! canWait || (own().job->isIdle() && own().reader->made
+                           && voices->filler->fitsIntoBlock (voices->filler->cost (mode).load(), getBlockMs())))
+            take (own()).fillAt (t, speed, pitch);
+        else
+            startWaiting (t);
     }
 
     void setPosition (TimePosition t) override
@@ -1344,12 +1525,24 @@ public:
     void setPitch (double newPitch) override
     {
         pitch = newPitch;
-        own().setPitch (newPitch);
+
+        if (! waiting)
+            take (own()).setPitch (newPitch);
     }
 
     bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
     {
-        return own().readSamples (destBuffer);
+        if (waiting)
+        {
+            readWhileWaiting (destBuffer);
+            return true;
+        }
+
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        voices->lastRead.store (now, std::memory_order_relaxed);
+        voices->played.store (true, std::memory_order_release);
+        restarts = 0;
+        return take (own()).readSamples (destBuffer);
     }
 
 private:
@@ -1369,47 +1562,178 @@ private:
         const double sampleRate;
     };
 
-    struct Slot
-    {
-        std::unique_ptr<ReadAheadTimeStretchReader> reader;
-        std::shared_ptr<StretchFiller::Job> job;
-        SampleCount position = 0;       // what it was asked for last
-        double speed = 1.0, pitch = 0.0;
-        bool asked = false;
-    };
-
     static constexpr double never = 1.0e6, furthest = 4.0;      // seconds
     struct Loop { SampleCount position = 0; double speed = 1.0, secondsAhead = never; };
 
-    juce::SharedResourcePointer<StretchFiller> filler;
-    const MakeInput makeInput;
-    Slot slots[2];
-    int active = 0;
+    const std::shared_ptr<Voices> voices;
+    const bool canMakeSecond;
+    const TimeStretcher::Mode mode;
+    const int blockSize;
     double speed = 1.0, pitch = 0.0;
     Loop loop;
 
-    // the one that plays: taken back from the filler
-    ReadAheadTimeStretchReader& own()
+    bool waiting = false;               // own() is filled for a place further on
+    double wanted = 0.0;                // the place that would sound now
+    int restarts = 0;
+
+    Voice& own()        { return *voices->voice[voices->active]; }
+    Voice& other()      { return *voices->voice[1 - voices->active]; }
+
+    // taken back from the filler
+    static ReadAheadTimeStretchReader& take (Voice& v)
     {
-        auto& s = slots[active];
+        if (! v.job->isIdle())
+            v.job->take();
 
-        if (! s.job->isIdle())
-            s.job->take();
-
-        return *s.reader;
+        return *v.reader;
     }
 
-    void ask (Slot& s, SampleCount position, double newSpeed, double secondsAhead)
+    double getBlockMs()     { return blockSize * 1000.0 / getSampleRate(); }
+
+
+    // What the clip played with in the graph before, if that sounded until now and nobody else uses it
+    Voices* getVoicesBefore()
+    {
+        if (voices->played.load (std::memory_order_relaxed) || voices->before == nullptr)
+            return nullptr;
+
+        auto* b = voices->before->played || voices->beforeThat == nullptr ? voices->before.get() : voices->beforeThat.get();
+
+        if (b->keptIn.load() >= voices->newGraph
+             || juce::Time::getMillisecondCounterHiRes() - b->lastRead.load (std::memory_order_relaxed) > 100.0 + 2.0 * getBlockMs())
+            return nullptr;
+
+        // (the one before may have had it, and has not come to sound)
+        const void* owner = b->claimedBy.load();
+
+        if (owner != voices.get() && ((owner != nullptr && owner != voices->before.get()) || ! b->claimedBy.compare_exchange_strong (owner, voices.get())))
+            return nullptr;
+
+        auto& v = *b->voice[b->active];
+        return v.job->isIdle() && v.reader != nullptr && v.reader->isPlaying() ? b : nullptr;
+    }
+
+    bool takeOverAt (SampleCount t)
+    {
+        auto* b = getVoicesBefore();
+
+        if (b == nullptr || b->soundHash != voices->soundHash)
+            return false;
+
+        if (auto& r = *b->voice[b->active]->reader; ! isSamePitch (r.semitonesShift, pitch) || ! r.goesOnAt (t, speed))
+            return false;
+
+        std::swap (voices->voice[voices->active], b->voice[b->active]);     // (no memory is given back here)
+        b->lastRead = -1.0e9;
+        own().reader->setSpeed (speed);
+        return true;
+    }
+
+    void startWaiting (SampleCount t)
+    {
+        waiting = true;
+        wanted = (double) t;
+        ++restarts;
+
+        if (own().job->isIdle() || std::abs (own().position - t) > 10)      // (else it is being filled for this place)
+            askForSoon();
+
+        ++voices->filler->numWaiting;
+    }
+
+    void stopWaiting()
+    {
+        if (std::exchange (waiting, false))
+            --voices->filler->numWaiting;
+    }
+
+    void askForSoon()
+    {
+        const auto seconds = std::min (0.25, 1.25 * voices->filler->getDelay (mode)) + getBlockMs() * 0.001;
+        ask (own(), (SampleCount) (wanted + seconds * getSampleRate() * speed), speed, 0.0);
+        voices->filler->wake();
+    }
+
+    void readWhileWaiting (choc::buffer::ChannelArrayView<float>& dest)
+    {
+        const auto numFrames = (int) dest.getNumFrames();
+        auto& v = own();
+        int startFrame = -1;        // where in this block it comes in
+
+        if (v.job->isIdle())
+        {
+            auto& r = *v.reader;
+            const auto framesBehind = (wanted - r.getExactPosition()) / speed;
+
+            if (! r.made || r.primeFailed || ! isSamePitch (v.pitch, pitch) || std::abs (v.speed / speed - 1.0) > 0.02
+                 || framesBehind > 0.5 * getSampleRate() || framesBehind < -0.35 * getSampleRate())
+            {
+                askForSoon();
+            }
+            else if (const auto behind = (int) std::lround (framesBehind); behind <= 0)
+            {
+                if (-behind < numFrames)
+                    startFrame = -behind;
+            }
+            else
+            {
+                // it was ready too late: it is run after the playhead, one block more in every block
+                const int num = std::min (behind, numFrames);
+                AudioScratchBuffer scratch ((int) dest.getNumChannels(), num);
+                auto view = toBufferView (scratch.buffer);
+                r.readSamples (view);
+
+                if (num == behind)
+                    startFrame = 0;
+            }
+        }
+
+        // until then what sounded before
+        auto* old = getVoicesBefore();
+
+        if (old == nullptr || ! old->voice[old->active]->reader->readSamples (dest))
+            dest.clear();
+        else
+            old->lastRead = juce::Time::getMillisecondCounterHiRes();
+
+        if (startFrame >= 0)
+        {
+            const int num = numFrames - startFrame, fade = std::min (num, 256);
+            AudioScratchBuffer scratch ((int) dest.getNumChannels(), num);
+            auto view = toBufferView (scratch.buffer);
+
+            v.reader->setSpeed (speed);
+
+            if (! v.reader->readSamples (view))
+                scratch.buffer.clear();
+
+            for (choc::buffer::ChannelCount c = 0; c < dest.getNumChannels(); ++c)
+            {
+                auto* d = dest.getIterator (c).sample + startFrame;
+                const auto* s = scratch.buffer.getReadPointer ((int) c);
+
+                for (int i = 0; i < num; ++i)
+                {
+                    const auto a = i < fade ? (float) (i + 1) / (float) fade : 1.0f;
+                    d[i] = d[i] * (1.0f - a) + s[i] * a;
+                }
+            }
+
+            stopWaiting();
+            restarts = 0;
+            voices->lastRead = juce::Time::getMillisecondCounterHiRes();
+            voices->played.store (true, std::memory_order_release);
+        }
+
+        wanted += numFrames * speed;
+    }
+
+    void ask (Voice& s, SampleCount position, double newSpeed, double secondsAhead)
     {
         const auto isTheSame = s.asked && std::abs (s.position - position) <= 1 && isSameSpeed (s.speed, newSpeed) && isSamePitch (s.pitch, pitch);
 
-        if (! s.job->isIdle())
-        {
-            if (isTheSame || s.job->state.load() == StretchFiller::Job::working)
-                return;
-
-            s.job->take();
-        }
+        if (! s.job->isIdle() && (isTheSame || ! s.job->tryTake()))
+            return;
 
         if (s.reader != nullptr && s.reader->isReadyAt (position, newSpeed, pitch))
             return;
@@ -2611,11 +2935,15 @@ void WaveNode::replaceChannelStateIfPossible (NodeGraph* nodeGraphToReplace, int
 {
     const auto nodeID = (size_t) editItemID.getRawID();
     assert (getNodeProperties().nodeID == nodeID);
+    auto oldWaveNode = findNodeWithIDIfNonZero<WaveNode> (nodeGraphToReplace, nodeID);
 
-    if (auto oldWaveNode = findNodeWithIDIfNonZero<WaveNode> (nodeGraphToReplace, nodeID))
+    if (oldWaveNode != nullptr)
         replaceChannelStateIfPossible (*oldWaveNode, numChannelsToUse);
 
     if (isOfflineRender || nodeGraphToReplace == nullptr)
+        return;
+
+    if (oldWaveNode != nullptr && continues (*oldWaveNode))     // (left-1: an unchanged clip does not look through all the others)
         return;
 
     // Max Studio (2026-12-26): a clip that comes under the playhead while it plays (dropped there, moved, its speed set back to 1)
@@ -3110,6 +3438,7 @@ void WaveNodeRealTime::prepareToPlay (const tracktion::graph::PlaybackInitialisa
 
     replaceStateIfPossible (info.nodeGraphToReplace);
     buildAudioReaderGraph();
+    voicesBefore = {};
 }
 
 bool WaveNodeRealTime::isReadyToProcess()
@@ -3227,6 +3556,32 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
             return std::make_unique<HighQualityResamplerReader> (std::move (r), rate, quality);
         };
 
+    // (left-1) two clips with the same number get the same samples into their stretchers from the same place on
+    size_t soundHash = 0;
+
+    if (prepareAhead)
+    {
+        hash_combine (soundHash, audioFile.getHash());
+        hash_combine (soundHash, loopSectionTime.getStart().inSeconds());
+        hash_combine (soundHash, loopSectionTime.getEnd().inSeconds());
+        hash_combine (soundHash, outputSampleRate);
+        hash_combine (soundHash, outputBlockSize);
+        hash_combine (soundHash, resamplingQuality);
+        hash_combine (soundHash, static_cast<int> (timeStretcherMode));
+        hash_combine (soundHash, elastiqueProOptions.toString().hashCode());
+
+        for (auto* channels : { &channelsToUse, &destChannels })
+        {
+            hash_combine (soundHash, (int) channels->size());
+
+            for (const auto& c : *channels)
+                hash_combine (soundHash, c.indexInDevice);
+        }
+
+        if (warpMap)
+            hash_combine (soundHash, *warpMap);
+    }
+
     auto audioFileCacheReader = std::make_unique<AudioFileCacheReader> (std::move (fileCacheReader), isOfflineRender ? 5s : 0ms,
                                                                         destChannels, channelsToUse);
     std::unique_ptr<AudioReader> loopReader;
@@ -3273,9 +3628,10 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
     {
         if (prepareAhead)
         {
-            auto prepared = std::make_unique<PreparedStretchReader> (std::move (resamplerAudioReader), std::move (makeSecondInput),
+            auto prepared = std::make_unique<PreparedStretchReader> (std::move (resamplerAudioReader), std::move (makeSecondInput), soundHash,
                                                                      timeStretcherMode, elastiqueProOptions, outputBlockSize,
-                                                                     syncPitch == SyncPitch::yes ? 0.0 : (double) pitchChangeSemitones);
+                                                                     syncPitch == SyncPitch::yes ? 0.0 : (double) pitchChangeSemitones,
+                                                                     voicesBefore, newGraphNumber);
             preparedStretch = prepared.get();
             timeStretchReader = std::move (prepared);
         }
@@ -3347,8 +3703,11 @@ bool WaveNodeRealTime::buildAudioReaderGraph()
         const bool isAhead = now < clip.getEnd();
         const auto [position, speed] = editReader->getEntry (isAhead ? std::max (now, clip.getStart()) : clip.getStart(), tempo, 1.0);
 
-        if (WarpReaderWatch::fillAtOnce || (isAhead && clip.getStart() < now + 2s))
+        // (left-1) while it plays nothing is filled here: the playhead is somewhere else by the time the new graph takes over
+        if (WarpReaderWatch::fillAtOnce || (isAhead && clip.getStart() < now + 2s && ! getPlayHead().isPlaying()))
             preparedStretch->fillNow (position, speed);
+        else if (isAhead && clip.getStart() <= now)
+            {}      // (it sounds: PreparedStretchReader::setPosition)
         else
             preparedStretch->fillLater (position, speed, isAhead ? (clip.getStart() - now).inSeconds() : 1.0e6);
     }
@@ -3378,6 +3737,9 @@ void WaveNodeRealTime::replaceStateIfPossible (NodeGraph* nodeGraphToReplace)
         return;
 
     assert (getNodeProperties().nodeID == (size_t) editItemID.getRawID());
+
+    if (! isOfflineRender)
+        newGraphNumber = PreparedStretchReader::getNumberOfGraphAfter (nodeGraphToReplace);
 
     if (auto oldWaveNode = findNodeWithID<WaveNodeRealTime> (*nodeGraphToReplace, (size_t) editItemID.getRawID()))
     {
@@ -3417,6 +3779,10 @@ void WaveNodeRealTime::replaceStateIfPossible (NodeGraph* nodeGraphToReplace)
                 if (other != this && other->channelState != nullptr && other->audioFile.getHash() == audioFile.getHash() && sameMapping (*other))
                 {
                     channelState = std::make_shared<std::vector<float>> (*other->channelState);   // a copy: both nodes keep their own
+
+                    if (other->preparedStretch != nullptr)      // (left-1)
+                        voicesBefore = other->preparedStretch->getVoices();
+
                     break;
                 }
     }
@@ -3431,7 +3797,15 @@ void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)
     channelState = other.channelState;
 
     if (other.stateHash != stateHash)
+    {
+        if (other.preparedStretch != nullptr && ! isOfflineRender)      // (left-1)
+            voicesBefore = other.preparedStretch->getVoices();
+
         return;
+    }
+
+    if (other.preparedStretch != nullptr)
+        other.preparedStretch->getVoices()->keptIn = newGraphNumber;
 
     fileTempoSequence = other.fileTempoSequence;
     fileTempoPosition = other.fileTempoPosition;

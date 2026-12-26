@@ -488,6 +488,11 @@ public:
     AudioFileInfo info;
 
     std::atomic<uint32_t> lastReadTime { juce::Time::getApproximateMillisecondCounter() };
+
+    // Max Studio (2026-12-26, left-1): info is written again when the file is mapped, on another thread; a file is found by this one.
+    // users = the threads that work on it without the list's lock: purgeOldFiles() leaves it alone
+    const juce::int64 fileHash { file.getHash() };
+    std::atomic<int> users { 0 };
     std::atomic<int64_t> totalBytesInUse { 0 };
 
 private:
@@ -649,11 +654,62 @@ void AudioFileCache::setCacheSizeSamples (SampleCount samples)
 }
 
 //==============================================================================
-AudioFileCache::CachedFile* AudioFileCache::getOrCreateCachedFile (const AudioFile& f)
+AudioFileCache::CachedFile* AudioFileCache::findCachedFile (const AudioFile& f) const
 {
     for (auto s : activeFiles)
-        if (s->info.hashCode == f.getHash())
+        if (s->fileHash == f.getHash())
             return s;
+
+    return {};
+}
+
+/*  Max Studio (2026-12-26, left-1): a reader of a file. The window waited 157 + 315 ms here in one edit: CacheRefresher held the list's lock while
+    it read all the files ahead from the drive, and every clip of the new graph asked for the lock as a writer. A file that is known is
+    now found with the list open for the others too, and the two threads of the cache hold the lock only while they look for the next file.
+*/
+AudioFileCache::Reader::Ptr AudioFileCache::createCachedReader (const AudioFile& file)
+{
+    auto addTo = [&] (CachedFile* f)
+    {
+        Reader::Ptr r = new Reader (*this, f, nullptr);     // (held before it is on the list: the readers nobody holds are thrown away)
+        f->addClient (r.get());
+        return r;
+    };
+
+    {
+        const juce::ScopedReadLock sl (fileListLock);
+
+        if (auto f = findCachedFile (file))
+            return addTo (f);
+    }
+
+    file.getInfo();     // (read from the file now, if it has to be, and not with the list locked)
+
+    const juce::ScopedWriteLock sl (fileListLock);
+
+    if (auto f = getOrCreateCachedFile (file))
+        return addTo (f);
+
+    return {};
+}
+
+// the file at this place of the list, kept there until users is taken down again
+AudioFileCache::CachedFile* AudioFileCache::useFile (int index) const
+{
+    const juce::ScopedReadLock sl (fileListLock);
+
+    if (! juce::isPositiveAndBelow (index, activeFiles.size()))
+        return {};
+
+    auto f = activeFiles.getUnchecked (index);
+    ++f->users;
+    return f;
+}
+
+AudioFileCache::CachedFile* AudioFileCache::getOrCreateCachedFile (const AudioFile& f)
+{
+    if (auto s = findCachedFile (f))
+        return s;
 
     auto& manager = engine.getAudioFileFormatManager().memoryMappedFormatManager;
 
@@ -702,6 +758,7 @@ void AudioFileCache::purgeOldFiles()
     CRASH_TRACER
     auto oldestAllowedTime = juce::Time::getApproximateMillisecondCounter() - 2000;
 
+    juce::OwnedArray<CachedFile> oldFiles;      // (closed after the lock)
     const juce::ScopedWriteLock sl (fileListLock);
 
     for (auto f : activeFiles)
@@ -711,23 +768,34 @@ void AudioFileCache::purgeOldFiles()
     {
         auto f = activeFiles.getUnchecked (i);
 
-        if (f->lastReadTime < oldestAllowedTime && f->isUnused())
-            activeFiles.remove (i);
+        if (f->lastReadTime < oldestAllowedTime && f->users == 0 && f->isUnused())
+            oldFiles.add (activeFiles.removeAndReturn (i));
     }
 }
 
 bool AudioFileCache::serviceNextReader()
 {
-    const juce::ScopedReadLock sl (fileListLock);
+    int numFiles = 0;
 
-    for (int i = activeFiles.size(); --i >= 0;)
     {
-        if (++nextFileToService >= activeFiles.size())
-            nextFileToService = 0;
+        const juce::ScopedReadLock sl (fileListLock);
+        numFiles = activeFiles.size();
+    }
 
-        auto* f = activeFiles.getUnchecked (nextFileToService);
+    for (int i = numFiles; --i >= 0;)
+    {
+        auto* f = useFile (++nextFileToService);
 
-        if (f->updateBlocks())
+        if (f == nullptr)
+            f = useFile (nextFileToService = 0);
+
+        if (f == nullptr)
+            return false;
+
+        const bool changed = f->updateBlocks();
+        --f->users;
+
+        if (changed)
             return true;
     }
 
@@ -738,12 +806,16 @@ void AudioFileCache::touchReaders()
 {
     int64_t totalBytes = 0;
 
-    const juce::ScopedReadLock sl (fileListLock);
-
-    for (auto f : activeFiles)
+    for (int i = 0;; ++i)
     {
+        auto f = useFile (i);
+
+        if (f == nullptr)
+            break;
+
         f->touchFiles();
         totalBytes += f->totalBytesInUse;
+        --f->users;
     }
 
     totalBytesUsed = totalBytes;
@@ -774,7 +846,7 @@ bool AudioFileCache::hasMappedReader (const AudioFile& af, SampleCount c) const
     const juce::ScopedReadLock rl (fileListLock);
 
     for (auto s : activeFiles)
-        if (s->info.hashCode == af.getHash())
+        if (s->fileHash == af.getHash())
             if (CachedFile::LockedReaderFinder (*s, c, 0).reader)
                 return true;
 
@@ -790,14 +862,10 @@ AudioFileCache::Reader::Ptr AudioFileCache::createReader (const AudioFile& file)
     if (auto reader = engine.getAudioFileManager().createMemoryReader (file))
         return new Reader (*this, nullptr, std::move (reader));
 
-    const juce::ScopedWriteLock sl (fileListLock);
-
-    if (auto f = getOrCreateCachedFile (file))
-    {
-        auto r = new Reader (*this, f, nullptr);
-        f->addClient (r);
+    if (auto r = createCachedReader (file))
         return r;
-    }
+
+    const juce::ScopedWriteLock sl (fileListLock);
 
     if (auto reader = AudioFileUtils::createReaderFor (engine, file.getFile()))
     {
@@ -816,14 +884,11 @@ AudioFileCache::Reader::Ptr AudioFileCache::createReader (const AudioFile& file,
                                                                                                                int samplesToBuffer)>& createAudioFormatReaderWithTimeout)
 {
     CRASH_TRACER
-    const juce::ScopedWriteLock sl (fileListLock);
 
-    if (auto f = getOrCreateCachedFile (file))
-    {
-        auto r = new Reader (*this, f, nullptr);
-        f->addClient (r);
+    if (auto r = createCachedReader (file))
         return r;
-    }
+
+    const juce::ScopedWriteLock sl (fileListLock);
 
     if (auto reader = AudioFileUtils::createReaderFor (engine, file.getFile()))
     {
