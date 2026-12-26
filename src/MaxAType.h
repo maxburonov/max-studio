@@ -131,6 +131,15 @@ public:
     }
 
     static int numPresets() { return (int) maxdsp::atypePresets().size(); }
+    // (2026-12-26, left-9) "Straight Gate" was read with Mix 0 from both pictures of the panel: it does nothing. Not offered until it is
+    // measured; it keeps its number, so the numbers saved in projects mean what they meant
+    static bool isOffered (int i) { return isPositiveAndBelow (i, numPresets()) && maxdsp::atypePresets()[(size_t) i].mixPct > 0.0; }
+    static int nextOffered (int i, int step)
+    {
+        const int n = numPresets();
+        for (int k = 0; k < n; ++k) { i = (i + step + n) % n; if (isOffered (i)) break; }
+        return i;
+    }
     void loadPreset (int i)
     {
         if (i < 0 || i >= numPresets()) return;
@@ -275,12 +284,12 @@ public:
         drag = {};
         const int n = MaxATypePlugin::numPresets();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
-        if (prevR.contains (pos)) { plugin.loadPreset (((cur < 0 ? 0 : cur) + n - 1) % n); repaint(); return; }
-        if (nextR.contains (pos)) { plugin.loadPreset (((cur < 0 ? -1 : cur) + 1) % n); repaint(); return; }
+        if (prevR.contains (pos)) { plugin.loadPreset (MaxATypePlugin::nextOffered (jmax (0, cur), -1)); repaint(); return; }
+        if (nextR.contains (pos)) { plugin.loadPreset (MaxATypePlugin::nextOffered (jmax (-1, cur), 1)); repaint(); return; }
         if (presetR.contains (pos))
         {
             PopupMenu m;
-            for (int i = 0; i < n; ++i) m.addItem (maxdsp::atypePresets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
+            for (int i = 0; i < n; ++i) if (MaxATypePlugin::isOffered (i)) m.addItem (maxdsp::atypePresets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
             MaxPresets::addTo (m, plugin, *this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
