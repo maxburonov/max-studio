@@ -1985,7 +1985,7 @@ bool ExternalPlugin::setBusesLayout (juce::AudioProcessor::BusesLayout layout)
         std::unique_ptr<Edit::ScopedRenderStatus> srs;
 
         if (! baseClassNeedsInitialising())
-            srs = std::make_unique<Edit::ScopedRenderStatus> (edit, true);
+            srs = std::make_unique<Edit::ScopedRenderStatus> (edit, true, false);
 
         jassert (baseClassNeedsInitialising());
 
@@ -2020,7 +2020,7 @@ bool ExternalPlugin::setBusLayout (juce::AudioChannelSet set, bool isInput, int 
             std::unique_ptr<Edit::ScopedRenderStatus> srs;
 
             if (! baseClassNeedsInitialising())
-                srs = std::make_unique<Edit::ScopedRenderStatus> (edit, true);
+                srs = std::make_unique<Edit::ScopedRenderStatus> (edit, true, false);
 
             // We need to release resources before changing the bus layout
             // prepareToPlay will be called when the above ScopedRenderStatus goes out of scope

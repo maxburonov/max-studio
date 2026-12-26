@@ -45,6 +45,9 @@ public:
     /** Returns true if the track's MIDI should be processed to avoid breaks in long notes. */
     bool shouldTrackMidiBeProcessed() const;
 
+    /** [Max Studio] Returns true if what the track sends to buses should be heard (not when it is muted). */
+    bool shouldSendsBeHeard() const;
+
     //==============================================================================
     /** Returns true if the last block was audible but this one isn't. */
     bool wasJustMuted() const       { return wasJustMutedFlag.load (std::memory_order_acquire); }

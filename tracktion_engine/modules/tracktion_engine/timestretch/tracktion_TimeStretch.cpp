@@ -1142,9 +1142,12 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
     }
 
     // (the lead-in zeros above already line the output up for the plain sum; the fallback has its own)
+    // (2026-12-26, sound-4) ... for a lead-in of one whole latency. At the start of a file there is less: what is there plays out
+    // at the playback speed, so a voice from the start of its file was 13 - 16 ms early at x0.8 and 5 ms late at x1.1
     int getPrimeDiscard (int leadIn) const override
     {
-        return usingFallback() ? pitchFallback.getPrimeDiscard (leadIn) : leadIn + getLatencySamples();
+        return usingFallback() ? pitchFallback.getPrimeDiscard (leadIn)
+                               : std::max (0, (int) std::llround (getLatencySamples() * (2.0 - (double) ratio) + leadIn * (double) ratio));
     }
 
 private:

@@ -262,6 +262,17 @@ namespace
         return map;
     }
 
+    // Max Studio (2026-12-26, sound-1): stretch markers are on, but none of them was moved
+    bool isWithoutWarp (const std::optional<WarpMap>& map)
+    {
+        if (map)
+            for (auto& p : *map)
+                if (std::abs ((p.warpTime - p.sourceTime).inSeconds()) > 1.0e-7)
+                    return false;
+
+        return true;
+    }
+
     /**
         Returns a tempo::Sequence with the key changes required for a clip to sync to the chord track.
     */
@@ -451,7 +462,18 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
                               && clip.getFadeInBehaviour() != AudioClipBase::speedRamp && clip.getFadeOutBehaviour() != AudioClipBase::speedRamp
                               && playFile.getSampleRate() > 0 && std::abs (playFile.getSampleRate() - params.sampleRate) > 0.5;
 
-    if (clip.canUseProxy() && ! clip.getWarpTime() && ! rateDiffers)
+    // Max Studio (2026-12-26, sound-1 / 12): a clip that nothing changes in time or pitch needs no stretcher. The project is opened without
+    // proxies, so canUseProxy() is false and every clip went to the real-time reader with its own stretch mode: the stretcher was filled
+    // from nothing inside one audio block at every cut and every pass of the cycle. Such a clip is read as it is (WaveNode: the samples of
+    // the file, bit for bit) when its file has the session's rate, and goes only through the rate converter when it has another one
+    const bool plain = role != ClipRole::launcher && ! clipTimeRangeToUse.isBeats()
+                        && (! clip.getWarpTime() || isWithoutWarp (getWarpMap (clip)))
+                        && ! clip.getAutoTempo() && ! clip.getAutoPitch()
+                        && clip.getPitchChange() == 0.0f && std::abs (clip.getSpeedRatio() - 1.0) < 1.0e-6
+                        && clip.getFadeInBehaviour() != AudioClipBase::speedRamp && clip.getFadeOutBehaviour() != AudioClipBase::speedRamp;
+    const bool asItIs = plain && std::abs (playFile.getSampleRate() - params.sampleRate) < 0.001;
+
+    if (asItIs || (clip.canUseProxy() && ! clip.getWarpTime() && ! rateDiffers))
     {
         assert (role != ClipRole::launcher);
         assert (! clipTimeRangeToUse.isBeats());
@@ -459,14 +481,14 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
         double speed = 1.0;
         TimeRange loopRange;
 
-        if (! clip.usesTimeStretchedProxy())
+        if (asItIs || ! clip.usesTimeStretchedProxy())
         {
             nodeOffset = clip.getPosition().getOffset();
             loopRange = clip.getLoopRange();
             speed = clip.getSpeedRatio();
         }
 
-        const auto channelConfig = clip.getOutputChannelConfiguration();
+        const auto channelConfig = asItIs ? clip.getActiveChannelConfiguration() : clip.getOutputChannelConfiguration();
 
         if ((clip.getFadeInBehaviour() == AudioClipBase::speedRamp && clip.getFadeIn() != 0_td)
             || (clip.getFadeOutBehaviour() == AudioClipBase::speedRamp && clip.getFadeOut() != 0_td))
@@ -531,7 +553,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
                                                                 : WaveNodeRealTime::ReadAhead::no;
 
         const auto speedFadeDesc = getSpeedFadeDescription (clip);
-        auto warpMap = getWarpMap (clip);
+        auto warpMap = plain ? std::optional<WarpMap>() : getWarpMap (clip);
         std::optional<tempo::Sequence::Position> editTempoPosition (speedFadeDesc.isEmpty() ? std::optional<tempo::Sequence::Position>() : createPosition (clip.edit.tempoSequence));
 
         if (clip.getAutoTempo() || clip.getAutoPitch() || role == ClipRole::launcher)
@@ -631,7 +653,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
             auto modeToUse = timeStretcherMode;
             if (warpMap && modeToUse == TimeStretcher::Mode::disabled)
                 modeToUse = TimeStretcher::defaultMode;
-            if (rateDiffers)
+            if (rateDiffers || plain)
                 modeToUse = TimeStretcher::Mode::disabled;
             node = makeNode<WaveNodeRealTime> (playFile,
                                                toTime (clipTimeRangeToUse, clip.edit.tempoSequence),
@@ -1325,7 +1347,9 @@ std::unique_ptr<tracktion::graph::Node> createNodeForPlugin (Plugin& plugin, con
         if (ep->isInitialisingAsync())
             return node;
 
-    if (! plugin.isEnabled() && ! params.includeBypassedPlugins)
+    // [Max Studio] (2026-12-26, sound-8) switched off by Low Latency: it leaves the graph, its delay with it (a plug-in that is only
+    // bypassed stays there and keeps its delay)
+    if (! plugin.isEnabled() && (! params.includeBypassedPlugins || (bool) plugin.state.getProperty ("maxLLBypassed", false)))
         return node;
 
     // Query the incoming channel count from the input node

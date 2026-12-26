@@ -171,6 +171,19 @@ juce::ValueTree VolumeAndPanPlugin::create()
 const char* VolumeAndPanPlugin::xmlTypeName = "volume";
 
 //==============================================================================
+static bool isFedByOtherTracks (AudioTrack& track)     // Max Studio (sound-6)
+{
+    for (auto p : track.pluginList)
+        if (dynamic_cast<AuxReturnPlugin*> (p) != nullptr)
+            return true;
+
+    for (auto t : getAudioTracks (track.edit))
+        if (t != &track && t->getOutput().getDestinationTrack() == &track)
+            return true;
+
+    return false;
+}
+
 void VolumeAndPanPlugin::refreshSourceChannels()
 {
     bool stereo = true;    // the master, a folder / submix, an instrument: stereo
@@ -193,6 +206,16 @@ void VolumeAndPanPlugin::refreshSourceChannels()
 
             // no clips (a live input, an empty track): mono, the law applies
             stereo = anyClip && anyStereo;
+
+            // Max Studio (2026-12-26, sound-6): an instrument plays in stereo before its first clip too (its level jumped by 3 dB when
+            // that clip was recorded). A bus and a track that other tracks play into: only in projects made from now on ("maxBusLaw"
+            // of the project's settings), in the older ones every bus would get louder
+            if (! anyClip)
+                for (auto p : at->pluginList)
+                    stereo = stereo || p->isSynth();
+
+            if (! stereo && (bool) edit.state.getChildWithName ("MAXSETTINGS").getProperty ("mix_busLaw", false))
+                stereo = isFedByOtherTracks (*at);
         }
 
     sourceIsStereo = stereo;

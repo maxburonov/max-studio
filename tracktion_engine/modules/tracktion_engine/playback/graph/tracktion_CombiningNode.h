@@ -78,6 +78,12 @@ private:
     void prefetchGroup (juce::Range<int64_t>, TimeRange, BeatRange);
     void queueNoteOffsForClipsNoLongerPresent (const CombiningNode&);
 
+    // [Max Studio] (sound-13)
+    bool anyStretchedClips = false;
+    int stoppedBlocks = 0;
+    int64_t stoppedPosition = -1;
+    void prepareNextClips();
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CombiningNode)
 };
 

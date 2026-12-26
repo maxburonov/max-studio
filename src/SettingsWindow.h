@@ -261,7 +261,7 @@ namespace PrefsUI
                 addChildComponent (reset);
                 reset.onClick = [this] { Prefs::S().reset (def.key); };
             }
-            if (def.scope == Prefs::Scope::project) { addAndMakeVisible (scopeB); scopeB.onClick = [this] { scopeMenu(); }; }
+            if (hasScopeButton()) { addAndMakeVisible (scopeB); scopeB.onClick = [this] { scopeMenu(); }; }
             if (def.type != Prefs::Type::embed) addMouseListener (this, true);       // (also over the control: its explanation)
             refresh();
         }
@@ -346,12 +346,12 @@ namespace PrefsUI
                 case Prefs::Type::folder: w = 226; break;
                 default: w = jmax (108, GlyphArrangement::getStringWidthInt (font (12.5f), def.buttonText) + 34); break;
             }
-            const int after = 36 + (def.scope == Prefs::Scope::project ? 62 : 0);
+            const int after = 36 + (hasScopeButton() ? 62 : 0);
             w = jmin (w, jmax (80, room - after));
             rightOf = mid + w;
             if (control != nullptr) control->setBounds (def.type == Prefs::Type::toggle ? Rectangle<int> (mid, 5, 18, 20) : Rectangle<int> (mid, 4, w, 24));
             reset.setBounds (rightOf + 6, 5, 32, 20);
-            if (def.scope == Prefs::Scope::project) scopeB.setBounds (rightOf + 40, 6, 56, 19);
+            if (hasScopeButton()) scopeB.setBounds (rightOf + 40, 6, 56, 19);
         }
         void mouseEnter (const MouseEvent&) override { if (onHover) onHover (helpText()); }
         // a click on the name of a box ticks it too
@@ -379,6 +379,7 @@ namespace PrefsUI
             return def.warning ? def.warning (Prefs::S().get (def.key)) : String();
         }
         void setValue (const var& v) { Prefs::S().set (def.key, v, Prefs::S().hasProjectValue (def.key)); }
+        bool hasScopeButton() const { return def.scope == Prefs::Scope::project && ! Prefs::Store::onlyInProject (def.key); }
         void scopeMenu()
         {
             auto& st = Prefs::S();
