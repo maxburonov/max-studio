@@ -13,6 +13,9 @@ struct QuantizeGrid
     double strength = 1.0;     // 0..1: how far the hit moves towards its line (1 = onto it)
     double swing = 0.0;        // 0..1: every second line moves later, at 1 to two thirds of the pair (a full shuffle)
     double rangeBeats = 0.0;   // 0 = every hit; > 0 only hits closer than this to their line; < 0 only hits farther than |range|
+    // (2026-12-26, c3-4) the bar the hit is in: its lines are counted from `origin` (the bar line) and barEnd is a line too, none lies past
+    // it (7/8 with a 1/4 grid: 0 2 4 6 | 7). barEnd <= origin: lines from beat 0 on, without bars
+    double origin = 0.0, barEnd = 0.0;
 
     double step() const { return triplet ? gridBeats * 2.0 / 3.0 : gridBeats; }
 
@@ -22,9 +25,10 @@ struct QuantizeGrid
         const double g = step();
         if (g <= 0) return beat;
         const double pair = 2.0 * g;
-        const double start = std::floor (beat / pair) * pair;
+        const double start = origin + std::floor ((beat - origin) / pair) * pair;
         const double off = start + g * (1.0 + swing / 3.0);
-        const double cands[3] = { start, off, start + pair };
+        double cands[3] = { start, off, start + pair };
+        if (barEnd > origin) for (double& c : cands) if (c > barEnd - 1.0e-6) c = barEnd;
         double best = cands[0];
         for (double c : cands) if (std::abs (c - beat) < std::abs (best - beat)) best = c;
         return best;

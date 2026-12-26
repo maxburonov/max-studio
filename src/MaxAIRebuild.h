@@ -23,8 +23,10 @@ namespace MaxAI::Rebuild
         {
             std::vector<float> audio; double rate = 0;
             if (! AudioToMidi::readUsed (*w, audio, rate)) return "could not read " + w->getName();
-            const double sp = Tools::fileRate (*w);                                             // (2026-12-26, tools-19: the times are the file's)
-            for (auto& n : AudioToMidi::drumsByBands (audio, rate)) hits.push_back ({ w->getPosition().getStart() + te::TimeDuration::fromSeconds (n.start / sp), n.pitch, n.vel });
+            auto notes = AudioToMidi::drumsByBands (audio, rate);
+            const auto part = Tools::partOf (*w);
+            AudioToMidi::toClipTime (notes, part, part);                                        // (2026-12-26, tools-19: the times are the file's; c3-1)
+            for (auto& n : notes) hits.push_back ({ w->getPosition().getStart() + te::TimeDuration::fromSeconds (n.start), n.pitch, n.vel });
         }
         if (hits.empty()) return "no drum hits heard in " + c.getName();
         auto& ts = e.tempoSequence;

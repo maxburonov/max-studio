@@ -2875,7 +2875,8 @@ public:
         // every selected clip moves together (time and track)
         group.clear();
         for (auto c : sel.getItemsOfType<te::Clip>())
-            if (c != clip.get()) group.push_back ({ te::Clip::Ptr (c), c->getPosition() });
+            if (c != clip.get() && ! (c->getTrack() != nullptr && c->getTrack()->isFrozen (te::Track::anyFreeze)))       // (2026-12-26, c3-9: a frozen track's clips stay)
+                group.push_back ({ te::Clip::Ptr (c), c->getPosition() });
         trackDelta = 0;
 
         // a stretch marker is held first (anywhere along its line, most easily at the grip in the middle), before the take envelope
@@ -3288,8 +3289,8 @@ public:
         if (mode == Mode::move && moved)
         {
             if (onTrackPreview) onTrackPreview ({}, 0);
-            if (trackDelta != 0 && onMoveByTracks) { auto clips = allMoving(); auto d = trackDelta; MessageManager::callAsync ([f = onMoveByTracks, clips, d] { f (clips, d); }); }
-            else if (onMovedInTime && std::abs (clip->getPosition().getStart().inSeconds() - startPos.getStart().inSeconds()) > 1.0e-6)
+            const bool rows = trackDelta != 0 && onMoveByTracks;
+            if (rows || (onMovedInTime && std::abs (clip->getPosition().getStart().inSeconds() - startPos.getStart().inSeconds()) > 1.0e-6))
             {
                 auto clips = allMoving();
                 Array<te::Clip::Ptr> keep;
@@ -3300,7 +3301,8 @@ public:
                 };
                 laidOver (*clip, startPos.time);
                 for (auto& g : group) if (g.first != nullptr) laidOver (*g.first, g.second.time);
-                MessageManager::callAsync ([f = onMovedInTime, clips, keep] { f (clips, keep); });
+                if (rows) MessageManager::callAsync ([f = onMoveByTracks, clips, keep, d = trackDelta] { f (clips, keep, d); });      // (2026-12-26, c3-5)
+                else MessageManager::callAsync ([f = onMovedInTime, clips, keep] { f (clips, keep); });
             }
         }
         // Cmd + click on a clip that was selected: out of the selection (Shift makes a range: nothing more here)
@@ -3426,8 +3428,9 @@ public:
     std::function<void (te::Clip&, int y)> onMoveToTrackAt;
     // moving clips to other tracks: how many tracks down (up < 0) the pointer is; a preview while dragging; the move
     std::function<int (te::Clip&, int screenY)> onTrackDelta;
-    std::function<void (Array<te::Clip::Ptr>, int)> onTrackPreview, onMoveByTracks;
+    std::function<void (Array<te::Clip::Ptr>, int)> onTrackPreview;
     std::function<void (Array<te::Clip::Ptr>, Array<te::Clip::Ptr>)> onMovedInTime;     // the clips; those that lay over one of them before
+    std::function<void (Array<te::Clip::Ptr>, Array<te::Clip::Ptr>, int)> onMoveByTracks;      // (... and how many rows)
     int debugMode() const { return (int) mode; }
     int debugDelta() const { return trackDelta; }
     Array<te::Clip::Ptr> allMoving() const { Array<te::Clip::Ptr> a; a.add (clip); for (auto& g : group) if (g.first != nullptr) a.add (g.first); return a; }
@@ -3942,8 +3945,10 @@ private:
         auto& ts = project.getEdit().tempoSequence;
         auto beatSec = 60.0 / jmax (1.0, ts.getTempoAt (clip->getPosition().getStart()).getBpm());
         struct L { String name; double sec; };
+        const auto bar1 = ArrangeView::barOf (ts, ts.toBeats (clip->getPosition().getStart()).inBeats()), bar2 = ArrangeView::barOf (ts, bar1.end);      // (2026-12-26, c3-13: the bars of the time signature)
+        auto secAt = [&ts] (double b) { return ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds(); };
         std::vector<L> lens { { "5 ms", 0.005 }, { "10 ms", 0.01 }, { "25 ms", 0.025 }, { "50 ms", 0.05 }, { "100 ms", 0.1 },
-                              { "250 ms", 0.25 }, { "500 ms", 0.5 }, { "1 beat", beatSec }, { "1 bar", beatSec * 4 }, { "2 bars", beatSec * 8 } };
+                              { "250 ms", 0.25 }, { "500 ms", 0.5 }, { "1 beat", beatSec }, { "1 bar", secAt (bar1.end) - secAt (bar1.start) }, { "2 bars", secAt (bar2.end) - secAt (bar1.start) } };
         auto curLen = isX ? (right ? right->getFadeIn().inSeconds() : 0.0) : (isIn ? ac->getFadeIn().inSeconds() : ac->getFadeOut().inSeconds());
         for (auto& l : lens)
         {
@@ -4022,18 +4027,20 @@ public:
         // an existing overlap is folded back to the cut first
         auto half0 = jmax (0.0, (lp.getEnd().inSeconds() - rp.getStart().inSeconds()) * 0.5);
         auto cut = rp.getStart().inSeconds() + half0;
+        const double gap = jmax (0.0, rp.getStart().inSeconds() - lp.getEnd().inSeconds());      // (2026-12-26, c3-8) a small pause between them is closed first
         auto leftLen = lp.getLength().inSeconds() - half0;
         auto rightLen = rp.getLength().inSeconds() - half0;
         auto want = jmin (length, jmin (leftLen, rightLen) * 0.9);
         auto speed = Tools::fileRate (*left);
-        auto leftRoom  = jmax (0.0, left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds() - leftLen);   // audio after the left clip's end
+        auto leftRoom  = jmax (0.0, left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds() - leftLen) - gap;   // audio after the left clip's end (past the pause; < 0: the pause is longer)
         auto rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);                                                   // audio before the right clip's start
         // each side runs over the cut as far as it has audio; what one side lacks the other gives
         // (two separate files placed end to end: only the left one can run on, and that is enough)
         auto a = jmin (leftRoom, want * 0.5), b = jmin (rightRoom, want * 0.5);
         if (a < want * 0.5) b = jmin (rightRoom, want - a);
         if (b < want * 0.5) a = jmin (leftRoom, want - b);
-        left->setLength (te::TimeDuration::fromSeconds (leftLen + a), true);
+        if (gap > 0.0 && a + b <= 0.002) { a = -gap; b = 0.0; }        // (they cannot meet: both stay where they are)
+        left->setLength (te::TimeDuration::fromSeconds (leftLen + gap + a), true);
         right->setStart (te::TimePosition::fromSeconds (cut - b), true, false);
         auto overlap = a + b;
         // no spare audio on either side: short fades at the joint still remove the click
@@ -4633,14 +4640,17 @@ namespace ClipRows
         {
             double groupEnd = v[i]->getPosition().getEnd().inSeconds();
             int j = i + 1;
-            while (j < v.size() && v[j]->getPosition().getStart().inSeconds() < groupEnd - eps && ! crossfaded (*v[j - 1], *v[j])) { groupEnd = jmax (groupEnd, v[j]->getPosition().getEnd().inSeconds()); ++j; }
-            std::vector<double> rowEnd;
+            while (j < v.size() && v[j]->getPosition().getStart().inSeconds() < groupEnd - eps
+                   && ! (crossfaded (*v[j - 1], *v[j]) && groupEnd <= v[j - 1]->getPosition().getEnd().inSeconds() + eps)) {       // (2026-12-26, c3-10: not while a longer clip lies over both)
+                groupEnd = jmax (groupEnd, v[j]->getPosition().getEnd().inSeconds()); ++j; }
+            std::vector<double> rowEnd; std::vector<te::Clip*> rowLast;
             for (int k = i; k < j; ++k)
             {
                 const double st = v[k]->getPosition().getStart().inSeconds();
                 int r = 0;
-                while (r < (int) rowEnd.size() && rowEnd[(size_t) r] > st + eps) ++r;
-                if (r == (int) rowEnd.size()) rowEnd.push_back (0);
+                while (r < (int) rowEnd.size() && rowEnd[(size_t) r] > st + eps && ! crossfaded (*rowLast[(size_t) r], *v[k])) ++r;      // (a crossfaded pair is one line)
+                if (r == (int) rowEnd.size()) { rowEnd.push_back (0); rowLast.push_back (nullptr); }
+                rowLast[(size_t) r] = v[k];
                 rowEnd[(size_t) r] = v[k]->getPosition().getEnd().inSeconds();
                 out[v[k]].row = r;
             }
@@ -5135,20 +5145,29 @@ public:
     // Return: the trim moved the playhead instead), an automation point. Set by the arrange
     std::function<bool (int, int)> yields;
     double grab = 0.0;              // px between the mouse and the line at the press: it is moved from where it is, a click alone does not move it
+    // (2026-12-26, c3-6) a right-click on the line is one on what lies under it
+    std::function<Component* (int, int)> under;
+    Component::SafePointer<Component> menuOf;
     void mouseDown (const MouseEvent& e) override
     {
+        menuOf = e.mods.isPopupMenu() && under ? under (e.x, e.y) : nullptr;
+        if (menuOf != nullptr) { menuOf->mouseDown (e.getEventRelativeTo (menuOf)); return; }
         auto& tr = project.getEdit().getTransport();
         grab = view.secToX (tr.getPosition().inSeconds()) - e.x;
         Playback::scrub (tr, true);
     }
     void mouseDrag (const MouseEvent& e0) override
     {
-        if (! reallyDragged (e0)) return;
+        if (menuOf != nullptr || ! reallyDragged (e0)) return;
         const auto e = view.edgeScrolled (e0, *this, true, false);
         project.getEdit().getTransport().setPosition (view.playheadAt (project.getEdit(), e.x + grab, e.mods));
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { Playback::scrub (project.getEdit().getTransport(), false); }
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (menuOf != nullptr) { auto c = std::exchange (menuOf, nullptr); c->mouseUp (e.getEventRelativeTo (c)); return; }
+        Playback::scrub (project.getEdit().getTransport(), false);
+    }
 
     void paint (Graphics& g) override
     {
@@ -5329,6 +5348,7 @@ public:
             for (auto* p = c; p != nullptr && p != &laneArea; p = p->getParentComponent())
             {
                 if (dynamic_cast<AutomationLane*> (p) != nullptr) return true;
+                if (dynamic_cast<ClipView*> (p) != nullptr && Prefs::flag ("edit.clickLocates")) return true;      // (2026-12-26, c3-6) every click puts the line under the mouse: the double-click and the menu are the clip's
                 if (dynamic_cast<ClipView*> (p) != nullptr) { const int in = p->getLocalPoint (&laneArea, Point<int> (x, y)).x; return in < 9 || in > p->getWidth() - 9; }
             }
             return false;
@@ -5358,6 +5378,7 @@ public:
             view.startSec = want;
             scrollNow();
         };
+        playhead.under = [this] (int x, int y) { return laneArea.getComponentAt (x, y); };
         addTrackButton.onClick = [this] { if (onAddTrack) onAddTrack (&addTrackButton); };
         view.onEdge = [this] (Point<int> now, Point<int> down, bool h, bool v) { edgeScroll (now, down, h, v); };
         attach();
@@ -6446,7 +6467,7 @@ public:
                     return from < 0 || to < 0 ? 0 : to - from;
                 };
                 cv.onTrackPreview = [this] (Array<te::Clip::Ptr> clips, int delta) { showClipGhost (clips, delta); };
-                cv.onMoveByTracks = [this] (Array<te::Clip::Ptr> clips, int delta) { moveClipsByTracks (clips, delta); };
+                cv.onMoveByTracks = [this] (Array<te::Clip::Ptr> clips, Array<te::Clip::Ptr> keep, int delta) { moveClipsByTracks (clips, delta, &keep); };
                 cv.onMovedInTime = [this] (Array<te::Clip::Ptr> clips, Array<te::Clip::Ptr> keep) { cutUnder (clips, keep); };
             };
             l->rebuild();
@@ -6583,15 +6604,18 @@ public:
         }
     }
 
-    void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int deltaAsked)
+    // movedKeep: the clips were moved in time just before (those that lay over them then); (2026-12-26, c3-5) that move cuts what is under it
+    // also when there is no track to go to
+    void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int deltaAsked, const Array<te::Clip::Ptr>* movedKeep = nullptr)
     {
         // all or nothing in one undo step with the time move (the drag already began "Move clips")
         // (2026-11-14, review W10) every clip's track is found first; if one has nowhere to land, none moves
         const int delta = groupDelta (clips, deltaAsked);
-        if (delta == 0) return;
+        if (delta == 0) { if (movedKeep != nullptr) cutUnder (clips, *movedKeep); return; }
         const auto plan = planTracks (clips, delta);
         if (plan.empty())
         {
+            if (movedKeep != nullptr) cutUnder (clips, *movedKeep);
             if (clips.size() == 1) frozenSaid (landingTrack (clips[0]->getTrack(), delta));
             else if (onStatus) onStatus ("The clips stay on their tracks: there is no free row of tracks there (a frozen track takes none)");
             return;

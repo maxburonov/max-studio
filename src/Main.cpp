@@ -11757,8 +11757,7 @@ public:
         for (auto h : hits) if (h > 0.03 && h < len - 0.03 && h - starts.back() > 0.06) starts.push_back (h - 0.004);
         while (starts.size() > 16) starts.pop_back();
         auto file = c->getOriginalFile();
-        auto offset = c->getPosition().getOffset().inSeconds();
-        auto speed = Tools::fileRate (*c);
+        const auto part = Tools::partOf (*c);       // (2026-12-26, c3-1) the cuts back into the file's seconds, through the stretch markers
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Chop to Step Rack");
         int made = 0;
@@ -11769,7 +11768,7 @@ public:
             {
                 t->setName (c->getName() + " " + String ((int) i + 1));
                 if (auto sp = t->pluginList.findFirstPluginOfType<te::SamplerPlugin>())
-                    sp->setSoundExcerpt (0, (offset + a) * speed, (b - a) * speed);
+                    sp->setSoundExcerpt (0, part.fileAt (a), part.fileAt (b) - part.fileAt (a));
                 ++made;
             }
         }
@@ -11957,7 +11956,7 @@ public:
         Warp::parseKey (e.state.getProperty ("maxKey").toString(), root, minor);
         const double bpm = e.tempoSequence.getTempo (0) != nullptr ? e.tempoSequence.getTempo (0)->getBpm() : 0.0;
         maxdsp::notes::Report rep;
-        auto out = AudioToMidi::cleanNotes (notes, wc.getPosition().getStart().inSeconds(), bpm, root, minor, mono, &rep);
+        auto out = AudioToMidi::cleanNotes (notes, wc.getPosition().getStart().inSeconds(), bpm, root, minor, mono, &rep, &e.tempoSequence);
         if (what != nullptr && (int) out.size() != (int) notes.size())
             *what = " (cleaned: " + String ((int) notes.size()) + " -> " + String ((int) out.size()) + ")";
         return out;
@@ -12004,8 +12003,9 @@ public:
         {
             // kick / snare / hi-hat each by its own band (2026-11-09; the hits found in the clip's own audio)
             auto notes = a2mHeard != nullptr ? *a2mHeard : AudioToMidi::drumsByBands (a, rate);
-            const auto speed = Tools::fileRate (*c);
-            for (auto& n : notes) { n.start /= speed; n.len /= speed; }
+            { const auto part = Tools::partOf (*c); AudioToMidi::toClipTime (notes, part, part); }       // (2026-12-26, c3-1)
+            notes.erase (std::remove_if (notes.begin(), notes.end(), [] (auto& n) { return n.start < -0.005; }), notes.end());
+            for (auto& n : notes) n.start = jmax (0.0, n.start);
             if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
             {
                 // drums: only the grid setting applies (no pitch to fix); the hits keep their kick / snare / hat notes
@@ -12016,12 +12016,13 @@ public:
                     {
                         auto& ts0 = e0.tempoSequence;             // (2026-12-24) the song's tempo map, not its first tempo
                         maxdsp::QuantizeGrid g; g.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; g.strength = 1.0;
-                        g.gridBeats *= Tools::beatsPerQuarter (ts0, c->getPosition().getStart());      // (midi-7)
+                        const double per0 = Tools::beatsPerQuarter (ts0, c->getPosition().getStart());
+                        g.gridBeats *= per0;      // (midi-7)
                         const double off = c->getPosition().getStart().inSeconds();
                         for (auto& n : notes)
                         {
                             const double b = ts0.toBeats (te::TimePosition::fromSeconds (n.start + off)).inBeats();
-                            n.start = jmax (0.0, ts0.toTime (te::BeatPosition::fromBeats (g.lineFor (b))).inSeconds() - off);
+                            n.start = jmax (0.0, ts0.toTime (te::BeatPosition::fromBeats (Tools::inBar (g, ts0, b, per0).lineFor (b))).inSeconds() - off);      // (c3-4)
                         }
                     }
                 }
@@ -12034,7 +12035,7 @@ public:
         }
         // pitch tracking (the slow part) on a background thread
         const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr - see aiNameTracks)
-        const double offAtStart = c->getPosition().getOffset().inSeconds();      // (2026-12-24: the clip may be trimmed meanwhile)
+        const auto partRead = Tools::partOf (*c);      // (2026-12-24: the clip may be trimmed meanwhile)
         auto audio = std::make_shared<std::vector<float>> (std::move (a));
         auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
         const bool neural = NeuralModels::haveNotes();
@@ -12057,15 +12058,14 @@ public:
                              if (! goOn()) return;
                              AudioToMidi::velocitiesFromAudio (*result, *audio, rate);     // the dynamics as played
                          },
-                         [this, clipID, result, mode, offAtStart, stop, onto]
+                         [this, clipID, result, mode, partRead, stop, onto]
                          {
                              if (*stop) { setStatus ("Audio to MIDI: stopped"); a2mAIDone (false, {}, "stopped"); return; }
                              auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                              if (wc == nullptr || wc->getTrack() == nullptr) { a2mAIDone (false, {}, "the clip was removed"); return; }
                              auto notes = *result;
-                             auto speed = Tools::fileRate (*wc);
-                             const double moved = wc->getPosition().getOffset().inSeconds() - offAtStart, clipLen = wc->getPosition().getLength().inSeconds();
-                             for (auto& n : notes) { n.start = n.start / speed - moved; n.len /= speed; }
+                             const double clipLen = wc->getPosition().getLength().inSeconds();
+                             AudioToMidi::toClipTime (notes, partRead, Tools::partOf (*wc));      // (2026-12-26, c3-1)
                              notes.erase (std::remove_if (notes.begin(), notes.end(), [clipLen] (auto& n) { return n.start < -0.005 || n.start >= clipLen; }), notes.end());
                              for (auto& n : notes) n.start = jmax (0.0, n.start);
                              if (notes.empty()) { setStatus ("No notes found in " + wc->getName()); a2mAIDone (false, {}, "no notes found in " + wc->getName()); return; }
@@ -13021,9 +13021,7 @@ public:
 
     const std::vector<double>& transientsOf (te::WaveAudioClip& c)
     {
-        auto pos = c.getPosition();
-        auto key = c.getOriginalFile().getFullPathName() + "|" + String (pos.getStart().inSeconds()) + "|" + String (pos.getLength().inSeconds())
-                 + "|" + String (pos.getOffset().inSeconds()) + "|" + String (c.getSpeedRatio());
+        const auto key = Tools::partOf (c).key (0.5f);       // (2026-12-26, c3-1: with the stretch markers)
         auto& entry = transientCache[c.itemID];
         if (entry.first != key) { entry.first = key; entry.second = Tools::clipTransients (c); }
         return entry.second;

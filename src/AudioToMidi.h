@@ -14,21 +14,27 @@ namespace AudioToMidi
     // (2026-12-26, midi-29) from a ClipPart on any thread
     inline bool readUsed (const Tools::ClipPart& c, std::vector<float>& out, double& rate)
     {
-        AudioFormatManager fm; fm.registerBasicFormats();
-        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (c.file));
-        if (r == nullptr) return false;
-        rate = r->sampleRate;
-        auto s0 = (int64) (c.offset * c.speed * rate);
-        auto n = jmin ((int64) (c.length * c.speed * rate), r->lengthInSamples - s0);
-        if (n <= 0) return false;
-        AudioBuffer<float> b ((int) r->numChannels, (int) n);
-        r->read (&b, 0, (int) n, s0, true, true);
+        AudioBuffer<float> b;
+        if (! Tools::readPlain (c, b, rate)) return false;      // (2026-12-26, c3-1: one reader; a time in it is at c.clipAt (c.readFrom() + t) of the clip)
+        const int n = b.getNumSamples();
         out.assign ((size_t) n, 0.0f);
         for (int ch = 0; ch < b.getNumChannels(); ++ch)
-            for (int i = 0; i < (int) n; ++i) out[(size_t) i] += b.getSample (ch, i) / (float) b.getNumChannels();
+            for (int i = 0; i < n; ++i) out[(size_t) i] += b.getSample (ch, i) / (float) b.getNumChannels();
         return true;
     }
     inline bool readUsed (te::WaveAudioClip& c, std::vector<float>& out, double& rate) { return readUsed (Tools::partOf (c), out, rate); }
+
+    // (c3-1) notes in seconds of what readUsed gave -> seconds from the clip's start, where they are heard (speed, trim and stretch markers).
+    // read: the part as it was read; now: the clip's part now
+    inline void toClipTime (std::vector<Note>& notes, const Tools::ClipPart& read, const Tools::ClipPart& now)
+    {
+        const double from = read.readFrom();
+        for (auto& n : notes)
+        {
+            const double a = now.clipAt (from + n.start), b = now.clipAt (from + n.start + n.len);
+            n.start = a; n.len = b - a;
+        }
+    }
 
     // YIN pitch for one frame; returns Hz (0 = unvoiced) and a confidence 0..1
     inline float yin (const float* x, int N, double rate, float& conf)
@@ -96,14 +102,14 @@ namespace AudioToMidi
     {
         std::vector<Note> out;
         auto hits = Tools::clipTransients (c, 0.55f);
-        auto speed = Tools::fileRate (c);
+        const auto part = Tools::partOf (c);
         // simple band energies with one-pole filters
         double lastHit = -1.0;
         for (auto h : hits)
         {
             if (lastHit >= 0 && h - lastHit < 0.12) continue;    // the ring of the same hit
             lastHit = h;
-            auto s0 = (size_t) (h * speed * rate), n = (size_t) (0.05 * rate);
+            auto s0 = (size_t) (jmax (0.0, part.fileAt (h) - part.readFrom()) * rate), n = (size_t) (0.05 * rate);
             if (s0 + n >= a.size()) continue;
             double low = 0, high = 0, all = 0, lp = 0, hp = 0, prev = 0;
             auto aL = (float) std::exp (-2.0 * MathConstants<double>::pi * 150.0 / rate);
@@ -242,7 +248,7 @@ namespace AudioToMidi
     // (2026-11-27) the clean-up after a conversion (maxdsp/NoteClean.h), by the settings "Audio to MIDI"; `clipStartSec` is where the
     // clip starts in the project (the grid is the project's, not the clip's); keyRoot -1 = no key; mono: a melody
     inline std::vector<Note> cleanNotes (const std::vector<Note>& in, double clipStartSec, double bpm, int keyRoot, bool keyMinor, bool mono,
-                                         maxdsp::notes::Report* rep = nullptr)
+                                         maxdsp::notes::Report* rep = nullptr, te::TempoSequence* ts = nullptr)
     {
         if (! Prefs::S().getBool ("a2m.clean") || in.empty()) return in;
         maxdsp::notes::Options o;
@@ -253,6 +259,13 @@ namespace AudioToMidi
         if (q > 0 && bpm > 0)
         {
             o.useGrid = true; o.bpm = bpm; o.grid.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; o.grid.strength = 1.0;
+            // (2026-12-26, c3-4) in the song's tempo map, from the bar lines: in 7/8 the notes went beside the grid
+            if (ts != nullptr)
+                o.lineAt = [ts, g = o.grid] (double sec)
+                {
+                    const double b = ts->toBeats (te::TimePosition::fromSeconds (sec)).inBeats();
+                    return ts->toTime (te::BeatPosition::fromBeats (Tools::inBar (g, *ts, b, 1.0).lineFor (b))).inSeconds();
+                };
         }
         std::vector<maxdsp::notes::Note> v;
         for (auto& n : in) v.push_back ({ n.start + clipStartSec, n.len, n.pitch, n.vel });

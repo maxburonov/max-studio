@@ -11,6 +11,7 @@
 //   - grid: starts pulled towards a grid line (QuantizeGrid), the note's end kept.
 // Times are seconds, except the grid step, which needs the tempo. Header-only, standard C++20, no JUCE.
 #include "QuantizeGrid.h"
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -34,6 +35,7 @@ namespace maxdsp::notes
         double bpm = 0;
         QuantizeGrid grid;              // gridBeats = 0 turns it off
         bool useGrid = false;
+        std::function<double (double)> lineAt;      // (2026-12-26, c3-4) a time (s) -> its grid line (s) in the song's tempo map and bars; none: from bpm
     };
 
     inline bool inScale (int pitch, int root, bool minor)
@@ -146,7 +148,8 @@ namespace maxdsp::notes
             for (auto& c : n)
             {
                 const double beat = c.start * o.bpm / 60.0;
-                const double target = beat + (o.grid.lineFor (beat) - beat) * o.grid.strength;
+                const double line = o.lineAt ? o.lineAt (c.start) * o.bpm / 60.0 : o.grid.lineFor (beat);
+                const double target = beat + (line - beat) * o.grid.strength;
                 const double ns = std::max (0.0, target * 60.0 / o.bpm);
                 if (std::abs (ns - c.start) > 1.0e-6) { const double end = c.start + c.len; c.start = ns; c.len = std::max (0.03, end - ns); ++r.quantized; }
             }
