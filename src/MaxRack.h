@@ -292,7 +292,7 @@ public:
             { auto* old = live[i].exchange (nullptr); if (old != nullptr) if (auto* r = retired[i].exchange (old)) delete r; }
         for (int i = 0; i < numSlots; ++i)
             if (auto* inc = incoming[i].exchange (nullptr))
-            { auto* old = live[i].exchange (inc); ran[i] = false; if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
+            { auto* old = live[i].exchange (inc); ran[i] = false; outFresh[i] = true; if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
     }
     void processRange (AudioBuffer<float>& b, int start, int n, bool on)
     {
@@ -322,7 +322,9 @@ public:
                 else if (m != nullptr && m->latency() > 0) for (int c = 0; c < nch; ++c) delaySlot (i, c, p[c], n, m->latency());
                 if (m != nullptr)
                 {
-                    const float g = run ? Decibels::decibelsToGain (outDb[i].load()) : 1.0f;     // (2026-12-24: a slot that is off passes dry, its OUT GAIN too)
+                    // (app6-10: in a project from before the fix - no "maxVersion" - it keeps its OUT GAIN, as it was mixed)
+                    const float g = run || offKeepsGain.load() ? Decibels::decibelsToGain (outDb[i].load()) : 1.0f;     // (2026-12-24: a slot that is off passes dry, its OUT GAIN too)
+                    if (std::exchange (outFresh[i], false) && offKeepsGain.load()) outNow[i] = g;      // (app6-10: and starts at it, as it did)
                     const float from = std::exchange (outNow[i], g);           // (2026-12-26, plugins-39: it glides over the block)
                     if (std::abs (g - 1.0f) > 1e-6f || std::abs (from - 1.0f) > 1e-6f) for (int c = 0; c < nch; ++c) b.applyGainRamp (c, start, n, from, g);
                     // the slot's output level (rms of the block) for its face's meters
@@ -370,7 +372,7 @@ private:
     std::atomic<bool> clearSlot[numSlots] {};
     std::atomic<bool> powerFlag[numSlots], soloFlag[numSlots];
     std::atomic<float> outDb[numSlots];
-    std::atomic<bool> pendingReset { false };
+    std::atomic<bool> pendingReset { false }, offKeepsGain { false };
     std::atomic<int> latencySamples { 0 };
     int slotLatency[numSlots] {};
     // the module built last for each slot (message thread): it is the one that plays or is about to, and nobody but a newer
@@ -379,7 +381,7 @@ private:
     CriticalSection controlLock, paramLock;                      // the controls' side of the modules / the lists below: message thread and a render's thread, never playback
     std::array<ReferenceCountedArray<te::AutomatableParameter>, numSlots> slotParams;
     std::atomic<uint32> renderedAt { 0 };
-    bool ran[numSlots] {}, dryRan = false; float outNow[numSlots] { 1, 1, 1, 1, 1, 1, 1, 1 };   // (audio thread)
+    bool ran[numSlots] {}, outFresh[numSlots] {}, dryRan = false; float outNow[numSlots] { 1, 1, 1, 1, 1, 1, 1, 1 };   // (audio thread)
     // delays for slots that do not run and for bypass
     std::vector<float> slotDelay[numSlots][2]; int slotDelayPos[numSlots][2] {};
     std::vector<float> dryDelay[2]; int dryPos[2] {};
@@ -408,6 +410,7 @@ private:
     {
         const ScopedLock cl (controlLock);
         const String id = moduleOf (i);
+        offKeepsGain = MaxState::version (state) == 0;
         powerFlag[i] = powerOf (i); soloFlag[i] = soloOf (i); outDb[i] = outDbOf (i);
         std::unique_ptr<maxdsp::RackModule> m;
         if (id.isNotEmpty())
@@ -1431,15 +1434,16 @@ private:
         const int cur = (int) plugin.state.getProperty ("rackAB", 0); if (to == cur) return;
         // the whole rack (all slots) is the snapshot
         auto snap = [&] { XmlElement x ("RACK"); for (int i = 0; i < MaxRackPlugin::numSlots; ++i) x.addChildElement (plugin.slotTree (i).createXml().release()); return x.toString(); };
-        plugin.state.setProperty (cur == 0 ? "rackA" : "rackB", snap(), nullptr);
+        auto* um = plugin.getUndoManager(); MaxUndo::begin (plugin, "Rack A / B");      // (2026-12-26, app6-4: one undo step, @see MaxAB)
+        plugin.state.setProperty (cur == 0 ? "rackA" : "rackB", snap(), um);
         if (auto x = parseXML (plugin.state.getProperty (to == 0 ? "rackA" : "rackB").toString()))
             for (auto* c : x->getChildIterator())
             {
                 auto v = ValueTree::fromXml (*c); const int idx = (int) v.getProperty ("index", -1); if (idx < 0) continue;
                 v.setProperty ("uid", plugin.uidOf (idx), nullptr);            // (the slot keeps its own number: its automation)
-                plugin.slotTree (idx).copyPropertiesFrom (v, nullptr);
+                plugin.slotTree (idx).copyPropertiesFrom (v, um);
             }
-        plugin.state.setProperty ("rackAB", to, nullptr); repaint();
+        plugin.state.setProperty ("rackAB", to, um); repaint();
     }
     void box (Graphics& g, Rectangle<float> r, Colour line) { g.setColour (Colour (0x99050506)); g.fillRoundedRectangle (r, 9); g.setColour (line); g.drawRoundedRectangle (r, 9, 1); }
     void icon (Graphics& g, Rectangle<float> r, const String& t, bool on, bool can = true)

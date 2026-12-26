@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "ChannelEQ.h"
 #include "PerfLog.h"
 #include "PluginThumbs.h"
 #include "JobProgress.h"
@@ -23,10 +24,20 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
     }
 
     // (2026-12-26, dsp-20) a rack module changed or the plug-in reloaded while this is open: the sliders are made again, for the new parameters
+    // (2026-12-26, app6-12) of Max EQ only the bands that are there: the knobs of the 24 - n others did nothing
+    juce::Array<te::AutomatableParameter*> shownParams() const
+    {
+        auto all = plugin.getAutomatableParameters();
+        if (auto* eq = dynamic_cast<ChannelEQPlugin*> (&plugin))
+            for (int b = 0; b < ChannelEQ::numBands; ++b)
+                if (const auto& q = eq->params[(size_t) b]; ! eq->values[(size_t) b].used.get())
+                    for (auto* x : { q.on.get(), q.freq.get(), q.gain.get(), q.q.get(), q.slope.get(), q.threshold.get(), q.range.get() }) all.removeFirstMatchingValue (x);
+        return all;
+    }
     void makeRows()
     {
         rows.clear(); made.clear();
-        for (auto param : plugin.getAutomatableParameters())
+        for (auto param : shownParams())
         {
             made.add (param);
             addAndMakeVisible (rows.add (new Row (*param)));
@@ -37,7 +48,7 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent, private Timer
     void timerCallback() override
     {
         if (isMouseButtonDown (true)) return;
-        const auto now = plugin.getAutomatableParameters(); bool same = now.size() == made.size();
+        const auto now = shownParams(); bool same = now.size() == made.size();
         for (int i = 0; same && i < now.size(); ++i) same = now[i] == made[i].get();
         if (! same) makeRows();
     }

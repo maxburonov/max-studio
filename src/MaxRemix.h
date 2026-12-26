@@ -1,6 +1,7 @@
 #pragma once
 // included from Plugins.h
 #include "MaxLook.h"
+#include "maxdsp/Finite.h"
 
 //==============================================================================
 // Max Remix FX: the performance effects of a DJ / groovebox in one window, all in time with the song.
@@ -340,7 +341,9 @@ public:
         const auto t0 = rc.editTime.getStart();
         bpm = edit.tempoSequence.getBpmAt (t0);
         if (rc.isPlaying) beat = beatAt (t0);
+        maxdsp::silenceBadSamples (ch, nch, rc.bufferNumSamples);            // (2026-12-26, app6-1)
         core.process (ch, nch, rc.bufferNumSamples, bpm, beat);
+        if (! maxdsp::goodOrSilent (ch, nch, rc.bufferNumSamples)) core.reset();
     }
 
     // (2026-12-26, dsp-4) in quarters, as the tempo counts: the engine's beat is an eighth in 6/8, so Gate and Wobble ran at the wrong

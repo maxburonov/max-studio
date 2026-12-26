@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxModule.h"
+#include "maxdsp/Finite.h"
 
 //==============================================================================
 // Max Verb: Max Studio's own algorithmic reverb.
@@ -616,7 +617,9 @@ public:
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
+        maxdsp::silenceBadSamples (ch, nch, rc.bufferNumSamples);            // (2026-12-26, app6-1)
         core.process (ch, nch, rc.bufferNumSamples);
+        if (! maxdsp::goodOrSilent (ch, nch, rc.bufferNumSamples)) core.reset();
         tailNow = core.tailLevel();
         duckNow = core.duckNow();
         gateStepNow = core.gateStep();
@@ -761,13 +764,13 @@ public:
         MaxUndo::begin (*this, String ("Max Verb Preset: ") + p.name);
         modeV = p.mode;
         // (2026-12-26, plugins-21) a preset is the whole sound: what it does not name goes to its default
-        for (auto* q : { freeze.get(), echoLevel.get(), output.get(), duckRelease.get() }) if (auto d = q->getDefaultValue()) q->setParameter (*d, sendNotification);
-        gateOnV = false; cleanTailV = false; predelaySyncV = 0; toneV = 0.5f;
+        for (auto* q : { freeze.get(), echoLevel.get(), output.get(), duckRelease.get(), echoTime.get(), echoFeedback.get() }) if (auto d = q->getDefaultValue()) q->setParameter (*d, sendNotification);
+        gateOnV = false; cleanTailV = false; predelaySyncV = 0; toneV = 0.5f; echoSyncV = 0; echoBounceV = true;      // (app6-9: the echo, heard as soon as it is turned up)
         te::AutomatableParameter* prm[] = { mix.get(), predelay.get(), size.get(), decay.get(), diffusion.get(), early.get(), lowCut.get(), highCut.get(),
                                             bassMult.get(), damping.get(), trebleMult.get(), modDepth.get(), modRate.get(), width.get(), duck.get() };
         for (int k = 0; k < 15; ++k) prm[k]->setParameter (p.v[k], sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
 

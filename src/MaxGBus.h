@@ -58,7 +58,7 @@ public:
     int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
     bool needsConstantBufferSize() override             { return false; }
 
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; monoBuf.setSize (1, jmax (1024, info.blockSizeSamples)); comp.prepare (sr); lastKnobs = {}; known = false; }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; monoBuf.setSize (1, jmax (1024, info.blockSizeSamples)); comp.prepare (sr); lastKnobs = {}; known = false; sound4 = MaxState::version (state) >= 4; }
     void deinitialise() override {}
     void reset() override { comp.reset(); }
 
@@ -93,6 +93,7 @@ public:
         const int nch = jmin (2, buf.getNumChannels());
         if (nch <= 0 || n <= 0) return;
         const auto k = knobs();
+        comp.setSoftIn (sound4 || ! in->isAutomationActive());      // (app6-8; a project from before with a drawn curve on IN keeps what it had)
         if (! known || ! same (k, lastKnobs)) { comp.setKnobs (k); lastKnobs = k; known = true; }
         float* ch[2] = { buf.getWritePointer (0, start), nch > 1 ? buf.getWritePointer (1, start) : nullptr };
         if (nch == 1)
@@ -125,8 +126,9 @@ public:
         attack->setParameter ((float) p.attack, sendNotification);
         release->setParameter ((float) p.release, sendNotification);
         ratio->setParameter ((float) p.ratio, sendNotification);
+        fade->setParameter (0.0f, sendNotification); in->setParameter (1.0f, sendNotification);       // (2026-12-26, app6-9) a preset is heard
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
 
@@ -146,7 +148,7 @@ private:
     }
     maxdsp::GBus comp;
     maxdsp::GBus::Knobs lastKnobs;
-    bool known = false;
+    bool known = false, sound4 = true;
     AudioBuffer<float> monoBuf;
     double sr = 48000.0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxGBusPlugin)

@@ -376,7 +376,7 @@ public:
 
     void initialise (const te::PluginInitialisationInfo& info) override
     {
-        engine.prepare (info.sampleRate);
+        engine.prepare (info.sampleRate); gainNow = -1.0f;
         monoR.assign ((size_t) jmax (8192, info.blockSizeSamples * 4), 0.0f);
     }
     void deinitialise() override {}
@@ -431,7 +431,10 @@ public:
         }
         renderTo (rc.bufferNumSamples);
         const float g = Decibels::decibelsToGain (volume->getCurrentValue());
-        if (std::abs (g - 1.0f) > 1.0e-6f) for (int c = 0; c < jmin (2, buf.getNumChannels()); ++c) buf.applyGain (c, rc.bufferStartSample, rc.bufferNumSamples, g);
+        // (2026-12-26, app6-7) it moves over the block, it stepped; a project from before with a drawn curve on Volume keeps what it had
+        const float from = gainNow < 0.0f || ! (sound4.load() || ! volume->isAutomationActive()) ? g : gainNow; gainNow = g;
+        if (from != g) for (int c = 0; c < jmin (2, buf.getNumChannels()); ++c) buf.applyGainRamp (c, rc.bufferStartSample, rc.bufferNumSamples, from, g);
+        else if (std::abs (g - 1.0f) > 1.0e-6f) for (int c = 0; c < jmin (2, buf.getNumChannels()); ++c) buf.applyGain (c, rc.bufferStartSample, rc.bufferNumSamples, g);
         if (mono) for (int i = 0; i < rc.bufferNumSamples; ++i) l[i] = (l[i] + r[i]) * 0.5f;     // (a mono track: both sides once)
     }
 
@@ -458,10 +461,11 @@ public:
             if (id == key (i, "file")) loadLayer (i);           // (undo / redo of a loaded sound)
         refreshSnapshot();
     }
-    std::atomic<bool> quarters { true };
+    std::atomic<bool> quarters { true }, sound4 { true };
+    float gainNow = -1.0f;        // (audio thread) the volume the last block ended with; < 0: none yet
     void refreshSnapshot()
     {
-        quarters = MaxState::fixed (state);
+        quarters = MaxState::fixed (state); sound4 = MaxState::version (state) >= 4;
         auto s = settings();
         const SpinLock::ScopedLockType sl (snapLock);
         snapshot = s;

@@ -151,7 +151,7 @@ public:
         maxCut->setParameter (p.maxCut, sendNotification);
         sensitivity->setParameter (p.sensitivity, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
     maxdsp::BreathControl& getCore() { return core; }

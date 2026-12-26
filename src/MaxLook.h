@@ -211,6 +211,7 @@ namespace MaxLook
 // (2026-12-26) the sound version of one of our plug-ins: a new instance has "maxVersion" (PluginManager writes it); a
 // project, chain or preset saved before has none and keeps its old sound. 2 (dsp-21): the rack compressors' Mix is a real blend.
 // 3 (c8-1): the rack's compressors and gates as opened are their measured default
+// 4 (app6): Max Voice's Mix is in phase, a switched band / card / IN crossfades and the last level knobs glide, automated too
 namespace MaxState { inline int version (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0); }
                      inline bool fixed (const ValueTree& state) { return (int) state.getProperty ("maxVersion", 0) >= 1; }
                      // (2026-12-26, dsp-16) what a window's knobs show, as one number: its timer draws them again when automation moves them
@@ -327,7 +328,8 @@ namespace MaxType
 // A / B for our plug-ins (one implementation for every window): the slot's settings are the plug-in's own state
 // properties; the host's (power, name, window place, side chain, freeze...) are never swapped. A setting that is
 // missing from the stored slot was at its default there, so it is removed (back to the default), not left as it is.
-// Switching is not an undo step (undo after it would mix the two slots).
+// (2026-12-26, app6-4) Switching is an undo step of its own: Undo first goes back to the other slot and only then takes back what was
+// done there. It was none, and Undo wrote the other slot's values into the one that is heard.
 // A run of mouse-wheel turns on one control is one undo step: a new step starts when the control changes or
 // the wheel was still for 0.6 s (without this a wheel change merged into whatever was done before it)
 namespace MaxWheel
@@ -367,7 +369,8 @@ namespace MaxAB
         auto& state = p.state;
         const int cur = (int) state.getProperty ("abSlot", 0);
         if (to == cur) return;
-        state.setProperty (cur == 0 ? "abA" : "abB", snapshot (state, extra), nullptr);
+        auto* um = &p.edit.getUndoManager(); MaxUndo::begin (p, p.getName() + " A / B");
+        state.setProperty (cur == 0 ? "abA" : "abB", snapshot (state, extra), um);
         auto other = JSON::parse (state.getProperty (to == 0 ? "abA" : "abB").toString());
         if (auto* obj = other.getDynamicObject())
         {
@@ -378,11 +381,11 @@ namespace MaxAB
                 const auto id = state.getPropertyName (i);
                 if (! skipped (id.toString(), extra) && ! obj->hasProperty (id)) gone.add (id.toString());
             }
-            for (auto& id : gone) state.removeProperty (Identifier (id), nullptr);
-            for (auto& nv : obj->getProperties()) if (! skipped (nv.name.toString(), extra)) state.setProperty (nv.name, nv.value, nullptr);     // (c7-8: a slot stored before has the pin in it)
+            for (auto& id : gone) state.removeProperty (Identifier (id), um);
+            for (auto& nv : obj->getProperties()) if (! skipped (nv.name.toString(), extra)) state.setProperty (nv.name, nv.value, um);     // (c7-8: a slot stored before has the pin in it)
             for (auto prm : p.getAutomatableParameters()) prm->updateFromAttachedValue();
         }
-        state.setProperty ("abSlot", to, nullptr);
+        state.setProperty ("abSlot", to, um);
     }
     // the "A | B" key of the icon windows: a click goes to the other one (2026-12-26, dsp-19: Sampler and Remix FX too)
     inline void flip (te::Plugin& p) { switchTo (p, (int) p.state.getProperty ("abSlot", 0) == 0 ? 1 : 0); }
@@ -419,10 +422,12 @@ namespace MaxPresets
     }
     inline String sum (te::Plugin& p) { return String::toHexString (snapshot (p).toXmlString().hashCode64()); }
     // the settings as they are now are the preset's (the name gets a dot when they change)
-    inline void mark (te::Plugin& p, const String& userName = {})
+    // (2026-12-26, app6-11) part of the undo step that chose the preset: the name goes back with the settings (saving one is no step)
+    inline void mark (te::Plugin& p, const String& userName = {}, bool undoable = true)
     {
-        if (userName.isEmpty()) p.state.removeProperty ("presetUser", nullptr); else p.state.setProperty ("presetUser", userName, nullptr);
-        p.state.setProperty ("abPresetSum", sum (p), nullptr);
+        auto* um = undoable ? &p.edit.getUndoManager() : nullptr;
+        if (userName.isEmpty()) p.state.removeProperty ("presetUser", um); else p.state.setProperty ("presetUser", userName, um);
+        p.state.setProperty ("abPresetSum", sum (p), um);
     }
     inline bool changed (te::Plugin& p)             // (looked at 3 times a second at most: a window asks at every paint)
     {
@@ -444,7 +449,7 @@ namespace MaxPresets
         if (f.existsAsFile()) f = f.getNonexistentSibling (false);                // never over a preset that is there: "name2"
         auto x = snapshot (p).createXml();
         if (x == nullptr || ! x->writeTo (f)) return false;
-        mark (p, f.getFileNameWithoutExtension()); return true;
+        mark (p, f.getFileNameWithoutExtension(), false); return true;
     }
     inline void load (te::Plugin& p, const File& f)
     {

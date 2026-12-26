@@ -159,7 +159,7 @@ public:
         headroom->setParameter ((float) jlimit (0, 6, (p.headroomDbu - 4) / 4), sendNotification);
         limitV = p.compress == 0; linkV = p.scLink != 0;
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
 

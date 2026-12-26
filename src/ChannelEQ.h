@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.h"
 #include "MaxLook.h"
+#include "maxdsp/Finite.h"
 
 //==============================================================================
 // Max EQ (Max Studio's own channel EQ). 8 bands, each with its own shape (Bell, Low / High Shelf, Low / High Cut 6-48 dB/oct, Notch,
@@ -612,7 +613,7 @@ namespace ChannelEQ
     {
         void prepare (double sampleRate)
         {
-            sr = sampleRate; reset(); current = target;
+            sr = sampleRate; reset(); current = target; heard.fill (1.0f); heardWas = heard;
             for (auto& d : dyn) d = {};
             spectral.prepare (sampleRate);
             spectral.setBands (target);
@@ -626,6 +627,7 @@ namespace ChannelEQ
             spectral.reset();
             lin.reset();
         }
+        void recover() { reset(); for (auto& d : dyn) d = {}; }              // (app6-1) after a bad sample: the dynamic bands' levels too
         void setBand (int b, const BandParams& p)
         {
             if (! (target[(size_t) b] == p)) { target[(size_t) b] = p; spectralDirty = spectralDirty || p.mode == spectralMode || current[(size_t) b].mode == spectralMode; }
@@ -645,7 +647,7 @@ namespace ChannelEQ
             for (int start = 0; start < numSamples; start += chunk)
             {
                 const int n = jmin (chunk, numSamples - start);
-                glide();
+                glide (n);
                 float* c0 = ch[0] + start;
                 float* c1 = numChannels > 1 ? ch[1] + start : nullptr;
                 float dryL[chunk], dryR[chunk];
@@ -692,6 +694,7 @@ namespace ChannelEQ
         // (2026-12-24) Linear Phase: a static band with automation runs in the ordinary filters (the FIR is made on the window's
         // thread, far too late for an offline render: it came out different from playback)
         std::array<std::atomic<bool>, numBands> moving {};
+        bool softOn = false;            // (2026-12-26, app6-8) set from the plugin: a band's On / Off crossfades over 20 ms, it clicked
         bool linear = false;            // set from the plugin (the message thread loads the FIR first)
         bool spectralRuns = false;      // set from the plugin: the spectral stage's delay is reported
 
@@ -701,6 +704,8 @@ namespace ChannelEQ
         struct Dyn { float env = 0, move = 0, applied = 0; };
         double sr = 44100.0;
         std::array<BandParams, numBands> target, current;
+        std::array<float, numBands> heard { filled (1.0f) }, heardWas = heard;      // (app6-8) how much of each band is in the sound, now and one step before
+        static std::array<float, numBands> filled (float v) { std::array<float, numBands> a; a.fill (v); return a; }
         float outTarget = 0.0f, outDb = 0.0f, outGain = 1.0f, lastOutGain = 1.0f, autoGainNow = 0.0f;
         bool autoGain = false, dirty = true, spectralDirty = true, spectralRan = false;
         int solo = -1;
@@ -741,6 +746,9 @@ namespace ChannelEQ
             const auto& p = current[(size_t) b];
             const bool dynamic = p.on && p.mode == dynamicMode && hasGain (p.shape);
             if (nsec[b] == 0 && ! dynamic) return;
+            const float h0 = heardWas[(size_t) b], h1 = heard[(size_t) b]; const bool fading = h0 < 1.0f || h1 < 1.0f;
+            float keep0[chunk], keep1[chunk];
+            if (fading) { std::copy (c0, c0 + n, keep0); if (c1 != nullptr) std::copy (c1, c1 + n, keep1); }
             // the channels this band works on (Mid / Side: made here and put back after)
             float m[chunk], s[chunk];
             float* a = nullptr; float* bb = nullptr;
@@ -787,18 +795,30 @@ namespace ChannelEQ
                 if (bb) run (sec[b][k], state[(size_t) b][1][(size_t) k], bb, n);
             }
             if (st == mid || st == side) for (int i = 0; i < n; ++i) { c0[i] = m[i] + s[i]; c1[i] = m[i] - s[i]; }
+            if (fading)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float x = h0 + (h1 - h0) * (float) (i + 1) / (float) n, w = x * x * (3.0f - 2.0f * x);
+                    c0[i] = keep0[i] + (c0[i] - keep0[i]) * w; if (c1 != nullptr) c1[i] = keep1[i] + (c1[i] - keep1[i]) * w;
+                }
         }
 
         // the parameters move towards their targets (frequency on a log scale); a band's sections are rebuilt while
         // it is still moving, and its states start afresh when its layout changes
-        void glide()
+        void glide (int n)
         {
+            const float fade = (float) n / (0.02f * (float) sr);
             constexpr float k = 0.35f;     // per 32 samples: ~90 % of the way in 5 steps (~3.6 ms at 44.1 kHz)
             bool movedAny = dirty;
             for (int b = 0; b < numBands; ++b)
             {
                 auto& c = current[(size_t) b];
                 const auto& t = target[(size_t) b];
+                auto& h = heard[(size_t) b]; heardWas[(size_t) b] = h;
+                if (! softOn || dirty) h = heardWas[(size_t) b] = 1.0f;
+                else if (c.on && ! t.on && h > 0.0f) { h = jmax (0.0f, h - fade); continue; }         // going off: as it was, until it is not heard
+                else if (! c.on && t.on) h = heardWas[(size_t) b] = 0.0f;                              // coming on: from nothing
+                else if (c.on && h < 1.0f) h = jmin (1.0f, h + fade);
                 if (c == t && ! dirty) continue;
                 movedAny = true;
                 const int before = nsec[b];
@@ -852,6 +872,7 @@ public:
         auto db = [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; };
         auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
         auto hzIn = [] (const String& s) { auto v = s.retainCharacters ("0123456789.").getFloatValue(); return s.containsIgnoreCase ("k") ? v * 1000.0f : v; };
+        const bool beforeBands = savedBeforeBands (state);
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
             const auto d = ChannelEQ::defaults (b);
@@ -868,7 +889,7 @@ public:
             v.stereo.referTo (state, id + "stereo", um, 0);
             v.mode.referTo (state, id + "mode", um, 0);
             v.used.referTo (state, id + "used", um, false);
-            if (! state.hasProperty (id + "used") && state.hasProperty (id + "on")) v.used.setValue (true, nullptr);   // saved before bands could be added
+            if (beforeBands && state.hasProperty (id + "on")) v.used.setValue (true, nullptr);
             auto& p = params[(size_t) b];
             p.on = addParam (id + "on", nm + " On", { 0.0f, 1.0f, 1.0f }, [] (float x) { return x > 0.5f ? String ("On") : String ("Off"); }, [] (const String& s) { return s.containsIgnoreCase ("on") ? 1.0f : 0.0f; });
             p.freq = addParam (id + "freq", nm + " Frequency", logRange (20.0f, 20000.0f), hz, hzIn);
@@ -936,7 +957,7 @@ public:
     void initialise (const te::PluginInitialisationInfo& info) override
     {
         sampleRate = info.sampleRate;
-        core.spectral.monoAll = MaxState::fixed (state);
+        core.spectral.monoAll = MaxState::fixed (state); sound4 = MaxState::version (state) >= 4;
         pull();
         core.prepare (info.sampleRate);
         core.lin.prepare (info.sampleRate, info.blockSizeSamples);
@@ -982,9 +1003,11 @@ public:
         const int nch = jmin (2, buf.getNumChannels());
         float* chans[2] = { buf.getWritePointer (0, rc.bufferStartSample),
                             nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
+        maxdsp::silenceBadSamples (chans, nch, rc.bufferNumSamples);          // (2026-12-26, app6-1)
         const int mode = analyzerWanted.load() && ! rc.isRendering ? analyzerMode.load() : 0;
         if (mode == 2) feed (chans, nch, rc.bufferNumSamples);          // pre
         core.process (chans, nch, rc.bufferNumSamples);
+        if (! maxdsp::goodOrSilent (chans, nch, rc.bufferNumSamples)) core.recover();
         if (mode == 1) feed (chans, nch, rc.bufferNumSamples);          // post
         for (int b = 0; b < ChannelEQ::numBands; ++b) dynNow[(size_t) b] = core.dynamicNow (b);
         for (int c = 0; c < nch; ++c)
@@ -996,14 +1019,23 @@ public:
         autoGainNow = core.autoGainDb();
     }
 
+    // saved before bands could be added: every band that is written there plays. (2026-12-26, app6-5) told by the whole state, not band
+    // by band: Undo of an added band leaves its other values behind, and the band was there again after opening
+    static bool savedBeforeBands (const ValueTree& s)
+    {
+        if (s.hasProperty ("maxVersion")) return false;
+        for (int b = 0; b < ChannelEQ::numBands; ++b) if (s.hasProperty ("b" + String (b) + "used")) return false;
+        return true;
+    }
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
+        const bool beforeBands = savedBeforeBands (v);
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
             auto& x = values[(size_t) b];
             te::copyPropertiesToCachedValues (v, x.on, x.freq, x.gain, x.q, x.slope, x.threshold, x.range, x.shape, x.stereo, x.mode, x.used);
             const String id ("b" + String (b));
-            if (! v.hasProperty (id + "used") && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
+            if (beforeBands && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
         }
         te::copyPropertiesToCachedValues (v, outputValue, autoGainValue, linearValue);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
@@ -1087,6 +1119,7 @@ public:
             params[(size_t) b].q->setParameter (pb.q, sendNotification);
         }
         state.setProperty ("presetName", ps[(size_t) index].name, getUndoManager());
+        state.setProperty ("presetIndex", index, getUndoManager());
         MaxPresets::mark (*this);
     }
 
@@ -1116,7 +1149,7 @@ public:
     te::AutomatableParameter::Ptr outputParam;
 
 private:
-    bool rendering = false;
+    bool rendering = false, sound4 = true;
     ChannelEQ::Core core;
     double sampleRate = 44100.0;
     int lastLatency = 0;
@@ -1162,6 +1195,9 @@ private:
         core.setSolo (rendering || so < 0 || so >= ChannelEQ::numBands || ! values[(size_t) so].used.get() ? -1 : so);      // (2026-12-24: a Solo left on was printed into the render)
         core.linear = linearValue.get() && core.lin.ready.load();
         core.spectralRuns = usesSpectral();
+        // (app6-8) a project from before with a drawn curve on a band's On keeps what it had
+        bool soft = sound4; if (! soft) { soft = true; for (auto& p : params) if (p.on->isAutomationActive()) soft = false; }
+        core.softOn = soft;
     }
 
     //==========================================================================
@@ -1678,7 +1714,6 @@ public:
             const int n = (int) ChannelEQPlugin::presets().size();
             int i = (int) plugin.state.getProperty ("presetIndex", 0);
             i = (i + (prevB.contains (pos) ? n - 1 : 1)) % n;
-            plugin.state.setProperty ("presetIndex", i, nullptr);
             plugin.loadPreset (i); selected = -1; repaint(); return;
         }
         if (presetB.contains (pos)) { showPresetMenu(); return; }
@@ -2122,7 +2157,7 @@ private:
         PopupMenu m;
         const auto& ps = ChannelEQPlugin::presets();
         for (int i = 0; i < (int) ps.size(); ++i)
-            m.addItem (ps[(size_t) i].name, [this, i] { plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); selected = -1; repaint(); });
+            m.addItem (ps[(size_t) i].name, [this, i] { plugin.loadPreset (i); selected = -1; repaint(); });
         MaxPresets::addTo (m, plugin, *this);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }

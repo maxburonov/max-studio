@@ -10,6 +10,7 @@
 #include "Common.h"
 #include "MaxHardware.h"
 #include "maxdsp/MaxVoice.h"
+#include "maxdsp/Finite.h"
 #include "MaxVoiceHeard.h"
 
 class MaxVoicePlugin : public te::Plugin, private AsyncUpdater
@@ -447,17 +448,29 @@ public:
             b.copyFrom (1, s0, b, 0, s0, n);
         float in = 0; for (int c = 0; c < nch; ++c) in = jmax (in, b.getMagnitude (c, s0, n)); inPeak = jmax (inPeak.load(), in);
         float* p[2] = { b.getWritePointer (0, s0), nch > 1 ? b.getWritePointer (1, s0) : nullptr };
+        // (2026-12-26, app6-3) a card's switch crossfades. A project from before with a drawn curve on a switch keeps what it had
+        const bool inPhase = sound4.load(); bool soft = inPhase;
+        if (! soft) { soft = true; for (auto* q : params) if (static_cast<KeyParam*> (q)->kind == KeyParam::sw && q->isAutomationActive()) soft = false; }
+        mv.setSoftSwitches (soft);
         for (int i = 0; i < n; i += 1024)   // the DSP's own block limit
         {
             const int m = jmin (1024, n - i); float* q[2] = { p[0] + i, p[1] != nullptr ? p[1] + i : nullptr };
             if (isEnabled())
             {
                 const float mxTo = (float) jlimit (0.0, 1.0, mixNow.load() / 100.0), mxFrom = mixS < 0.0f ? mxTo : mixS, mx = jmin (mxTo, mxFrom); mixS = mxTo;
-                if (mx < 0.999f) for (int c = 0; c < nch; ++c) std::copy (q[c], q[c] + m, mixDry[c].begin());
+                // (2026-12-26, app6-2) the dry part runs all the time, in time and in phase with the chain (in projects from before only in time: maxVersion under 4)
+                maxdsp::silenceBadSamples (q, nch, m);          // (app6-1: the dry part has filters too)
+                if (inPhase || mx < 0.999f) for (int c = 0; c < nch; ++c) std::copy (q[c], q[c] + m, mixDry[c].begin());
+                if (inPhase)
+                {
+                    float* d[2] = { mixDry[0].data(), mixDry[1].data() };
+                    for (int c = 0; c < nch; ++c) delayDry (c, d[c], m);
+                    mv.alignDry (d, nch, m);
+                }
                 mv.process (q, nch, m);
                 if (mx < 0.999f)
                     for (int c = 0; c < nch; ++c)
-                    { float* d = mixDry[c].data(); delayDry (c, d, m); for (int k = 0; k < m; ++k) q[c][k] = d[k] + (q[c][k] - d[k]) * (mxFrom + (mxTo - mxFrom) * (float) (k + 1) / (float) m); }
+                    { float* d = mixDry[c].data(); if (! inPhase) delayDry (c, d, m); for (int k = 0; k < m; ++k) q[c][k] = d[k] + (q[c][k] - d[k]) * (mxFrom + (mxTo - mxFrom) * (float) (k + 1) / (float) m); }
             }
             else for (int c = 0; c < nch; ++c) delayDry (c, q[c], m);   // bypassed: the same latency
         }
@@ -542,9 +555,11 @@ private:
         mv.setLearnt (maxdsp::MaxVoice::Learnt::fromText (state.getProperty ("learnt", "").toString().toStdString()));
         mv.updateTone();
     }
+    std::atomic<bool> sound4 { true };
     std::atomic<float> mixNow { 100.0f };        // (the audio thread does not read the project's state)
     void applyState()
     {
+        sound4 = MaxState::version (state) >= 4;
         mixNow = (float) mixPct(); mv.setCardsAlone (MaxState::fixed (state));
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
         mv.setTameOn (flag ("tameOn")); mv.setAirOn (flag ("airOn")); mv.setSpaceOn (flag ("spaceOn"));

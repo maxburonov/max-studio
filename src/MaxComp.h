@@ -349,7 +349,7 @@ public:
         output->setParameter (p.output, sendNotification);
         mix->setParameter (p.mix, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
 
@@ -613,7 +613,6 @@ private:
     void loadPreset (int i)
     {
         plugin.loadPreset (i);
-        plugin.state.setProperty ("presetIndex", i, nullptr);
         repaint();
     }
     void switchAB() { MaxAB::switchTo (plugin, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? 1 : 0); }

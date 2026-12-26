@@ -137,7 +137,7 @@ public:
         input->setParameter ((p.inDb + 18.0f) / 36.0f, sendNotification); output->setParameter ((p.outDb + 18.0f) / 36.0f, sendNotification);
         wow->setParameter (p.wow / 2.0f, sendNotification); mix->setParameter (p.mix, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
 

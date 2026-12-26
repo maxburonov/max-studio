@@ -465,7 +465,7 @@ namespace maxdsp
                 if (k >= 0 && k != curA && k != curB) for (int ch = 0; ch < 2; ++ch) chainAt (k).process (hist[ch][at], ch);
         }
         if (behind > 0) return;
-        oldA = curA; oldB = curB; oldW = curW;
+        oldA = curA; oldB = curB; oldW = sound >= 4 && wS >= 0 ? wS : curW; wS = -1;
         curA = nextA; curB = nextB; curW = nextA == wantA && nextB == wantB ? wantW : nextW; fadeLeft = fadeLen;
         behind = 0; justTaken = true;
         freeExtras();
@@ -509,7 +509,7 @@ namespace maxdsp
         histPos = dryPos = 0; fadeLeft = 0; oldA = oldB = -1; behind = 0;
         if (wantA >= 0) { curA = wantA; curB = wantB; curW = wantW; }
         if (cData != nullptr) freeExtras();
-        comp.prepare (sr); gate.prepare (sr);
+        comp.prepare (sr); gate.prepare (sr); comp.setGlide (sound >= 4); gate.setGlide (sound >= 4); wS = -1;
         outGainS = outGain; mixS = mix;
         for (auto& e : subs) e->reset();
         if (cut != nullptr) cut->reset();
@@ -571,6 +571,7 @@ namespace maxdsp
         for (int i = 0; i < numSamples; ++i)
         {
             outGainS += (outGain - outGainS) * gStep; mixS += (mix - mixS) * gStep;
+            if (sound < 4 || wS < 0) wS = curW; else if (wS != curW) wS = std::abs (curW - wS) < 1.0e-6 ? curW : wS + (curW - wS) * gStep;
             for (int c = 0; c < nc; ++c)
             {
                 const float x = ch[c][i];
@@ -596,7 +597,7 @@ namespace maxdsp
                         out[k] = same >= 0 ? out[same] : chainAt (idx[k]).process ((float) (x * drive), c) / drive;
                     }
                     auto blend = [&] (int ka, int kb, double w) { return idx[kb] >= 0 ? (1 - w) * out[ka] + w * out[kb] : out[ka]; };
-                    double wet = blend (0, 1, curW);
+                    double wet = blend (0, 1, wS);
                     if (fadeLeft > 0 && idx[2] >= 0) { const double t = (double) fadeLeft / fadeLen; wet = wet * (1 - t) + blend (2, 3, oldW) * t; }
                     // the dry part waits for the wet one (the convolver's block)
                     const int L = chains.empty() ? 0 : chains[0].c.latency() + firLate, D = (int) dryLine[0].size();

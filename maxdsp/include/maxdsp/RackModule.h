@@ -108,6 +108,7 @@ namespace maxdsp
         int combine (Steps& per, const std::string& base, const std::vector<std::string>& others);
         std::map<int, std::vector<float>> tables; std::map<int, std::vector<std::complex<float>>> spectra; FirConvolver::Fft fft; int kernelLen = 0;
         const std::vector<float>& tableOf (int setting); const std::vector<std::complex<float>>& spectrumOf (int setting);
+        double wS = -1;                                  // (2026-12-26, app6-7; sound 4) the weight as it is heard: it glides (20 ms), it stepped per block. < 0: at the target
         int curA = -1, curB = -1; double curW = 0;       // the blend in use
         double drive = 1.0;                              // (306) the mic modules' Intensity on a changed mic
         int oldA = -1, oldB = -1; double oldW = 0; int fadeLeft = 0, fadeLen = 1200;

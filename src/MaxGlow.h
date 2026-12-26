@@ -206,7 +206,7 @@ public:
         compression->setParameter (p.comp, sendNotification); level->setParameter (p.level, sendNotification);
         dry->setParameter (p.dry, sendNotification); wet->setParameter (p.wet, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
         MaxPresets::mark (*this);
     }
 
