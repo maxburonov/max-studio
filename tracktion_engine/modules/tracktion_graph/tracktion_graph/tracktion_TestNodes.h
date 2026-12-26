@@ -395,9 +395,18 @@ public:
         lastGain = gainFunction();
     }
 
+    /** [Max Studio] (2026-12-26, app4-1) A mono input goes to two channels here. To be set before the graph is built. */
+    void setMonoToStereo (bool shouldWiden)
+    {
+        monoToStereo = shouldWiden;
+    }
+
     NodeProperties getNodeProperties() override
     {
         auto props = input->getNodeProperties();
+
+        if (monoToStereo && props.numberOfChannels == 1)
+            props.numberOfChannels = 2;
 
         if (nodeHash != 0)
             hash_combine (props.nodeID, nodeHash);
@@ -422,10 +431,20 @@ public:
 
     void process (ProcessContext& pc) override
     {
-        jassert (pc.buffers.audio.getNumChannels() == input->getProcessedOutput().audio.getNumChannels());
+        auto inputAudio = input->getProcessedOutput().audio;
 
         // Just pass out input on to our output
-        copy (pc.buffers.audio, input->getProcessedOutput().audio);
+        if (monoToStereo && inputAudio.getNumChannels() == 1)
+        {
+            for (choc::buffer::ChannelCount c = 0; c < pc.buffers.audio.getNumChannels(); ++c)
+                copy (pc.buffers.audio.getChannel (c), inputAudio.getChannel (0));
+        }
+        else
+        {
+            jassert (pc.buffers.audio.getNumChannels() == inputAudio.getNumChannels());
+            copy (pc.buffers.audio, inputAudio);
+        }
+
         pc.buffers.midi.mergeFrom (input->getProcessedOutput().midi);
 
         float gain = gainFunction();
@@ -454,6 +473,7 @@ private:
     std::function<float()> gainFunction;
     float lastGain = 0.0f;
     size_t nodeHash = 0;
+    bool monoToStereo = false;
 };
 
 //==============================================================================
@@ -716,8 +736,21 @@ private:
             const auto returnNodeID = getNodeProperties().nodeID;
             std::vector<std::unique_ptr<Node>> ownedNodes;
 
+            // Max Studio (2026-12-26, app4-1): a send before the fader has one channel when its track plays mono clips: it was added to
+            // the left side of the bus only. Widened here, where it arrives: an insert behind the send keeps its channels
+            const bool anyAuxSends = std::any_of (sends.begin(), sends.end(), [] (auto s) { return s->getGainFunction() != nullptr; });
+
             if (input)
+            {
+                if (anyAuxSends)
+                {
+                    auto widened = makeNode<GainNode> (std::move (input), [] { return 1.0f; });
+                    static_cast<GainNode*> (widened.get())->setMonoToStereo (true);
+                    input = std::move (widened);
+                }
+
                 ownedNodes.push_back (std::move (input));
+            }
 
             // For each of the sends create a live gain node
             for (int i = (int) sends.size(); --i >= 0;)
@@ -727,7 +760,9 @@ private:
                 if (! gainFunction)
                     continue;
 
-                ownedNodes.push_back (makeNode<GainNode> (std::move (sends[(size_t) i]), std::move (gainFunction), returnNodeID));
+                auto gainNode = makeNode<GainNode> (std::move (sends[(size_t) i]), std::move (gainFunction), returnNodeID);
+                static_cast<GainNode*> (gainNode.get())->setMonoToStereo (true);
+                ownedNodes.push_back (std::move (gainNode));
 				sends.erase (std::find (sends.begin(), sends.end(), sends[(size_t) i]));
 			}
 

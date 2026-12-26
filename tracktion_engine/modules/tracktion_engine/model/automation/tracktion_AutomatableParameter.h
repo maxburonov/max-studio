@@ -244,7 +244,9 @@ public:
     /** @internal */
     void resetRecordingStatus();
     /** @internal */
-    void startRecordingStatus();
+    void startRecordingStatus (float valueThatPlays);
+    /** @internal [Max Studio] (2026-12-26, app4-8) The property that the value is attached to, if there is one. */
+    std::pair<juce::ValueTree, juce::Identifier> getAttachedProperty() const;
 
 protected:
     struct AttachedValue;

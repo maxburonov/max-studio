@@ -541,6 +541,7 @@ public:
         // context freed by a render): detaching from it would lock freed memory (the Mac render hang), so it is
         // only detached when it still belongs to the current edit
         if (! measurerAlive (meter.current())) meter.forget();
+        if (currentTrack.get() != t || isMaster != master) meter.resetPeak();       // (2026-12-26, app4-12) the peak was the last track's
         currentTrack = t;
         isMaster = master;
         meter.master = master;
@@ -1846,7 +1847,7 @@ private:
         te::AudioTrack::Ptr keep (t);
         PopupMenu m;
         auto* cur = t->getOutput().getDestinationTrack();
-        m.addItem ("Master", true, goesToMaster (*t), [this, keep] { keep->edit.getUndoManager().beginNewTransaction ("Track output"); keep->getOutput().setOutputToDefaultDevice (false); refreshConsole(); });
+        m.addItem (defaultTargetName (*t), true, goesToMaster (*t), [this, keep] { keep->edit.getUndoManager().beginNewTransaction ("Track output"); keep->getOutput().setOutputToDefaultDevice (false); refreshConsole(); });
         if (cur == nullptr && ! goesToMaster (*t)) m.addItem (outputTargetName (*t), false, true, [] {});
         for (auto o : te::getAudioTracks (project.getEdit()))
             if (o != t && ! o->getOutput().feedsInto (t))       // (2026-12-24: also not in a longer circle: silence, and a crash with Solo)

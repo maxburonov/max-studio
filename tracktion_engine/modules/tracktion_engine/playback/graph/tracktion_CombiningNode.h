@@ -29,7 +29,7 @@ struct MonoClipLaw
 
 private:
     std::vector<juce::ReferenceCountedObjectPtr<VolumeAndPanPlugin>> faders;
-    float from[2] { 1.0f, 1.0f }, to[2] { 1.0f, 1.0f };
+    float from = 1.0f, to = 1.0f;
     bool started = false;
 };
 

@@ -110,10 +110,10 @@ public:
     bool isSourceStereo() const { return sourceIsStereo.load(); }
     // the left / right gains for a fader position at the current pan (pan law, or balance for a stereo source)
     void gainsFor (float sliderPos, float& left, float& right) const;
-    // (2026-12-26, app-1-1) a mono clip on a track that also has stereo clips gets balance at the fader like them: what it needs
-    // before the fader, so that together they are the pan law's gains again (multiplied into left / right). Audio thread
-    void addMonoClipGains (float& left, float& right) const;
-    float getMonoClipCentreGain() const;    // (the same with the pan in the centre)
+    // (2026-12-26, app-1-1) a mono clip on a track that also has stereo clips gets balance at the fader like them: the pan law's gain in
+    // the centre, applied before the inserts. (app4-9) the same for every pan: the pan knob changed the pre-fader sends, the
+    // side-chain key and what a compressor on the track does. Audio thread
+    float getMonoClipCentreGain() const;
 
 private:
 

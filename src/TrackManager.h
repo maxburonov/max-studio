@@ -349,7 +349,7 @@ private:
         PopupMenu m;
         auto& t = *targets.getFirst();
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, goesToMaster (t), [this, targets]
+        m.addItem (defaultTargetName (t), true, goesToMaster (t), [this, targets]
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Track output");
             for (auto& k : targets) k->getOutput().setOutputToDefaultDevice (false);

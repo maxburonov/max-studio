@@ -126,10 +126,16 @@ public:
             auto pos = jlimit (0.0f, 1.0f, (float) m.getPitchWheelValue() / 16383.0f);
             // (2026-12-26, control-25) its own undo step
             if (auto* what = selected(); what != nullptr || faderTarget() != nullptr) ControllerStep::next (edit->getUndoManager(), mode == Mode::master || what == nullptr ? 1 : (int64) what->itemID.getRawID(), "Fader");
-            if (auto* ft = vcaTarget()) { TrackHelpers::setFolderSliderPos (*ft, pos); lastFaderSent = (int) std::lround (pos * 16383.0f); }      // (a plain folder: its VCA)
+            if (auto* ft = vcaTarget())      // (a plain folder: its VCA)
+            {
+                if (! touched && ! gesture) beginGesture (ft->getVCAPlugin());        // (2026-12-26, app4-7)
+                TrackHelpers::setFolderSliderPos (*ft, pos);
+                lastFaderSent = (int) std::lround (pos * 16383.0f);
+                if (! touched) gestureTimeout = 6;
+            }
             else if (auto* vp = faderTarget())
             {
-                if (! touched && ! gesture) { beginGesture (*vp); gestureTimeout = 6; }
+                if (! touched && ! gesture) { beginGesture (vp); gestureTimeout = 6; }
                 vp->setSliderPos (pos); TrackHelpers::forgetMuteLevel (*vp);      // (2026-12-26, c4-9)
                 lastFaderSent = (int) std::lround (pos * 16383.0f);
                 if (! touched) gestureTimeout = 6;
@@ -150,11 +156,18 @@ public:
         if (n == FP::shift) { shiftHeld = down; return; }
         if (n == FP::faderTouch)
         {
-            auto* vp = faderTarget();
             touched = down;
-            if (vp != nullptr)
+            if (down && ! gesture)
             {
-                if (down && ! gesture) beginGesture (*vp);
+                // (2026-12-26, app4-7 / 8: a plain folder's VCA too, and the pass is written into the fader's own undo step)
+                auto* what = selected();
+                te::Plugin* target = faderTarget();
+                if (auto* ft = vcaTarget()) target = ft->getVCAPlugin();
+                if (target != nullptr)
+                {
+                    ControllerStep::next (edit->getUndoManager(), mode == Mode::master || what == nullptr ? 1 : (int64) what->itemID.getRawID(), "Fader");
+                    beginGesture (target);
+                }
             }
             if (! down && gesture) endGesture();
             if (! down) lastFaderSent = -1;      // send the motor to the real value again
@@ -272,13 +285,19 @@ private:
 
     // the parameter the touch began on is the one it ends on (the track may be changed while the fader is held)
     te::EditItemID gestureOn;
-    void beginGesture (te::VolumeAndPanPlugin& vp) { gestureOn = vp.itemID; vp.volParam->parameterChangeGestureBegin(); gesture = true; }
+    static te::AutomatableParameter* levelOf (te::Plugin* p)
+    {
+        if (auto* vp = dynamic_cast<te::VolumeAndPanPlugin*> (p)) return vp->volParam.get();
+        if (auto* vca = dynamic_cast<te::VCAPlugin*> (p)) return vca->volParam.get();
+        return nullptr;
+    }
+    void beginGesture (te::Plugin* p) { if (auto* level = levelOf (p)) { gestureOn = p->itemID; gesture = true; level->parameterChangeGestureBegin(); } }
     void endGesture()
     {
         gesture = false;
         if (! project.hasEdit()) return;
         for (auto* p : te::getAllPlugins (project.getEdit(), true))
-            if (p->itemID == gestureOn) if (auto* vp = dynamic_cast<te::VolumeAndPanPlugin*> (p)) { vp->volParam->parameterChangeGestureEnd(); return; }
+            if (p->itemID == gestureOn) if (auto* level = levelOf (p)) { level->parameterChangeGestureEnd(); return; }
     }
 
     te::VolumeAndPanPlugin* faderTarget()

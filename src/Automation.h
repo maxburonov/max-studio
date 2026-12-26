@@ -7,7 +7,7 @@
 // The shown parameter is stored on the track (survives save / reopen).
 namespace Automation
 {
-    inline const Identifier shownID ("maxAutoShown"), paramID ("maxAutoParam");
+    inline const Identifier shownID ("maxAutoShown"), paramID ("maxAutoParam"), placeID ("maxAutoPlace");
     constexpr int laneH = 74;
 
     inline bool isShown (const te::Track& t) { return (bool) t.state.getProperty (shownID, false); }
@@ -27,6 +27,9 @@ namespace Automation
         {
             auto* plug = p->getPlugin();
             if (dynamic_cast<te::LevelMeterPlugin*> (plug) != nullptr) continue;
+            // (2026-12-26, app4-11) a folder that became a bus: its fader is the bus's; the VCA behind it stays at 0 dB ("Volume" was there twice)
+            if (dynamic_cast<te::VCAPlugin*> (plug) != nullptr && ! p->hasAutomationPoints())
+                if (auto* f = dynamic_cast<te::FolderTrack*> (&t); f != nullptr && f->getVolumePlugin() != nullptr) continue;
             if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr || dynamic_cast<te::VCAPlugin*> (plug) != nullptr) out.add (p);
             else rest.add (p);
         }
@@ -39,7 +42,21 @@ namespace Automation
         auto all = paramsFor (t);
         auto key = t.state.getProperty (paramID).toString();
         for (auto p : all) if (keyFor (*p) == key) return p;
+        // (2026-12-26, app4-15) the copy of a track or folder: its plug-ins have new IDs. The same parameter of the plug-in at the same place
+        // (a line chosen in an older version has no place: the fader's Volume / Pan only)
+        const auto id = key.fromFirstOccurrenceOf ("/", false, false);
+        const int place = t.state.getProperty (placeID, -1);
+        for (auto p : all)
+            if (auto* plug = p->getPlugin(); plug != nullptr && p->paramID == id
+                && (place >= 0 ? t.pluginList.indexOf (plug) == place : dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr)) return p;
         return all.isEmpty() ? nullptr : all.getFirst();     // default: volume
+    }
+
+    // the parameter whose line the track shows
+    inline void choose (te::Track& t, te::AutomatableParameter& p)
+    {
+        t.state.setProperty (paramID, keyFor (p), nullptr);
+        t.state.setProperty (placeID, p.getPlugin() != nullptr ? t.pluginList.indexOf (p.getPlugin()) : -1, nullptr);
     }
 
     inline String displayName (te::AutomatableParameter& p)
