@@ -1,0 +1,50 @@
+<!doctype html><meta charset=utf-8><style>
+*{box-sizing:border-box;margin:0}body{width:1400px;height:900px;background:#202020;color:#ececec;font:13px "Inter",Arial,sans-serif;overflow:hidden}
+.bar{height:48px;background:#262626;border-bottom:1px solid #111;display:flex;align-items:center;padding:0 12px;gap:9px}
+.seg{display:flex;background:#1a1a1a;border-radius:7px;padding:2px;height:32px}.seg b{min-width:32px;padding:0 9px;display:flex;align-items:center;justify-content:center;border-radius:5px;color:#a8a8a8;font-size:12px;white-space:nowrap}.seg b.on{background:#757575;color:#fff}
+.bt{height:32px;padding:0 11px;border-radius:6px;background:#333;display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;white-space:nowrap}.d{color:#949494;font-weight:400;font-size:12px;white-space:nowrap}
+#s{position:absolute;left:0;top:48px}.hint{position:absolute;left:0;right:0;bottom:0;height:30px;background:#262626;border-top:1px solid #111;display:flex;align-items:center;gap:22px;padding:0 14px;font-size:12px;color:#a9a9a9}.hint b{color:#fff}
+</style>
+<div class=bar><b>Chords</b><span class=d style="margin-right:4px">Synth</span>
+<div class=seg><b class=on><svg width=14 height=16><path d="M2 1l9 8-4 .5 2.4 4.6-1.8.9L5.300 10.300 2 13z" fill="#fff"/></svg></b><b><svg width=16 height=16><path d="M2 14l1-4 8-8 3 3-8 8z" fill="none" stroke="#bbb" stroke-width=1.5 /></svg></b></div>
+<div class=seg><b>1/1</b><b>1/2</b><b>1/4</b><b class=on>1/8</b><b>1/16</b><b>1/32</b><b>•</b><b>3</b></div>
+<div class=bt><span class=d>Chord</span> Off ▾</div><div class=bt><span class=d>Quantize</span> 1/16 ▾</div><div class=bt><span class=d>Scale</span> C minor ▾</div>
+<span class=d style="margin-left:auto">Rows</span><div class=seg><b>All</b><b class=on>Scale</b><b>Used</b></div><div class=bt>Fit <span class=d>Z</span></div><div class=bt>⋯</div><div class=bt>×</div></div>
+<svg id=s width=1400 height=822 font-family="Inter,Arial"></svg>
+<div class=hint><span><b>Drag</b> select</span><span><b>⌘ drag</b> draw a note</span><span><b>⌘⌥ drag</b> draw many</span><span><b>⌥ ↑ ↓</b> ±1</span><span><b>⌥⇧ ↑ ↓</b> ±12</span><span style="margin-left:auto">3 notes · C4 – D#4 · velocity 92</span></div>
+<script>
+const W=1400,KW=70,T0=104,NH=30,VH=112,H=822,GB=H-VH;let o='';const G='#22e03c';
+const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],sc=[0,2,3,5,7,8,10];
+const rows=[];for(let p=81;p>40&&rows.length<21;p--)if(sc.includes(p%12))rows.push(p);const y=p=>T0+rows.indexOf(p)*NH,ppb=100,x=b=>KW+b*ppb;const nm=p=>names[p%12]+(Math.floor(p/12)-2);
+const R=(x,y,w,h,f,e='')=>o+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" ${e}/>`,T=(t,x,y,f,s=11,e='')=>o+=`<text x="${x}" y="${y}" fill="${f}" font-size="${s}" ${e}>${t}</text>`;
+const N=[[0,1.5,60,96],[0,1.5,63,70],[0,1.5,67,82],[1.5,.5,72,110],[2,1,70,88],[3,.5,67,60],[3.5,.5,68,75],[4,1.5,72,92,1],[5.5,1,75,92,1],[6.5,1,74,92,1],[4,2.5,56,60],[4,2.5,60,64],[8,3,63,92],[8,3,67,80],[8,1,75,104],[9,.5,74,84],[9.5,1.5,70,76]];
+const chords=[['Cm',0,4,[0,3,7]],['G#',4,4,[8,0,3]],['D#',8,4,[3,7,10]],['A#',12,4,[10,2,5]]];
+// overview
+R(0,0,W,40,'#181818');T('Overview',10,24,'#808080',11);const ox=b=>KW+b*(W-KW-12)/32;for(let k=0;k<32;k+=16)N.forEach(n=>R(ox(n[0]+k),8+(76-n[2])*1.05,n[1]*40,3,k?'#0f7a22':'#1fb636','rx="1.5"'));
+R(ox(0),3,ox(13.2)-ox(0),34,'#ffffff14','rx="5" stroke="#d0d0d0" stroke-width="1.5"');[ox(0),ox(13.2)].forEach(a=>R(a-2,13,4,14,'#d0d0d0','rx="2"'));
+// ruler, chord lane
+R(0,40,W,T0-40,'#242424');for(let b=0;b<14;b++)T(b%4?`${1+Math.floor(b/4)}.${b%4+1}`:1+b/4,x(b)+6,59,b%4?'#8a8a8a':'#eee',b%4?11:14,b%4?'':'font-weight="700"');
+T('Chords',10,87,'#8a8a8a',11);chords.forEach(c=>{R(x(c[1])+1,69,c[2]*ppb-2,28,'#3a3a3a','rx="5"');T(c[0],x(c[1])+11,88,'#fff',14,'font-weight="700"')});
+// rows: chord tones lighter
+rows.forEach((p,i)=>{R(KW,T0+i*NH,W,NH,i%2?'#1f1f1f':'#242424');chords.forEach(c=>{if(c[3].includes(p%12))R(x(c[1]),T0+i*NH,c[2]*ppb,NH,'#ffffff0f')});R(KW,T0+i*NH,W,1,p%12==10?'#4a4a4a':'#191919')});
+for(let b=0;b<=14;b+=.25)R(x(b),T0,1,GB-T0,b%4==0?'#606060':b%1==0?'#3f3f3f':'#2d2d2d');
+const note=([b,l,p,v,s])=>{const c=`hsl(127 100% ${13+v/127*20}%)`;R(x(b)+1,y(p)+2,l*ppb-3,NH-4,s?G:c,`rx="5" ${s?'stroke="#fff" stroke-width="2"':''}`);T(nm(p),x(b)+10,y(p)+20,s?'#06300c':'#eafbea',13,'font-weight="700"')};
+// repeat ghosts
+[[8,1.5,72],[9.5,1,75],[10.5,1,74]].forEach(([b,l,p])=>0);
+N.forEach(note);
+// repeat grip at the right side of the selection
+{const gx=x(7.5)+7,gy=y(75)+2,gh=y(72)+NH-2-gy;R(gx,gy,20,gh,'#4a4a4a','rx="7" stroke="#777"');o+=`<g transform="translate(${gx+10},${gy+gh/2})" fill="none" stroke="#fff" stroke-width="1.800"><path d="M-4.500 -2.500a5 5 0 1 0 5-3"/><path d="M-2 -8.500l3 3-3 3"/></g>`}
+// float bar
+let fx=x(4)+4,fy=y(75)-50;o+='<g filter="drop-shadow(0 4px 12px #000c)">';R(fx,fy,474,42,'#404040','rx="11" stroke="#666"');o+='</g>';let q=fx+7;
+[['−12',50],['−1',44],['+1',44],['+12',50]].forEach(([t,w])=>{R(q,fy+6,w,30,'#5e5e5e','rx="7"');T(t,q+w/2,fy+26,'#fff',15,'font-weight="700" text-anchor="middle"');q+=w+5});
+R(q+3,fy+10,1,22,'#666');q+=11;[['½',30],['×2',32]].forEach(([t,w])=>{T(t,q+w/2,fy+26,'#eee',14,'font-weight="600" text-anchor="middle"');q+=w+3});R(q+3,fy+10,1,22,'#666');q+=12;
+T('Vel',q,fy+26,'#a5a5a5',12);R(q+26,fy+19,64,4,'#1c1c1c','rx="2"');R(q+26,fy+19,46,4,'#ddd','rx="2"');o+=`<circle cx="${q+72}" cy="${fy+21}" r="7" fill="#fff"/>`;T('92',q+98,fy+26,'#eee',12);q+=122;T('⋯',q+6,fy+26,'#eee',16,'text-anchor="middle"');
+// pencil preview
+{const b=11.5,p=72;R(x(b)+1,y(p)+2,ppb/2-3,NH-4,'#22e03c30','rx="5" stroke="#22e03c" stroke-width="1.5"');T('C4',x(b)+9,y(p)+20,'#b4f7bd',13,'font-weight="700"');o+=`<g transform="translate(${x(b)+40},${y(p)+12})"><path d="M0 18l2-7 13-13 5 5-13 13z" fill="#fff" stroke="#111"/></g>`}
+// keys
+R(0,T0,KW,GB-T0,'#2a2a2a');rows.forEach(p=>{const on=p==72,bk=[1,3,6,8,10].includes(p%12);R(1,y(p)+1,KW-3,NH-2,on?G:bk?'#111':'#dedede','rx="4"');T(nm(p),KW-12,y(p)+20,on?'#06300c':bk?'#cfcfcf':'#222',13,`font-weight="${p%12==0||on?700:500}" text-anchor="end"`)});
+// velocity
+R(0,GB,W,VH,'#1a1a1a');R(0,GB,W,1,'#4a4a4a');T('Velocity ▾',10,GB+20,'#9a9a9a',11);
+[[0,96],[1.5,110],[2,88],[3,60],[3.5,75],[4,92,1],[5.5,92,1],[6.5,92,1],[8,104],[9,84],[9.5,76]].forEach(([b,v,s])=>{const h=v/127*(VH-20);R(x(b)+2,H-h-4,16,h,s?G:'#11912a',`rx="4" ${s?'stroke="#fff"':''}`);T(v,x(b)+23,H-h+9,'#b8b8b8',11)});
+R(x(7.95),40,1.5,H,'#fff');s.innerHTML=o;
+</script>
