@@ -1127,8 +1127,11 @@ std::unique_ptr<tracktion::graph::Node> createNodeForFrozenAudioTrack (AudioTrac
 
     const bool processMidiWhenMuted = track.state.getProperty (IDs::processMidiWhenMuted, false);
     auto trackMuteState = std::make_unique<TrackMuteState> (track, false, processMidiWhenMuted);
-    auto node = tracktion::graph::makeNode<WaveNode> (AudioFile (track.edit.engine, TemporaryFileManager::getFreezeFileForTrack (track)),
-                                                     TimeRange (TimePosition(), track.getLengthIncludingInputTracks()),
+    // Max Studio (2026-12-26, app5-5): all of the file: the reverb and the release after the last clip are in it
+    const AudioFile frozenFile (track.edit.engine, TemporaryFileManager::getFreezeFileForTrack (track));
+    const auto frozenEnd = std::max (TimePosition() + track.getLengthIncludingInputTracks(), TimePosition::fromSeconds (frozenFile.getLength()));
+    auto node = tracktion::graph::makeNode<WaveNode> (frozenFile,
+                                                     TimeRange (TimePosition(), frozenEnd),
                                                      TimeDuration(), TimeRange(), LiveClipLevel(),
                                                      1.0, track.getChannelConfiguration(), track.getChannelConfiguration(),
                                                      params.processState,

@@ -1125,7 +1125,8 @@ void AudioTrack::freezeTrack()
     r.audioFormat = edit.engine.getAudioFileFormatManager().getFrozenFileFormat();
     r.blockSizeForAudio = dm.getBlockSize();
     r.sampleRateForAudio = dm.getSampleRate();
-    r.time = { {}, getLengthIncludingInputTracks() };
+    // [Max Studio] (2026-12-26, app5-5) 10 s more: the allowance alone ended at the first quiet block (between two echoes)
+    r.time = { {}, getLengthIncludingInputTracks() + TimeDuration::fromSeconds (10.0) };
     r.endAllowance = RenderOptions::findEndAllowance (edit, &trackIDs, nullptr);
     r.canRenderInMono = true;
     r.mustRenderInMono = false;

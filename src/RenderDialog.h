@@ -435,6 +435,30 @@ namespace RenderView
         }
     };
 
+    // (2026-12-26, app5-1) the clips that make their own file (reversed) and have none: it is made now, or the render would wait for it for ever.
+    // Returns the name of a clip that did not get ready
+    inline String waitForClips (te::Edit& e)
+    {
+        std::set<te::EditItemID> asked;
+        for (const auto until = Time::getMillisecondCounter() + 60000;;)
+        {
+            String open;
+            for (auto* t : te::getClipTracks (e))
+                for (auto* c : t->getClips())
+                    if (auto* a = dynamic_cast<te::AudioClipBase*> (c); a != nullptr && a->needsRender() && ! a->getAudioFile().isValid())
+                    {
+                        if (asked.insert (a->itemID).second) a->sourceMediaChanged();
+                        if (a->isGeneratingPlaybackFile() && a->getOriginalFile().existsAsFile()) open = a->getName();
+                    }
+            if (open.isEmpty() || Time::getMillisecondCounter() > until) return open;
+           #if JUCE_MODAL_LOOPS_PERMITTED
+            MessageManager::getInstance()->runDispatchLoopUntil (20);
+           #else
+            return open;
+           #endif
+        }
+    }
+
     // renders like te::Renderer::renderToFile, but with the waveform window; the reason is put into `error` when no file comes out
     inline File render (const te::Renderer::Parameters& target, String& error)
     {
@@ -451,6 +475,7 @@ namespace RenderView
         auto dir = r.destFile.getParentDirectory();
         if (! dir.createDirectory() || ! dir.hasWriteAccess()) { error = "Can't write into the folder " + dir.getFullPathName(); log ("fail   " + error); return {}; }
 
+        if (const auto late = waitForClips (*r.edit); late.isNotEmpty()) { error = "The clip " + late + " is not ready: its reversed file could not be made"; log ("fail   " + error); return {}; }
         const te::Edit::ScopedRenderStatus srs (*r.edit, true);
         te::TransportControl::stopAllTransports (*r.engine, false, true);
         auto wave = std::make_shared<Wave>();
@@ -483,6 +508,13 @@ namespace RenderView
             log ("fail   " + error);
             return {};
         }
+        // (app5-2) as long as it was asked for? (a full drive)
+        if (! r.trimSilenceAtEnds && ! r.wrapRemainder && ! r.createMidiFile)
+            if (const te::AudioFile made (*r.engine, r.destFile); made.isValid() && made.getLength() < r.time.getLength().inSeconds() - 0.1)
+            {
+                error = "Only " + String (made.getLength(), 1) + " of " + String (r.time.getLength().inSeconds(), 1) + " s could be written. Is the drive full?";
+                r.destFile.deleteFile(); log ("fail   " + error); return {};
+            }
         if (target.destFile.existsAsFile() && ! target.destFile.deleteFile()) { r.destFile.deleteFile(); error = "Can't replace " + target.destFile.getFullPathName(); log ("fail   " + error); return {}; }
         if (! r.destFile.moveFileTo (target.destFile)) { error = "Can't write " + target.destFile.getFullPathName(); log ("fail   " + error); return {}; }
         log ("done   " + String (target.destFile.getSize() / 1024) + " KB");
@@ -496,7 +528,7 @@ namespace RenderView
 
 // MP3 with the LAME encoder built into Max Studio (libmp3lame 4.0, LGPL): a WAV in, an MP3 out (CBR, joint stereo,
 // the LAME / Info tag written at the start so players know the length). Fills `error` when it fails.
-inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& error)
+inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& error, const String& title = {}, const String& bpm = {})
 {
    #if MAXSTUDIO_LAME
     AudioFormatManager fm; fm.registerBasicFormats();
@@ -512,6 +544,14 @@ inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& 
     lame_set_brate (gf, kbps);
     lame_set_quality (gf, 2);                                        // (0 best .. 9 fastest; 2 = "high quality")
     lame_set_bWriteVbrTag (gf, 1);
+    // (2026-12-26, app5-10) title and tempo; written here, in front, so the Info tag's place is known
+    if (title.isNotEmpty() || bpm.isNotEmpty())
+    {
+        id3tag_init (gf); id3tag_v2_only (gf);
+        if (title.isNotEmpty()) id3tag_set_textinfo_utf16 (gf, "TIT2", (const unsigned short*) (String::charToString ((juce_wchar) 0xfeff) + title).toUTF16().getAddress());
+        if (bpm.isNotEmpty()) id3tag_set_textinfo_latin1 (gf, "TBPM", String (roundToInt (bpm.getDoubleValue())).toRawUTF8());
+    }
+    lame_set_write_id3tag_automatic (gf, 0);
     if (lame_init_params (gf) < 0) { lame_close (gf); error = "The MP3 encoder refused these settings (" + String (reader->sampleRate) + " Hz, " + String (kbps) + " kbps)"; return false; }
     mp3Out.deleteFile();
     std::unique_ptr<FileOutputStream> out (mp3Out.createOutputStream());
@@ -520,6 +560,13 @@ inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& 
     AudioBuffer<float> buf (ch, block);
     std::vector<unsigned char> mp3 ((size_t) (block * 5 / 4 + 7200));
     bool ok = true;
+    size_t tagSize = lame_get_id3v2_tag (gf, nullptr, 0);
+    if (tagSize > 0)
+    {
+        std::vector<unsigned char> id3 (tagSize);
+        tagSize = lame_get_id3v2_tag (gf, id3.data(), id3.size());
+        ok = tagSize <= id3.size() && out->write (id3.data(), tagSize);
+    }
     for (int64 pos = 0; pos < reader->lengthInSamples && ok; pos += block)
     {
         const int n = (int) std::min<int64> (block, reader->lengthInSamples - pos);
@@ -535,7 +582,7 @@ inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& 
         // the Info tag (length, encoder delay) goes into the first frame, which LAME left free for it
         std::vector<unsigned char> tag (8192);
         const size_t t = lame_get_lametag_frame (gf, tag.data(), tag.size());
-        if (ok && t > 0 && t <= tag.size()) { out->flush(); ok = out->setPosition (0) && out->write (tag.data(), t); }
+        if (ok && t > 0 && t <= tag.size()) { out->flush(); ok = out->setPosition ((int64) tagSize) && out->write (tag.data(), t); }
     }
     lame_close (gf);
     out->flush();
@@ -734,7 +781,7 @@ public:
         for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
         updateSummary();
         setWantsKeyboardFocus (true);
-        setSize (780, 642);
+        setSize (780, 642 + jmax (0, levelChips.heightFor (780 - 60) - 28));       // (2026-12-26, app5-7: two rows of levels pushed the last row of WHERE out)
     }
 
     void paint (Graphics& g) override
@@ -1206,6 +1253,9 @@ private:
                                        : String ((int) js.size()) + " parts, " + mmss (total) + " in all";
         }
         else rangeText = rangeBox.getSelectedItemIndex() == 4 && project.getSelection().getItemsOfType<te::Clip>().isEmpty() ? "No clip is selected" : "Nothing to render in this range";
+        // (2026-12-26, app5-16) what lies before the first marker is in no file
+        if (rangeBox.getSelectedItemIndex() == 3 && ! js.empty() && js[0].range.getStart().inSeconds() > 0.05)
+            rangeText << "; 0:00 " << String (CharPointer_UTF8 ("\xe2\x80\x93 ")) << mmss (js[0].range.getStart().inSeconds()) << " is not in";
         // (2026-12-26, render-settings-28) "Selection" without one takes the cycle: said
         if (rangeBox.getSelectedItemIndex() == 2 && (double) project.getEdit().state.getProperty ("maxMarqueeStart", -1.0) < 0 && ! js.empty()) rangeText << "  (no time selection: the cycle)";
         // (2026-12-26, render-settings-11 / 12) what does not count for this source is off
@@ -1388,7 +1438,10 @@ private:
                 p.shouldNormalise = p.shouldNormaliseByLUFS = p.limitTruePeak = false;
             }
         }
-        p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
+        // (2026-12-26, app5-10) the title and the date are in the file (the tempo too in an MP3)
+        const String title = finalFile.getFileNameWithoutExtension(), songBpm = UI::tempoText (edit.tempoSequence.getTempo (0)->getBpm());
+        if (f == ogg) p.metadata.set (OggVorbisAudioFormat::id3title, title);
+        else if (f == wav) { p.metadata.set (WavAudioFormat::riffInfoTitle, title); p.metadata.set (WavAudioFormat::riffInfoDateCreated, Time::getCurrentTime().formatted ("%Y-%m-%d")); }
         if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
         String err;
         auto out = RenderView::render (p, err);      // (the render window closes by itself when it is done)
@@ -1406,7 +1459,8 @@ private:
             const File target = convert ? renderFile : finalFile;
             bool finished = false;
             RenderView::offWindow ([&] { finished = finishFile (out, target, convert ? afm.getWavFormat() : finalFormat, finalBits, finalDither, finalQuality,
-                                                                resample ? rate : 0.0, wantMono, normMode, normTarget, wrapTail ? j.range.getLength().inSeconds() : 0.0); });
+                                                                resample ? rate : 0.0, wantMono, normMode, normTarget, wrapTail ? j.range.getLength().inSeconds() : 0.0,
+                                                                p.metadata, j.range.getStart().inSeconds()); });
             if (! finished)
             {
                 lastError = "Could not finish " + finalFile.getFileName() + " (sample rate / mono / level step)";
@@ -1438,7 +1492,7 @@ private:
             if (f == mp3)
             {
                 if (status) status ("Encoding " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
-                RenderView::offWindow ([&] { ok = encodeMp3 (renderFile, finalFile, String (q).getIntValue(), output) && finalFile.getSize() > 0; });
+                RenderView::offWindow ([&] { ok = encodeMp3 (renderFile, finalFile, String (q).getIntValue(), output, title, songBpm) && finalFile.getSize() > 0; });
                 args.set (0, "built-in");
             }
             else
@@ -1479,7 +1533,7 @@ private:
                     from = File::createTempFile (".wav");
                     if (! finishFile (finalFile, from, afm.getWavFormat(), 32, false, 0, std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0, false, 0, 0.0f)) { output = "sample rate step"; from.deleteFile(); return; }
                 }
-                ok = encodeMp3 (from, mp3File, 320, output);
+                ok = encodeMp3 (from, mp3File, 320, output, title, songBpm);
                 if (from != finalFile) from.deleteFile();
             });
             if (! ok) notes.add ("No MP3 of " + finalFile.getFileName() + ": " + output);
@@ -1608,11 +1662,21 @@ public:
                 }
             };
             for (int i = 0; i < all.size(); ++i) if (tracks[i]) collect (*all[i], sendsToo);
+            // (2026-12-26, app5-4) also the keys of the tracks that play into those: a bass ducked by the kick lost it in the stem of the track it plays into
+            juce::BigInteger inputs = tracks;
+            for (bool more = true; more;)
+            {
+                more = false;
+                for (int i = 0; i < all.size(); ++i)
+                    if (auto* at = inputs[i] ? nullptr : dynamic_cast<te::AudioTrack*> (all[i]))
+                        if (auto* dst = at->getOutput().getDestinationTrack())
+                            if (auto k = all.indexOf (dst); k >= 0 && inputs[k]) { inputs.setBit (i); collect (*at, false); more = true; }
+            }
             isBus = ! buses.empty();
             if (buses.empty() && keys.empty()) return;
             // (2026-12-24) again and again until nothing new is found: a bus fed through another bus, a feeder fed by the
             // outputs of other tracks, folders with sends
-            juce::BigInteger in = tracks, feeders;
+            juce::BigInteger in = inputs, feeders;
             for (bool grew = true; grew;)
             {
                 grew = false;
@@ -1749,7 +1813,7 @@ private:
     // the level (1 = sample peak to targetDb, 2 = loudness to targetDb LUFS with the true peak held under -1 dBTP,
     // gain only), TPDF dither once when going to 16 bit, written to `dest` in `format` (dest may be `src`)
     static bool finishFile (const File& src, const File& dest, AudioFormat* format, int bits, bool dither, int quality,
-                            double outRate, bool mono, int normMode, float targetDb, double wrapAt = 0.0)      // (wrapAt > 0: what comes after this many seconds is added to the start)
+                            double outRate, bool mono, int normMode, float targetDb, double wrapAt = 0.0, StringPairArray meta = {}, double startSec = 0.0)      // (wrapAt > 0: what comes after this many seconds is added to the start)
     {
         if (format == nullptr) return false;
         AudioFormatManager fm; fm.registerBasicFormats();
@@ -1820,12 +1884,17 @@ private:
                 for (int i = 0; i < n; ++i) b.addSample (c, i, (rnd.nextFloat() - rnd.nextFloat()) * q);
         }
 
+        // (app5-11) the writers cut the lower bits off: half a step up, so that 16 bit is rounded
+        if (bits == 16 && dynamic_cast<OggVorbisAudioFormat*> (format) == nullptr)
+            for (int c = 0; c < b.getNumChannels(); ++c) FloatVectorOperations::add (b.getWritePointer (c), 0.5f / 32768.0f, n);
+        if (meta.size() > 0) te::AudioFileUtils::addBWAVStartToMetadata (meta, (te::SampleCount) std::llround (startSec * rate));        // (app5-9)
+
         auto tmp = dest.getSiblingFile (dest.getFileNameWithoutExtension() + ".finishing" + dest.getFileExtension());
         tmp.deleteFile();
         {
             auto os = tmp.createOutputStream();
             if (os == nullptr) return false;
-            std::unique_ptr<AudioFormatWriter> w (format->createWriterFor (os.release(), rate, (unsigned int) b.getNumChannels(), bits, {}, quality));
+            std::unique_ptr<AudioFormatWriter> w (format->createWriterFor (os.release(), rate, (unsigned int) b.getNumChannels(), bits, meta, quality));
             if (w == nullptr) { tmp.deleteFile(); return false; }
             if (! w->writeFromAudioSampleBuffer (b, 0, n)) { w.reset(); tmp.deleteFile(); return false; }
         }

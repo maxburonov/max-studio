@@ -6534,8 +6534,10 @@ public:
             ok.setColour (TextButton::buttonColourId, P().accent); ok.setColour (TextButton::textColourOffId, Colours::white);
             ok.onClick = [this, several] { auto f = go; auto n = several ? String() : nameEd.getText().trim(); close(); if (f) f (n); };
             cancel.onClick = [this] { close(); };
-            setSize (560, 293);
+            setSize (560, 293); setWantsKeyboardFocus (true);
         }
+        bool keyPressed (const KeyPress& k) override { if (k != KeyPress::returnKey) return false; ok.triggerClick(); return true; }      // (2026-12-26, app5-14)
+        void parentHierarchyChanged() override { if (isShowing() && ! nameEd.isEnabled()) MessageManager::callAsync ([s = SafePointer<BounceWindow> (this)] { if (s != nullptr) s->grabKeyboardFocus(); }); }
         void close() { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); }
         void paint (Graphics& g) override
         {
@@ -6566,7 +6568,7 @@ public:
     te::Track* bounceInPlace (const String& asName = {})
     {
         const int source = Prefs::choice ("bounce.source"), tail = Prefs::choice ("bounce.tail"), norm = Prefs::choice ("bounce.norm");
-        const bool withFx = Prefs::flag ("bounce.fx"), withVol = Prefs::flag ("bounce.vol");
+        const bool withFx = Prefs::flag ("bounce.fx"), volWanted = Prefs::flag ("bounce.vol");
         auto& e = project.getEdit();
         std::vector<std::pair<te::ClipTrack*, te::TimeRange>> jobs;
         bool clipsChosen = false;
@@ -6593,14 +6595,25 @@ public:
         te::Track* lastNew = nullptr;
         int done = 0;
         // (2026-12-24) every file is made first, then the project is changed in one step: one Undo for all the tracks
-        struct Piece { te::ClipTrack* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; };
+        struct Piece { te::ClipTrack* src; te::TimeRange range; File out; Array<te::Clip::Ptr> done2; bool withVol; };
         std::vector<Piece> pieces;
         for (auto& [src, range] : jobs)
         {
+            // (2026-12-26, app5-6) a send in front of the fader takes its sound from the file: then the fader, the pan and the rides go to the new
+            // track and not into the file, or that send came out quieter by the fader
+            bool withVol = volWanted, sendFirst = false;
+            if (volWanted && Prefs::flag ("bounce.sends"))
+                if (auto* at = dynamic_cast<te::AudioTrack*> (src))
+                    for (auto* pl : src->pluginList)
+                    {
+                        if (pl == at->getVolumePlugin()) break;
+                        if (dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr && pl->isEnabled()) sendFirst = true;
+                    }
+            if (sendFirst) withVol = false;
             te::Renderer::Parameters p (e);
             p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (asName.isNotEmpty() ? asName : src->getName() + " bounce"), ".wav");
             p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
-            p.bitDepth = norm == 1 ? 32 : 24;
+            p.bitDepth = norm == 1 || sendFirst ? 32 : 24;         // (before the fader it may be over 0 dB)
             if (norm == 2) { p.shouldNormalise = true; p.normaliseToLevelDb = -0.1f; }
             p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
             // (2026-12-26, render-settings-13) 10 s more, the silent end cut off after: the engine's own allowance stopped at the first quiet gap between two echoes
@@ -6645,11 +6658,11 @@ public:
             if (tail > 0 && out.existsAsFile()) RenderView::offWindow ([&out = out, keep = range.getLength().inSeconds()] { RenderDialog::cutSilentEnd (out, keep); });
             off.putBack();
             if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
-            pieces.push_back ({ src, range, out, done2 });
+            pieces.push_back ({ src, range, out, done2, withVol });
         }
         auto& um = e.getUndoManager();
         if (! pieces.empty()) um.beginNewTransaction ("Bounce in place");
-        for (auto& [src, range, out, done2] : pieces)
+        for (auto& [src, range, out, done2, withVol] : pieces)
         {
             auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
             if (nt == nullptr) continue;
@@ -12839,6 +12852,7 @@ public:
         Jobs::Scoped wait (frozen ? "Unfreezing " + t->getName() : "Freezing " + t->getName(),
                            frozen ? "Putting the plug-ins back" : "Rendering the track with its plug-ins to audio");
         jobsOverlay.refreshNow();
+        if (! frozen) RenderView::waitForClips (project.getEdit());        // (2026-12-26, app5-1)
         auto r = t->setFrozen (! frozen, te::Track::individualFreeze);
         if (r.failed()) setStatus ("Freeze: " + r.getErrorMessage());
         else setStatus (t->getName() + (frozen ? " unfrozen" : " frozen (plug-ins bypassed, CPU freed)"));

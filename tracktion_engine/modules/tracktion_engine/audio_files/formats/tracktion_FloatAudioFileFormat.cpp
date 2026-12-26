@@ -134,7 +134,9 @@ public:
                 {
                     float val = chan[j];
                     JUCE_UNDENORMALISE (val);
-                    output->writeFloat (val);
+
+                    if (! output->writeFloat (val))      // Max Studio (2026-12-26, app5-3): the drive is full
+                        return false;
                 }
                 else
                 {
@@ -150,16 +152,14 @@ public:
     {
         auto pos = output->getPosition();
         output->setPosition (0);
-        writeHeader();
-        output->setPosition (pos);
-
-        return true;
+        const bool ok = writeHeader();
+        return output->setPosition (pos) && ok;
     }
 
 private:
     juce::int64 lengthInSamples;
 
-    void writeHeader()
+    bool writeHeader()
     {
         const int headerSize = 512;
         output->writeInt (getFloatFileHeaderIntV2());
@@ -170,7 +170,10 @@ private:
         output->writeShort (0); // big-endian
 
         while (output->getPosition() < headerSize)
-            output->writeByte (0);
+            if (! output->writeByte (0))         // Max Studio (2026-12-26, app5-3): on a full drive this went round for ever
+                return false;
+
+        return true;
     }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FloatAudioFormatWriter)

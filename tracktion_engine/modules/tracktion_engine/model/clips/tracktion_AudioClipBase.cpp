@@ -2439,6 +2439,16 @@ HashCode AudioClipBase::getProxyHash()
 
 void AudioClipBase::beginRenderingNewProxyIfNeeded()
 {
+    // Max Studio (2026-12-26, app5-1): a clip that renders its own source (reversed) needs it also where proxies are not used:
+    // when that file was gone from the Temporary folder it was never made again, the clip was silent and its render never ended
+    if (shouldAttemptRender() && ! getAudioFile().isValid())
+    {
+        if (! isTimerRunning())
+            startTimer (50);
+
+        return;
+    }
+
     if (! canUseProxy())
         return;
 

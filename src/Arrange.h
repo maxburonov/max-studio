@@ -2422,9 +2422,9 @@ public:
     {
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
-            te::AudioFile af (wac->getAudioFile());
+            te::AudioFile af (wac->getIsReversed() ? te::AudioFile (wac->edit.engine, wac->getOriginalFile()) : wac->getAudioFile());
             if (af.isValid())
-                thumbnail = std::make_unique<te::SmartThumbnail> (wac->edit.engine, wac->getPlaybackFile(), *this, &wac->edit);
+                thumbnail = std::make_unique<te::SmartThumbnail> (wac->edit.engine, wac->getIsReversed() ? te::AudioFile (wac->edit.engine, wac->getOriginalFile()) : wac->getPlaybackFile(), *this, &wac->edit);
         }
     }
 
@@ -2435,10 +2435,13 @@ public:
     void setEdges (const Edges& e) { if (! (e == edges)) { edges = e; repaint(); } }
     Edges edges;
 
+    // (2026-12-26, app5-8) a reversed clip is drawn from its recording, mirrored (the playback file is reversed already: it was turned round twice)
+    static File waveFile (te::WaveAudioClip& w) { return w.getIsReversed() ? w.getOriginalFile() : w.getPlaybackFile().getFile(); }
+
     // the clip's file, for the exact waveform when zoomed far in (opened the first time it is needed)
     AudioFormatReader* peakReader (te::WaveAudioClip& w)
     {
-        auto f = w.getPlaybackFile().getFile();
+        auto f = waveFile (w);
         if (f != peakFile)
         {
             peakFile = f;
@@ -2451,7 +2454,7 @@ public:
     // the clip's peak file (made once in the background, then kept on disk)
     const Peaks::Data* peaksOf (te::WaveAudioClip& w)
     {
-        auto f = w.getPlaybackFile().getFile();
+        auto f = waveFile (w);
         if (f != peaksFileNow || (peaksNow == nullptr && peaksGen != Peaks::Cache::get().generation.load()))
         {
             peaksFileNow = f; peaksGen = Peaks::Cache::get().generation.load();

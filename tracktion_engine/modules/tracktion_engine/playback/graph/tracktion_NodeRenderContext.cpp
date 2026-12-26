@@ -202,7 +202,7 @@ NodeRenderContext::~NodeRenderContext()
 
         // Normalising a cancelled render re-reads and re-encodes the whole partial file
         // only for the result to be thrown away, so skip it and let the file be deleted
-        if (needsToNormaliseAndTrim && ! wasCancelled && ! owner.shouldCancel())
+        if (needsToNormaliseAndTrim && ! wasCancelled && ! owner.shouldCancel() && owner.errorMessage.isEmpty())
             owner.performNormalisingAndTrimming (originalParams, r);
     }
     catch (const std::exception& err)
@@ -374,7 +374,7 @@ bool NodeRenderContext::renderNextBlock (std::atomic<float>& progressToUpdate)
             {
                 if (numInRange > 0)
                     if (writeAudioBlock (destView.getFrameRange ({ blockOffset, blockOffset + numInRange })) == WriteResult::failed)
-                        return true;
+                        owner.errorMessage = TRANS("The file could not be written. Is the drive full?");      // Max Studio (2026-12-26, app5-2)
 
                 return true;
             }
@@ -386,8 +386,12 @@ bool NodeRenderContext::renderNextBlock (std::atomic<float>& progressToUpdate)
         {
             jassert (blockSize <= destView.getNumFrames());
 
+            // Max Studio (2026-12-26, app5-2): a cut-off file was reported as finished
             if (writeAudioBlock (destView.getFrameRange ({ blockOffset, blockOffset + blockSize })) == WriteResult::failed)
+            {
+                owner.errorMessage = TRANS("The file could not be written. Is the drive full?");
                 return true;
+            }
         }
     }
     else
