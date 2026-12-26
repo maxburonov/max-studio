@@ -1365,7 +1365,8 @@
 - [ ] First start after a build: 18 s in an onnx model on the window's thread (perf.log 09:36:23) - what is it, into the background
 - [ ] App testers 3, 4, 6 on 0.1.181 (started 2026-12-26 13:10), then 7, 8, 9, 13, ideas A-C
 - [x] App testers 3 and 4: fixed in 0.1.182
-- [ ] Tester 6 (plug-ins: 0 HIGH, 6 MEDIUM, 6 LOW) being fixed for 0.1.183; 13 (standards) running; then 7, 8, 9, ideas A-C
+- [x] Tester 6 (plug-ins) and 13 (standards): done, in 0.1.183
+- [ ] Next testers on 0.1.183: 7 (long project), 8 (hand and keyboard), 9 (sanitizers), then ideas A-C
 - [ ] His decision: plain folder's fader in dB (new projects only?); a strip for plain folders in the mixer (picture first)
 - [x] Standards (app-13): previous version on a full drive, awake while working behind another app, mono loudness, install note, licences, file maker's name, sampler's allocation: fixed for 0.1.183
 - [ ] Standards, left: contrast of red / blue words in Studio Grey and of names on bright clips (a picture first); Cmd+M / Cmd+F as on the Mac (his keys: ask); tags in AIFF / FLAC; momentary maximum up to 0.45 LU low; MIDI clock / MMC switch; MPE import; VoiceOver names

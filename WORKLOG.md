@@ -3123,3 +3123,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - App testers 3 (beat making, 27 points) and 4 (mixing, 16 findings + 1 gap): fixed. Linux: selftest, logictest, matchref, temporule 0 failed; monkey seeds 1 13 29 42 57 x 2000 steps 0 failed; all other hooks ok (kktest expected the starter's drums at 0 dB: they are at -6 now, test adapted).
 - His decision, open: a plain folder's fader is not in dB for tracks that are not at 0 (folder -10 dB lowers a track at -10 dB by 20.9 dB); correcting it changes existing songs. And: a plain folder has no strip in the mixer.
 - Not tried: a Mac, a real FaderPort, recording and writing automation at once.
+
+## 2026-12-26 17:35 - 0.1.183 (holds 0.1.182 too, which never reached T9: the Mac was away)
+- App tester 6 (our plug-ins): 11 of 12 fixed, one was fixed before (app3-12). New plug-ins write mark 4. Standards (app-13): the ones worth it.
+- Linux: selftest, logictest, matchref, temporule 0 failed; monkey seeds 2 17 33 42 64 x 2000 steps 0 failed; all other hooks ok; maxdsp tests passed.
+- Not tried: a Mac; mono loudness and the licence copies of build_mac.sh only checked by syntax.
