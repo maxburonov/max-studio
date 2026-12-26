@@ -331,6 +331,7 @@ namespace GridToAudio
     // the line nearest the playhead (of this step) moves onto the playhead; the lines before and after stay
     inline String lineToPlayhead (te::Edit& e, double lineWhole)
     {
+        if (e.getTransport().isRecording()) return "stop the recording first";       // (2026-12-26, app-1-16)
         auto& ts = e.tempoSequence;
         auto* sig = ts.getTimeSig (0);
         const double step = lineWhole * (sig != nullptr ? sig->denominator.get() : 4);

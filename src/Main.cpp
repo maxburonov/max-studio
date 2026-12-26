@@ -12061,6 +12061,7 @@ public:
                 // (user 2026-11-19 02:37) an audio clip let go on the tempo lane: Grid to Audio at once, on the beats
                 // (Follow 100 %, the first hit = the first downbeat); the clip stays where it is; one undo
                 if (w == nullptr) { setStatus ("Tempo: let go an audio clip here (a MIDI clip has no tempo of its own)"); return; }
+                if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
                 MouseCursor::showWaitCursor();
                 auto an = GridToAudio::analyse (e, *w);
                 MouseCursor::hideWaitCursor();
@@ -12195,6 +12196,7 @@ public:
         // write the tempo
         auto startStep = std::round (target / period);    // bars before the recording keep the average tempo
         int points = 0;
+        if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
         TempoEdit::change (project.getEdit(), [&]          // (review Q1: the one rule)
         {
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (0.001), te::TimePosition::fromSeconds (1.0e6) }, false);
@@ -14420,6 +14422,7 @@ public:
         const auto d = st.getProperty ("do", var()).toString();
         auto num = [&] (const char* k, double def) { const auto v = st.getProperty (k, var()); return v.isVoid() ? def : (double) v; };
         auto onOff = [&] { const auto v = st.getProperty ("on", var()); return v.isVoid() ? true : (bool) v; };
+        if ((d == "tempo" || d == "timeSig") && e.getTransport().isRecording()) return "stop the recording first";       // (2026-12-26, app-1-16)
         if (d == "tempo")
         {
             const double bpm = num ("bpm", 0);
@@ -15551,6 +15554,7 @@ public:
             if (w == nullptr || w->getTrack() == nullptr) return;
             gridLineWhole = GridToAudio::lineWholeFor (project.getEdit(), L.stepBeats);
             project.getEdit().getUndoManager().beginNewTransaction ("Grid to Audio");
+            if (stopRecordingFirst()) return;       // (2026-12-26, app-1-16)
             const auto r = GridToAudio::apply (project.getEdit(), *w, *an, L);
             setStatus (r.error.isNotEmpty() ? "Grid to Audio: " + r.error
                        : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + ", "

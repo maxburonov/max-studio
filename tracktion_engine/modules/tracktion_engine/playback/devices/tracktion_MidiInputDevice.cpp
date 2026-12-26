@@ -1455,7 +1455,9 @@ public:
                     if (e.message.isNoteOff())
                         continue;
 
-                    auto& dest = e.message.getTimeStamp() + toUnlooped < cycle->getStart().inSeconds() ? before : passes->recorded;
+                    // (a note that is still held when the cycle begins belongs to it: it was hit a little early)
+                    const auto ends = (e.noteOffObject != nullptr ? e.noteOffObject->message : e.message).getTimeStamp() + toUnlooped;
+                    auto& dest = ends <= cycle->getStart().inSeconds() ? before : passes->recorded;
                     const auto offset = &dest == &before ? 0.0 : toUnlooped;
                     dest.addEvent (e.message, offset);
 

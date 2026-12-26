@@ -291,6 +291,7 @@ private:
         for (auto s : { "4/4", "3/4", "2/4", "6/8", "12/8", "5/8", "7/8", "9/8", "5/4", "7/4" })
             m.addItem (s, [this, s, sigIndex, barStart]
             {
+                if (TempoEdit::lockedByTake (project.getEdit())) return;       // (2026-12-26, app-1-16)
                 auto& seq = project.getEdit().tempoSequence;
                 project.getEdit().getUndoManager().beginNewTransaction ("Time signature");
                 te::TimeSigSetting* sig = nullptr;
