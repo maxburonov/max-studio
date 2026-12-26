@@ -1158,7 +1158,8 @@ private:
         for (int b = 0; b < ChannelEQ::numBands; ++b) core.setBand (b, band (b));
         core.setOutputDb (outputParam->getCurrentValue());
         core.setAutoGain (autoGainValue.get());
-        core.setSolo (rendering ? -1 : soloBand.load());      // (2026-12-24: a Solo left on was printed into the render)
+        const int so = soloBand.load();                       // (2026-12-26, c7-5: not of a band that Undo or A / B took away)
+        core.setSolo (rendering || so < 0 || so >= ChannelEQ::numBands || ! values[(size_t) so].used.get() ? -1 : so);      // (2026-12-24: a Solo left on was printed into the render)
         core.linear = linearValue.get() && core.lin.ready.load();
         core.spectralRuns = usesSpectral();
     }
@@ -1852,7 +1853,6 @@ public:
             const bool fine = k.getModifiers().isShiftDown();
             auto& pr = plugin.params[(size_t) selected];
             const int kc = k.getKeyCode();
-            if (kc == KeyPress::leftKey || kc == KeyPress::rightKey || kc == KeyPress::upKey || kc == KeyPress::downKey) MaxWheel::step (plugin, &pr, "Max EQ Nudge");      // (2026-12-26, control-17: it went into the undo step before)
             if (kc == KeyPress::leftKey || kc == KeyPress::rightKey)
             {
                 const float st = (kc == KeyPress::rightKey ? 1.0f : -1.0f) * (fine ? 0.1f : 1.0f);
@@ -2131,6 +2131,7 @@ private:
     {
         if (drag.band < 0) if (const int r = wideNeeded() ? 30 : 18; r != range) { range = r; repaint(); }
         if (undoWatch.moved (plugin)) repaint();
+        if (const int so = plugin.soloBand.load(); so >= 0 && ! plugin.values[(size_t) so].used.get()) plugin.soloBand = -1;       // (2026-12-26, c7-5)
         int64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
         for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get() + (v.used.get() ? 1000 : 0);

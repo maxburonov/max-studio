@@ -267,7 +267,10 @@ public:
             // for a 3-second fix opens instantly), as 32-bit float so nothing is lost
             AudioFormatManager fm; fm.registerBasicFormats();
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (src));
-            if (reader == nullptr) return;
+            // (2026-12-26, c5-5) what went wrong is said, and the clip stays with its own file
+            auto sayNot = [] (const String& why)
+            { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Open in external editor", why + "\n\nNothing was changed: the clip plays its own file."); };
+            if (reader == nullptr) { sayNot ("The clip's audio file could not be read:\n" + src.getFullPathName()); return; }
             auto rate = reader->sampleRate;
             // (2026-12-26, ui-2) reversed (counted from the file's end), warped, looped or following the tempo (its beats are the whole
             // file's): the whole file is copied and the clip's place in it stays
@@ -281,12 +284,14 @@ public:
             auto s0 = whole ? (int64) 0 : (int64) (from * rate), n = whole ? reader->lengthInSamples : (int64) ((to - from) * rate);
             {
                 std::unique_ptr<FileOutputStream> os (copy.createOutputStream());
-                if (os == nullptr) return;
+                if (os == nullptr) { sayNot ("The copy for the editor could not be made:\n" + copy.getFullPathName()); return; }
                 WavAudioFormat wav;
                 std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (os.get(), rate, reader->numChannels, 32, {}, 0));
-                if (wr == nullptr) return;
+                if (wr == nullptr) { os.reset(); copy.deleteFile(); sayNot ("The copy for the editor could not be made:\n" + copy.getFullPathName()); return; }
                 (void) os.release();          // (the writer owns the stream now)
-                wr->writeFromAudioReader (*reader, s0, n);
+                const bool written = wr->writeFromAudioReader (*reader, s0, n) && wr->flush();
+                wr.reset();
+                if (! written) { copy.deleteFile(); sayNot ("The copy for the editor could not be written. Is there room on the drive?\n" + copy.getFullPathName()); return; }
             }
             auto newOffset = whole ? c.getPosition().getOffset().inSeconds() : (usedStart - from) / speed;
             c.edit.getUndoManager().beginNewTransaction ("Open in external editor");

@@ -3180,7 +3180,7 @@ void WaveNode::processSection (ProcessContext& pc, juce::Range<int64_t> timeline
 
             const auto gain = gains[channel & 1];
 
-            if (state.hasLastGain && isContiguous && state.lastGain != gain)
+            if (state.hasLastGain && isContiguous && ! sectionContainsStartOfClip && state.lastGain != gain)      // Max Studio (2026-12-26, c9-3): not from the gain of its last pass
             {
                 state.resampler.processAdding (ratio, src + resamplerLatency, dest, (int) numFrames, 1.0f);
                 const auto step = (gain - state.lastGain) / (float) numFrames;
@@ -3960,7 +3960,7 @@ void WaveNodeRealTime::processSection (ProcessContext& pc)
         {
             const auto dest = pc.buffers.audio.getIterator (channel).sample;
             const auto gain = gains[channel & 1];
-            const auto from = isContiguous && (*lastGains)[channel & 1] >= 0.0f ? (*lastGains)[channel & 1] : gain;
+            const auto from = isContiguous && ! sectionContainsStartOfClip && (*lastGains)[channel & 1] >= 0.0f ? (*lastGains)[channel & 1] : gain;
 
             if (from != gain)
             {

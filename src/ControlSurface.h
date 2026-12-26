@@ -114,7 +114,13 @@ public:
         if (edit == nullptr) return;
 
         // (2026-12-24) a render runs: nothing of the project moves (a touched fader went into the file)
-        if (edit->isRendering()) { if ((m.isNoteOn() || m.isNoteOff()) && m.getNoteNumber() == FP::shift) shiftHeld = m.isNoteOn() && m.getVelocity() > 0; return; }
+        // (2026-12-26, c10-18) but a button or the fader let go meanwhile is let go: else the motor stood still or the playhead ran on after it
+        if (edit->isRendering())
+        {
+            if (! m.isNoteOnOrOff()) return;
+            const int note = m.getNoteNumber(); const bool letGo = ! (m.isNoteOn() && m.getVelocity() > 0);
+            if (note != FP::shift && ! (letGo && (note == FP::faderTouch || note == FP::rewind || note == FP::forward))) return;
+        }
         if (m.isPitchWheel())
         {
             auto pos = jlimit (0.0f, 1.0f, (float) m.getPitchWheelValue() / 16383.0f);
@@ -124,7 +130,7 @@ public:
             else if (auto* vp = faderTarget())
             {
                 if (! touched && ! gesture) { beginGesture (*vp); gestureTimeout = 6; }
-                vp->setSliderPos (pos);
+                vp->setSliderPos (pos); TrackHelpers::forgetMuteLevel (*vp);      // (2026-12-26, c4-9)
                 lastFaderSent = (int) std::lround (pos * 16383.0f);
                 if (! touched) gestureTimeout = 6;
             }
@@ -188,7 +194,7 @@ public:
             case FP::knobPush:
                 if (mode == Mode::pan && t != nullptr) { if (auto* vp = volOf (t)) { edit->getUndoManager().beginNewTransaction ("Pan"); vp->setPan (0.0f); } }
                 else if (mode == Mode::marker) run ("addMarker");
-                else if (mode == Mode::master) { if (auto vp = edit->getMasterVolumePlugin()) { edit->getUndoManager().beginNewTransaction ("Master level"); vp->setVolumeDb (0.0f); } }
+                else if (mode == Mode::master) { if (auto vp = edit->getMasterVolumePlugin()) { edit->getUndoManager().beginNewTransaction ("Master level"); vp->setVolumeDb (0.0f); TrackHelpers::forgetMuteLevel (*vp); } }
                 break;
             case FP::marker:  if (shiftHeld) run ("addMarker"); else setMode (Mode::marker); break;
             case FP::pan:     setMode (Mode::pan); break;
@@ -292,7 +298,7 @@ private:
                 if (auto* vp = volOf (t)) { ControllerStep::next (edit.getUndoManager(), (int64) vp->itemID.getRawID(), "Pan"); vp->setPan (jlimit (-1.0f, 1.0f, vp->getPan() + 0.02f * (float) steps)); }
                 break;
             case Mode::master:
-                if (auto vp = edit.getMasterVolumePlugin()) { ControllerStep::next (edit.getUndoManager(), 2, "Master level"); vp->setVolumeDb (jlimit (-60.0f, 6.0f, vp->getVolumeDb() + 0.5f * (float) steps)); }
+                if (auto vp = edit.getMasterVolumePlugin()) { ControllerStep::next (edit.getUndoManager(), 2, "Master level"); vp->setVolumeDb (jlimit (-60.0f, 6.0f, vp->getVolumeDb() + 0.5f * (float) steps)); TrackHelpers::forgetMuteLevel (*vp); }
                 break;
             case Mode::channel:
                 for (int i = 0; i < std::abs (steps); ++i) run (steps > 0 ? "nextTrack" : "prevTrack");
@@ -417,7 +423,7 @@ private:
             endGesture(); lastFaderSent = -1;
         }
         // Rewind / Fast Forward held: keep moving
-        if (held >= 0 && ++heldTicks > 10 && heldTicks % 3 == 0) nudgeBars (held == FP::forward ? 1 : -1);
+        if (held >= 0 && ! edit.isRendering() && ++heldTicks > 10 && heldTicks % 3 == 0) nudgeBars (held == FP::forward ? 1 : -1);
 
         if (output == nullptr) return;
         auto& tr = edit.getTransport();

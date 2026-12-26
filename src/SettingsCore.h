@@ -220,8 +220,8 @@ namespace Prefs
         }
 
         //==============================================================================
-        // (2026-12-26, render-settings-31) kept in the settings file but not settings of the pages: the shortcuts and the user's own track colours
-        static const StringArray& besides() { static const StringArray k { "keyMappings", "contextKeys", "palette.custom" }; return k; }
+        // (2026-12-26, render-settings-31) kept in the settings file but not settings of the pages: the shortcuts, the Quick Actions (c1-7) and the user's own track colours
+        static const StringArray& besides() { static const StringArray k { "keyMappings", "contextKeys", "quickMacros", "palette.custom" }; return k; }
         bool exportTo (const File& f) const
         {
             DynamicObject::Ptr o = new DynamicObject();

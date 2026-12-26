@@ -18,8 +18,10 @@ namespace Groups
 }
 
 // (2026-12-26, mixer-26) a fader dragged on one of several selected tracks: the others move by the same dB (their balance
-// stays; one at the end of its fader comes back when the hand does). The members of the track's own group are the
-// GroupLinker's, not done twice
+// stays; one at the end of its fader comes back when the hand does).
+// (c4-3) One rule with the groups: a group moves as a whole when one of its members is in the selection. The gang takes one
+// member of it, as if its fader was dragged, and the GroupLinker moves the rest (two moved at once look like a change from
+// outside to it); the dragged track's own group is the linker's alone
 struct FaderGang
 {
     std::vector<std::pair<te::Track::Ptr, float>> others;
@@ -40,8 +42,30 @@ struct FaderGang
     {
         others.clear(); start = levelOf (t);
         live = start > -90.0f;                      // (from "off" there is no distance to keep)
-        const int g = Groups::groupOf (t);
-        for (auto& x : p.clickedWith (t, false)) if (x.get() != &t && (g == 0 || Groups::groupOf (*x) != g)) others.push_back ({ x, levelOf (*x) });
+        const int g = linkedGroup (t);
+        std::map<int, te::Track::Ptr> lead;          // the member that is moved for each other group
+        for (auto& x : p.clickedWith (t, false))
+        {
+            if (x.get() == &t) continue;
+            const int h = linkedGroup (*x);
+            if (h != 0 && h == g) continue;
+            if (h != 0 && lead.count (h) == 0) lead[h] = leadOf (p.getEdit(), h);
+            if (h == 0 || lead[h] == nullptr) others.push_back ({ x, levelOf (*x) });
+        }
+        for (auto& [h, x] : lead) if (x != nullptr) others.push_back ({ x, levelOf (*x) });
+    }
+    // (the linker knows tracks with a fader of their own only, not a plain folder)
+    static int linkedGroup (te::Track& t) { return TrackHelpers::faderOf (t) != nullptr ? Groups::groupOf (t) : 0; }
+    // a group's quietest member (the most room upwards) that is not off and that its automation does not move (the linker
+    // follows neither); nullptr: there is none, the selected ones move by themselves
+    static te::Track* leadOf (te::Edit& edit, int group)
+    {
+        te::Track* best = nullptr;
+        float bestDb = 0;
+        for (auto* x : te::getAllTracks (edit))
+            if (auto* vp = TrackHelpers::faderOf (*x); vp != nullptr && Groups::groupOf (*x) == group && ! vp->volParam->isAutomationActive())
+                if (const float db = vp->getVolumeDb(); db > -90.0f && (best == nullptr || db < bestDb)) { best = x; bestDb = db; }
+        return best;
     }
     void moved (te::Track& t)
     {
@@ -178,7 +202,8 @@ namespace Buses
     }
 
     // a send's own menu (mixer-28): on / off, its level, where it goes, where it taps, show the bus, remove
-    inline void showSendMenu (Project& project, te::AuxSendPlugin& send, Component& target, Rectangle<int> screenArea, std::function<void()> done = {})
+    inline void showSendMenu (Project& project, te::AuxSendPlugin& send, Component& target, Rectangle<int> screenArea, std::function<void()> done = {},
+                              std::function<void()> addAnother = {})
     {
         auto* t = send.getOwnerTrack();
         if (t == nullptr) return;
@@ -217,6 +242,7 @@ namespace Buses
         const char* names[] = { "Post-fader", "Pre-fader", "Pre-FX (dry)" };
         for (int i = 0; i < 3; ++i) m.addItem (names[i], true, tap == i, [keep, i, done] { moveSend (keep, i); if (done) done(); });
         m.addSeparator();
+        if (addAnother) m.addItem (String (CharPointer_UTF8 ("Add another send\xe2\x80\xa6")), addAnother);        // (2026-12-26, c4-11: a low strip that is full has no "+" row)
         m.addItem ("Remove send", [keep, done] { keep->edit.getUndoManager().beginNewTransaction ("Remove send"); keep->deleteFromParent(); if (done) done(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&target).withMousePosition());
     }

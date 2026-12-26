@@ -201,12 +201,12 @@ private:
         Component::SafePointer<RenderQueue> self (this);
         File lastOut;
         // (2026-12-26, render-settings-5) the queue reads the project's file: what was changed since the last save is saved first
+        project.settleWrites();       // (c5-10: a save still being written, or one that failed)
         for (auto idx : which)
             if (isPositiveAndBelow (idx, jobs.size()) && jobs[idx].project == project.getFile() && project.hasFile() && project.hasChanged())
             {
-                const bool ok = project.save();
-                project.waitForWrites();
-                if (! ok) { jobs.getReference (idx).status = "Failed: could not save the project"; list.repaint(); return; }
+                // (2026-12-26, c5-10: a failed write was not seen, the old file was rendered)
+                if (! project.saveAndWait()) { jobs.getReference (idx).status = "Failed: could not save the project"; list.repaint(); return; }
                 break;
             }
         running = true;
@@ -259,7 +259,8 @@ private:
             StringArray remarks;
             if (notLoaded.isNotEmpty()) remarks.add (notLoaded);
             if (! notes.isEmpty()) remarks.add (notes.joinIntoString ("; ").contains ("clipped") || notes.joinIntoString ("; ").contains ("0 dBFS") ? String ("clipped") : notes[0].fromFirstOccurrenceOf (": ", false, false));
-            jobs.getReference (idx).status = out.existsAsFile() ? "Done" + (remarks.isEmpty() ? String() : " - " + remarks.joinIntoString (", ")) : (err.isNotEmpty() ? "Failed: " + err : String ("Failed"));
+            if (out.existsAsFile() && err.startsWith ("Could not encode")) jobs.getReference (idx).status = "Failed: not encoded, kept as " + out.getFileName();      // (2026-12-26, c5-11)
+            else jobs.getReference (idx).status = out.existsAsFile() ? "Done" + (remarks.isEmpty() ? String() : " - " + remarks.joinIntoString (", ")) : (err.isNotEmpty() ? "Failed: " + err : String ("Failed"));
             if (out.existsAsFile()) lastOut = out;
             list.repaint();
         }

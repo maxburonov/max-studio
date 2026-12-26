@@ -240,7 +240,7 @@ public:
 
         // hint
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
-        g.drawText (hasRange() ? String ((rangeB - rangeA) * 1000.0, 0) + " ms selected:  Delete = cut it out   right-click = gain, fades, zoom   Esc = no selection"
+        g.drawText (hasRange() ? UI::whole ((rangeB - rangeA) * 1000.0) + " ms selected:  Delete = cut it out   right-click = gain, fades, zoom   Esc = no selection"
                   : clip->getWarpTime() ? "drag: select a part   double-click: add a warp marker   drag a marker: move it (Shift: free)   Option-click: remove   Cmd+wheel: zoom"
                                         : "drag: select a part (cut, gain, fades)   Warp is off: switch it on to stretch with markers   Cmd+wheel: zoom",
                     getLocalBounds().removeFromBottom (16).reduced (10, 0), Justification::centredLeft);
@@ -251,13 +251,21 @@ public:
         auto bar = getLocalBounds().removeFromTop (toolH).reduced (8, 5);
         auto place = [&bar] (Component& comp, int w) { comp.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (4); };
         closeB.setBounds (bar.removeFromRight (26));
-        bar.removeFromLeft (200);                // the clip name is drawn here
+        // (2026-12-26, c3-12) a narrow window: the name gives way first, then the pitch steps, then the gain steps (all in the inspector too)
+        const int extW = jlimit (98, 170, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), extB.getButtonText()) + 22);
+        const int room = bar.getWidth() - (54 + 92 + 70 + 92 + 64 + 74 + 130 + 82 + extW + 9 * 4 + 3 * 6), pair = 2 * (44 + 4);
+        const bool gains = room >= pair, pitches = room >= 2 * pair;
+        for (auto* b : { &gainDownB, &gainUpB }) b->setVisible (gains);
+        for (auto* b : { &pitchDownB, &pitchUpB }) b->setVisible (pitches);
+        nameW = jlimit (0, 200, room - (gains ? pair : 0) - (pitches ? pair : 0));
+        bar.removeFromLeft (nameW);                // the clip name is drawn here
         place (warpB, 54); place (gridB, 92); place (quantB, 70); place (tempoB, 92); bar.removeFromLeft (6);
-        place (revB, 64); place (normB, 74); place (gainDownB, 44); place (gainUpB, 44); place (pitchDownB, 44); place (pitchUpB, 44); bar.removeFromLeft (6);
+        place (revB, 64); place (normB, 74); if (gains) { place (gainDownB, 44); place (gainUpB, 44); } if (pitches) { place (pitchDownB, 44); place (pitchUpB, 44); } bar.removeFromLeft (6);
         place (modeBox, 130); bar.removeFromLeft (6);
         place (melB, 82);
-        place (extB, jlimit (98, 170, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), extB.getButtonText()) + 22));
+        place (extB, extW);
     }
+    int nameW = 200;
 
     void paintOverChildren (Graphics& g) override
     {
@@ -265,17 +273,17 @@ public:
         auto bar = getLocalBounds().removeFromTop (toolH).reduced (12, 5);
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         String t = clip != nullptr ? clip->getName() : String ("Audio editor");
-        if (clip != nullptr)
+        if (clip != nullptr && nameW >= 48)
         {
             Warp::Info info; Warp::known (clip->getOriginalFile(), info);       // (2026-12-24: only what is known; it read the file while drawing)
-            g.drawText (t, bar.removeFromLeft (196).removeFromTop (16), Justification::centredLeft, true);
+            g.drawText (t, bar.removeFromLeft (nameW - 4).removeFromTop (16), Justification::centredLeft, true);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             String sub;
             if (info.bpm > 0 && ! info.oneShot) sub << String (info.bpm, 1) << " BPM  ";
             if (info.root >= 0) sub << Warp::keyName (info.root, info.minor) << "  ";
             sub << String (clip->getGainDB(), 1) << " dB";
             if (std::abs (clip->getPitchChange()) > 0.01f) sub << "  " << (clip->getPitchChange() > 0 ? "+" : "") << UI::tempoText (clip->getPitchChange()) << " st";
-            g.drawText (sub, getLocalBounds().removeFromTop (toolH).reduced (12, 5).removeFromLeft (196).withTrimmedTop (16), Justification::centredLeft, true);
+            g.drawText (sub, getLocalBounds().removeFromTop (toolH).reduced (12, 5).removeFromLeft (nameW - 4).withTrimmedTop (16), Justification::centredLeft, true);
         }
     }
 
@@ -383,6 +391,7 @@ public:
     void mouseDoubleClick (const MouseEvent& e) override
     {
         if (clip == nullptr || ! viewArea().contains (e.getPosition())) return;
+        if (e.y <= viewArea().getY() + rulerH || e.mods.isPopupMenu()) return;      // (2026-12-26, c3-7) the ruler is the playhead's: a double-click there switched Warp on
         auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
         auto t = xToTime (e.x);
         if (t <= cs || t >= clip->getPosition().getEnd().inSeconds()) return;
@@ -554,7 +563,7 @@ private:
         PopupMenu m;
         auto sp = Component::SafePointer<AudioEditor> (this);
         const bool r = hasRange();
-        m.addSectionHeader (r ? String ((rangeB - rangeA) * 1000.0, 0) + " ms selected" : String ("Drag over the audio to select a part"));
+        m.addSectionHeader (r ? UI::whole ((rangeB - rangeA) * 1000.0) + " ms selected" : String ("Drag over the audio to select a part"));
         m.addItem ("Cut it out", r, false, [sp] { if (sp != nullptr) sp->cutRange(); });
         for (float db : { -6.0f, -3.0f, -1.0f, 1.0f, 3.0f })
             m.addItem ("Gain " + String (db > 0 ? "+" : "") + String ((int) db) + " dB", r, false, [sp, db] { if (sp != nullptr) sp->rangeGain (db); });

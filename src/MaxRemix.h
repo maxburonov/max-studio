@@ -125,7 +125,16 @@ namespace RemixFX
                         const double t = srcPhase / (double) sliceLen;
                         const double v = std::sin (MathConstants<double>::twoPi * t * 2.0) * 1.6;
                         readPos = jlimit ((double) (anchor - ringLen + 4), (double) anchor, readPos + v);
-                        readFrac (readPos, sl, sr2);
+                        // (2026-12-26, c6-6) the piece under the hand is kept (kept[k] = k samples before the press) while the ring still has it: after
+                        // 8 s the ring had come round and the pad changed to other audio. The hand goes back a quarter of the slice at most
+                        if (srcPhase < jmin (sliceLen, ringLen)) { readAt (anchor - srcPhase, kept[0][(size_t) srcPhase], kept[1][(size_t) srcPhase]); readFrac (readPos, sl, sr2); }
+                        else
+                        {
+                            const double d = jlimit (0.0, (double) (jmin (sliceLen, ringLen) - 2), (double) anchor - readPos);
+                            const int k = (int) d; const float f = (float) (d - k);
+                            sl = kept[0][(size_t) k] + (kept[0][(size_t) k + 1] - kept[0][(size_t) k]) * f;
+                            sr2 = kept[1][(size_t) k] + (kept[1][(size_t) k + 1] - kept[1][(size_t) k]) * f;
+                        }
                     }
                     else if (source == tapeStop)
                     {
@@ -683,7 +692,8 @@ public:
     // (2026-12-26, dsp-19) the wheel: over the pad the cutoff (Option: the resonance), over MIX the mix; Shift = fine
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        const float d = (w.deltaY != 0.0f ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.12f);
+        if (w.isInertial) return;                                    // (2026-12-26, c7-6: the same way round as everywhere, not by momentum)
+        const float d = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.12f);
         auto prm = mixBar.contains (e.position) ? plugin.mixP : ! xy.contains (e.position) ? nullptr : e.mods.isAltDown() ? plugin.yP : plugin.xP;
         if (prm == nullptr || d == 0.0f) return;
         MaxWheel::step (plugin, prm.get(), "Max Remix FX: " + prm->getParameterName().toLowerCase());

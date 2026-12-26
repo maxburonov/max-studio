@@ -60,3 +60,23 @@ TEST_CASE ("QuantizeGrid: range picks which hits move")
     CHECK (q.target (0.27) == Approx (0.27));
     CHECK (q.target (0.32) == Approx (0.25));
 }
+
+TEST_CASE ("QuantizeGrid: lines counted from the bar line, the bar's end is a line (c3-4)")
+{
+    QuantizeGrid q; q.gridBeats = 2.0;                   // 7/8 (the beat is an eighth), grid 1/4, bar 2 = beats 7 .. 14
+    q.origin = 7.0; q.barEnd = 14.0;
+    for (double b : { 7.0, 9.0, 11.0, 13.0, 14.0 }) CHECK (q.target (b) == Approx (b));
+    CHECK (q.lineFor (13.4) == Approx (13.0));
+    CHECK (q.lineFor (13.6) == Approx (14.0));
+    CHECK (q.lineFor (7.9) == Approx (7.0));
+    q.gridBeats = 1.0; q.swing = 1.0;                    // 1/8 with swing: pairs from the bar line, the last one is cut by the bar
+    CHECK (q.lineFor (8.2) == Approx (8.0 + 1.0 / 3.0));
+    CHECK (q.lineFor (9.0) == Approx (9.0));
+    CHECK (q.lineFor (13.9) == Approx (14.0));
+    q.swing = 0.0; q.gridBeats = 1.0e6;                  // bar lines only
+    CHECK (q.lineFor (10.0) == Approx (7.0));
+    CHECK (q.lineFor (11.0) == Approx (14.0));
+    QuantizeGrid a, b; b.origin = 8.0; b.barEnd = 12.0;  // 4/4: the same lines as before
+    a.triplet = b.triplet = true; a.gridBeats = b.gridBeats = 0.5; a.swing = b.swing = 0.4;
+    for (double t = 8.0; t < 12.0; t += 0.0371) CHECK (a.lineFor (t) == Approx (b.lineFor (t)));
+}

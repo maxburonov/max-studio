@@ -254,7 +254,7 @@ function drawLoud(){ if(!dash)return; const set=(id,v,c)=>{const el=$(id);el.tex
  set('vL',fmt(dash.LRA));set('vT',fmt(dash.TP),dash.oT?'#ff5a5f':null);set('vP',dash.TP>-99&&dash.I>-99?(dash.TP-dash.I).toFixed(1):'-');set('vX',fmt(dash.mMax));
  const [g,W,H]=fit($('cHist'));g.clearRect(0,0,W,H);g.fillStyle='#101115';g.fillRect(0,0,W,H);const lo=target-24,hi=target+6,y=v=>H-H*Math.min(1,Math.max(0,(v-lo)/(hi-lo)));
  g.fillStyle='rgba(255,255,255,.35)';g.fillRect(0,y(target),W,1);g.fillStyle='#7d8292';g.font='10px -apple-system';g.fillText('last 60 s',6,12);
- const n=hist.length,from=Math.max(0,n-600);g.beginPath();for(let i=from;i<n;i++){const x=W-W*(n-1-i)/600,yy=y(hist[i]>-99?hist[i]:lo);i===from?g.moveTo(x,yy):g.lineTo(x,yy);}g.strokeStyle=lcol(dash.S);g.lineWidth=1.6;g.stroke();}
+ const n=hist.length,from=Math.max(0,n-600);let pen=false;g.beginPath();for(let i=from;i<n;i++){if(hist[i]<-99){pen=false;continue;}const x=W-W*(n-1-i)/600,yy=y(hist[i]);pen?g.lineTo(x,yy):g.moveTo(x,yy);pen=true;}g.strokeStyle=lcol(dash.S);g.lineWidth=1.6;g.stroke();}
 function drawRadar(){ const [g,W,H]=fit($('cRadar'));g.clearRect(0,0,W,H);const sz=Math.min(W,H),cx=W/2,cy=H/2,R=sz/2-4,inner=R*.18,outer=R*.88,lo=target-24,hi=target+6;
  const rad=v=>inner+(outer-inner)*Math.min(1,Math.max(0,(v-lo)/(hi-lo)));
  for(let d=-24;d<=6;d+=6){g.strokeStyle=d===0?'rgba(255,255,255,.25)':'rgba(255,255,255,.07)';g.beginPath();g.arc(cx,cy,rad(target+d),0,7);g.stroke();}

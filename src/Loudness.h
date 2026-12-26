@@ -26,6 +26,7 @@ public:
     {
         if (sampleRate <= 0) return;
         float tp = truePeakRun.load (std::memory_order_relaxed);
+        const float held = paused.load (std::memory_order_relaxed) ? tp : -1.0f;      // (2026-12-26, c4-10: the song's true peak stands still too)
         float tpc[2] = { tpCh[0].load (std::memory_order_relaxed), tpCh[1].load (std::memory_order_relaxed) };
         for (int i = 0; i < n; ++i)
         {
@@ -70,7 +71,7 @@ public:
                 blockPos = 0; blockSum = 0;
             }
         }
-        truePeakRun.store (tp, std::memory_order_relaxed);
+        truePeakRun.store (held >= 0.0f ? held : tp, std::memory_order_relaxed);
         tpCh[0].store (tpc[0], std::memory_order_relaxed);
         tpCh[1].store (tpc[1], std::memory_order_relaxed);
     }
@@ -135,7 +136,7 @@ public:
     float momentary = -100, shortTerm = -100, integrated = -100, lra = -100, truePeakDb = -100;
     float maxMomentary = -100, maxShortTerm = -100;
     float downmixDeviation = 0;          // loudness of the mono fold-down minus the stereo loudness (LU)
-    bool paused = false;                 // the integration (I, LRA, maxima, time) stands still
+    std::atomic<bool> paused { false };  // the integration (I, LRA, maxima, true peak, time) stands still
     double seconds = 0;
     std::vector<float> history;            // last 30 s of short-term values (10 / s)
     float getCorrelation() const { return correlation.load(); }

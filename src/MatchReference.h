@@ -274,6 +274,8 @@ namespace MatchRef
         // the AI's own repair (2026-11-23): the places the check found are fixed in a second render, at most two rounds
         std::shared_ptr<std::vector<mv::MatchSettings::Patch>> patches;
         int repairRound = 0;
+        // (2026-12-26, c10-7) the version before a repair, to go back to when the check finds the repair no better
+        struct Kept { bool on = false; AudioBuffer<float> preview; mv::MatchCheck check; std::shared_ptr<std::vector<mv::MatchSettings::Patch>> patches; std::shared_ptr<mv::TimbreTrack> timbre; int rebuiltPlaces = -1; } kept;
         uint32 autoDue = 0;
         double workStart = 0.0;
         StringArray feed; size_t feedShown = 0; int lastStage = -2;
@@ -418,7 +420,7 @@ namespace MatchRef
             job = std::make_shared<Job>();
             auto j = job;
             auto v = vocal;
-            const double refStart = c.track != nullptr ? std::max (0.0, vocal->editStart - 3.0) - vocal->editStart
+            const double refStart = c.track.isValid() ? std::max (0.0, vocal->editStart - 3.0) - vocal->editStart
                                                        : std::numeric_limits<double>::quiet_NaN();
             const auto song = songKey ? songKey() : mv::MatchExtras::Song();
             const bool none = c.none;
@@ -469,7 +471,7 @@ namespace MatchRef
 
         // (2026-12-26, tools-31) nothing is chosen in the box, so the same reference can be picked again (a box is silent when its own item is picked)
         void forgetReference() { lastRef = -1; refBox.setSelectedId (0, dontSendNotification); }
-        void clearRepair() { patches.reset(); repairRound = 0; firstCheck = {}; check = {}; }
+        void clearRepair() { patches.reset(); repairRound = 0; firstCheck = {}; check = {}; kept = {}; }
 
         void settingsChanged()
         {
@@ -622,11 +624,22 @@ namespace MatchRef
                     if (repairRound == 0) firstCheck = j.check;
                     check = std::move (j.check); haveCheck = true;
                     const int now = check.falshStretches + check.crackles;
+                    // (2026-12-26, c10-7) the repair made it no better: back to the version before it, for the preview and for the take
+                    if (kept.on && now >= before)
+                    {
+                        matchedPreview = std::move (kept.preview); check = std::move (kept.check); patches = kept.patches; timbre = kept.timbre;
+                        if (rebuiltPlaces != kept.rebuiltPlaces) { rebuiltPlaces = kept.rebuiltPlaces; updateStats(); }
+                        --repairRound;
+                        feedPush ("the last fixing made it no better (" + String (now) + " places, before it " + String (before) + ") - the version before it is kept");
+                        if (playerOn && playingWhich == 1) play (matchedPreview, 1, nowPos());
+                    }
+                    kept = {};
                     feedPush ("checked: " + String ((int) check.marks.size()) + " places to look at");
                     // a false note or a crackle found: fixed in a second render, then checked again (two rounds at most, only while it helps)
                     if (now > 0 && repairRound < 2 && now < before)
                     {
-                        if (patches == nullptr) patches = std::make_shared<std::vector<mv::MatchSettings::Patch>>();
+                        kept.on = true; kept.preview.makeCopyOf (matchedPreview); kept.check = check; kept.patches = patches; kept.timbre = timbre; kept.rebuiltPlaces = rebuiltPlaces;
+                        patches = patches == nullptr ? std::make_shared<std::vector<mv::MatchSettings::Patch>>() : std::make_shared<std::vector<mv::MatchSettings::Patch>> (*patches);      // (a new list: the kept one stays)
                         for (auto& m : check.marks)
                         {
                             if (m.kind == mv::CheckMark::falsh) patches->push_back ({ m.time, m.time + 0.2, -m.value, 0 });

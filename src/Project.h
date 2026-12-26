@@ -4,6 +4,7 @@
  #include <sys/xattr.h>
 #endif
 #include "Session.h"
+#include "TempoEdit.h"
 #include "PeakFiles.h"
 #include "PerfLog.h"
 
@@ -47,6 +48,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
         engine.getPluginManager().createBuiltInType<MaxGuidePlugin>();
         auto& dm = engine.getDeviceManager();
+        dm.setCpuLimitBeforeMuting (1000.0);     // (2026-12-26, c9-2) over 98 % CPU the engine threw whole blocks away, the input too: holes in a take
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))
                            + ", " + String (engine.getPluginManager().knownPluginList.getNumTypes()) + " plug-ins known");
@@ -81,6 +83,7 @@ public:
         *aliveFlag = false;
         soloSends = nullptr;
         idleTracks = nullptr;
+        autoFades = nullptr;            // (2026-12-26, c2-4: it listens to the edit's state, which goes below)
         engine.getDeviceManager().deviceManager.removeChangeListener (&deviceListener);
         if (edit != nullptr)
         {
@@ -246,13 +249,14 @@ public:
 
     // (2026-12-26, main-3, main-18) what was only there for a moment when a copy of the project was written: a track muted for a
     // preview is on again, the track of "Learn my sounds" goes. Returns how many
-    static inline const Identifier previewMuted { "maxPreviewMute" }, temporaryTrack { "maxTemporary" };
+    static inline const Identifier previewMuted { "maxPreviewMute" }, temporaryTrack { "maxTemporary" }, previewCycle { "maxPreviewCycle" };
     static int dropLeftovers (ValueTree v)
     {
         int n = 0;
         for (int i = v.getNumChildren(); --i >= 0;)
         {
             auto c = v.getChild (i);
+            if (c.hasType (te::IDs::TRANSPORT) && c.hasProperty (previewCycle)) { c.setProperty (te::IDs::looping, true, nullptr); c.removeProperty (previewCycle, nullptr); ++n; continue; }      // (c10-2)
             if (! te::TrackList::isTrack (c)) continue;
             if ((bool) c.getProperty (temporaryTrack, false)) { v.removeChild (i, nullptr); ++n; continue; }
             if (c.hasProperty (previewMuted)) { c.setProperty (te::IDs::mute, false, nullptr); c.removeProperty (previewMuted, nullptr); ++n; }
@@ -286,6 +290,7 @@ public:
     {
         if (! state.isValid()) return {};
         dropLeftovers (state);
+        TempoEdit::keepOldOffsets (state);       // (2026-12-26, c2-1)
         if (const int n = wakePlugins (state); n > 0) PerfLog::write ("OPEN " + String (n) + " plug-ins were marked off on tracks that are on: marked on again");
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
@@ -434,6 +439,7 @@ public:
         {
             // the defaults for new projects (Settings > General)
             auto& ts = edit->tempoSequence;
+            edit->state.setProperty (TempoEdit::offsetsID, 1, nullptr);                  // (c2-1)
             if (auto* t = ts.getTempo (0)) t->setBpm (Prefs::number ("new.tempo"));
             // (user 2026-11-17 22:42) the master fader starts at 0 dB (the engine's own default is -3 dB)
             if (auto mv = edit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);
@@ -595,10 +601,17 @@ public:
                     {
                         v.setProperty (te::IDs::source, to.getFullPathName(), nullptr);
                         sp->setSoundMedia (index, to.getFullPathName());       // (the same path: only loads it)
+                        if (index == 0) syncRackSample (*sp, to);
                     });
                 }
             }
         }
+    }
+    // (2026-12-26, c5-3) a Step Rack channel keeps its sample's path a second time, on the track (its name and the arrows use it)
+    static void syncRackSample (te::SamplerPlugin& sp, const File& f)
+    {
+        if (auto* t = sp.getOwnerTrack(); t != nullptr && t->state.hasProperty (IDs::sample) && t->pluginList.findFirstPluginOfType<te::SamplerPlugin>() == &sp)
+            t->state.setProperty (IDs::sample, f.getFullPathName(), nullptr);
     }
     // a sampler's file that is gone, but was collected: the copy of that name in this project's Audio folder (the folder was moved, or
     // it is another Mac: the samplers keep whole paths)
@@ -612,6 +625,12 @@ public:
             if (f.existsAsFile() || f.getFileName().isEmpty()) return;
             if (auto here = audio.getChildFile (f.getFileName()); here.existsAsFile()) to (here);
         });
+        // (c5-3) saved before that: the sampler has its file, the track still names the old place
+        for (auto* t : te::getAudioTracks (e))
+            if (const auto s = t->state[IDs::sample].toString(); s.isNotEmpty() && ! File (s).existsAsFile())
+                if (auto* sp = t->pluginList.findFirstPluginOfType<te::SamplerPlugin>(); sp != nullptr && sp->getNumSounds() > 0)
+                    if (const auto f = te::SourceFileReference::findFileFromString (e, sp->state.getChildWithName (te::IDs::SOUND)[te::IDs::source].toString()); f.existsAsFile())
+                        syncRackSample (*sp, f);
         if (wasClean) e.resetChangedStatus();
     }
 
@@ -674,6 +693,7 @@ public:
         auto state = te::loadEditFromFile (engine, f, storedID (f));
         if (! state.isValid()) return -1;
         dropLeftovers (state);
+        TempoEdit::keepOldOffsets (state);
         auto removed = stripExternalPlugins (state);
         wakePlugins (state);
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
@@ -839,8 +859,13 @@ public:
                         if (take.hasProperty (te::IDs::source))
                             if (auto tf = te::SourceFileReference (*edit, take, te::IDs::source).getFile(); tf != File()) used.addIfNotAlreadyThere (tf.getFullPathName());
                 }
+        for (auto& f : used) audioSeen.insert (f);
+        eachSamplerFile (*edit, [this] (const File& f, const std::function<void (const File&)>&) { audioSeen.insert (f.getFullPathName()); });
         Peaks::Cache::get().tidy (hasFile() ? file.getParentDirectory() : File(), used);
     }
+
+    // (2026-12-26, c5-8) every audio file the song used when it was opened or saved in this session: Undo can still bring its clip back
+    std::set<String> audioSeen;
 
     // (2026-11-14, review W3 / D2) Save from "Save changes?" when quitting or switching: written NOW and checked. A failed
     // save returns false (the caller keeps the project open); before, the write was queued, the quit went on and the
@@ -857,6 +882,21 @@ public:
         return ok;
     }
     std::atomic<bool> lastSaveFailed { false };
+
+    // (2026-12-26, c5-6) Cmd+S and at once Quit / Open: the song was marked saved while its file was still being written, and a write
+    // that failed was noticed too late. Waited for here; failed (or not done in time) = not saved, so "Save changes?" comes
+    void settleWrites()
+    {
+        waitForWrites();
+        if (edit != nullptr && hasFile() && (lastSaveFailed.load() || writesPending.load() > 0)) edit->markAsChanged();
+    }
+    // (2026-12-26, c5-10) save() is true as soon as the write is queued: here true = the file is on the disk (a failed one is said by save)
+    bool saveAndWait()
+    {
+        const bool queued = save();
+        waitForWrites();
+        return queued && writesPending.load() == 0 && ! lastSaveFailed.load();
+    }
 
     // quitting: the picture taken during the work is used (none is taken now - user 2026-11-13 23:03: on Quit the
     // arrangement was zoomed to the whole song for the picture and stayed like that on the screen until the app closed)
@@ -1040,6 +1080,7 @@ public:
         auto tree = edit->state.createCopy();
         if (editRef != nullptr) absoluteSources (tree, *editRef);
         tree.setProperty (baseFileID, f.getFullPathName(), nullptr);
+        putPreview (tree, takePreview (true, lastPicture.isValid()));       // (2026-12-26, c5-12) its card: the song as it is now
         if (auto xml = tree.createXml()) return xml->writeTo (f);
         return false;
     }
@@ -1262,14 +1303,23 @@ public:
 
     //==============================================================================
     // Audio / MIDI devices: everything plug-and-play
+    // (2026-12-26, c5-9) switched off in Settings > MIDI inputs: stays off (every device change and start put it on again)
+    static StringArray midiInputsOff() { return StringArray::fromLines (Settings::get().getValue ("midi.off")); }
+    static void setMidiInputOff (const String& name, bool isOff)
+    {
+        auto a = midiInputsOff(); a.removeEmptyStrings(); a.removeString (name);
+        if (isOff) a.add (name);
+        Settings::get().setValue ("midi.off", a.joinIntoString ("\n"));
+    }
     void enableAllMidiInputs()
     {
+        const auto off = midiInputsOff();
         auto& dm = engine.getDeviceManager();
         for (int i = 0; i < dm.getNumMidiInDevices(); ++i)
             if (auto mi = dm.getMidiInDevice (i))
             {
                 if (mi->getName() == chordPadsInput() && ! chordPadsOpen()) continue;       // (2026-12-26, midi-22: only while its window is open)
-                mi->setEnabled (true);
+                mi->setEnabled (! off.contains (mi->getName()));
                 mi->setMonitorMode (te::InputDevice::MonitorMode::on);   // keyboard is always heard on the selected instrument
             }
         applyMidiRecordMode();
@@ -1467,12 +1517,13 @@ private:
         changed = {};
         edit = std::move (newEdit);                       // (the old project, its plug-ins, go here)
         setEditSplit = "closing the old project " + String (roundToInt (Time::getMillisecondCounterHiRes() - tClose)) + " ms";
-        ++editSerial;
+        ++editSerial; ++LiveEdit::serial;
         MaxUIBehaviour::focusedEdit = edit.get(); LiveEdit::current = edit.get();
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
         UiPulse::get().follow (edit->state);              // every panel follows a change in the same frame
         edit->getTransport().addChangeListener (&UiPulse::get());
         file = f;
+        audioSeen.clear();
         lastPicture = {};                                 // (the Startup card's picture was the other project's)
         takeProjectLock();
         selection = std::make_unique<te::SelectionManager> (engine);

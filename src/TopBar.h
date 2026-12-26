@@ -988,7 +988,7 @@ public:
         recB.onClick  = [this]
         {
             auto& t = project.getEdit().getTransport();
-            if (t.isRecording()) { t.stop (false, false); return; }        // (2026-12-24: "true" threw the recording away)
+            if (t.isRecording()) { stopAndReturn(); return; }        // (2026-12-24: "true" threw the recording away; 2026-12-26, c3-2: back at once, as Stop does)
             startRecording();
         };
         recB.setTooltip ("Record (right-click: count-in, punch, loop takes)");
@@ -1467,14 +1467,26 @@ public:
     {
         auto& e = project.getEdit();
         auto& t = e.getTransport();
-        if (t.isRecording()) { t.stop (false, false); return; }        // (2026-12-24: "true" threw the recording away)
+        if (t.isRecording()) { stopAndReturn(); return; }        // (2026-12-24: "true" threw the recording away; 2026-12-26, c3-2: back at once, as Stop does)
         if (e.isRendering())
         {
             whenNotRendering ([this] { startRecording(); });
             return;
         }
+        // (2026-12-26, c3-2) the playhead comes back to exactly this place after the take, whatever the engine does before it (count-in,
+        // pre-roll, the cycle's or the punch's start). Within 2 ms of the last place it is that place (the engine settles after a stop)
+        const bool wasStopped = ! t.isPlaying();
+        if (wasStopped)
+        {
+            if (lastLocate && std::abs ((t.getPosition() - *lastLocate).inSeconds()) < 0.002) t.setPosition (*lastLocate);
+            else lastLocate = t.getPosition();
+            stoppedAt.reset();
+            locateMs = Time::getMillisecondCounterHiRes();
+            ignoreLocatesUntil = 0;
+        }
         const int bars = (int) e.state.getProperty ("maxPreRoll", 0);
-        preRollOrigin.reset();
+        if (preRollOrigin) finishPreRoll();      // (a take stopped just now: the timer has not cut it yet)
+        sawRecording = false;
         // (2026-12-26, commands-15) not with the cycle on: the engine records from the cycle's start, and the part before the
         // playhead was hidden as if it were the pre-roll
         if (bars > 0 && ! t.isPlaying() && ! e.recordingPunchInOut.get() && ! t.looping.get())
@@ -1486,7 +1498,7 @@ public:
             auto start = ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, b - bars * bpb)));
             if (start < origin)
             {
-                preRollOrigin = origin;
+                preRollOrigin = origin; preRollSerial = (int64) project.editSerial;
                 clipsBeforeRecording.clear();
                 for (auto at : te::getAudioTracks (e)) for (auto c : at->getClips()) clipsBeforeRecording.insert (c->itemID.getRawID());
                 t.setPosition (start);
@@ -1494,17 +1506,18 @@ public:
         }
         t.record (false);
         // (session-2) it could not begin (no input, a read-only drive): the playhead goes back to where it was
-        if (preRollOrigin && ! t.isRecording())
+        if (wasStopped && ! t.isPlaying() && ! t.isRecording())
         {
-            const auto origin = *preRollOrigin;
             preRollOrigin.reset();
-            t.setPosition (origin);
+            t.setPosition (*lastLocate);
         }
+        if (t.isRecording()) wasPlaying = true;        // (a take shorter than the 10 Hz poll comes back too)
     }
 
 private:
     bool wasRecording = false;
     std::optional<te::TimePosition> preRollOrigin;
+    int64 preRollSerial = 0;
     std::set<uint64> clipsBeforeRecording;
     bool sawRecording = false;
 
@@ -1513,6 +1526,7 @@ private:
     {
         auto origin = *preRollOrigin;
         preRollOrigin.reset();
+        if (preRollSerial != (int64) project.editSerial) return;      // (another project is open now: its clips are not the take)
         auto& e = project.getEdit();
         for (auto at : te::getAudioTracks (e))
             for (auto c : at->getClips())
@@ -1571,11 +1585,12 @@ private:
         }
         else
         {
-            // a jump while playing (click on the ruler / lane) that isn't the cycle wrapping around
+            // a jump while playing (click on the ruler / lane) that isn't the cycle wrapping around, nor a recording's count-in (2026-12-26,
+            // c3-2: every take began a bar earlier; a click stops a recording anyway)
             auto expected = lastSeen.inSeconds() + (now - lastTick) / 1000.0;
             auto jump = std::abs (pos.inSeconds() - expected) > 0.35;
             auto wrap = t.looping.get() && std::abs ((pos - t.getLoopRange().getStart()).inSeconds()) < 0.35;
-            if (jump && ! wrap) { lastLocate = pos; locateMs = now; }
+            if (jump && ! wrap && ! t.isRecording()) { lastLocate = pos; locateMs = now; }
             if (! lastLocate) lastLocate = pos;
         }
         {

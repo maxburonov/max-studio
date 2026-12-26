@@ -481,6 +481,7 @@ namespace TrackHelpers
             && dynamic_cast<te::AuxReturnPlugin*> (&p) == nullptr
             && dynamic_cast<MonitorPlugin*> (&p) == nullptr
             && dynamic_cast<TransientPlugin*> (&p) == nullptr
+            && dynamic_cast<te::VCAPlugin*> (&p) == nullptr          // (2026-12-26, c4-8: a folder's level, not an insert - "Bypass all" switched it off)
             && ! p.isSynth();
     }
 
@@ -525,6 +526,9 @@ namespace TrackHelpers
         auto& um = edit.getUndoManager();
         const bool back = allFxBypassed (list);
         um.beginNewTransaction (back ? "Plug-ins Back On" : "Bypass All Plug-ins");
+        if (back)            // (c4-8) a folder's VCA that an older version switched off with them
+            for (auto p : list.getPlugins())
+                if (dynamic_cast<te::VCAPlugin*> (p) != nullptr && (bool) p->state.getProperty ("maxBypassAll", false)) { p->setEnabled (true); p->state.removeProperty ("maxBypassAll", &um); }
         for (auto& s : fxSlots (list))
         {
             auto& p = *s.second;
@@ -607,6 +611,30 @@ namespace TrackHelpers
         return i;
     }
 
+    // (2026-12-26, c4-9) the level the master had before M is no longer wanted once its fader was moved up by hand
+    static const Identifier preMuteDb ("maxPreMuteDb");
+    inline void forgetMuteLevel (te::VolumeAndPanPlugin& vp)
+    {
+        if (vp.getVolumeDb() > -90.0f && vp.state.hasProperty (preMuteDb)) vp.state.removeProperty (preMuteDb, &vp.edit.getUndoManager());
+    }
+
+    // (2026-12-26, c4-8) the first insert makes a plain folder a bus: it gets the fader and the meter of one in the same undo step, and
+    // the level its VCA had (an automated VCA stays as it is). A folder that has inserts already (an older project) is left alone
+    inline void makeFolderBus (te::FolderTrack& f)
+    {
+        if (f.isSubmixFolder() || f.getVolumePlugin() != nullptr) return;
+        auto& cache = f.edit.getPluginCache();
+        auto v = te::VolumeAndPanPlugin::create();
+        if (auto* vca = f.getVCAPlugin(); vca != nullptr && vca->isEnabled() && ! vca->volParam->hasAutomationPoints())
+        {
+            v.setProperty (te::IDs::volume, vca->getSliderPos(), nullptr);
+            vca->state.setProperty (te::IDs::volume, te::decibelsToVolumeFaderPosition (0.0f), &f.edit.getUndoManager());
+        }
+        else v.setProperty (te::IDs::volume, te::decibelsToVolumeFaderPosition (0.0f), nullptr);
+        if (auto p = cache.createNewPlugin (v)) f.pluginList.insertPlugin (p, -1, nullptr);
+        if (auto p = cache.createNewPlugin (te::LevelMeterPlugin::create())) f.pluginList.insertPlugin (p, -1, nullptr);
+    }
+
     inline void insertAtSlot (te::Edit& edit, te::Track* track, te::Plugin::Ptr plugin, int slot)
     {
         auto& list = *pluginListFor (edit, track);
@@ -619,6 +647,8 @@ namespace TrackHelpers
             list.insertPlugin (plugin, 0, nullptr);
             return;
         }
+
+        if (auto* folder = dynamic_cast<te::FolderTrack*> (track)) makeFolderBus (*folder);
 
         // find list index: before the first fx in this slot or a later one (2026-12-26, mixer-15: the one that is there
         // moves down), else after last fx, and always before the track's volume/meter plugins
@@ -1018,11 +1048,12 @@ public:
     // brings an older one back
     UndoManager* undoStep (const String& name) { auto& um = edit.getUndoManager(); um.beginNewTransaction (name); return &um; }
 
-    static double stepBeats()  { return 0.25; }
+    // (2026-12-26, c2-1) a 16th in the engine's beats; of a pattern or a clip made before the signature got another note (TempoEdit::beatScaleID)
+    static double stepBeats (const ValueTree& v = {})  { return 0.25 * (double) v.getProperty ("maxBeatScale", 1.0); }
 
     double patternLengthBeats (ValueTree pattern) const
     {
-        return (int) pattern[IDs::lengthSteps] * stepBeats();
+        return (int) pattern[IDs::lengthSteps] * stepBeats (pattern);
     }
 
     // Write the pattern into a MIDI clip's sequence
@@ -1035,15 +1066,28 @@ public:
         seq.clear (nullptr);
         int len = (int) pattern[IDs::lengthSteps];
         double swing = (double) pattern[IDs::swing];
+        const double step = stepBeats (mc.state);
 
         for (int i = 0; i < len; ++i)
         {
             int v = getStep (pattern, trackId, i);
             if (v <= 0) continue;
-            double start = i * stepBeats() + ((i % 2 == 1) ? swing * stepBeats() * 0.5 : 0.0);
-            seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (stepBeats() * 0.9),
-                         v, 0, nullptr);
+            double start = i * step + ((i % 2 == 1) ? swing * step * 0.5 : 0.0);
+            auto* made = seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (step * 0.9),
+                                      v, 0, nullptr);
+            if (made != nullptr && mc.state.hasProperty ("maxBeatScale")) made->state.setProperty ("maxBeatScale", mc.state["maxBeatScale"], nullptr);
         }
+    }
+
+    // (2026-12-26, c2-1) notes written here are not in the undo history: written between a time signature change and its Undo they stay in the
+    // other beats. Those clips are written again
+    void mendScale()
+    {
+        for (auto t : getChannelTracks())
+            for (auto c : t->getClips())
+                if (auto mc = dynamic_cast<te::MidiClip*> (c); mc != nullptr && mc->state.hasProperty (IDs::patternId) && mc->getSequence().getNumNotes() > 0)
+                    if (std::abs (stepBeats (mc->getSequence().getNote (0)->state) - stepBeats (mc->state)) > 1.0e-9)
+                        if (auto p = findPatternForClip (*mc); p.isValid()) fillClip (*mc, p);
     }
 
     // Update every clip that is linked to this pattern
@@ -1070,6 +1114,7 @@ public:
             if (auto mc = t->insertMIDIClip (pattern[IDs::name].toString(), range, nullptr))
             {
                 mc->state.setProperty (IDs::patternId, pattern[IDs::patternId], nullptr);
+                if (pattern.hasProperty ("maxBeatScale")) mc->state.setProperty ("maxBeatScale", pattern["maxBeatScale"], nullptr);
                 mc->setColour (TrackHelpers::colourOf (*t));
                 fillClip (*mc, pattern);
             }

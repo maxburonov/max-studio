@@ -83,7 +83,7 @@ namespace AudioQuantize
             for (auto* t : { "Stretch (markers)", "Cut (slices)" })
             {
                 auto* b = methodB.add (new TextButton (t)); toggleLook (*b); b->setRadioGroupId (3081);
-                b->onClick = [this] { refresh(); };
+                b->onClick = [this] { refresh(); findHits(); };      // (2026-12-26, c3-1: Cut goes by the hits as heard, Stretch by the file's)
                 addAndMakeVisible (b);
             }
             for (auto* t : { "1/4", "1/8", "1/16", "1/32" })
@@ -98,7 +98,7 @@ namespace AudioQuantize
             {
                 // (309) 6/8 feel = by the beat, stretched (the grid / triplet / method do not apply then)
                 if (feelB.getToggleState()) methodB[0]->setToggleState (true, dontSendNotification);
-                refresh();
+                refresh(); findHits();
             };
             methodHint.setText (String (CharPointer_UTF8 ("vocals, bass  /  drums")), dontSendNotification);
             methodHint.setColour (Label::textColourId, P().text3); addAndMakeVisible (methodHint);
@@ -129,7 +129,7 @@ namespace AudioQuantize
                 {
                     const String key = "audioQuantize.preset." + String (i + 1);
                     if (ModifierKeys::getCurrentModifiers().isAltDown()) { ::Settings::get().setValue (key, toKeep().toString()); hintL.setText ("Preset " + String (i + 1) + " kept", dontSendNotification); }
-                    else if (auto v = ::Settings::get().getValue (key); v.isNotEmpty()) show (Settings::fromString (v));
+                    else if (auto v = ::Settings::get().getValue (key); v.isNotEmpty()) { show (Settings::fromString (v)); findHits(); }
                     else hintL.setText ("Preset " + String (i + 1) + " is empty: Option-click to keep these settings in it", dontSendNotification);
                 };
                 addAndMakeVisible (b);
@@ -223,13 +223,14 @@ namespace AudioQuantize
             auto s = current();
             auto q = s.gridFor (e, clips[0]->getPosition().getStart().inSeconds());
             const double cs = clips[0]->getPosition().getStart().inSeconds();
+            const double per = Tools::beatsPerQuarter (ts, clips[0]->getPosition().getStart());
             for (auto h : firstHits)
             {
                 const double t = cs + h;
                 if (s.onlyRange && ! sel.contains (t)) continue;
                 const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
                 const double qpb = 4.0 / jmax (1, (int) ts.getTimeSigAt (te::TimePosition::fromSeconds (t)).denominator.get());   // quarters per engine beat
-                const double tb = s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b * qpb, s.strength) / qpb : (q.leftAlone (b) ? b : q.target (b));
+                const double tb = s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b * qpb, s.strength) / qpb : Tools::inBar (q, ts, b, per).target (b);      // (2026-12-26, c3-4)
                 out.push_back ({ t, ts.toTime (te::BeatPosition::fromBeats (tb)).inSeconds() });
             }
             return out;
@@ -306,7 +307,8 @@ namespace AudioQuantize
         std::vector<Tools::ClipPart> parts() const
         {
             std::vector<Tools::ClipPart> v;
-            for (auto& c : clips) if (c != nullptr) v.push_back (Tools::partOf (*c));
+            const bool cut = methodB[1]->getToggleState();
+            for (auto& c : clips) if (c != nullptr) { v.push_back (Tools::partOf (*c)); if (! cut) v.back().warp.clear(); }      // (c3-1: as Warp::warpToGrid)
             return v;
         }
         static Hits search (const std::vector<Tools::ClipPart>& ps, float sens, const std::function<bool()>& stop)
@@ -376,16 +378,24 @@ namespace AudioQuantize
                 Graphics::ScopedSaveState sss (g);
                 g.reduceClipRegion (inner.toNearestInt());
                 g.setColour (ClipLook::ink (col, clip->isMuted()));
-                const double off = pos.getOffset().inSeconds(), speed = Tools::fileRate (*clip);
-                te::TimeRange src (te::TimePosition::fromSeconds ((off + t0 - cs) * speed), te::TimePosition::fromSeconds ((off + t1 - cs) * speed));
                 NoThumb nt;
                 const float zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (clip->getGainDB(), -100.0f));
-                drawWaveSmooth (g, nt, waveReader.get(), inner.reduced (0.0f, 4.0f), src, 0, zoom, wavePeaks.get());
+                // (2026-12-26, c3-1) Cut: as it is heard, piece by piece between the stretch markers
+                auto part = Tools::partOf (*clip);
+                if (s.method != 1) part.warp.clear();
+                std::vector<double> edges { t0 };
+                for (auto& m : part.warp) if (const double t = cs + m.second / part.speed - part.offset; t > edges.back() + 0.001 && t < t1 - 0.001) edges.push_back (t);
+                edges.push_back (t1);
+                for (size_t i = 0; i + 1 < edges.size(); ++i)
+                {
+                    te::TimeRange src (te::TimePosition::fromSeconds (part.fileAt (edges[i] - cs)), te::TimePosition::fromSeconds (jmax (part.fileAt (edges[i] - cs), part.fileAt (edges[i + 1] - cs))));
+                    drawWaveSmooth (g, nt, waveReader.get(), inner.reduced (0.0f, 4.0f).withX (xOf (edges[i])).withRight (xOf (edges[i + 1])), src, 0, zoom, wavePeaks.get());
+                }
             }
 
             // the grid lines (the swing and triplets as set)
             auto q = s.gridFor (e, cs);
-            const double step = q.step();
+            const double per = Tools::beatsPerQuarter (ts, te::TimePosition::fromSeconds (cs));
             const double bA = ts.toBeats (te::TimePosition::fromSeconds (t0)).inBeats(), bB = ts.toBeats (te::TimePosition::fromSeconds (t1)).inBeats();
             const double qpb = 4.0 / jmax (1, (int) ts.getTimeSigAt (te::TimePosition::fromSeconds (cs)).denominator.get());   // quarters per engine beat (6/8: a beat is an eighth)
             if (s.feel68)                       // 6/8 feel: the quarters and their two-thirds points
@@ -398,8 +408,9 @@ namespace AudioQuantize
                         g.fillRect (x, inner.getY(), 1.0f, inner.getHeight());
                     }
             else
-            for (double b = std::floor (bA / (2 * step)) * 2 * step; b <= bB + 2 * step; b += 2 * step)
-                for (double line : { b, q.lineFor (b + step) })
+            for (auto& bar : Tools::barsBetween (ts, bA, bB))           // (2026-12-26, c3-4: from each bar line, as the hits go)
+            for (double b = bar.start, step = Tools::inBar (q, ts, bar.start, per).step(); b < bar.end - 1.0e-6; b += 2 * step)
+                for (double line : { b, Tools::inBar (q, ts, bar.start, per).lineFor (b + step) })
                 {
                     if (line < bA || line > bB) continue;
                     const float x = xOf (ts.toTime (te::BeatPosition::fromBeats (line)).inSeconds());
@@ -416,12 +427,13 @@ namespace AudioQuantize
                 if (t < t0 || t > t1) continue;
                 const bool inRange = ! s.onlyRange || sel.contains (t);
                 const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-                const bool moves = inRange && (s.feel68 || ! q.leftAlone (b));
+                const auto qb = Tools::inBar (q, ts, b, per);
+                const bool moves = inRange && (s.feel68 || ! qb.leftAlone (b));
                 const float x = xOf (t);
                 g.setColour (moves ? red : c.text3);
                 g.fillRect (x - 1.0f, inner.getY() + 4.0f, 2.0f, 30.0f);
                 if (! moves) continue;
-                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b * qpb, s.strength) / qpb : q.target (b))).inSeconds());
+                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b * qpb, s.strength) / qpb : qb.target (b))).inSeconds());
                 if (std::abs (tx - x) < 2.0f) continue;
                 const float y = inner.getY() + 19.0f;
                 g.setColour (grn);

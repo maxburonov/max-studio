@@ -1160,7 +1160,7 @@ private:
     {
         if (! queue.add) return false;
         if (! project.hasFile()) { queueMsg = "Save the project first (Cmd+S), then add it to the queue."; repaint(); return false; }
-        project.save(); project.waitForWrites();
+        if (! project.saveAndWait()) { queueMsg = "Not added: the project could not be saved, and the queue renders its file."; repaint(); return false; }      // (2026-12-26, c5-10)
         const File folder = target();
         folder.createDirectory();
         const auto f = fmt();
@@ -1342,15 +1342,10 @@ private:
         p.usePlugins = true;
         p.useMasterPlugins = j.master;
         // (2026-12-26, render-settings-11) without the master's effects its fader, rides and fades still count (they went with the effects)
-        struct Off
-        {
-            std::vector<std::pair<ValueTree, var>> was;
-            ~Off() { for (auto& [st, v] : was) { if (v.isVoid()) st.removeProperty (te::IDs::enabled, nullptr); else st.setProperty (te::IDs::enabled, v, nullptr); } }
-        } masterOff;
+        PluginsOff masterOff;
         if (j.master && ! o.masterFx)
             for (auto* pl : edit.getMasterPluginList())
-                if (pl->isEnabled() && dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr)
-                { masterOff.was.push_back ({ pl->state, pl->state.getProperty (te::IDs::enabled) }); pl->state.setProperty (te::IDs::enabled, false, nullptr); }
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (pl) == nullptr) masterOff.add (*pl);
         // mono: rendered in stereo and summed afterwards (the engine's mono kept only the left channel)
         const bool wantMono = o.mono;
         p.mustRenderInMono = false;
@@ -1571,6 +1566,29 @@ private:
     }
 
 public:
+    // plug-ins switched off while a file is made, put back after (no undo step). (2026-12-26, c5-2) also those Low Latency took out: every
+    // render switches them on by their mark, so the mark goes for that time too
+    struct PluginsOff
+    {
+        struct Was { ValueTree state; var enabled, mark; };
+        std::vector<Was> was;
+        void add (te::Plugin& p)
+        {
+            const bool marked = (bool) p.state.getProperty (TrackHelpers::llBypassed, false);
+            if (! p.isEnabled() && ! marked) return;
+            was.push_back ({ p.state, p.state.getProperty (te::IDs::enabled), p.state.getProperty (TrackHelpers::llBypassed) });
+            p.state.removeProperty (TrackHelpers::llBypassed, nullptr);
+            p.state.setProperty (te::IDs::enabled, false, nullptr);
+        }
+        void putBack()
+        {
+            auto put = [] (ValueTree& s, const Identifier& id, const var& v) { if (v.isVoid()) s.removeProperty (id, nullptr); else s.setProperty (id, v, nullptr); };
+            for (auto& w : was) { put (w.state, te::IDs::enabled, w.enabled); put (w.state, TrackHelpers::llBypassed, w.mark); }
+            was.clear();
+        }
+        ~PluginsOff() { putBack(); }
+    };
+
     // the tracks that feed the buses in `tracks` through sends, or key a side-chained effect there (2026-12-26, render-settings-1),
     // and are not in `tracks` themselves: added to the render, running but not heard in the file; put back when this goes out of
     // scope (no undo step, the project is unchanged). sendsToo = false: only the side-chain keys (Freeze)

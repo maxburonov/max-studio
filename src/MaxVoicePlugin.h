@@ -147,6 +147,11 @@ public:
     float reverbLevelNow() const { return mv.spaceStage().reverbLevelDb(); }
     float duckNow() const      { return mv.spaceStage().duckDb(); }
     void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; MaxUndo::begin (*this, undo); state.removeProperty (key, getUndoManager()); applyState(); }
+    void resetKeys (const char* a, const char* b, const String& undo)          // (2026-12-26, c7-17) two that belong together: one undo step
+    {
+        if (! state.hasProperty (a) && ! state.hasProperty (b)) return;
+        MaxUndo::begin (*this, undo); state.removeProperty (a, getUndoManager()); state.removeProperty (b, getUndoManager()); applyState();
+    }
     // ---- the module pages (design/324_mod_tone / _dyn / _tame.png) and the cards' on / off ----
     void applyStateNow() { applyState(); }
     // ---- TUNE (design/324_mod_tune.png) ----
@@ -1122,7 +1127,7 @@ public:
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
     void mouseDown (const MouseEvent& e) override
     {
-        const auto p = e.position; dragKind = 0;
+        const auto p = e.position; dragKind = 0; idleTicks = 0;
         if (showAnalysis) { showAnalysis = false; repaint(); return; }
         for (int m = 0; m < numMods; ++m) if (onKey (m) != nullptr && toggleR (m).expanded (6).contains (p))
         { plugin.set (onKey (m), ! plugin.flag (onKey (m)), "Max Voice on / off"); repaint(); return; }
@@ -1258,6 +1263,7 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragKind == 0) return;
+        idleTicks = 0;                                          // (c7-2: the window moves with the hand)
         const bool knob = dragKind < 24 || (dragKind >= 300 && dragKind < 330);
         const double d = FineDrag::up (e) * 0.5;                // (2026-12-26, control-15: Shift = a fifth of the way, no jump when it changes)
         if (knob) { setKnobTo (dragKind, movedBy (dragKind, d)); return; }
@@ -1278,8 +1284,8 @@ public:
         if (selected == tone || selected == dyn || selected == tame || selected == tune) { pageDoubleClick (p); return; }
         if (selected == space)
         {
-            if (echoFilterR().expanded (6, 8).contains (p)) { plugin.resetKey ("echoLo", "Max Voice Echo filter"); plugin.resetKey ("echoHi", "Max Voice Echo filter"); return; }
-            if (filterR (1).expanded (6, 8).contains (p)) { plugin.resetKey ("revLo", "Max Voice Reverb EQ"); plugin.resetKey ("revHi", "Max Voice Reverb EQ"); return; }
+            if (echoFilterR().expanded (6, 8).contains (p)) { plugin.resetKeys ("echoLo", "echoHi", "Max Voice Echo filter"); return; }
+            if (filterR (1).expanded (6, 8).contains (p)) { plugin.resetKeys ("revLo", "revHi", "Max Voice Reverb EQ"); return; }
             if (bigKnobR (0).contains (p)) plugin.resetKey ("echoDb", "Max Voice Space");      // follows Intensity again
             if (bigKnobR (1).contains (p)) plugin.resetKey ("reverbDb", "Max Voice Space");
             if (rowKnob (0).contains (p)) plugin.set ("echoFb", 28.0, "Max Voice Space");
@@ -1371,8 +1377,12 @@ private:
         if (wasAnalysing && ! plugin.analysing.load()) idleTicks = 0;
         wasAnalysing = plugin.analysing.load();
         idleTicks = moving ? 0 : idleTicks + 1;
+        // (2026-12-26, c7-2) at rest too a knob, Undo, automation or a preset is seen (10 times a second)
+        if (++hashTick % 6 == 0)
+            if (const auto h = UI::treeHash (plugin.state) * 2 + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; idleTicks = 0; }
         if (idleTicks < 180) repaint();
     }
+    int64 seenHash = 0; int hashTick = 0;
     int idleTicks = 0; bool wasAnalysing = false; bool demo = false; float demoT = 0; uint32 demoRng = 1;
     void analyse()
     {

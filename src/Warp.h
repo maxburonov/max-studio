@@ -255,6 +255,8 @@ namespace Warp
         const double rateBefore = Tools::fileRate (c);
         auto li = c.getLoopInfo();
         li.setBpm (info.bpm, af.getInfo());
+        // (2026-12-26, c2-1) the file is read in the song's note: a loop marked 4/4, or put in before the signature was changed, ran twice as fast in 6/8
+        li.setDenominator (jmax (1, ts.getTimeSigAt (c.getPosition().getStart()).denominator.get()));
         c.setLoopInfo (li);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
             c.setTimeStretchMode (StretchModes::preferredFor (c));
@@ -460,13 +462,15 @@ namespace Warp
     inline int warpToGrid (te::WaveAudioClip& c, double gridBeats, float strength)
     {
         // (2026-12-26, midi-7: the value is a note value, 4 = a bar)
-        maxdsp::QuantizeGrid q; q.gridBeats = Tools::gridInBeats (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
+        maxdsp::QuantizeGrid q; q.gridBeats = Tools::quantizeStep (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
         return warpToGrid (c, q);
     }
     // (308) with the full grid settings and an optional time range (markers outside it are kept)
     inline int warpToGrid (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, Tools::QuantizeRange range)
     {
-        auto hits = Tools::clipTransients (c, sensitivity);
+        auto part = Tools::partOf (c);
+        part.warp.clear();                              // (2026-12-26, c3-1) the hits of the file as it is: the markers are made anew from them
+        auto hits = Tools::clipTransients (part, sensitivity);
         if (hits.empty()) return 0;
         auto& ts = c.edit.tempoSequence;
         c.setWarpTime (true);
@@ -479,6 +483,7 @@ namespace Warp
         // keep the two end markers (and, with a range, the markers outside it), rebuild the rest
         for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
             if (range.contains (start + wtm.getMarkers()[i]->warpTime.inSeconds() / rate - offset)) wtm.removeMarker (i);
+        const double per = Tools::beatsPerQuarter (ts, c.getPosition().getStart());
         double prev = -1.0;
         int n = 0;
         for (auto h : hits)
@@ -487,8 +492,9 @@ namespace Warp
             auto t = start + h;
             if (! range.contains (t)) continue;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-            if (q.leftAlone (b)) continue;
-            auto target = ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds();
+            const auto qb = Tools::inBar (q, ts, b, per);      // (2026-12-26, c3-4: from its bar line)
+            if (qb.leftAlone (b)) continue;
+            auto target = ts.toTime (te::BeatPosition::fromBeats (qb.target (b))).inSeconds();
             if (target <= prev + 0.03) continue;
             auto src = te::TimePosition::fromSeconds ((h + offset) * rate);
             auto idx = wtm.insertMarker (te::WarpMarker (src, src));

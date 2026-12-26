@@ -41,8 +41,7 @@ namespace AI::Gen
             if (b - a >= 1.0) return { std::round (a), std::round (b) };
         }
         auto bpb = (double) ts.getTimeSigAt (tr.getPosition()).numerator.get();
-        auto now = ts.toBeats (tr.getPosition()).inBeats();
-        auto start = std::floor (now / bpb) * bpb;
+        const auto start = Tools::barAt (ts, tr.getPosition()).start;      // (2026-12-26, c1-2: also after a change of time signature)
         return { start, start + defaultBars * bpb };
     }
 
@@ -288,9 +287,9 @@ namespace AI::Gen
                 if (drumRole (*ct) == "kick" && pat.isValid())
                 {
                     int len = (int) pat[IDs::lengthSteps];
-                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats())
+                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats (pat))
                         for (int s = 0; s < len; ++s)
-                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats());
+                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats (pat));
                     break;
                 }
             if (hits.empty())
@@ -749,8 +748,9 @@ namespace AI::Mix
             {
                 if (auto c = AI::mainClipOf (*t))
                 {
-                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * c->getSpeedRatio(),
-                                           c->getPosition().getLength().inSeconds() * c->getSpeedRatio()) + c->getGainDB();
+                    const double rate = Tools::fileRate (*c);           // (2026-12-26, c10-21)
+                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * rate,
+                                           c->getPosition().getLength().inSeconds() * rate) + c->getGainDB();
                     kind = t->state.getProperty (IDs::trackIcon).toString();
                     if (kind.isEmpty()) kind = AI::classify (edit.engine, c->getOriginalFile()).kind;
                 }

@@ -138,6 +138,17 @@ public:
         }
     }
 
+    // (2026-12-26, c4-7) the row whose value decides on / off: `first`, or when it has no such cell (R and FREEZE of a folder, R of a
+    // record-safe track: always off, so the column could only be switched on) the first one that has
+    te::Track& deciding (const Array<te::Track::Ptr>& targets, te::Track& first, int col) const
+    {
+        if (col != cRec && col != cFreeze) return first;
+        auto has = [col] (te::Track& t) { auto* at = dynamic_cast<te::AudioTrack*> (&t); return at != nullptr && ! (col == cRec && RecSafe::is (*at)); };
+        if (has (first)) return first;
+        for (auto& t : targets) if (has (*t)) return *t;
+        return first;
+    }
+
     // a cell clicked: this row, or every selected row when it is one of them
     void clickCell (int row, int col)
     {
@@ -157,12 +168,13 @@ public:
             return;
         }
         if (col < cArrange || col > cFreeze) return;
-        const bool v = ! get (*t, col);
+        bool v = ! get (*t, col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
         if (selected.count (t->itemID) > 0 && selected.size() > 1)
         {
             Array<te::Track::Ptr> targets;       // (2026-12-24) a copy: freezing runs the message loop and the list is made again meanwhile
             for (auto& o : listed) if (selected.count (o->itemID) > 0) targets.add (o);
+            v = ! get (deciding (targets, *t, col), col);
             setAll (targets, col, v);
         }
         else { te::Track::Ptr keep (t); set (*keep, col, v); }
@@ -177,7 +189,7 @@ public:
         Array<te::Track::Ptr> targets;
         for (auto& t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t);
         if (targets.isEmpty()) return;
-        const bool v = ! get (*targets.getFirst(), col);
+        const bool v = ! get (deciding (targets, *targets.getFirst(), col), col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
         lastError = {};
         setAll (targets, col, v);
@@ -245,7 +257,7 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
-        if (! headArea().contains (e.getPosition())) return;
+        if (! headArea().contains (e.getPosition()) || e.mods.isPopupMenu()) return;       // (2026-12-26, c4-15)
         for (int i = cArrange; i <= cFreeze; ++i) if (e.x >= colX[i] && e.x < colX[i + 1]) clickHead (i);
     }
 
@@ -309,6 +321,8 @@ private:
             te::InputDeviceInstance* wanted = nullptr;
             for (auto in : Inputs::choices (edit))
                 if (in->getInputDevice().getName() == name && (in->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice) == midi) wanted = in;
+            // (2026-12-26, c4-20) gone since the menu opened: nothing is changed (it took every input off)
+            if (wanted == nullptr && name.isNotEmpty()) { lastError = name + " is not there any more"; refresh(); return; }
             edit.getUndoManager().beginNewTransaction ("Track input");
             for (auto& k : targets) if (auto why = Inputs::set (*k, wanted); why.isNotEmpty()) lastError = why;
             edit.restartPlayback();
@@ -441,6 +455,7 @@ private:
         void mouseDown (const MouseEvent& e) override
         {
             const int r = rowAt (e.y), col = colAt (e.x);
+            if (e.mods.isPopupMenu() && col != cInput && col != cOutput) return;       // (2026-12-26, c4-15: a right-click switched the cell)
             if (col == cName) owner->clickName (r, e.mods);
             else if (col >= 0) owner->clickCell (r, col);
         }
