@@ -8437,8 +8437,9 @@ public:
     {
         auto& edit = project.getEdit();
         std::map<te::ClipTrack*, Array<te::Clip*>> byTrack;
+        std::vector<std::pair<te::Clip::Ptr, te::Track*>> held;            // (2026-12-26) the render below lets the app live on: nothing here may go meanwhile
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
-            if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack())) byTrack[ct].add (c);
+            if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack())) { byTrack[ct].add (c); held.push_back ({ c, ct }); }
         int glued = 0;
         String problem;
         // (2026-12-24) the audio is rendered first for every track, then the project is changed in one Undo step
@@ -8460,6 +8461,8 @@ public:
             if (midi.size() >= 2) parts.push_back ({ ct, midi });
             if (audio.size() >= 2) { GluedAudio g; auto r = renderGlue (*ct, audio, g); if (r.isEmpty()) rendered.push_back (g); else problem = r; }
         }
+        for (auto& [c, ct] : held)
+            if (c->getTrack() != ct) { setStatus ("Glue: the clips changed meanwhile, nothing was glued"); return; }
         if (! parts.empty() || ! rendered.empty()) edit.getUndoManager().beginNewTransaction ("Glue");
         for (auto& [ct, midi] : parts) if (glueMidi (*ct, midi)) ++glued;
         for (auto& g : rendered) { auto r = placeGlue (g); if (r.isEmpty()) ++glued; else problem = r; }
