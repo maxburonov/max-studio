@@ -49,6 +49,9 @@ struct EditItemID
 
     bool operator== (EditItemID other) const noexcept   { return itemID == other.itemID; }
     bool operator!= (EditItemID other) const noexcept   { return itemID != other.itemID; }
+    // [Max Studio] (2026-12-26, c10-1) an ID is never a pointer: "id != nullptr" went through var to a text comparison with a null pointer (crash)
+    bool operator== (std::nullptr_t) const = delete;
+    bool operator!= (std::nullptr_t) const = delete;
     bool operator<  (EditItemID other) const noexcept   { return itemID <  other.itemID; }
 
     static juce::Array<EditItemID> parseStringList (const juce::String& list);

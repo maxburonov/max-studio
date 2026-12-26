@@ -418,7 +418,7 @@ namespace MatchRef
             job = std::make_shared<Job>();
             auto j = job;
             auto v = vocal;
-            const double refStart = c.track != nullptr ? std::max (0.0, vocal->editStart - 3.0) - vocal->editStart
+            const double refStart = c.track.isValid() ? std::max (0.0, vocal->editStart - 3.0) - vocal->editStart
                                                        : std::numeric_limits<double>::quiet_NaN();
             const auto song = songKey ? songKey() : mv::MatchExtras::Song();
             const bool none = c.none;
