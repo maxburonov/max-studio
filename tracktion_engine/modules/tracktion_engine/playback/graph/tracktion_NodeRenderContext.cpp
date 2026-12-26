@@ -460,7 +460,7 @@ NodeRenderContext::WriteResult NodeRenderContext::writeAudioBlock (choc::buffer:
     numSamplesWrittenToSource += blockSizeSamples;
 
     // Max Studio (2026-12-26, app5-11): the writers cut the lower bits off: half a step up, so that 16 bit is rounded (Ogg takes no steps)
-    if (r.bitDepth == 16 && r.audioFormat != nullptr && ! needsToNormaliseAndTrim && ! r.audioFormat->isCompressed())
+    if (r.bitDepth == 16 && r.audioFormat != nullptr && ! needsToNormaliseAndTrim && dynamic_cast<juce::OggVorbisAudioFormat*> (r.audioFormat) == nullptr)
         for (int i = buffer.getNumChannels(); --i >= 0;)
             juce::FloatVectorOperations::add (buffer.getWritePointer (i), 0.5f / 32768.0f, blockSizeSamples);
 

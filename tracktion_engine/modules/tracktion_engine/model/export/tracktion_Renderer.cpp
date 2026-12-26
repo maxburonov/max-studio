@@ -503,7 +503,7 @@ bool Renderer::RenderTask::performNormalisingAndTrimming (const Renderer::Parame
         if (target.ditheringEnabled && target.bitDepth < 32)
             ditherers.apply (tempBuffer, samps);
 
-        if (target.bitDepth == 16 && ! target.audioFormat->isCompressed())      // Max Studio (app5-11: rounded, not cut off)
+        if (target.bitDepth == 16 && dynamic_cast<juce::OggVorbisAudioFormat*> (target.audioFormat) == nullptr)      // Max Studio (app5-11: rounded, not cut off)
             for (int i = tempBuffer.getNumChannels(); --i >= 0;)
                 juce::FloatVectorOperations::add (tempBuffer.getWritePointer (i), 0.5f / 32768.0f, samps);
 
