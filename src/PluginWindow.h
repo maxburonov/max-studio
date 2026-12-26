@@ -1362,6 +1362,7 @@ struct GenericPluginWindow : public DocumentWindow
     GenericPluginWindow (te::Plugin::Ptr p) : DocumentWindow (p->getDisplayName() + " - controls", P().bg1, DocumentWindow::closeButton, true), plugin (p)
     {
         open().add (this);
+        getProperties().set ("maxDialog", true);          // (2026-12-26, c7-1) closed with its project: a slider moved after that crashed
         PluginWindow::onCloseGeneric = [] (te::Plugin& pl) { for (int i = open().size(); --i >= 0;) if (open()[i]->plugin.get() == &pl) delete open()[i]; };
         setUsingNativeTitleBar (true); setResizable (true, false); setAlwaysOnTop (true);
         setContentOwned (new GenericPluginPanel (p), true);
