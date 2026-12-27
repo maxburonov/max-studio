@@ -3170,3 +3170,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 01:15 user: "Qani inspektor png?" -> design/inspector_189.png (real captures, whole left panel)
 - 2026-12-28 01:56 user: "Inspectorga pan volume nima kerak?" -> take the doubled Track card out, picture first: design/inspector_v1.png
 - 2026-12-28: design/inspector_v1.png sent (no Track card, no M/S/R/phase/Auto on top; Freeze / Bounce / Template instead), waiting for OK; code = 0.1.190. Input monitoring Auto/On/Off must stay reachable (right-click of the strip I button).
+- 2026-12-28 01:57 user: "Klip tanlanganda ham bitta holat qil. Ikki xil bolmasin" -> the inspector is always the track; code 0.1.190
+- 2026-12-28 01:57 user: "Avval png" -> design/inspector_v2.png (inspector always the track; the clip settings in the F1 window)
