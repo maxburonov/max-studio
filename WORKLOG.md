@@ -3157,3 +3157,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 0.1.188 NOT yet on T9: the Mac is away (n188.* ready, with 0.1.187 in it; a scheduled follow-up writes them when it is back; the older follow-up for n187 is not needed any more)
 - 2026-12-27 21:37 user: "Mixer va track paneldagi pluginlar va sendlar kataklarini qanday design qilsak bo'ladi yana? Avval png" (insert and send slots in the mixer and the track panel: new design ideas, PNG first)
 - slots_v1.png (A cleaned, B list with type colours and sends as bars, C cards) sent; my advice B; waits for his choice. The Mac still away: 0.1.188 not on T9
+- 2026-12-27 23:23 user: "Yana variantlar ber." (more pictures of the slots: D - G)
+- slots_v2.png (D no boxes, E colour tiles + small faders, F plug-in pictures + knobs, G rack) sent; advice: D or B; waits for his choice; the Mac still away, 0.1.188 not on T9
