@@ -3175,3 +3175,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 01:59 user: "Clip tanlanmaganda ham tanlanganda ham inspektor bir xil turishi kerak. Bitta universal inspektor tayyorla. Rasmini" -> design/inspector_v3.png (clip card always in place, dim without a clip)
 - 2026-12-28 02:00 user: "Klip tanlanmaganda xira bolmasin. Bir xil dedim." -> design/inspector_v4.png: the clip card always lit; no clip selected = the track clip under the playhead
 - 2026-12-28 02:01 user: "Monitor kattaku menda. Koproq funksiya qosh" -> design/inspector_v5.png (tall, more clip functions + actions)
+- 2026-12-28 02:02 user asked what the Logic inspector has (answered). 02:03 "Logicday chizchi" -> design/inspector_v6.png: clip + track sections, two strips side by side (own drawing)
