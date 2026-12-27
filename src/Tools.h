@@ -14,49 +14,86 @@ namespace Tools
     // FX chain presets (.maxchain): every insert of a track with its slot number
     inline File chainsDir() { auto d = Settings::userDir().getChildFile ("Chains"); d.createDirectory(); return d; }
 
-    inline bool saveChain (te::Track& t, const File& f)
+    // (track nullptr: the master)
+    inline bool saveChain (te::Edit& edit, te::Track* t, const File& f)
     {
-        auto* list = TrackHelpers::pluginListFor (t.edit, &t);
-        if (list == nullptr) return false;
+        auto* list = TrackHelpers::pluginListFor (edit, t);
+        if (list == nullptr || ! TrackHelpers::hasFx (*list)) return false;
         const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26: saving emptied Redo)
         XmlElement root ("MAXCHAIN");
         root.setAttribute ("name", f.getFileNameWithoutExtension());
+        StringArray names;
         for (auto& [slot, plugin] : TrackHelpers::fxSlots (*list))
         {
+            // (2026-12-27) of two that are compared (Quick FX, A / B) the one that is heard
+            const auto pair = plugin->state["maxAB"].toString().upToLastOccurrenceOf (":", false, false);
+            if (pair.isNotEmpty())
+            {
+                te::Plugin* other = nullptr;
+                for (auto p : list->getPlugins()) if (p != plugin.get() && p->state["maxAB"].toString().upToLastOccurrenceOf (":", false, false) == pair) other = p;
+                if (other != nullptr && ! plugin->isEnabled() && (other->isEnabled() || ! plugin->state["maxAB"].toString().endsWith (":B"))) continue;
+            }
             plugin->flushPluginStateToValueTree();
             auto v = plugin->state.createCopy();
+            v.removeProperty ("maxAB", nullptr);
             v.setProperty ("maxChainSlot", slot, nullptr);
+            names.add (plugin->getName());
             if (auto x = v.createXml()) root.addChildElement (x.release());
         }
+        root.setAttribute ("plugins", names.joinIntoString ("\n"));
         return root.writeTo (f);
     }
+    inline bool saveChain (te::Track& t, const File& f) { return saveChain (t.edit, &t, f); }
 
-    inline int loadChain (te::Track& t, const File& f, bool replace)
+    // the names of a chain's plug-ins (the first lines of the file say them; one saved before 2026-12-27 is read whole)
+    inline String chainSummary (const File& f)
+    {
+        const auto dot = String (CharPointer_UTF8 (" \xc2\xb7 "));
+        String head;
+        if (FileInputStream in (f); in.openedOk()) { MemoryBlock b; in.readIntoMemoryBlock (b, 4096); head = String::fromUTF8 ((const char*) b.getData(), (int) b.getSize()); }
+        StringArray n;
+        if (const auto tag = head.fromFirstOccurrenceOf ("<MAXCHAIN", true, false).upToFirstOccurrenceOf (">", true, false); tag.contains (" plugins=\""))
+        {
+            if (auto x = parseXML (tag.trimCharactersAtEnd ("/>") + "/>")) n = StringArray::fromLines (x->getStringAttribute ("plugins"));
+        }
+        else if (auto x = parseXML (f))
+            for (auto* c : x->getChildIterator()) { auto name = c->getStringAttribute ("name"); n.add (name.isNotEmpty() ? name : c->getStringAttribute ("type")); }
+        n.removeEmptyStrings();
+        return n.joinIntoString (dot);
+    }
+
+    inline int loadChain (te::Edit& edit, te::Track* t, const File& f, bool replace, const String& transaction = "Load FX chain")
     {
         auto xml = parseXML (f);
         if (xml == nullptr || ! xml->hasTagName ("MAXCHAIN")) return 0;
-        auto& edit = t.edit;
-        auto* list = TrackHelpers::pluginListFor (edit, &t);
+        auto* list = TrackHelpers::pluginListFor (edit, t);
         if (list == nullptr) return 0;
-        edit.getUndoManager().beginNewTransaction ("Load FX chain");
+        if (transaction.isNotEmpty()) edit.getUndoManager().beginNewTransaction (transaction);
         if (replace)
             for (auto& [slot, plugin] : TrackHelpers::fxSlots (*list)) { juce::ignoreUnused (slot); plugin->deleteFromParent(); }
+        // (2026-12-27) added: after what is there, in one piece (its slot numbers mixed it in between); on the master before the last one, as every plug-in
+        const auto had = TrackHelpers::fxSlots (*list);
+        const int base = had.isEmpty() ? 0 : had.getLast().first;
         int n = 0;
         for (auto* child : xml->getChildIterator())
         {
             auto v = ValueTree::fromXml (*child);
             if (! v.isValid()) continue;
-            auto slot = (int) v.getProperty ("maxChainSlot", 0);
-            v.removeProperty ("maxChainSlot", nullptr);
-            v.removeProperty (te::IDs::id, nullptr);            // a fresh ID is assigned on creation
+            const auto slot = jmax (1, (int) v.getProperty ("maxChainSlot", n + 1));
+            for (auto& id : { Identifier ("maxChainSlot"), Identifier ("maxAB"), te::IDs::id, te::IDs::sidechainSourceID }) v.removeProperty (id, nullptr);
+            // (2026-12-27) no automation of the song it was saved in, and new IDs inside it too, as a pasted plug-in
+            std::function<void (ValueTree&)> strip = [&] (ValueTree& x) { for (int i = x.getNumChildren(); --i >= 0;) { auto c = x.getChild (i); if (c.hasType (te::IDs::AUTOMATIONCURVE)) x.removeChild (i, nullptr); else strip (c); } };
+            strip (v);
+            te::EditItemID::remapIDs (v, nullptr, edit);
             if (auto p = edit.getPluginCache().createNewPlugin (v))
             {
-                TrackHelpers::insertAtSlot (edit, &t, p, slot > 0 ? slot : TrackHelpers::nextSlot (edit, &t));
+                TrackHelpers::insertAtSlot (edit, t, p, t == nullptr && base > 0 ? TrackHelpers::fxSlots (*list).getLast().first : base + slot);
                 ++n;
             }
         }
         return n;
     }
+    inline int loadChain (te::Track& t, const File& f, bool replace) { return loadChain (t.edit, &t, f, replace); }
 
     //==============================================================================
     // Mix snapshots: volume, pan, mute, solo, send levels and plugin bypass of every track and folder bus + master

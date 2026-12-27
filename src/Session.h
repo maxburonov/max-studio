@@ -751,6 +751,24 @@ namespace TrackHelpers
     // track (nullptr: the master, or no track) does; slot -1: after the last one
     inline std::function<void (te::Track*, int slot, bool onMaster)>& browserDrop() { static std::function<void (te::Track*, int, bool)> f; return f; }
 
+    // (2026-12-27) how often each plug-in was put in by the user: Quick FX shows the most used first
+    inline std::map<String, int>& fxCounts()
+    {
+        static std::map<String, int> m = []
+        {
+            std::map<String, int> r;
+            for (auto& l : StringArray::fromLines (Settings::get().getValue ("fxCounts"))) if (l.contains ("\t")) r[l.upToLastOccurrenceOf ("\t", false, false)] = l.fromLastOccurrenceOf ("\t", false, false).getIntValue();
+            return r;
+        }();
+        return m;
+    }
+    inline void countFx (const String& id)
+    {
+        auto& m = fxCounts(); ++m[id];
+        StringArray l; for (auto& [k, n] : m) l.add (k + "\t" + String (n));
+        Settings::get().setValue ("fxCounts", l.joinIntoString ("\n"));
+    }
+
     // Inserts the plugin and (by default) opens its window right away, so it is
     // visible in front of the main window instead of only sitting in the slot.
     inline te::Plugin::Ptr addPluginToTrack (te::Edit& edit, te::Track* track, const PluginChoice& choice, int slot = -1, bool openWindow = true)
@@ -758,7 +776,7 @@ namespace TrackHelpers
         if (auto p = choice.create (edit))
         {
             insertAtSlot (edit, track, p, slot > 0 ? slot : nextSlot (edit, track));
-            Settings::pushRecentFx (choice.id);
+            Settings::pushRecentFx (choice.id); countFx (choice.id);
             if (openWindow && Prefs::flag ("plugins.openOnAdd"))
                 openWhenReady (p, 0);
             return p;

@@ -590,6 +590,7 @@ public:
         project.onEditAboutToChange = [this]
         {
             lastTouched.detach();
+            if (quickFxWindow != nullptr) quickFxWindow->letGo();
 
             arrange.detach();
             arrange.shownEdit = nullptr;
@@ -3338,6 +3339,15 @@ public:
                 if (shot.contains ("glowtest")) { TrackHeader::debugGlow = 0.85f; ClipView::debugPlaying = true; }
                 if (shot.contains ("qinst")) Settings::get().setValue ("quickFxTab", true);
                 if (shot.contains ("quickfx")) showQuickFx();
+                static bool qfxDone = false; if (shot.contains ("qfxtest") && ! qfxDone && (qfxDone = true)) Timer::callAfterDelay (1500, [this, shot]
+                {
+                    // (2026-12-27) Quick FX: the chain, replace and compare, saved chains, search ("qfxtestpic": left open for a picture)
+                    for (auto t : te::getAudioTracks (project.getEdit())) if (t->getName() == "Vocals") project.selectTrack (t);
+                    Prefs::S().set ("plugins.openOnAdd", false);
+                    showQuickFx();
+                    if (quickFxWindow != nullptr) quickFxWindow->content().selfTest (shot.contains ("pic"));
+                    Prefs::S().set ("plugins.openOnAdd", true);
+                });
                 if (shot.contains ("qtab")) Timer::callAfterDelay (1500, []
                 {
                     auto* f = Component::getCurrentlyFocusedComponent();
@@ -7814,6 +7824,7 @@ public:
         if (autoFxPlayerOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&autoFxPlayer);
         if (testToneOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&testTone);
         QuickFXPalette::newInstrumentTrack = nullptr;
+        if (quickFxWindow != nullptr) quickFxWindow->letGo();      // (it holds plug-ins of the project)
         MediaBrowser::makeInstrumentTrack = nullptr;
         TrackHeader::trackAction = nullptr;
         TrackHeader::shortcutOf = nullptr;

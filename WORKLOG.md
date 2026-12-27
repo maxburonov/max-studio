@@ -3152,3 +3152,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-27 06:30 user: "Quick fx ni yana qanday qulaylashtirsa bo'ladi?" (ideas asked; answered: my chains in it, the track's chain on top, search by use, preview by hearing; picture first if he picks)
 - 2026-12-27 06:33 user: "Chiz" (the new Quick FX picture: chain on top, replace with A / B, my chains, smart search, compact window)
 - quickfx_v2.png + quickfx_v2_how.png drawn and sent; waits for his word
+- 2026-12-27 06:36 user: "O'tkaz" -> quickfx_v2 approved: code it (0.1.188)
+- 0.1.188 (Linux checks): the new Quick FX (design/quickfx_v2.png, src/QuickFxChain.h): the track's chain on top (open, move, on / off, "+" between two), replace and compare A / B (both stay in the chain, one off, marked maxAB), saved chains (add: after the others now, no foreign automation, new IDs), search that finds short names, most used first, small / big window. Hook "qfxtest" 0 failed; all hooks 0 fails; monkey 9 21 42 77 0 failed. Not checked: Mac build, third-party plug-ins in A / B and chains
