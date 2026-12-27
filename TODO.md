@@ -1387,3 +1387,4 @@ Take out / simplify: Formant chip (does nothing), Rebuild Song + Learn my sounds
 - [x] (user 27.12 00:50) Mixer: only 2 send slots, too few and ugly (0.1.187)
 - [x] (user 27.12 06:30, approved 06:36: design/quickfx_v2.png, 0.1.188) Quick FX: chain on top, replace with A / B, my chains, smart search, compact window
 - [ ] (user 27.12 21:37) Insert and send slots of the mixer and the track panel: a new look, PNG options first
+- [x] 0.1.189 (2026-12-28): plug-in and send slots redrawn, one look in the mixer and the inspector (slots_v5). Waiting: T9 delivery, Mac build, his look.

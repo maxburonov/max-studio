@@ -681,6 +681,8 @@ public:
     void paintSlotsAndSends (Graphics& g)
     {
         auto& c = P();
+        const bool greyTheme = ThemeManager::get().isLogicTheme();
+        paintWells (g, greyTheme);
         // insert slots  (291: each only when it is in the part being drawn - a meter or a read-out repaints the
         // strip under it 24-30 times a second, and the whole strip used to be drawn each time: 0.3 ms with uiperf)
         for (auto& s : slotRects)
@@ -698,14 +700,14 @@ public:
                 // Logic Pro: an effect is a blue slot, an instrument a green one, white names; switched off = grey
                 const bool on = s.plugin->isEnabled();
                 // muted Logic colours, no light rim, a soft off-white name (bright white on saturated blue glares)
-                auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff0b7a2b) : Colour (0xff17539c));
+                auto slotCol = ! on ? Colour (greyTheme ? 0xff555555 : 0xff333333) : (s.isInstrument ? Colour (0xff0b7a2b) : Colour (0xff17539c));
                 g.setColour (slotCol);
                 g.fillRoundedRectangle (sr, 3.5f);
                 // the Channel EQ's curve, small, behind its name
                 if (auto* eq = dynamic_cast<ChannelEQPlugin*> (s.plugin.get()); eq != nullptr && sr.getWidth() > 40)
                     paintEqThumb (g, *eq, sr.reduced (2.0f, 1.5f), on);
                 auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
-                g.setColour (on ? Colours::white.withAlpha (0.95f) : Colour (0xff9a9a9a));
+                g.setColour (on ? Colours::white.withAlpha (0.95f) : Colour (greyTheme ? 0xffb0b0b0 : 0xff8c8c8c));
                 g.setFont (FontOptions (UI::fs (10.0f)));
                 if (s.plugin->getSidechainSourceID().isValid())
                 {
@@ -749,36 +751,54 @@ public:
                 paintQuietSlot (g, sr.area, firstFree, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
                 continue;
             }
-            // the row (bus letter + name) and, apart from it, the send knob. The level shows in the row while the
-            // knob is turned or under the mouse (Logic shows it the same way); a pre-fader send has a yellow letter
+            // (user 2026-12-28, design/slots_v5.png) one quiet grey row: name, level, a small knob; the same in the mixer and the inspector
             Graphics::ScopedSaveState keepClip (g);
             g.reduceClipRegion (sr.area);                 // (nothing of a send row draws outside it)
-            auto kr = sendKnobArea (sr.area);
-            auto rowArea = kr.isEmpty() ? sr.area : sr.area.withRight (kr.getX() - 3);
-            const bool hot = draggingSend == sr.plugin, hover = kr.contains (getMouseXYRelative()) && isMouseOver (true);
-            g.setColour (sr.plugin->isEnabled() ? Colour (0xff17539c) : Colour (0xff545454));      // a Logic send slot
-            g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
-            auto rr = rowArea.reduced (4, 0);
-            {   // tap: post-fader plain, pre-fader orange, pre-FX vivid cyan
-                const int tap = sendTap (*sr.plugin);
-                g.setColour (tap == tapPreFX ? UI::vivid (Colour (0xff1fc8f0)) : tap == tapPreFader ? c.yellow : P().text.withAlpha (0.75f));
-            }
-            g.setFont (FontOptions (UI::fs (9.5f)));
-            const auto letter = Buses::letter (sr.plugin->getBusNumber());         // (2026-12-26, ui-28: the bus's, as in the Routing window)
-            g.drawText (letter, rr.removeFromLeft (letter.length() > 1 ? 16 : 11), Justification::centredLeft);
-            if (! kr.isEmpty()) drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
-            if (hot || hover)
+            const auto kr = sendKnobArea (sr.area);
+            const bool wide = sr.area.getWidth() > 130, on = sr.plugin->isEnabled();
+            const bool hot = draggingSend == sr.plugin, hover = sr.area.contains (getMouseXYRelative()) && isMouseOver (true);
+            const auto base = Colour (greyTheme ? 0xff4d4d4d : 0xff2a2a2a);
+            g.setColour (hot || hover ? base.brighter (0.12f) : base);
+            g.fillRoundedRectangle (sr.area.toFloat(), 3.5f);
+            auto rr = sr.area.withTrimmedLeft (6);
+            if (! kr.isEmpty()) { drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), on); rr.setRight (kr.getX() - 3); }
+            const auto ink = c.text.withAlpha (on ? 1.0f : 0.45f);
+            const float db = sr.plugin->getGainDb();
+            const auto level = db > -60.0f && std::abs (db - std::round (db)) < 0.05f ? String (roundToInt (db)) : UI::dbToString (db);
+            const FontOptions small (UI::fs (9.0f)), plain (UI::fs (10.0f));
+            g.setFont (small); g.setColour (ink.withMultipliedAlpha (0.8f));
+            g.drawText (level, rr.removeFromRight (GlyphArrangement::getStringWidthInt (small, level) + 2), Justification::centredRight, false);
+            if (const int tap = sendTap (*sr.plugin); tap != tapPostFader)          // (where it leaves the channel, when that is not after the fader)
             {
-                g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-                g.drawText (UI::dbToString (sr.plugin->getGainDb()) + " dB", rr, Justification::centredLeft, true);
+                const String word (tap == tapPreFX ? (wide ? "pre-FX" : "fx") : "pre");
+                g.setColour (ink.withMultipliedAlpha (0.55f));
+                rr.removeFromRight (wide ? 6 : 2);
+                g.drawText (word, rr.removeFromRight (GlyphArrangement::getStringWidthInt (small, word) + 2), Justification::centredRight, false);
             }
-            else
-            {
-                g.setColour (P().text); g.setFont (FontOptions (UI::fs (10.0f)));
-                g.drawText (sr.name, rr, Justification::centredLeft, true);
-            }
+            rr.removeFromRight (2);
+            g.setFont (plain); g.setColour (ink);
+            g.drawText (wide || ! sr.name.endsWithIgnoreCase (" Bus") ? sr.name : sr.name.dropLastCharacters (4), rr, Justification::centredLeft, true);
         }
 
+    }
+
+    // (user 2026-12-28) the ground of the insert and the send slots: one calm dark column with hairlines, not a pile of empty boxes
+    void paintWells (Graphics& g, bool greyTheme) const
+    {
+        auto well = [&] (const Array<Rectangle<int>>& rows)
+        {
+            if (rows.isEmpty()) return;
+            const auto all = rows.getFirst().getUnion (rows.getLast()).expanded (1);
+            if (! g.clipRegionIntersects (all)) return;
+            g.setColour (Colour (greyTheme ? 0xff383838 : 0xff141414));
+            g.fillRoundedRectangle (all.toFloat(), 4.5f);
+            g.setColour (Colours::white.withAlpha (greyTheme ? 0.05f : 0.04f));
+            for (int i = 1; i < rows.size(); ++i) g.fillRect (all.getX() + 5, rows[i].getY() - 1, all.getWidth() - 10, 1);
+        };
+        Array<Rectangle<int>> fx, snd;
+        for (auto& sl : slotRects) if (! sl.isInstrument) fx.add (sl.area);
+        for (auto& sr : sendRects) snd.add (sr.area);
+        well (fx); well (snd);
     }
 
 
@@ -1773,13 +1793,10 @@ private:
         return last + 1;
     }
 
-    // a slot with nothing in it: a dark row; the next free one shows "+"
+    // a slot with nothing in it: only the column's ground; the next free one shows "+", the one under the mouse lights up
     void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
     {
-        auto sr = area.toFloat().reduced (0.5f);
-        // (2026-12-22) no frame: a plain dark slot, lighter under the mouse
-        g.setColour (hover ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (next ? 0.24f : 0.17f));        // (the unused ones quieter)
-        g.fillRoundedRectangle (sr, 4.0f);
+        if (hover) { g.setColour (Colours::white.withAlpha (0.10f)); g.fillRoundedRectangle (area.toFloat(), 3.5f); }
         if (next || hover)
         {
             g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.45f)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
@@ -2330,22 +2347,30 @@ private:
     // inside its own row: at most the row's height less 2 px, 2 px in from the right edge
     static Rectangle<int> sendKnobArea (Rectangle<int> row)
     {
-        auto d = jmin (20, row.getHeight() - 2);
+        auto d = jmin (20, row.getHeight() - 1);
         if (d < 10) return row.removeFromRight (0);
-        row.removeFromRight (2);
+        row.removeFromRight (3);
         return row.removeFromRight (d).withSizeKeepingCentre (d, d);
     }
 
-    static void drawSendKnob (Graphics& g, Rectangle<float> r, float db, bool active, bool hover)
+    // (user 2026-12-27 23:50) small, in the pan knob's manner: grey body, dark ring, the level as a light arc, a white pointer
+    static void drawSendKnob (Graphics& g, Rectangle<float> r, float db, bool on)
     {
-        auto& c = P();
         const float a0 = MathConstants<float>::pi * -0.75f, a1 = MathConstants<float>::pi * 0.75f;
-        // -inf .. +6 dB; 0 dB sits at about two o'clock, like Logic's send knobs
-        auto norm = db <= -60.0f ? 0.0f : jlimit (0.0f, 1.0f, std::pow ((db + 60.0f) / 66.0f, 2.2f));
-        auto ang = a0 + (a1 - a0) * norm;
-        auto ctr = r.getCentre();
-        ignoreUnused (ctr);
-        UI::flatKnob (g, r, a0, a1, ang, false, active ? c.accent2.brighter (0.2f) : c.accent2, hover || active);
+        // -inf .. +6 dB; 0 dB sits at about two o'clock
+        const float norm = db <= -60.0f ? 0.0f : jlimit (0.0f, 1.0f, std::pow ((db + 60.0f) / 66.0f, 2.2f));
+        const float ang = a0 + (a1 - a0) * norm, w = 1.8f, rad = r.getWidth() * 0.5f - w * 0.5f, body = rad - w * 0.5f - 0.7f;
+        const auto ctr = r.getCentre();
+        const bool greyTheme = ThemeManager::get().isLogicTheme();
+        g.setColour (Colour (greyTheme ? 0xff6e6e6e : 0xff5c5c5c)); g.fillEllipse (Rectangle<float> (body * 2.0f, body * 2.0f).withCentre (ctr));
+        const PathStrokeType stroke (w, PathStrokeType::curved, PathStrokeType::rounded);
+        Path ring; ring.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, a0, a1, true);
+        g.setColour (Colour (greyTheme ? 0xff1a1a1a : 0xff0c0c0c)); g.strokePath (ring, stroke);
+        const auto light = Colour (0xffececec).withAlpha (on ? 1.0f : 0.4f);
+        g.setColour (light);
+        if (norm > 0.0f) { Path arc; arc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, a0, ang, true); g.strokePath (arc, stroke); }
+        Path p; p.startNewSubPath (ctr.getPointOnCircumference (body * 0.25f, ang)); p.lineTo (ctr.getPointOnCircumference (body - 0.4f, ang));
+        g.strokePath (p, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
     // (302) where a send taps the channel: after the fader (and pan - the fader plugin pans too), before the fader

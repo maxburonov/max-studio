@@ -3165,3 +3165,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-27 23:57 user: "Yaxshi, dark temada dark boladimi mixer?" -> slots v4 approved, code 0.1.189, check both themes
 - 2026-12-27 23:57 "Toxta" (nothing coded). 23:59 + picture: no power signs in the track panel, "make it like the big mixer, picture first" -> design/slots_v5.png (grey + dark)
 - 2026-12-27 23:59 user asked whether instruments are green / effects blue there too: yes. slots_v5.png sent, waiting for OK (code = 0.1.189).
+- 2026-12-28 00:05 user: "yaxshi dizayning, inspector ham bir xil qolaversa nima deysan?" -> v5 approved, inspector = mixer; coding 0.1.189
+- 2026-12-28: 0.1.189 coded: insert / send slots (design/slots_v5.png) in the mixer and the inspector, grey + dark; send = grey row, level, small knob; pre-fader sends say "pre". All hooks 0 fails (Linux), monkey 9 21 42 77. Mac away: package n189 waits (base 0.1.186).
