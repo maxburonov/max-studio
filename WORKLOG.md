@@ -3162,3 +3162,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-27 23:34 user: "O'z dizaynimizga mosidan" (slots: of the kind that fits our own design -> drawn over a real picture of the program with our own colours, sliders and radii)
 - 2026-12-27: design/slots_v3.png (own style over the real screenshot: 1 blue tiles, 2 grey tiles with a blue edge; sends with a level line) sent, waiting for his choice; code = 0.1.189. T9 still away (0.1.188 waits).
 - 2026-12-27 23:50 user: "Yaxshi faqat sendga knob buragich kerakmi deyman" -> variant 1 accepted; sends with a small knob: design/slots_v4.png
+- 2026-12-27 23:57 user: "Yaxshi, dark temada dark boladimi mixer?" -> slots v4 approved, code 0.1.189, check both themes
+- 2026-12-27 23:57 "Toxta" (nothing coded). 23:59 + picture: no power signs in the track panel, "make it like the big mixer, picture first" -> design/slots_v5.png (grey + dark)
+- 2026-12-27 23:59 user asked whether instruments are green / effects blue there too: yes. slots_v5.png sent, waiting for OK (code = 0.1.189).
