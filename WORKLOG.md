@@ -3168,3 +3168,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 00:05 user: "yaxshi dizayning, inspector ham bir xil qolaversa nima deysan?" -> v5 approved, inspector = mixer; coding 0.1.189
 - 2026-12-28: 0.1.189 coded: insert / send slots (design/slots_v5.png) in the mixer and the inspector, grey + dark; send = grey row, level, small knob; pre-fader sends say "pre". All hooks 0 fails (Linux), monkey 9 21 42 77. Mac away: package n189 waits (base 0.1.186).
 - 2026-12-28 01:15 user: "Qani inspektor png?" -> design/inspector_189.png (real captures, whole left panel)
+- 2026-12-28 01:56 user: "Inspectorga pan volume nima kerak?" -> take the doubled Track card out, picture first: design/inspector_v1.png
+- 2026-12-28: design/inspector_v1.png sent (no Track card, no M/S/R/phase/Auto on top; Freeze / Bounce / Template instead), waiting for OK; code = 0.1.190. Input monitoring Auto/On/Off must stay reachable (right-click of the strip I button).
