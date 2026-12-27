@@ -266,7 +266,7 @@ class MainComponent : public Component,
 {
 public:
     MainComponent (Project& p) : project (p), top (p), arrange (p), rack (p), mixer (p), browser (p), piano (p), smart (p),
-                                 sideStrip (p, ChannelStrip::Style::mixer), masterStrip (p, ChannelStrip::Style::master)
+                                 sideStrip (p, ChannelStrip::Style::mixer), masterStrip (p, ChannelStrip::Style::master), sideStrip2 (p, ChannelStrip::Style::mixer)
     {
         StartupLog::stage ("  window parts made (control bar, arrange, mixer, browser, piano roll)");
         NeuralModels::neuralEngineWanted() = Prefs::flag ("perf.neuralEngine");
@@ -567,6 +567,9 @@ public:
         browser.onDockChanged = [this] { resized(); };
         auto slotHandler = [this] (te::Track* t, int slot, Component* c) { showSlotSearch (t, slot, c); };
         sideStrip.onEmptySlotClicked = slotHandler;
+        sideStrip2.onEmptySlotClicked = slotHandler;
+        addChildComponent (sideStrip2);
+        sideStrip.onSendPicked = [this] (int bus) { if (bus != sidePickedBus) { sidePickedBus = bus; MessageManager::callAsync ([sp = SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->bindSecondStrip(); }); } };
         masterStrip.onEmptySlotClicked = slotHandler;
         mixer.onEmptySlot = slotHandler;
 
@@ -597,6 +600,7 @@ public:
             mixer.releaseEdit();
             rack.releaseEdit();
             sideStrip.setTrack (nullptr, false);
+            sideStrip2.setTrack (nullptr, false); sideBoundTo = nullptr; sidePickedBus = -1;
             sideFolder.reset();
             if (kk != nullptr) kk->releaseEdit();
             masterStrip.setTrack (nullptr, false);
@@ -4572,6 +4576,42 @@ public:
                     { s->busNumber = 0; t->pluginList.insertPlugin (*s, t->pluginList.indexOf (t->getVolumePlugin()) + 1, nullptr); s->setGainDb (-12.0f); }
                     resized(); repaint();
                 });
+                // (user 2026-12-28) a plug-in or a send dropped on another track's strip is a copy; on its own track a plug-in moves
+                if (shot.contains ("dropcopy")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
+                {
+                    auto& e = project.getEdit();
+                    int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "DROPCOPY " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    auto a = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); a->setName ("From");
+                    auto b = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); b->setName ("To");
+                    auto pl = e.getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {});
+                    a->pluginList.insertPlugin (pl, 0, nullptr);
+                    const auto type = pl->getPluginType();
+                    project.selectTrack (a.get());
+                    project.makeBus ("Reverb Bus 1", 0, te::ReverbPlugin::xmlTypeName, TrackPalette::named ("Slate"));
+                    auto* snd = Buses::addSend (*a, 0);
+                    if (snd == nullptr) { std::cout << "DROPCOPY FAILED no send" << std::endl; return; }
+                    snd->setGainDb (-9.0f);
+                    auto count = [type] (te::Track& t) { int n = 0; for (auto p : t.pluginList) if (p->getPluginType() == type) ++n; return n; };
+                    project.selectTrack (b.get()); rebindStrips();
+                    check (sideStrip.getTrack() == b.get(), "the strip shows the other track");
+                    DragAndDropTarget::SourceDetails d1 ("maxplugin:x", this, { 10, 10 }), d2 ("maxsend:x", this, { 10, 10 });
+                    ChannelStrip::draggedPlugin() = pl; sideStrip.itemDropped (d1);
+                    check (count (*a) == 1 && count (*b) == 1, "a plug-in dropped on another track: a copy, the first one stays (" + String (count (*a)) + " / " + String (count (*b)) + ")");
+                    ChannelStrip::draggedSend() = snd; sideStrip.itemDropped (d2);
+                    te::AuxSendPlugin* got = nullptr;
+                    for (auto p : b->pluginList) if (auto s2 = dynamic_cast<te::AuxSendPlugin*> (p)) got = s2;
+                    check (got != nullptr && got->getBusNumber() == 0 && std::abs (got->getGainDb() + 9.0f) < 0.05f && Buses::sendsTo (*a, 0), "a send dropped on another track: a copy with its level");
+                    ChannelStrip::draggedSend() = snd; sideStrip.itemDropped (d2);
+                    int sends = 0; for (auto p : b->pluginList) if (dynamic_cast<te::AuxSendPlugin*> (p) != nullptr) ++sends;
+                    check (sends == 1, "dropped again: still one send to that bus");
+                    project.selectTrack (a.get()); rebindStrips();
+                    ChannelStrip::draggedPlugin() = pl; sideStrip.itemDropped (d1);
+                    check (count (*a) == 1, "on its own track: moved, not copied");
+                    check (sideStrip2.getTrack() != nullptr && sideStrip2.getTrack()->getName().startsWith ("Reverb Bus") && sideStrip2.isVisible(), "beside the track: the bus its send goes to");
+                    e.getUndoManager().undo();
+                    std::cout << "DROPCOPY done, failed=" << failed << std::endl;
+                }); });
                 if (shot.contains ("smartinsp")) Timer::callAfterDelay (1800, [this, shot] { MessageManager::callAsync ([this, shot]
                 {
                     auto& e = project.getEdit();
@@ -4627,10 +4667,9 @@ public:
                     project.selectTrack (t.get());
                     d = smartInspector.describe();
                     std::cout << d;
-                    check (d.contains ("[M") && d.contains ("Volume") && d.contains ("Group") && ! d.contains ("Fade in curve"), "track: chips, volume, group (no clip controls)");
-                    check (smartInspector.setControl ("Volume", -6.0) && std::abs (t->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.05f, "Volume in the inspector -> -6 dB");
-                    check (smartInspector.clickChip ("S") && t->isSolo (false), "S chip solos the track");
-                    t->setSolo (false);
+                    check (d.contains ("Freeze") && d.contains ("Group") && d.contains ("Gain") && d.contains ("CLIP|Lead Vox 3") && ! d.contains ("Volume"), "track, no clip selected: the same rows, with the track's clip");
+                    check (smartInspector.setControl ("Gain", 1.0) && std::abs (c->getGainDB() - 1.0f) < 0.01f, "Gain with no clip selected -> the track's clip");
+                    t->getVolumePlugin()->setVolumeDb (-6.0f);
                     pic ("track");
                     {
                         auto col = getLocalArea (&smartInspector, smartInspector.getLocalBounds()).getUnion (getLocalArea (&sideStrip, sideStrip.getLocalBounds()));
@@ -7920,6 +7959,7 @@ public:
         // the Smart Inspector (SmartInspector.h, 2026-11-08) has the column
         smartInspector.setVisible (showInspector);
         sideStrip.setVisible (showInspector);
+        sideStrip2.setVisible (showInspector && sideTwo && sideFolder == nullptr);
         if (sideFolder != nullptr) sideFolder->setVisible (false);     // (shown below when the column is there)
         sideSplit.setVisible (showInspector);
         if (showInspector)
@@ -7930,7 +7970,8 @@ public:
             // (2026-11-10 20:29: the strip has its plug-in and send slots again: ~410 px of controls + ~230 px of slots
             // stay the strip's; the inspector scrolls when it shows more)
             smartInspector.setBounds (col.removeFromTop (smartInspector.heightAtRowEnd (jlimit (160, jmax (160, col.getHeight() - 640), smartInspector.idealHeight()))));
-            sideStrip.setBounds (col);
+            if (sideTwo && sideFolder == nullptr) { auto both = col; sideStrip.setBounds (both.removeFromLeft (both.getWidth() / 2)); sideStrip2.setBounds (both); }
+            else sideStrip.setBounds (col);
             if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));
         }
@@ -18518,7 +18559,29 @@ private:
     std::unique_ptr<KompleteKontrolDriver> kk;
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;
-    ChannelStrip sideStrip, masterStrip;
+    ChannelStrip sideStrip, masterStrip, sideStrip2;      // (user 2026-12-28, design/inspector_v7.png) sideStrip2: beside the track, where it goes - its output track, or the bus of the send pressed
+    int sidePickedBus = -1; bool sideTwo = false; void* sideBoundTo = nullptr;
+    void bindSecondStrip()
+    {
+        te::Track* second = nullptr;
+        auto* first = sideStrip.getTrack();
+        if (first != nullptr && sideFolder == nullptr && project.getEditPtr() != nullptr)
+        {
+            auto returnOf = [this] (int bus) -> te::Track*
+            {
+                for (auto t : te::getAudioTracks (project.getEdit())) if (Buses::receives (*t, bus)) return t;
+                return nullptr;
+            };
+            if (sidePickedBus >= 0 && Buses::sendsTo (*first, sidePickedBus)) second = returnOf (sidePickedBus);
+            if (second == nullptr) if (auto* at = dynamic_cast<te::AudioTrack*> (first)) second = at->getOutput().getDestinationTrack();
+            if (second == nullptr) if (auto* f = first->getParentFolderTrack(); f != nullptr && f->getVolumePlugin() != nullptr) second = f;
+            if (second == nullptr)
+                for (auto* pl : first->pluginList) if (auto* sd = dynamic_cast<te::AuxSendPlugin*> (pl)) { second = returnOf (sd->getBusNumber()); if (second != nullptr) break; }
+            if (second == first) second = nullptr;
+        }
+        if (sideStrip2.getTrack() != second) sideStrip2.setTrack (second, false);
+        if (const bool two = second != nullptr; two != sideTwo) { sideTwo = two; sideStrip.inspectorStrip = ! two; sideStrip.resized(); resized(); }
+    }
     std::unique_ptr<FolderStrip> sideFolder;      // instead of sideStrip while a plain (VCA) folder is selected
     bool mixerVisible = false, browserVisible = false, rackVisible = false, pianoVisible = false, audioEdVisible = false;
     AudioEditor audioEd { project };
@@ -18586,6 +18649,7 @@ private:
         te::Track* inStrip = project.selectedAudioTrack();
         if (selFolder != nullptr && selFolder->getVolumePlugin() != nullptr) { inStrip = selFolder; selFolder = nullptr; }
         sideStrip.setTrack (inStrip, false);
+        if (sideBoundTo != (void*) inStrip) { sideBoundTo = inStrip; sidePickedBus = -1; }
         if (selFolder == nullptr ? sideFolder != nullptr : (sideFolder == nullptr || sideFolder->getTrack() != selFolder))
         {
             sideFolder.reset();
@@ -18597,6 +18661,7 @@ private:
             }
             resized();
         }
+        bindSecondStrip();
         masterStrip.setTrack (nullptr, true);
         top.lcd.repaint();             // (it reads the project's key itself)
     }
@@ -18774,6 +18839,7 @@ private:
         // (2026-12-26, c4-8) the selected folder became a bus (its first insert), or Undo made it a plain one again: the other strip
         if (auto* f = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get()); f != nullptr && project.getEditPtr() == &f->edit
             && TrackHelpers::hasFolderLevel (*f) && (f->getVolumePlugin() != nullptr) != (sideFolder == nullptr)) rebindStrips();
+        if (sideStrip.isVisible()) bindSecondStrip();       // (a send or the output changed)
         if (hasTracksForInspector() != shownInspectorHasTracks) resized();
         if (toolbar != nullptr) { toolbar->refreshLabels(); toolbar->refreshTicks(); }          // the external editor's name on its button
         if (araPanel.hasEditor() && ! araPanel.checkStillValid()) { araVisible = false; resized(); }

@@ -466,8 +466,14 @@ private:
         te::Clip* clip = nullptr;
         int numClips = 0;
         for (auto c : sel.getItemsOfType<te::Clip>()) { if (clip == nullptr) clip = c; ++numClips; }
+        const bool clipSelected = clip != nullptr;
         te::Track* tr = clip != nullptr ? clip->getTrack() : project.selectedTrack.get();
         if (project.masterSelected && clip == nullptr) tr = nullptr;
+        // (user 2026-12-28, design/inspector_v7.png) one inspector whatever is selected: with no clip selected it shows the
+        // track's clip under the playhead, so the same rows stand in the same places
+        te::Clip::Ptr under = clip == nullptr && tr != nullptr ? clipFor (*tr) : nullptr;
+        model.fallback = under;
+        if (clip == nullptr && under != nullptr) { clip = under.get(); numClips = 1; }
         shownClip = clip;
 
         // a control on a row of the model ("Gain", "Transpose"...): a slider, - value +, a segmented choice or a menu
@@ -533,50 +539,103 @@ private:
             return Item::Chip { shownAs, [r] { return r.get() > 0.5; }, [r] { r.set (r.get() > 0.5 ? 0.0 : 1.0); }, on };
         };
 
-        //======================================================================== a clip
-        if (clip != nullptr)
+        //======================================================================== a track with its clip
+        if (tr != nullptr)
         {
-            takeRows (model.clipRowsNow (false));
+            takeRows (model.clipRowsNow (false));        // (none while the track has no clip)
             takeRows (model.clipRowsNow (true));
             auto* w = dynamic_cast<te::WaveAudioClip*> (clip);
             auto* mc = dynamic_cast<te::MidiClip*> (clip);
             {
                 Item h; h.type = Item::header;
-                h.text = numClips > 1 ? String (numClips) + " clips" : clip->getName();
-                h.colour = TrackHelpers::clipColour (*clip);
-                h.value = mc != nullptr ? "MIDI clip" : "Audio clip";
+                h.text = tr->getName(); h.colour = TrackHelpers::colourOf (*tr);
+                h.value = tr->state.hasProperty ("maxAutoFx") ? "Auto FX bus" : tr->isFolderTrack() ? "Bus" : isVocal (*tr) ? "Vocal track"
+                        : TrackHelpers::isInstrumentTrack (*tr) ? "Instrument track" : "Audio track";
                 add (h, 24);
-                auto pos = clip->getPosition();
-                auto fmt = [] (double sec) { return String ((int) (sec / 60.0)) + ":" + String (std::fmod (sec, 60.0), 1).paddedLeft ('0', 4); };
                 Item sb; sb.type = Item::sub;
-                sb.text = (tr != nullptr ? tr->getName() + u8 (" \xc2\xb7 ") : String()) + fmt (pos.getStart().inSeconds()) + u8 (" \xe2\x80\x93 ") + fmt (pos.getEnd().inSeconds())
-                          + u8 (" \xc2\xb7 ") + String (pos.getLength().inSeconds(), 1) + " s" + (numClips > 1 ? u8 ("  \xc2\xb7  changes go to all") : String());
+                if (auto* ct = dynamic_cast<te::ClipTrack*> (tr)) sb.text = String (ct->getClips().size()) + " clip" + (ct->getClips().size() == 1 ? "" : "s");
+                if (auto* at = dynamic_cast<te::AudioTrack*> (tr)) for (auto* d : inputsOf (e, *at)) { sb.text << u8 (" \xc2\xb7 input: ") << d->getName(); break; }
                 add (sb, 18);
             }
+            // ---- the clip: always these rows, in these places
+            section ("CLIP|" + (clip == nullptr ? String ("no clip") : numClips > 1 ? String (numClips) + " clips" : clip->getName()));
             {
                 std::vector<Item::Chip> cl;
-                for (auto [k, nm] : { std::pair<const char*, const char*> { "Mute", "Mute" }, { "Loop", "Loop" }, { "Reverse", "Reverse" } })
-                    if (auto c = chipFor (k, nm, P().accent)) cl.push_back (*c);
+                for (auto nm : { "Mute", "Loop", "Reverse" })
+                {
+                    if (auto c = chipFor (nm, nm, P().accent)) cl.push_back (*c);
+                    else cl.push_back ({ nm, [] { return false; }, [] {}, P().accent });
+                }
                 chips (cl);
             }
-            if (w != nullptr)
+            auto fixed = [&] (const String& key, const String& shownAs, bool slider = false)
             {
-                section ("SOUND");
-                ctl ("Gain", {}, true); ctl ("Transpose"); ctl ("Fine Tune", "Fine tune"); ctl ("Channels");
-                section ("TIME");
-                ctl ("Follow"); ctl ("Quantize"); ctl ("Q-Strength", {}, true); ctl ("Delay"); ctl ("Fade In", "Fade in"); ctl ("Curve", "Fade in curve"); ctl ("Fade Out", "Fade out"); ctl ("Curve 2", "Fade out curve");
-            }
-            else
-            {
-                section ("NOTES");
-                ctl ("Quantize"); ctl ("Q-Strength", {}, true); ctl ("Transpose"); ctl ("Velocity"); ctl ("Delay");
-            }
-            // anything the model has that is not placed above (nothing is lost)
-            bool more = false;
-            for (auto& k : rowOrder)
-                if (! used.contains (k) && k != "Source" && rowsByLabel[k].kind != RegionInspector::Kind::toggle && rowsByLabel[k].enabled)
-                { if (! more) { section ("MORE"); more = true; } ctl (k); }
+                auto f = rowsByLabel.find (key);
+                if (f != rowsByLabel.end() && f->second.enabled) { ctl (key, shownAs, slider); return; }
+                if (f != rowsByLabel.end()) used.add (key);
+                Item it; it.type = Item::row; it.text = shownAs; it.value = "-"; add (it, 24);      // (not for this kind of clip)
+            };
+            fixed ("Quantize", "Quantize"); fixed ("Q-Strength", "Q-Strength", true); fixed ("Transpose", "Transpose");
+            fixed ("Fine Tune", "Fine tune"); fixed ("Follow", "Follow tempo");
+            if (mc != nullptr) fixed ("Velocity", "Velocity"); else fixed ("Gain", "Gain", true);
+            fixed ("Delay", "Delay"); fixed ("Fade In", "Fade in"); fixed ("Fade Out", "Fade out");
 
+            // ---- the track: what the strip under it does not have
+            section ("TRACK");
+            if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
+            {
+                Item it; it.type = Item::ctl; it.text = "Freeze"; it.kind = RegionInspector::Kind::toggle;
+                te::Track::Ptr keep (at);
+                it.get = [keep] { auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); return a != nullptr && a->isFrozen (te::Track::individualFreeze) ? 1.0 : 0.0; };
+                it.set = [this] (double) { if (onAction) onAction ("freeze", nullptr, this); };
+                add (it, 24);
+            }
+            else { Item it; it.type = Item::row; it.text = "Freeze"; it.value = "-"; add (it, 24); }
+            {
+                bool has = false;
+                for (auto& r : model.trackRowsNow()) if (r.label == "Group") { rowsByLabel["Track Group"] = r; has = true; }
+                if (has) ctl ("Track Group", "Group");
+                else { Item it; it.type = Item::row; it.text = "Group"; it.value = "-"; add (it, 24); }
+            }
+            {
+                const auto before = items.size();
+            if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
+            {
+                auto ins = inputsOf (e, *at);
+                if (! ins.isEmpty())
+                {
+                    Item it; it.type = Item::ctl; it.text = "Monitoring"; it.kind = RegionInspector::Kind::choice;
+                    it.choices = { "Auto", "On", "Off" };
+                    // (2026-12-26, ui-19) looked up at every use: a device restart deletes the devices and makes new ones
+                    auto now = [keep = te::AudioTrack::Ptr (at)] { return keep->state.getParent().isValid() ? inputsOf (keep->edit, *keep) : Array<te::InputDevice*>(); };
+                    it.get = [now] { auto list = now(); if (list.isEmpty()) return 0.0; auto m = list.getFirst()->getMonitorMode(); return m == te::InputDevice::MonitorMode::automatic ? 0.0 : m == te::InputDevice::MonitorMode::on ? 1.0 : 2.0; };
+                    it.set = [now] (double v) { for (auto* d : now()) d->setMonitorMode (v < 0.5 ? te::InputDevice::MonitorMode::automatic : v < 1.5 ? te::InputDevice::MonitorMode::on : te::InputDevice::MonitorMode::off); };
+                    it.textOf = [it] { return it.choices[(int) it.get()]; };
+                    add (it, 24);
+                    auto& b = items.back();
+                    auto right = b.r.withTrimmedLeft (b.r.getWidth() / 2);
+                    const int sw = jmin (right.getWidth(), 114);
+                    auto area = right.removeFromRight (sw).withSizeKeepingCentre (sw, 18);
+                    for (int k = 0; k < 3; ++k) b.segR.push_back (area.withX (area.getX() + k * sw / 3).withWidth (sw / 3));
+                    b.valueR = area;
+                }
+            }
+                if (items.size() == before) { Item it; it.type = Item::row; it.text = "Monitoring"; it.value = "no input"; add (it, 24); }
+            }
+
+            // ---- under them (it scrolls): the clip's other settings, what was measured, the file
+            if (clip != nullptr)
+            {
+                bool more = false;
+                auto extra = [&] (const String& k, const String& shownAs = {})
+                {
+                    auto f = rowsByLabel.find (k);
+                    if (f == rowsByLabel.end() || used.contains (k) || k == "Source" || f->second.kind == RegionInspector::Kind::toggle || ! f->second.enabled) return;
+                    if (! more) { section ("MORE"); more = true; }
+                    ctl (k, shownAs);
+                };
+                extra ("Channels"); extra ("Curve", "Fade in curve"); extra ("Curve 2", "Fade out curve");
+                for (auto& k : rowOrder) extra (k);
             if (w != nullptr)
             {
                 section ("ANALYSIS");
@@ -622,44 +681,12 @@ private:
                     if (! names.isEmpty()) row ("Chords", names.size() > 6 ? names.joinIntoString (u8 (" \xc2\xb7 ")).upToFirstOccurrenceOf (names[5], true, false) + u8 (" \xe2\x80\xa6") : names.joinIntoString (u8 (" \xc2\xb7 ")));
                 }
             }
+            }
         }
-        //======================================================================== a track (or the master)
-        else if (tr != nullptr || project.masterSelected)
+        else if (project.masterSelected)
         {
-            takeRows (model.trackRowsNow());
-            {
-                Item h; h.type = Item::header;
-                if (tr != nullptr)
-                {
-                    h.text = tr->getName(); h.colour = TrackHelpers::colourOf (*tr);
-                    h.value = tr->state.hasProperty ("maxAutoFx") ? "Auto FX bus" : tr->isFolderTrack() ? "Bus" : isVocal (*tr) ? "Vocal track"
-                            : TrackHelpers::isInstrumentTrack (*tr) ? "Instrument track" : "Audio track";
-                }
-                else { h.text = "Master"; h.colour = Colour (0xff5b6b7f); h.value = "Output"; }
-                add (h, 24);
-                if (auto* ct = dynamic_cast<te::ClipTrack*> (tr))
-                {
-                    Item sb; sb.type = Item::sub;
-                    sb.text = String (ct->getClips().size()) + " clip" + (ct->getClips().size() == 1 ? "" : "s");
-                    if (auto* at = dynamic_cast<te::AudioTrack*> (tr)) for (auto* d : inputsOf (e, *at)) { sb.text << u8 (" \xc2\xb7 input: ") << d->getName(); break; }
-                    add (sb, 18);
-                }
-            }
-            // M / S / R / phase / automation
-            {
-                std::vector<Item::Chip> cl;
-                if (auto c = chipFor ("Mute", "M", P().mute)) cl.push_back (*c);
-                if (auto c = chipFor ("Solo", "S", P().solo)) cl.push_back (*c);
-                if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
-                {
-                    te::Track::Ptr keep (at);
-                    cl.push_back ({ "R", [this, keep] { auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); return a != nullptr && armed (project.getEdit(), *a); },
-                                    [this, keep] { if (auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); a != nullptr && ! RecSafe::intercept (*a)) { FaderPortDriver::toggleArm (project.getEdit(), *a); project.armLike (*a); } }, P().rec });
-                }
-                if (auto c = chipFor ("Phase", u8 ("\xc3\x98"), P().accent)) cl.push_back (*c);
-                if (auto c = chipFor ("Automation", "Auto", P().accent)) cl.push_back (*c);
-                chips (cl);
-            }
+            Item h; h.type = Item::header; h.text = "Master"; h.colour = Colour (0xff5b6b7f); h.value = "Output";
+            add (h, 24);
         }
         else
         {
@@ -668,45 +695,8 @@ private:
             add (h, 26);
         }
 
-        // (user 2026-11-12 23:54) the plug-ins and sends live in the strip's slots under the inspector (as on the mixer), not here
-
-        // the track's own settings
-        if (clip == nullptr && (tr != nullptr || project.masterSelected))
-        {
-            const auto titled = items.size(); const int titleY = y;
-            section (tr != nullptr ? "TRACK" : "MASTER");
-            const auto filled = items.size();
-            ctl ("Volume", {}, true); ctl ("Pan", {}, true);
-            if (tr != nullptr) ctl ("Group");
-            if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
-            {
-                auto ins = inputsOf (e, *at);
-                if (! ins.isEmpty())
-                {
-                    Item it; it.type = Item::ctl; it.text = "Input monitoring"; it.kind = RegionInspector::Kind::choice;
-                    it.choices = { "Auto", "On", "Off" };
-                    // (2026-12-26, ui-19) looked up at every use: a device restart deletes the devices and makes new ones
-                    auto now = [keep = te::AudioTrack::Ptr (at)] { return keep->state.getParent().isValid() ? inputsOf (keep->edit, *keep) : Array<te::InputDevice*>(); };
-                    it.get = [now] { auto list = now(); if (list.isEmpty()) return 0.0; auto m = list.getFirst()->getMonitorMode(); return m == te::InputDevice::MonitorMode::automatic ? 0.0 : m == te::InputDevice::MonitorMode::on ? 1.0 : 2.0; };
-                    it.set = [now] (double v) { for (auto* d : now()) d->setMonitorMode (v < 0.5 ? te::InputDevice::MonitorMode::automatic : v < 1.5 ? te::InputDevice::MonitorMode::on : te::InputDevice::MonitorMode::off); };
-                    it.textOf = [it] { return it.choices[(int) it.get()]; };
-                    add (it, 24);
-                    auto& b = items.back();
-                    auto right = b.r.withTrimmedLeft (b.r.getWidth() / 2);
-                    const int sw = jmin (right.getWidth(), 114);
-                    auto area = right.removeFromRight (sw).withSizeKeepingCentre (sw, 18);
-                    for (int k = 0; k < 3; ++k) b.segR.push_back (area.withX (area.getX() + k * sw / 3).withWidth (sw / 3));
-                    b.valueR = area;
-                }
-            }
-            for (auto& k : rowOrder)
-                if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plug-ins" && k != "Clips")
-                    row (k, rowsByLabel[k].text ? rowsByLabel[k].text() : String());
-            if (items.size() == filled) { items.resize (titled); y = titleY; }        // (2026-12-26, app-8-16) a bus folder has nothing here: no bare heading
-        }
-
         // the project (nothing selected, the master, or a track)
-        if (clip == nullptr)
+        if (tr == nullptr && ! clipSelected)
         {
             section ("PROJECT");
             auto& ts = e.tempoSequence;
@@ -727,7 +717,7 @@ private:
         {
             std::vector<std::pair<String, String>> b;
             const bool audio = dynamic_cast<te::WaveAudioClip*> (clip) != nullptr;
-            if (clip == nullptr && tr != nullptr && tr->state.hasProperty ("maxAutoFx")) b.push_back ({ "openautofx", u8 ("Open Auto FX\xe2\x80\xa6") });
+            if (tr != nullptr && tr->state.hasProperty ("maxAutoFx")) b.push_back ({ "openautofx", u8 ("Open Auto FX\xe2\x80\xa6") });
             if (audio)
             {
                 b.push_back ({ "autofx", u8 ("Auto FX\xe2\x80\xa6") });
@@ -744,9 +734,8 @@ private:
                 b.push_back ({ "bounce", "Bounce" });
                 b.push_back ({ "tochords", u8 ("To Chord Track") });
             }
-            else if (tr != nullptr && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
+            if (tr != nullptr && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
             {
-                b.push_back ({ "freeze", "Freeze" });
                 b.push_back ({ "bouncetrack", "Bounce Track" });
                 b.push_back ({ "loadtemplate", u8 ("From Template\xe2\x80\xa6") });
                 b.push_back ({ "template", u8 ("Save as Template\xe2\x80\xa6") });
@@ -788,7 +777,11 @@ private:
                 // a quiet heading in normal letters (small bold capitals looked cheap)
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
                 g.drawText (it.text.substring (0, 1) + it.text.substring (1).upToFirstOccurrenceOf ("|", false, false).toLowerCase(), r, Justification::centredLeft, true);
-                if (it.text.containsChar ('|')) g.drawText (it.text.fromFirstOccurrenceOf ("|", false, false), r, Justification::centredRight, true);
+                if (it.text.containsChar ('|'))
+                {
+                    g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.5f)));
+                    g.drawText (it.text.fromFirstOccurrenceOf ("|", false, false), r.withTrimmedLeft (50), Justification::centredRight, true);
+                }
                 break;
             case Item::sub:
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));

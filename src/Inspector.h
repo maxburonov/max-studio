@@ -11,7 +11,8 @@ class RegionInspector
 public:
     RegionInspector (Project& p) : project (p) {}
 
-    void releaseEdit() { clips.clear(); }
+    void releaseEdit() { clips.clear(); fallback = nullptr; }
+    te::Clip::Ptr fallback;      // (user 2026-12-28) shown when no clip is selected: the track's clip under the playhead
 
     static double defaultFor (const String& label, double mn, double mx)
     {
@@ -42,6 +43,7 @@ public:
         std::vector<te::Clip::Ptr> now;
         if (project.getEditPtr() != nullptr)
             for (auto c : project.getSelection().getItemsOfType<te::Clip>()) now.push_back (c);
+        if (now.empty() && fallback != nullptr && fallback->getTrack() != nullptr) now.push_back (fallback);
         clips = now;
     }
 

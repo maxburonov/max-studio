@@ -277,12 +277,12 @@ public:
             if (sl.area.contains (pos))
                 return ! sl.more.empty() ? String ("More plugins than rows: click for the list")
                      : sl.plugin == nullptr ? String ("Click to insert a plugin")
-                                            : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain, add another and more"));
+                                            : String (CharPointer_UTF8 ("Click: open \xc2\xb7 drag to another track: a copy \xc2\xb7 right-click: more"));
         for (auto& sr : sendRects)
             if (sr.plugin != nullptr && sr.area.contains (pos))
                 return sendKnobArea (sr.area).expanded (2).contains (pos) || pos.x > sr.area.getX() + sr.area.getWidth() * 0.55f
-                         ? "Drag: the send's level (Shift = fine). Click: type it. Double-click: 0 dB. Right-click: more"
-                         : "Drag: the send's level (Shift = fine). Right-click: more";
+                         ? "Drag up / down: the level (Shift = fine). Sideways to another track: a copy. Click: type it. Double-click: 0 dB"
+                         : "Drag up / down: the level (Shift = fine). Sideways to another track: a copy. Right-click: more";
         // (2026-12-26, mixer-44) the level box: its label lets no mouse through, so its own tooltip never came
         if ((dbLabel.isVisible() && dbLabel.getBounds().contains (pos)) || (cLevelLcd.contains (pos) && pos.x < cLevelLcd.getCentreX()))
             return "Click: type the level (+3 / --3 = change, -6 = set)";
@@ -683,6 +683,11 @@ public:
         auto& c = P();
         const bool greyTheme = ThemeManager::get().isLogicTheme();
         paintWells (g, greyTheme);
+        if (sendDropHover && ! sendRects.isEmpty())
+        {
+            g.setColour (c.accent.withAlpha (0.8f));
+            g.drawRoundedRectangle (sendRects.getFirst().area.getUnion (sendRects.getLast().area).expanded (1).toFloat(), 4.5f, 1.5f);
+        }
         // insert slots  (291: each only when it is in the part being drawn - a meter or a read-out repaints the
         // strip under it 24-30 times a second, and the whole strip used to be drawn each time: 0.3 ms with uiperf)
         for (auto& s : slotRects)
@@ -1127,6 +1132,7 @@ public:
             {
                 if (! sr.more.empty()) { showMoreSends (sr.more); return; }
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
+                if (onSendPicked && ! e.mods.isPopupMenu()) onSendPicked (sr.plugin->getBusNumber());
                 if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin.get()); return; }
                 // (2026-12-26, user) the knob and the number: a drag turns it, one click = type the level (when the second click did not come),
                 // double-click or Option-click = 0 dB
@@ -1159,21 +1165,24 @@ public:
                 draggedPlugin() = pressedPlugin;
                 // a small pill with the plugin's name follows the cursor (not a snapshot of the whole strip)
                 auto name = pressedPlugin->getName();
-                auto w = jlimit (60, 220, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f), Font::bold), name) + 20);
-                Image img (Image::ARGB, w, 20, true);
-                {
-                    Graphics g (img);
-                    g.setColour (P().accent.withAlpha (0.9f)); g.fillRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, 19.0f, 5.0f);
-                    g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-                    g.drawText (name, 0, 0, w, 20, Justification::centred, true);
-                }
-                dc->startDragging ("maxplugin:" + name, this, ScaledImage (img), false, nullptr, &e.source);
+                dc->startDragging ("maxplugin:" + name, this, dragPill (name), false, nullptr, &e.source);
             }
             pressedPlugin = nullptr;
             return;
         }
         if (draggingSend != nullptr)
         {
+            // (user 2026-12-28) pulled sideways: the send itself is carried, to drop on another track (a copy with its level)
+            if (std::abs (e.getDistanceFromDragStartX()) > 24 && std::abs (e.getDistanceFromDragStartX()) > 2 * std::abs (e.getDistanceFromDragStartY()))
+                if (auto* dc = DragAndDropContainer::findParentDragContainerFor (this))
+                {
+                    if (sendMoved) draggingSend->setGainDb (Buses::sendDb (dragStartDb));
+                    draggedSend() = draggingSend;
+                    const auto name = sendTargetName (project.getEdit(), draggingSend->getBusNumber());
+                    dc->startDragging ("maxsend:" + name, this, dragPill (name), false, nullptr, &e.source);
+                    draggingSend = nullptr; clickedSend = nullptr; triggerAsyncUpdate();
+                    return;
+                }
             if (! sendMoved)
             {
                 if (! reallyDragged (e)) return;
@@ -1201,8 +1210,56 @@ public:
     //==============================================================================
     // drag plugins between slots and strips (Cmd - or Option - held while dropping = copy)
     static te::Plugin::Ptr& draggedPlugin() { static te::Plugin::Ptr p; return p; }
+    static te::Plugin::Ptr& draggedSend()   { static te::Plugin::Ptr p; return p; }
+    std::function<void (int bus)> onSendPicked;        // a send pressed (the inspector shows that bus beside the track)
 
-    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("maxplugin:") || d.description.toString().startsWith ("maxchoice:"); }
+    // a small pill with the name follows the cursor (not a snapshot of the whole strip)
+    static ScaledImage dragPill (const String& name)
+    {
+        auto w = jlimit (60, 220, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f), Font::bold), name) + 20);
+        Image img (Image::ARGB, w, 20, true);
+        Graphics g (img);
+        g.setColour (P().accent.withAlpha (0.9f)); g.fillRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, 19.0f, 5.0f);
+        g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+        g.drawText (name, 0, 0, w, 20, Justification::centred, true);
+        return ScaledImage (img);
+    }
+
+    bool isInterestedInDragSource (const SourceDetails& d) override
+    {
+        const auto what = d.description.toString();
+        return what.startsWith ("maxplugin:") || what.startsWith ("maxchoice:") || (what.startsWith ("maxsend:") && ! isMaster && currentTrack != nullptr);
+    }
+
+    // (user 2026-12-28) a send dropped on a track: that track gets the same send, with its level and its tap
+    void dropSend()
+    {
+        auto keep = std::exchange (draggedSend(), nullptr);
+        auto* from = dynamic_cast<te::AuxSendPlugin*> (keep.get());
+        if (from == nullptr || isMaster || currentTrack == nullptr || project.getEditPtr() == nullptr || from->getOwnerTrack() == currentTrack.get()) return;
+        auto& t = *currentTrack;
+        const int bus = from->getBusNumber();
+        const auto name = sendTargetName (project.getEdit(), bus);
+        if (Buses::receives (t, bus)) { if (say) say (name + " cannot send to itself"); return; }
+        if (TrackHelpers::faderOf (t) == nullptr) { if (say) say (t.getName() + " has no fader: nothing to send from"); return; }
+        auto& um = project.getEdit().getUndoManager();
+        um.beginNewTransaction ("Copy send");
+        te::AuxSendPlugin* to = nullptr;
+        for (auto* p : t.pluginList) if (auto s = dynamic_cast<te::AuxSendPlugin*> (p); s != nullptr && s->getBusNumber() == bus) to = s;
+        if (to == nullptr) to = Buses::addSend (t, bus);
+        if (to == nullptr) return;
+        te::Plugin::Ptr made (to);
+        if (const int tap = sendTap (*from); sendTap (*to) != tap)
+        {
+            made->removeFromParent();
+            made->state.setProperty (TrackHelpers::maxTap, tap, &um);
+            t.pluginList.insertPlugin (made, TrackHelpers::indexForTap (t, tap), nullptr);
+        }
+        to->setGainDb (from->getGainDb());
+        to->setEnabled (from->isEnabled());
+        if (say) say (name + String (CharPointer_UTF8 (": the send was copied to ")) + t.getName());
+        triggerAsyncUpdate(); repaint();
+    }
 
     int dropSlotAt (Point<int> p) const
     {
@@ -1210,12 +1267,18 @@ public:
         return -1;
     }
 
-    void itemDragMove (const SourceDetails& d) override { auto s2 = dropSlotAt (d.localPosition); if (s2 != dropHover) { dropHover = s2; repaint(); } }
-    void itemDragExit (const SourceDetails&) override { dropHover = -1; repaint(); }
+    void itemDragMove (const SourceDetails& d) override
+    {
+        if (d.description.toString().startsWith ("maxsend:")) { if (! sendDropHover) { sendDropHover = true; repaint(); } return; }
+        auto s2 = dropSlotAt (d.localPosition); if (s2 != dropHover) { dropHover = s2; repaint(); }
+    }
+    void itemDragExit (const SourceDetails&) override { dropHover = -1; sendDropHover = false; repaint(); }
+    bool sendDropHover = false;
 
     void itemDropped (const SourceDetails& d) override
     {
-        dropHover = -1;
+        dropHover = -1; sendDropHover = false;
+        if (d.description.toString().startsWith ("maxsend:")) { dropSend(); repaint(); return; }
         if (d.description.toString().startsWith ("maxchoice:"))          // out of the browser
         {
             auto drop = std::exchange (TrackHelpers::browserDrop(), nullptr);
@@ -1229,7 +1292,10 @@ public:
         auto& edit = project.getEdit();
         auto* target = isMaster ? nullptr : (te::Track*) currentTrack.get();
         if (slot < 1) slot = TrackHelpers::nextSlot (edit, target);
-        const bool copy = ModifierKeys::getCurrentModifiers().isCommandDown() || ModifierKeys::getCurrentModifiers().isAltDown();
+        // (user 2026-12-28) dropped on another track: a copy (Shift = moved there). On its own track it moves (Cmd / Option = a copy)
+        const auto mods = ModifierKeys::getCurrentModifiers();
+        const bool sameTrack = plugin->getOwnerTrack() == target && (target != nullptr || edit.getMasterPluginList().contains (plugin.get()));
+        const bool copy = sameTrack ? (mods.isCommandDown() || mods.isAltDown()) : ! mods.isShiftDown();
         edit.getUndoManager().beginNewTransaction (copy ? "Copy plug-in" : "Move plug-in");
         if (copy)
         {
