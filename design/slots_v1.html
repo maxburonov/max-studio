@@ -1,0 +1,43 @@
+<!doctype html><meta charset=utf-8><style>
+*{box-sizing:border-box;margin:0}html{overflow:hidden}body{width:760px;background:#1b1b1b;color:#eee;font:12px "Inter",Arial,sans-serif;padding:20px}
+h1{font-size:22px}.sub{color:#b5b5b5;font-size:14px;margin:5px 0 14px}.w{display:flex;gap:16px;align-items:flex-start}.lab{color:#9a9a9a;font-size:12px;margin-bottom:6px}
+.mix{display:flex;gap:3px;background:#3c3c3c;padding:3px;border-radius:8px}.st{width:112px;background:#4a4a4a;padding:0 4px 8px;border-radius:3px;overflow:hidden}.st.on{background:#5a5a5a}.tc{height:4px;margin:0 -4px 7px}.nm{text-align:center;font-weight:700;margin-top:9px;font-size:12px}
+.pan{width:296px;background:#2a2a2a;border-radius:8px;padding:10px;border:1px solid #363636}.pan h3{font-size:14px;margin-bottom:9px;display:flex;align-items:center;gap:7px}.pan h3 i{width:9px;height:9px;border-radius:5px;background:#1478d4}
+.t{font-size:10.5px;color:#a9a9a9;font-weight:600;display:flex;justify-content:space-between;margin:9px 2px 4px}.t:first-child{margin-top:0}.st .t{color:#c2c2c2}
+.r{position:relative;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
+.r .n{overflow:hidden;text-overflow:clip;flex:1}.v{font-variant-numeric:tabular-nums}
+svg{flex:none;display:block}
+/* A */
+.A .r{height:21px;border-radius:5px;background:#17539c;margin-bottom:2px;padding:0 7px;font-weight:600;font-size:11.5px}.A .r.ins{background:#0b7a2b}.A .r.off{background:#606060;color:#b9b9b9}.A .pan .r.off{background:#474747}
+.A .r.s{background:#2f2f2f;padding:0 3px 0 7px;font-weight:500}.A .st .r.s{background:#353535}.A .add{height:21px;border:1px dashed #7d7d7d;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#b5b5b5;font-size:14px}.A .pan .add{border-color:#555}.A .pan .r{height:24px}
+/* B */
+.B .box{background:#262626;border-radius:7px;overflow:hidden;box-shadow:inset 0 0 0 1px #1a1a1a}.B .pan .box{background:#1b1b1b;box-shadow:inset 0 0 0 1px #363636}
+.B .r{height:23px;padding:0 7px 0 11px;font-weight:600;font-size:11.5px;border-bottom:1px solid #353535}.B .r:last-child{border:0}.B .r:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}.B .r.off{color:#7d7d7d}.B .r.off:before{opacity:.35}
+.B .r.s{padding-left:8px}.B .r.s:before{width:calc((100% - 34px)*var(--l));background:var(--c);opacity:.62;border-right:2px solid #fff}.B .r.s>*{position:relative}.B .r.s .v{font-size:10.5px;color:#fff;font-weight:600}.B .add{height:21px;display:flex;align-items:center;justify-content:center;color:#9c9c9c;font-size:14px}.B .pan .r{height:27px;font-size:12.5px}
+.B .gr{position:absolute;left:11px;bottom:2px;height:2px;background:#ff5a00;border-radius:1px}
+/* C */
+.C .r{height:32px;border-radius:7px;background:#303030;margin-bottom:3px;padding:0 6px;font-weight:600;font-size:11px;gap:6px}.C .r.off{opacity:.5}.C .pan .r{height:38px;background:#363636;font-size:12.5px;gap:9px;padding:0 9px}.C .r .m{display:block;font-weight:500;font-size:9.5px;color:#a5a5a5;margin-top:1px}.C .pan .r .m{font-size:10.5px}
+.C .add{height:24px;border-radius:7px;background:#ffffff0f;display:flex;align-items:center;justify-content:center;color:#b5b5b5;font-size:14px}
+.A{--ih:23px;--fh:114px;--sh:91px}.B{--ih:23px;--fh:114px;--sh:91px}.C{--ih:35px;--fh:165px;--sh:130px}.B .st .r.s:before{border-right:0;opacity:.8}</style><body><h1 id=h></h1><div class=sub id=d></div><div class=w><div><div class=lab>Mixer</div><div class=mix id=mix></div></div><div><div class=lab>Trek paneli</div><div class=pan id=pan></div></div></div>
+<script>
+const V=location.hash[1]||'A';document.body.className=V;
+const C={EQ:'#1478ff',Comp:'#00c98d',Sat:'#ff5a00',Verb:'#6a4bff',Delay:'#00b4d8',Vocal:'#e000c0',Pitch:'#ff2a1a',Ins:'#00b52a'};
+const pw=(on=1,s=12)=>`<svg width=${s} height=${s} viewBox="0 0 12 12" fill=none stroke="${on?'#fff':'#8a8a8a'}" stroke-width=1.6><path d="M3.700 2.700a4.500 4.500 0 1 0 4.600 0M6 .8v4.700"/></svg>`;
+const knob=(l,s,c='#1e8cff')=>{const a=-135+270*l,p=(d,r)=>[s/2+r*Math.sin(d*Math.PI/180),s/2-r*Math.cos(d*Math.PI/180)],R=s/2-1.6,[x0,y0]=p(-135,R),[x1,y1]=p(a,R),[xe,ye]=p(135,R),[px,py]=p(a,R-1.5);return `<svg width=${s} height=${s} fill=none stroke-width=2.400 stroke-linecap=round><path d="M${x0} ${y0}A${R} ${R} 0 1 1 ${xe} ${ye}" stroke="#6b6b6b"/><path d="M${x0} ${y0}A${R} ${R} 0 ${270*l>180?1:0} 1 ${x1} ${y1}" stroke="${c}"/><path d="M${s/2} ${s/2}L${px} ${py}" stroke="#fff" stroke-width=1.800 /></svg>`};
+const ic=(k,s)=>{const c=C[k],q={EQ:'M1 11C5 11 5 3 8 3S11 13 14 13 16 6 19 6',Comp:'M2 15L10 7L18 4',Sat:'M1 14C9 14 7 4 11 4H19',Verb:'M3 3V15M7 5V13M11 7V11M15 8V10',Delay:'M4 9h.1M10 9h.1M16 9h.1',Vocal:'M2 7V11M5 4V14M8 6V12M11 2V16M14 6V12M17 8V10',Pitch:'M1 14H7V9H12V4H19',Ins:'M3 3V15M8 3V15M13 3V15M18 3V15'}[k];return `<svg width=${s} height=${s*.9} viewBox="0 0 20 18"><path d="${q}" fill=none stroke="${c}" stroke-width="${k=='Delay'?5:2.300}" stroke-linecap=round /></svg>`};
+const fx=(n,k,on,g,info,wide)=>{const o=on?'':' off',ins=k=='Ins'?' ins':'';
+if(V=='A')return `<div class="r${o}${ins}"><span class=n style="${wide?'':'text-align:center'}">${n}</span>${wide?pw(on):''}</div>`;
+if(V=='B')return `<div class="r${o}" style="--c:${C[k]}"><span class=n>${n}</span>${wide&&info?`<span style="color:#9a9a9a;font-weight:500;font-size:11px;margin-right:9px">${info}</span>`:''}${wide?pw(on):''}${g?`<i class=gr style="width:${wide?g*2:g}px"></i>`:''}</div>`;
+return `<div class="r${o}">${ic(k,wide?22:17)}<span class=n>${n}<span class=m>${info||'&nbsp;'}</span></span>${wide?pw(on,13):''}</div>`};
+const sd=(n,l,db,c,wide)=>{if(V=='A')return `<div class="r s"><span class=n>${n}</span>${wide?`<span class=v style="color:#bdbdbd;margin-right:7px;font-size:11px">${db}</span>`:''}${knob(l,wide?20:17)}</div>`;
+if(V=='B')return `<div class="r s" style="--c:${c};--l:${l}"><span class=n>${n}</span><span class=v>${db}</span></div>`;
+return `<div class=r>${knob(l,wide?26:22,c)}<span class=n>${n}<span class=m>${db} dB</span></span>${wide?pw(1,13):''}</div>`};
+const add='<div class=add>+</div>',box=x=>V=='B'?`<div class=box>${x}</div>`:x;
+const Bc={R:'#7a3cff',D:'#0096d6',P:'#ff3b1f'};
+const sec=(t,h,x)=>`<div class=t>${t}</div><div style="height:var(--${h});overflow:hidden">${x}</div>`;
+const strip=(name,col,inst,f,s,on)=>`<div class="st ${on?'on':''}"><div class=tc style="background:${col}"></div>`+sec('Instrument','ih',inst?box(fx(inst,'Ins',1)):'')+sec('Audio FX','fh',box(f.map(a=>fx(...a)).join('')+add))+sec('Sends','sh',box(s.map(a=>sd(...a)).join('')+add))+`<div class=nm>${name}</div></div>`;
+const vf=[['Max EQ','EQ',1,0,'5 bands'],['Max Comp','Comp',1,26,'−4.2 dB'],['Max Voice','Vocal',1,0,'C minor'],['Max Tape','Sat',0,0,'off']],vs=[['Reverb',.62,'−12',Bc.R],['Delay',.4,'−20',Bc.D],['Parallel',.8,'−6',Bc.P]];
+mix.innerHTML=strip('Vocals','#1478d4','',vf,vs,1)+strip('Ad-libs','#1478d4','',[['Max EQ','EQ',1,0,'3 bands'],['MS Delay','Delay',1,0,'1/8']],[['Reverb',.75,'−8',Bc.R],['Delay',.55,'−15',Bc.D]])+strip('808','#00a612','Sampler',[['Max Tape','Sat',1,0,'3 dB']],[]);
+pan.innerHTML='<h3><i></i>Vocals</h3><div class=t><span>Audio FX</span><span>'+(V=='A'?'':'4')+'</span></div>'+box(vf.map(a=>fx(...a,1)).join('')+add)+'<div class=t><span>Sends</span><span>'+(V=='B'?'torting: daraja':'')+'</span></div>'+box(vs.map(a=>sd(...a,1)).join('')+add);
+const TT={A:['A. Hozirgisi, lekin toza','Bo‘sh qutilar yo‘q: faqat bitta “+”. Send’da darajasi ko‘rinadigan knob.'],B:['B. Ixcham ro‘yxat, send — chiziq','Chap chetdagi rang plagin turi. Send tortiladi: to‘lgan joyi va dB darrov ko‘rinadi.'],C:['C. Belgili kartochkalar','Har plaginning belgisi va holati yozilgan. Chiroyli, lekin ko‘proq joy oladi.']};h.textContent=TT[V][0];d.textContent=TT[V][1];
+</script>
