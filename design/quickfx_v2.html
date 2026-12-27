@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><style>
+*{box-sizing:border-box;margin:0}body{width:820px;height:606px;background:#222;color:#ececec;font:13px "Inter",Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.d{color:#969696;font-weight:400}.row{display:flex;align-items:center;gap:8px;padding:0 14px}
+.seg{display:flex;background:#181818;border-radius:8px;padding:2px;height:32px}.seg b{padding:0 14px;display:flex;align-items:center;border-radius:6px;color:#a5a5a5;font-size:12.5px}.seg b.on{background:#6f6f6f;color:#fff}
+.bt{height:30px;padding:0 11px;border-radius:7px;background:#343434;display:flex;align-items:center;gap:7px;font-weight:600;font-size:12px;white-space:nowrap}
+.chain{margin:12px 14px 0;background:#1a1a1a;border:1px solid #333;border-radius:12px;padding:12px}
+.cards{display:flex;align-items:center}.pc{width:116px;height:62px;border-radius:8px;background:#17539c;padding:8px 9px;position:relative;flex:none}.pc b{font-size:12.5px;display:block;white-space:nowrap}.pc span{font-size:11px;color:#c3d6ee}.pc .o{position:absolute;right:8px;bottom:8px}.pc.off{background:#4a4a4a}.pc.sel{outline:2px solid #fff;outline-offset:1px}
+.pl{width:30px;height:62px;display:flex;align-items:center;justify-content:center;color:#7a7a7a;font-size:16px;flex:none}.pl.h i{font-style:normal;width:20px;height:20px;border-radius:10px;background:#ececec;color:#111;display:flex;align-items:center;justify-content:center;font-weight:700}
+.rep{display:flex;align-items:center;gap:10px;margin-top:11px;padding-top:11px;border-top:1px solid #333;font-size:12.5px}
+.s{margin:10px 14px 0;height:38px;background:#141414;border:1px solid #474747;border-radius:9px;display:flex;align-items:center;padding:0 12px;gap:9px;color:#8f8f8f;font-size:14px}
+.ch{height:26px;padding:0 11px;border-radius:13px;border:1px solid #454545;display:flex;align-items:center;gap:6px;color:#c6c6c6;font-size:12px;white-space:nowrap}.ch.on{background:#6f6f6f;border-color:#6f6f6f;color:#fff;font-weight:600}.dot{width:8px;height:8px;border-radius:2px}
+h4{font-size:12px;color:#b5b5b5;margin:13px 14px 7px;display:flex;justify-content:space-between}
+.mc{height:46px;flex:1;background:#303030;border-radius:9px;padding:7px 11px}.mc b{font-size:12.5px;display:block}.mc span{font-size:11px;color:#999}
+.g{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;padding:0 14px}.t{background:#303030;border-radius:9px;padding:5px 5px 7px;position:relative}.t svg{display:block;width:100%;height:48px;background:#1b1b1b;border-radius:6px}.t b{font-size:11.5px;display:block;margin:6px 4px 0;white-space:nowrap;overflow:hidden}.t .st{position:absolute;right:10px;top:8px;font-size:12px;color:#fff}.t.hv{outline:1.5px solid #cfcfcf}
+.f{margin-top:auto;height:32px;border-top:1px solid #111;background:#282828;display:flex;align-items:center;gap:20px;padding:0 14px;font-size:12px;color:#a9a9a9}.f b{color:#fff}
+</style>
+<div class=row style="margin-top:12px"><div class=seg><b class=on>Quick FX</b><b>Quick Instrument</b></div><div class=bt style="margin-left:8px"><i class=dot style="background:#1478d4"></i>Vocals ▾</div><div class=bt style="margin-left:auto">⋯</div><div class=bt title=size>⤢</div></div>
+<div class=chain><div class=cards id=cards></div>
+<div class=rep><span class=d>Slot 2</span><div class=seg style="height:30px"><b>A&nbsp; Max Compressor</b><b class=on>B&nbsp; Max G-Bus</b></div><span class=d>click A or B while it plays</span><div class=bt style="margin-left:auto">Keep B</div></div></div>
+<div class=s><svg width=16 height=16 fill=none stroke=#9a9a9a stroke-width=1.8><circle cx=7 cy=7 r=5 /><path d="M11 11l4 4"/></svg>Search plug-ins and chains…</div>
+<div class=row style="margin-top:10px;gap:6px" id=ch></div>
+<h4><span>My chains</span><span class=d>click: add &nbsp; ⌥ click: in place of all</span></h4>
+<div class=row><div class=mc><b>My Vocal</b><span>EQ · Comp · De-ess · Verb</span></div><div class=mc><b>Ad-libs Wide</b><span>EQ · Delay · Verb</span></div><div class=mc><b>Drum Bus</b><span>G-Bus · Tape</span></div><div class=mc style="flex:none;width:150px;background:none;border:1px dashed #555;display:flex;align-items:center;justify-content:center;color:#c0c0c0;font-weight:600;font-size:12px">+ Save This Chain</div></div>
+<h4><span>Most used</span><span class=d>★ pinned stay first</span></h4><div class=g id=g></div>
+<div class=f><span><b>Click</b> add after the last</span><span><b>Drag</b> to any place in the chain</span><span><b>⌥ click</b> all selected tracks</span><span><b>⌘ click</b> pin</span></div>
+<script>
+const C={EQ:'#1478ff',Comp:'#00c98d',Sat:'#ff5a00',Verb:'#5a4bff',Delay:'#00b4d8',Vocal:'#e000c0',Pitch:'#ff2a1a'};
+const pw=on=>`<svg class=o width=13 height=13 fill=none stroke="${on?'#fff':'#999'}" stroke-width=1.7><path d="M4 3a5 5 0 1 0 5 0M6.5 1v5"/></svg>`;
+const pc=(n,t,c='',on=1)=>`<div class="pc ${c}"><b>${n}</b><span>${t}</span>${pw(on)}</div>`;
+cards.innerHTML=pc('Max EQ','EQ')+'<div class=pl>›</div>'+pc('Max G-Bus','Compressor','sel')+'<div class="pl h"><i>+</i></div>'+pc('Max Voice','Vocal')+'<div class=pl>›</div>'+pc('Max Verb','Reverb','off',0)+'<div class=pl>›</div><div class=pc style="background:none;border:1px dashed #555;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:22px">+</div>';
+ch.innerHTML='<div class="ch on">All</div>'+[['EQ','EQ'],['Compressor','Comp'],['Saturation','Sat'],['Reverb','Verb'],['Delay','Delay'],['Vocal','Vocal'],['Pitch','Pitch']].map(([a,b])=>`<div class=ch><i class=dot style="background:${C[b]}"></i>${a}</div>`).join('')+'<div class=ch>More ▾</div>';
+const L=(d,c)=>`<path d="${d}" fill=none stroke="${c}" stroke-width=2.500 stroke-linecap=round />`;
+const pic={EQ:c=>L('M4 30C20 30 22 14 36 14S52 34 68 32 92 18 116 20',c),Comp:c=>L('M10 42L58 20L110 12',c)+`<path d="M10 42L90 2" stroke="#444" stroke-dasharray="3 3"/>`,Verb:c=>[...Array(18)].map((_,i)=>`<rect x=${8+i*6} y=${24-18*Math.exp(-i/6)} width=3 height=${36*Math.exp(-i/6)} rx=1.5 fill="${c}"/>`).join(''),Delay:c=>[0,1,2,3,4].map(i=>`<circle cx=${18+i*21} cy=24 r=${10-i*1.8} fill="${c}" opacity=${1-i*.18} />`).join(''),Sat:c=>L('M6 40C46 40 44 8 60 8S76 8 114 8',c),Vocal:c=>[...Array(22)].map((_,i)=>{const h=6+30*Math.abs(Math.sin(i*1.7)*Math.cos(i*.5));return `<rect x=${7+i*5} y=${24-h/2} width=2.500 height=${h} rx=1.2 fill="${c}"/>`}).join(''),Pitch:c=>L('M6 36H28V24H52V30H74V14H114',c)};
+g.innerHTML=[['Max EQ','EQ',1],['Max Compressor','Comp',1],['Max Voice','Vocal',1],['Max Verb','Verb'],['Max Tape','Sat'],['Max G-Bus','Comp',0,1],['Max Glow','Sat'],['MS Delay','Delay'],['Max Breath','Vocal'],['MS Pitch','Pitch'],['MS Filter','EQ'],['MS Chorus','Delay']].map(([n,k,p,h])=>`<div class="t ${h?'hv':''}"><svg viewBox="0 0 120 48" preserveAspectRatio=none>${pic[k](C[k])}</svg><b>${n}</b>${p?'<span class=st>★</span>':''}</div>`).join('');
+</script>
