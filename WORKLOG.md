@@ -3159,3 +3159,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - slots_v1.png (A cleaned, B list with type colours and sends as bars, C cards) sent; my advice B; waits for his choice. The Mac still away: 0.1.188 not on T9
 - 2026-12-27 23:23 user: "Yana variantlar ber." (more pictures of the slots: D - G)
 - slots_v2.png (D no boxes, E colour tiles + small faders, F plug-in pictures + knobs, G rack) sent; advice: D or B; waits for his choice; the Mac still away, 0.1.188 not on T9
+- 2026-12-27 23:34 user: "O'z dizaynimizga mosidan" (slots: of the kind that fits our own design -> drawn over a real picture of the program with our own colours, sliders and radii)
+- 2026-12-27: design/slots_v3.png (own style over the real screenshot: 1 blue tiles, 2 grey tiles with a blue edge; sends with a level line) sent, waiting for his choice; code = 0.1.189. T9 still away (0.1.188 waits).
