@@ -3172,3 +3172,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28: design/inspector_v1.png sent (no Track card, no M/S/R/phase/Auto on top; Freeze / Bounce / Template instead), waiting for OK; code = 0.1.190. Input monitoring Auto/On/Off must stay reachable (right-click of the strip I button).
 - 2026-12-28 01:57 user: "Klip tanlanganda ham bitta holat qil. Ikki xil bolmasin" -> the inspector is always the track; code 0.1.190
 - 2026-12-28 01:57 user: "Avval png" -> design/inspector_v2.png (inspector always the track; the clip settings in the F1 window)
+- 2026-12-28 01:59 user: "Clip tanlanmaganda ham tanlanganda ham inspektor bir xil turishi kerak. Bitta universal inspektor tayyorla. Rasmini" -> design/inspector_v3.png (clip card always in place, dim without a clip)
