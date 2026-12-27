@@ -3173,3 +3173,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 01:57 user: "Klip tanlanganda ham bitta holat qil. Ikki xil bolmasin" -> the inspector is always the track; code 0.1.190
 - 2026-12-28 01:57 user: "Avval png" -> design/inspector_v2.png (inspector always the track; the clip settings in the F1 window)
 - 2026-12-28 01:59 user: "Clip tanlanmaganda ham tanlanganda ham inspektor bir xil turishi kerak. Bitta universal inspektor tayyorla. Rasmini" -> design/inspector_v3.png (clip card always in place, dim without a clip)
+- 2026-12-28 02:00 user: "Klip tanlanmaganda xira bolmasin. Bir xil dedim." -> design/inspector_v4.png: the clip card always lit; no clip selected = the track clip under the playhead
