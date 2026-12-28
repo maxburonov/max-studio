@@ -57,6 +57,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - Grounds (user, 2026-12-28 05:08): "Menga asosing bo'lmasa biror narsani aytma". Say nothing to him without a ground: before stating what he did or did not do,
   what was built, tested or is on T9, check the record (WORKLOG, T9, his logs). What is not checked is said as not checked, or not said.
   New code is read for its logic before it is handed over, not only run through the hooks (2026-12-28: fades, Bounce Track).
+- Commits (user, 2026-12-28): pushed to GitHub only as Max Buronov (git user Max Buronov, maxburonov@users.noreply.github.com) - no Claude author,
+  co-author or session lines in commit messages.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)

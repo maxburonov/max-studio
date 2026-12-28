@@ -591,48 +591,10 @@ private:
             if (mc != nullptr) fixed ("Velocity", "Velocity"); else fixed ("Gain", "Gain", true);
             fixed ("Delay", "Delay"); fixed ("Fade In", "Fade in"); fixed ("Fade Out", "Fade out");
 
-            // ---- the track: what the strip under it does not have
-            section ("TRACK");
-            if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
-            {
-                Item it; it.type = Item::ctl; it.text = "Freeze"; it.kind = RegionInspector::Kind::toggle;
-                te::Track::Ptr keep (at);
-                it.get = [keep] { auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); return a != nullptr && a->isFrozen (te::Track::individualFreeze) ? 1.0 : 0.0; };
-                it.set = [this] (double) { if (onAction) onAction ("freeze", nullptr, this); };
-                add (it, 24);
-            }
-            else { Item it; it.type = Item::row; it.text = "Freeze"; it.value = "-"; add (it, 24); }
-            {
-                bool has = false;
-                for (auto& r : model.trackRowsNow()) if (r.label == "Group") { rowsByLabel["Track Group"] = r; has = true; }
-                if (has) ctl ("Track Group", "Group");
-                else { Item it; it.type = Item::row; it.text = "Group"; it.value = "-"; add (it, 24); }
-            }
-            {
-                const auto before = items.size();
-            if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
-            {
-                auto ins = inputsOf (e, *at);
-                if (! ins.isEmpty())
-                {
-                    Item it; it.type = Item::ctl; it.text = "Monitoring"; it.kind = RegionInspector::Kind::choice;
-                    it.choices = { "Auto", "On", "Off" };
-                    // (2026-12-26, ui-19) looked up at every use: a device restart deletes the devices and makes new ones
-                    auto now = [keep = te::AudioTrack::Ptr (at)] { return keep->state.getParent().isValid() ? inputsOf (keep->edit, *keep) : Array<te::InputDevice*>(); };
-                    it.get = [now] { auto list = now(); if (list.isEmpty()) return 0.0; auto m = list.getFirst()->getMonitorMode(); return m == te::InputDevice::MonitorMode::automatic ? 0.0 : m == te::InputDevice::MonitorMode::on ? 1.0 : 2.0; };
-                    it.set = [now] (double v) { for (auto* d : now()) d->setMonitorMode (v < 0.5 ? te::InputDevice::MonitorMode::automatic : v < 1.5 ? te::InputDevice::MonitorMode::on : te::InputDevice::MonitorMode::off); };
-                    it.textOf = [it] { return it.choices[(int) it.get()]; };
-                    add (it, 24);
-                    auto& b = items.back();
-                    auto right = b.r.withTrimmedLeft (b.r.getWidth() / 2);
-                    const int sw = jmin (right.getWidth(), 114);
-                    auto area = right.removeFromRight (sw).withSizeKeepingCentre (sw, 18);
-                    for (int k = 0; k < 3; ++k) b.segR.push_back (area.withX (area.getX() + k * sw / 3).withWidth (sw / 3));
-                    b.valueR = area;
-                }
-            }
-                if (items.size() == before) { Item it; it.type = Item::row; it.text = "Monitoring"; it.value = "no input"; add (it, 24); }
-            }
+            // (user 2026-12-28, TODO 372, design/inspector_slots_v1.png A) the TRACK rows (Freeze / Group / Monitoring) and a MIDI clip's
+            // "what is in it" are gone: the strip under the inspector has the group and the input, the track menu has Freeze; the
+            // freed height goes to the strip's plug-in and send slots
+            if (mc != nullptr && rowsByLabel.count ("Gain") && rowsByLabel["Gain"].enabled) ctl ("Gain", "Gain", true);
 
             // ---- under them (it scrolls): the clip's other settings, what was measured, the file
             if (clip != nullptr)
@@ -674,23 +636,6 @@ private:
                 row ("Format", ! facts.known ? u8 ("\xe2\x80\xa6") : facts.rate <= 0 ? String ("not found")
                                    : String (facts.rate / 1000.0, facts.rate == 44100.0 ? 1 : 0) + u8 (" kHz \xc2\xb7 ") + String (facts.bits) + u8 ("-bit \xc2\xb7 ")
                                      + (facts.channels == 1 ? "mono" : facts.channels == 2 ? "stereo" : String (facts.channels) + " ch"));
-            }
-            else if (mc != nullptr)
-            {
-                section ("WHAT IS IN IT");
-                auto& seq = mc->getSequence();
-                int lo = 127, hi = 0; double vel = 0; int n = 0;
-                std::vector<std::pair<double, int>> ns;
-                for (auto nt : seq.getNotes()) { if (! TrackHelpers::noteHeard (*mc, *nt)) continue; lo = jmin (lo, nt->getNoteNumber()); hi = jmax (hi, nt->getNoteNumber()); vel += nt->getVelocity(); ++n; ns.push_back ({ nt->getStartBeat().inBeats(), nt->getNoteNumber() }); }
-                row ("Notes", String (n));
-                if (n > 0)
-                {
-                    row ("Range", MidiMessage::getMidiNoteName (lo, true, true, Prefs::middleC()) + u8 (" \xe2\x80\x93 ") + MidiMessage::getMidiNoteName (hi, true, true, Prefs::middleC()));
-                    row ("Velocity (average)", String (roundToInt (vel / n)));
-                    StringArray names;
-                    for (auto& c : BrowserIndex::chordsOfNotes (ns)) names.add (c.second);
-                    if (! names.isEmpty()) row ("Chords", names.size() > 6 ? names.joinIntoString (u8 (" \xc2\xb7 ")).upToFirstOccurrenceOf (names[5], true, false) + u8 (" \xe2\x80\xa6") : names.joinIntoString (u8 (" \xc2\xb7 ")));
-                }
             }
             }
         }

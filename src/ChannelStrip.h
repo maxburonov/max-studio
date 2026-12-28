@@ -1962,7 +1962,7 @@ private:
     {
         int fx = 0, sends = 0;
         usedRows (e, fx, sends);
-        return { jlimit (3, 16, fx + 1), jlimit (5, 12, sends + 1) };       // (user 2026-12-27 00:50: two send rows were too few)
+        return { jlimit (3, 16, fx + 1), jlimit (6, 12, sends + 1) };       // (user 2026-12-27 00:50: two send rows were too few; 2026-12-28, TODO 372: six)
     }
     std::pair<int, int> laidRows { -1, -1 };
 public:
