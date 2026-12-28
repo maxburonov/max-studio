@@ -371,6 +371,14 @@ namespace Prefs
             add (d);
         }
         {
+            auto d = choice ("clips.waveDraw", "Appearance", "Waveforms", "Waveform drawing",
+                             "Smooth: one soft-edged outline, thin lines stay whole. Sharp: whole pixels, every column on its own",
+                             { "Smooth", "Sharp" }, 0);
+            d.keywords = { "waveform", "smooth", "sharp", "pixel", "outline", "clip" };
+            d.apply = [] (const var&) { if (ctx().repaintClips) ctx().repaintClips(); };
+            add (d);
+        }
+        {
             auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
                              "Calm: two colours for the whole song. By type: instruments green, drums red, vocals pink ... Old projects: Track > Re-colour Tracks by Type", { "By type", "Cycle palette", "Single colour", "None", "Calm: instruments green, audio blue" }, 4);
             d.keywords = { "colour", "color", "rainbow", "import", "palette" };
