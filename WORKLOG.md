@@ -3217,3 +3217,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 12:37 UTC (TODO 376, step 3): design/maxmatch_v4.py / .html / .png (Max Glow look, two accents, no violet). No app code changed (0.1.194).
 - 2026-12-28 12:58 UTC (TODO 376, step 3): design/maxmatch_v5.py / .html / .png (v3 layout in the Fresh look). No app code changed (0.1.194).
 - 2026-12-28 13:03 UTC (TODO 376, step 3): user asked for another change of mockup v5 without saying what; asked.
+- 2026-12-28 13:33 UTC (TODO 376, step 3): design/maxmatch_v6.py / .html / .png (dark, new layout, three accents). No app code changed (0.1.194).
