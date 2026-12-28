@@ -112,7 +112,7 @@ namespace maxdsp
         }
     }
 
-    VoicePortrait VoicePortrait::measure (const float* L, const float* R, int n, double sr)
+    VoicePortrait VoicePortrait::measure (const float* L, const float* R, int n, double sr, int parts)
     {
         VoicePortrait p;
         if (L == nullptr || n <= 0 || sr < 16000.0 || n < (int) sr) return p;
@@ -145,19 +145,27 @@ namespace maxdsp
         for (int j = 0; j < nf; ++j) { double a = 0; for (int k = 0; k < 5; ++k) a += pw[(size_t) (j * 5 + k)]; fdb[(size_t) j] = db10 (a / 5); }
         for (double v : fdb) if (v > -70.0) tmp.push_back (v);
         if (tmp.size() < 20) return p;
-        const double gate = percentile (tmp, 0.95) - 30.0;
-        std::vector<char> sing ((size_t) nf, 0); tmp.clear(); double sum = 0; int numSing = 0;
-        for (int j = 0; j < nf; ++j) if (fdb[(size_t) j] >= gate) { sing[(size_t) j] = 1; tmp.push_back (fdb[(size_t) j]); sum += std::pow (10.0, fdb[(size_t) j] / 10); ++numSing; }
+        const double top = percentile (tmp, 0.95), gate = top - 30.0;
+        std::vector<char> sing ((size_t) nf, 0), body ((size_t) nf, 0); int numSing = 0;
+        for (int j = 0; j < nf; ++j) if (fdb[(size_t) j] >= gate) { sing[(size_t) j] = 1; ++numSing; }
         if (numSing < 20) return p;
-        p.seconds = numSing * 0.05; p.levelDb = db10 (sum / numSing);
+        p.seconds = numSing * 0.05;
+        // the body of the singing: the frames within 18 dB of the loud ones that are not dying away (3 dB or more under the
+        // frame 150 ms before) - so a reverb's tail and a delay's repeats do not count as quiet singing
+        tmp.clear(); double sum = 0; int numBody = 0;
+        for (int j = 0; j < nf; ++j)
+            if (fdb[(size_t) j] >= top - 18.0 && (j < 3 || fdb[(size_t) j] > fdb[(size_t) (j - 3)] - 3.0))
+            { body[(size_t) j] = 1; tmp.push_back (fdb[(size_t) j]); sum += std::pow (10.0, fdb[(size_t) j] / 10); ++numBody; }
+        if (numBody < 10) return p;
+        p.levelDb = db10 (sum / numBody);
         const double p50 = percentile (tmp, 0.50); p.spreadDb = percentile (tmp, 0.95) - p50;
 
-        // ---- fast peaks: the 99.99th percentile of |sample| in the singing (0.1 dB bins) ----
+        // ---- fast peaks: the 99.99th percentile of |sample| in the body of the singing (0.1 dB bins) ----
         {
             std::vector<long> hist (1400, 0); long total = 0;      // -120 .. +20 dBFS
             for (int j = 0; j < nf; ++j)
             {
-                if (! sing[(size_t) j]) continue;
+                if (! body[(size_t) j]) continue;
                 for (int i = j * 5 * hop; i < (j + 1) * 5 * hop; ++i)
                 {
                     const double a = std::max (std::abs ((double) L[i]), stereo ? std::abs ((double) R[i]) : 0.0);
@@ -181,7 +189,9 @@ namespace maxdsp
 
         // ---- the tail after a phrase ends ----
         {
-            // an end: the level falls 6 dB under the 100 ms that came before it (taken 80 ms back) and does not come back for 300 ms
+            // an end: the level falls 6 dB under the 100 ms that came before it (taken 80 ms back) and no new sound starts for
+            // 300 ms. A new sound: the level is back within 6 dB of what it was, or 12 dB over the lowest point since (a delay's
+            // repeat is neither, unless it is that loud: it stays in the tail, on the reference and on our result alike)
             const double floorDb = -90.0, needDb = p50 - 6.0; const int maxK = 200, minK = 30;
             std::vector<double> d ((size_t) nh), sm ((size_t) nh);
             for (int h = 0; h < nh; ++h) d[(size_t) h] = std::max (floorDb, db10 (pw[(size_t) h]));
@@ -193,7 +203,7 @@ namespace maxdsp
                 const double pre = db10 (a / 10);
                 if (pre < needDb || d[(size_t) i] > pre - 6.0 || d[(size_t) (i - 1)] <= pre - 6.0) continue;
                 int len = 1; double low = sm[(size_t) i];
-                while (len < maxK && i + len < nh) { const double v = sm[(size_t) (i + len)]; if (v > low + 6.0) break; low = std::min (low, v); ++len; }
+                while (len < maxK && i + len < nh) { const double v = sm[(size_t) (i + len)]; if (v > pre - 6.0 || v > low + 12.0) break; low = std::min (low, v); ++len; }
                 if (len < minK) continue;
                 std::vector<double> c ((size_t) len), ab ((size_t) len);
                 for (int k = 0; k < len; ++k) { ab[(size_t) k] = d[(size_t) (i + k)]; c[(size_t) k] = ab[(size_t) k] - pre; }
@@ -211,6 +221,7 @@ namespace maxdsp
                     if (v.size() < need) break;
                     med.push_back (percentile (v, 0.5)); medAbs.push_back (percentile (va, 0.5));
                 }
+                p.tailCurve.assign (med.begin(), med.end());
                 double t = 0; for (int k = 10; k < 20; ++k) t += med[(size_t) k];
                 p.tailDb = std::clamp (t / 10.0, -60.0, 0.0);
                 // the decay: a line through the tail from 100 ms on, down to 30 dB lower or to the floor
@@ -228,12 +239,14 @@ namespace maxdsp
             }
         }
 
-        measureEcho (p, L, stereo ? R : nullptr, n, sr);
+        if (parts & echo) measureEcho (p, L, stereo ? R : nullptr, n, sr);
+        p.loudnessLufs = voicelearn::loudnessFirst (mono.data(), n, sr, 1.0e9);
+        if (! (parts & tone)) { p.valid = true; return p; }
 
-        // ---- tone and loudness (the Match EQ's learner: frames above -50 dBFS, its grid) ----
+        // ---- tone (the Match EQ's learner: frames above -50 dBFS, its grid) ----
         VoiceMatchEq m; m.prepare (sr); m.learnStart (VoiceMatchEq::Learn::voice, sr); m.learnFeed (mono.data(), n);
         if (! m.learnStop()) return p;
-        p.toneDb = m.voiceDb(); p.loudnessLufs = voicelearn::loudnessFirst (mono.data(), n, sr, 1.0e9);
+        p.toneDb = m.voiceDb();
         p.valid = (int) p.toneDb.size() == kToneN;
         return p;
     }

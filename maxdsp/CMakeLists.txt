@@ -5,7 +5,7 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(MaxDsp LANGUAGES CXX)          # built on its own (the tests); in Max Studio it is a subdirectory
 endif()
 
-add_library(maxdsp STATIC src/BreathControl.cpp src/Enhancer.cpp src/CompModel.cpp src/AutoFx.cpp src/GBus.cpp src/AType.cpp src/Tape.cpp src/GateModel.cpp src/RackFilters.cpp src/RackEq.cpp src/FirConvolver.cpp src/RackCurve.cpp src/RackDyn.cpp src/RackModule.cpp src/RackCut.cpp src/RackVariant.cpp src/MaxVoice.cpp src/VoiceLearn.cpp src/VoiceTame.cpp src/VoiceColor.cpp src/VoiceSpace.cpp src/VoiceTune.cpp src/BeatTrack.cpp src/KeyFinder.cpp src/SongRead.cpp src/VoicePortrait.cpp)
+add_library(maxdsp STATIC src/BreathControl.cpp src/Enhancer.cpp src/CompModel.cpp src/AutoFx.cpp src/GBus.cpp src/AType.cpp src/Tape.cpp src/GateModel.cpp src/RackFilters.cpp src/RackEq.cpp src/FirConvolver.cpp src/RackCurve.cpp src/RackDyn.cpp src/RackModule.cpp src/RackCut.cpp src/RackVariant.cpp src/MaxVoice.cpp src/VoiceLearn.cpp src/VoiceTame.cpp src/VoiceColor.cpp src/VoiceSpace.cpp src/VoiceTune.cpp src/BeatTrack.cpp src/KeyFinder.cpp src/SongRead.cpp src/VoicePortrait.cpp src/MaxMatch.cpp)
 target_include_directories(maxdsp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)          # pocketfft (BSD-3)
 target_compile_features(maxdsp PUBLIC cxx_std_20)
 target_include_directories(maxdsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -39,11 +39,13 @@ if (MAXDSP_TESTS)
     target_include_directories(maxdsp_catch2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/catch2)
     target_compile_features(maxdsp_catch2 PUBLIC cxx_std_20)
     add_executable(maxdsp_tests tests/test_breathcontrol.cpp tests/test_enhancer.cpp tests/test_compmodel.cpp tests/test_autofx.cpp tests/test_gbus.cpp tests/test_atype.cpp tests/test_tape.cpp tests/test_gatemodel.cpp tests/test_rackfilters.cpp tests/test_firconvolver.cpp tests/test_rackcurve.cpp tests/test_rackdyn.cpp tests/test_rackmodule.cpp tests/test_quantizegrid.cpp tests/test_soundfeatures.cpp tests/test_maxvoice.cpp tests/test_adaa.cpp tests/test_voicelearn.cpp tests/test_voicetame.cpp tests/test_voicecolor.cpp tests/test_voicespace.cpp tests/test_voicetune.cpp tests/test_beattrack.cpp tests/test_keyfinder.cpp tests/test_noteclean.cpp tests/test_songread.cpp
-        tests/test_rackfixes.cpp tests/test_pluginfixes.cpp tests/test_code10fixes.cpp tests/test_voiceportrait.cpp)
+        tests/test_rackfixes.cpp tests/test_pluginfixes.cpp tests/test_code10fixes.cpp tests/test_voiceportrait.cpp tests/test_maxmatch.cpp)
     target_link_libraries(maxdsp_tests PRIVATE maxdsp maxdsp_catch2)
     add_executable(maxvocal_tests tests/test_vocalmatch.cpp)
     target_link_libraries(maxvocal_tests PRIVATE maxvocal maxdsp_catch2)
     add_executable(vocalmatch_gen tools/vocalmatch/vocalmatch_gen.cpp)
     target_compile_definitions(maxvocal PRIVATE MAXVOCAL_RESEARCH=1)   # research switches (environment) in this build only
     target_link_libraries(vocalmatch_gen PRIVATE maxvocal)
+    add_executable(maxmatch_tool tools/maxmatch/maxmatch.cpp)            # Max Match on files (376)
+    target_link_libraries(maxmatch_tool PRIVATE maxdsp maxvocal)
 endif()
