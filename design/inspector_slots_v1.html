@@ -1,0 +1,109 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+body { margin:0; }
+.page { padding:24px 28px 30px; width:1180px; }
+h2 { margin:0 0 4px; font-size:17px; } .lead { color:var(--t3); font-size:12px; margin:0 0 18px; }
+.cols { display:flex; gap:26px; align-items:flex-start; }
+.col h3 { margin:0 0 3px; font-size:14px; } .col p { margin:0 0 10px; color:var(--t3); font-size:11.5px; width:300px; height:44px; }
+.colm { width:300px; height:900px; background:#1d1d1d; border:1px solid #2c2c31; border-radius:10px; overflow:hidden; display:flex; flex-direction:column; font-size:11.5px; }
+.insp { padding:10px 11px 8px; position:relative; }
+.hd { display:flex; align-items:center; gap:7px; } .hd .dot { width:9px; height:9px; border-radius:50%; background:#1f6bff; }
+.hd b { font-size:13.5px; } .hd .pill { margin-left:auto; font-size:9.5px; font-weight:800; background:var(--bg3); color:var(--t2); padding:2px 7px; border-radius:9px; }
+.sub { color:var(--t3); font-size:10.5px; margin:3px 0 6px 16px; }
+.sec { color:var(--t3); font-size:9.5px; font-weight:800; letter-spacing:.7px; margin:9px 0 3px; }
+.row { display:flex; align-items:center; justify-content:space-between; height:22px; } .row .l { color:var(--t2); }
+.val { font-weight:700; color:var(--t3); }
+.step { display:inline-flex; align-items:center; background:#121214; border:1px solid #3a3a42; border-radius:6px; overflow:hidden; font-weight:700; }
+.step i { font-style:normal; padding:1px 7px; background:var(--bg3); color:var(--t2); } .step span { padding:1px 9px; min-width:46px; text-align:center; }
+.sel { padding:1px 8px; font-size:11px; border-radius:6px; border:1px solid #3a3a42; background:#121214; min-width:96px; }
+.tg { display:flex; gap:5px; margin-bottom:2px; } .tg span { flex:1; text-align:center; padding:4px 0; border-radius:6px; background:var(--bg3); font-weight:800; font-size:10.5px; color:var(--t2); }
+.gone { position:relative; outline:2px solid #ff2d55; border-radius:6px; margin:6px -4px 0; padding:0 4px 3px; }
+.gone:after { content:"OLIB TASHLANADI"; position:absolute; right:8px; top:-9px; font-size:9px; font-weight:800; color:#fff; background:#ff2d55; border-radius:8px; padding:2px 7px; }
+.strip { flex:1; background:#191919; border-top:1px solid #2c2c31; padding:7px 7px 0; display:flex; flex-direction:column; }
+.lb { color:var(--t3); font-size:10px; margin:2px 2px 3px; display:flex; justify-content:space-between; }
+.lb em { font-style:normal; color:#00d26a; font-weight:800; }
+.slot { height:16px; margin-bottom:2px; border-radius:4px; background:#101010; border:1px solid #2a2a2e; font-size:10.5px; line-height:16px; text-align:center; color:var(--t3); }
+.slot.on { background:#2f58b8; border-color:#2f58b8; color:#fff; } .slot.new { border-color:#00d26a55; }
+.snd { display:flex; gap:5px; } .snd .slot { flex:1; text-align:left; padding-left:7px; } .kn { width:15px; height:15px; border-radius:50%; background:#333; border:2px solid #1f6bff; box-sizing:border-box; }
+.fader { margin-top:auto; padding:6px 0 8px; }
+.fr { display:flex; gap:5px; margin-bottom:5px; } .fr span { flex:1; background:#101010; border-radius:4px; padding:3px 7px; color:var(--t2); font-size:10.5px; }
+.fbox { height:var(--fh); display:flex; justify-content:center; gap:18px; }
+.ftrk { width:6px; background:#0c0c0c; border-radius:3px; position:relative; } .ftrk i { position:absolute; left:-10px; top:28%; width:26px; height:34px; border-radius:5px; background:linear-gradient(#d9d9de,#8a8a92); }
+.mtr { width:12px; background:#0c0c0c; border-radius:2px; }
+.ms { display:flex; gap:5px; margin-top:6px; } .ms span { flex:1; text-align:center; background:var(--bg3); border-radius:5px; padding:4px 0; font-weight:800; }
+.nm { text-align:center; font-weight:800; padding:6px 0; border-top:2px solid #3a3a42; margin:6px -7px 0; }
+.cnt { color:#00d26a; font-weight:800; }
+</style></head><body><div class="page">
+<h2>Inspector: keraksiz qism olib tashlanadi, plugin va send slotlari ko'payadi</h2>
+<p class="lead">Chap ustun, MIDI klip tanlangan holat (oyna balandligi 900 px). Qizil ramka = sizning skrinshotingizdagi joy.</p>
+<div class="cols">
+
+<div class="col"><h3>Hozir</h3><p>Track / More / What is in it joy oladi. Pastda 6 plugin + 3 send slot.</p>
+<div class="colm"><div class="insp">
+ <div class="hd"><span class="dot"></span><b>Keys 1</b><span class="pill">MIDI clip</span></div><div class="sub">Keys · 0:08.0 – 0:24.0 · 16.0 s</div>
+ <div class="tg"><span>Mute</span><span>Loop</span></div>
+ <div class="sec">NOTES</div>
+ <div class="row"><span class="l">Quantize</span><span class="sel">1/16</span></div>
+ <div class="row"><span class="l">Q-Strength</span><span class="step"><i>–</i><span>100 %</span><i>+</i></span></div>
+ <div class="row"><span class="l">Transpose</span><span class="step"><i>–</i><span>0</span><i>+</i></span></div>
+ <div class="row"><span class="l">Velocity</span><span class="step"><i>–</i><span>0</span><i>+</i></span></div>
+ <div class="row"><span class="l">Delay</span><span class="step"><i>–</i><span>0 ms</span><i>+</i></span></div>
+ <div class="gone">
+ <div class="sec">TRACK</div>
+ <div class="row"><span class="l">Freeze</span><span class="val">OFF</span></div>
+ <div class="row"><span class="l">Group</span><span class="sel">None</span></div>
+ <div class="row"><span class="l">Monitoring</span><span class="val">no input</span></div>
+ <div class="sec">MORE</div>
+ <div class="row"><span class="l">Gain</span><span class="step"><i>–</i><span>0 dB</span><i>+</i></span></div>
+ <div class="sec">WHAT IS IN IT</div>
+ <div class="row"><span class="l">Notes</span><span class="val">41</span></div>
+ <div class="row"><span class="l">Range</span><span class="val">F#1 – B3</span></div>
+ <div class="row"><span class="l">Velocity (average)</span><span class="val">100</span></div>
+ <div class="row"><span class="l">Chords</span><span class="val">F#m · Bm · C#</span></div>
+ </div>
+</div>
+<div class="strip">
+ <div class="lb"><span>Instrument</span></div><div class="slot on">Nexus</div>
+ <div class="lb"><span>Audio FX</span><span>6</span></div>
+ <div class="slot on">Max Comp</div><div class="slot on">Max Verb</div><div class="slot">+</div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+ <div class="lb"><span>Sends</span><span>3</span></div>
+ <div class="snd"><div class="slot on">A  Reverb Bus</div><span class="kn"></span></div><div class="slot">+</div><div class="slot"></div>
+ <div class="fader" style="--fh:88px"><div class="fr"><span>Read</span><span>No Group</span></div><div class="fbox"><div class="ftrk"><i></i></div><div class="mtr"></div></div><div class="ms"><span>M</span><span>S</span></div><div class="nm">Keys</div></div>
+</div></div></div>
+
+<div class="col"><h3>A — faqat o'sha qism ketadi</h3><p>Klip sozlamalari (Quantize, Transpose ...) qoladi. Bo'shagan joy slotlarga: <span class="cnt">14 plugin + 6 send</span>.</p>
+<div class="colm"><div class="insp">
+ <div class="hd"><span class="dot"></span><b>Keys 1</b><span class="pill">MIDI clip</span></div><div class="sub">Keys · 0:08.0 – 0:24.0 · 16.0 s</div>
+ <div class="tg"><span>Mute</span><span>Loop</span></div>
+ <div class="sec">NOTES</div>
+ <div class="row"><span class="l">Quantize</span><span class="sel">1/16</span></div>
+ <div class="row"><span class="l">Q-Strength</span><span class="step"><i>–</i><span>100 %</span><i>+</i></span></div>
+ <div class="row"><span class="l">Transpose</span><span class="step"><i>–</i><span>0</span><i>+</i></span></div>
+ <div class="row"><span class="l">Velocity</span><span class="step"><i>–</i><span>0</span><i>+</i></span></div>
+ <div class="row"><span class="l">Delay</span><span class="step"><i>–</i><span>0 ms</span><i>+</i></span></div>
+ <div class="row"><span class="l">Gain</span><span class="step"><i>–</i><span>0 dB</span><i>+</i></span></div>
+</div>
+<div class="strip">
+ <div class="lb"><span>Instrument</span></div><div class="slot on">Nexus</div>
+ <div class="lb"><span>Audio FX</span><em>14</em></div>
+ <div class="slot on">Max Comp</div><div class="slot on">Max Verb</div><div class="slot">+</div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+ <div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div>
+ <div class="lb"><span>Sends</span><em>6</em></div>
+ <div class="snd"><div class="slot on">A  Reverb Bus</div><span class="kn"></span></div><div class="slot">+</div><div class="slot"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div>
+ <div class="fader" style="--fh:120px"><div class="fr"><span>Read</span><span>No Group</span></div><div class="fbox"><div class="ftrk"><i></i></div><div class="mtr"></div></div><div class="ms"><span>M</span><span>S</span></div><div class="nm">Keys</div></div>
+</div></div></div>
+
+<div class="col"><h3>B — yuqori inspector butunlay ketadi</h3><p>Ustun = faqat kanal strip (mikserdagidek). Klip sozlamalari klip menyusi / Piano Roll'da. <span class="cnt">20 plugin + 8 send</span>.</p>
+<div class="colm">
+<div class="strip" style="border-top:0">
+ <div class="lb"><span>Instrument</span></div><div class="slot on">Nexus</div>
+ <div class="lb"><span>Audio FX</span><em>20</em></div>
+ <div class="slot on">Max Comp</div><div class="slot on">Max Verb</div><div class="slot">+</div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+ <div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div>
+ <div class="lb"><span>Sends</span><em>8</em></div>
+ <div class="snd"><div class="slot on">A  Reverb Bus</div><span class="kn"></span></div><div class="slot">+</div><div class="slot"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div><div class="slot new"></div>
+ <div class="fader" style="--fh:190px"><div class="fr"><span>Read</span><span>No Group</span></div><div class="fbox"><div class="ftrk"><i></i></div><div class="mtr"></div></div><div class="ms"><span>M</span><span>S</span></div><div class="nm">Keys</div></div>
+</div></div></div>
+
+</div></div></body></html>
