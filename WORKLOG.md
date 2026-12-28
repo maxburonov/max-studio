@@ -3213,3 +3213,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 05:40 UTC (TODO 376, step 3): design/maxmatch_v1.html / .png (window mockup). No app code changed (0.1.194).
 - 2026-12-28 05:51 UTC (TODO 376, step 3): design/maxmatch_v2.html / .png (modern look after his word that v1 is too plain). No app code changed (0.1.194).
 - 2026-12-28 11:28 UTC (TODO 376, step 3): design/maxmatch_v2_colours.html / .png (5 colour variants of mockup v2; made by turning the hue of the v2 picture, so the exact shades will be set by hand once one is picked). No app code changed (0.1.194).
+- 2026-12-28 11:31 UTC (TODO 376, step 3): design/maxmatch_v3.py / .html / .png (dimensional mockup after "too plain" on v2 and its colour sheet). No app code changed (0.1.194).
