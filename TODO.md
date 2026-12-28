@@ -1389,3 +1389,4 @@ Take out / simplify: Formant chip (does nothing), Rebuild Song + Learn my sounds
 - [ ] (user 27.12 21:37) Insert and send slots of the mixer and the track panel: a new look, PNG options first
 - [x] 0.1.189 (2026-12-28): plug-in and send slots redrawn, one look in the mixer and the inspector (slots_v5). Waiting: T9 delivery, Mac build, his look.
 - [x] 0.1.190 (2026-12-28): universal inspector + second strip + drag-copy of plug-ins and sends. Open: Q-Swing, Master as the second strip. On T9 (2026-12-28 05:05). Waiting: Mac build. Todo: logic review of 0.1.185-0.1.190.
+- [x] 0.1.191 (2026-12-28): logic review of 0.1.185-0.1.190 done, 4 faults fixed. Waiting: Mac build.

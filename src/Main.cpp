@@ -4609,6 +4609,25 @@ public:
                     ChannelStrip::draggedPlugin() = pl; sideStrip.itemDropped (d1);
                     check (count (*a) == 1, "on its own track: moved, not copied");
                     check (sideStrip2.getTrack() != nullptr && sideStrip2.getTrack()->getName().startsWith ("Reverb Bus") && sideStrip2.isVisible(), "beside the track: the bus its send goes to");
+                    {
+                        // one of two compared plug-ins (Quick FX, A / B) moved to another track: the one left behind is on again, no mark on either
+                        auto x = e.getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}), y = e.getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {});
+                        b->pluginList.insertPlugin (x, 0, nullptr); b->pluginList.insertPlugin (y, 1, nullptr);
+                        x->state.setProperty ("maxAB", "t1:A", nullptr); y->state.setProperty ("maxAB", "t1:B", nullptr); x->setEnabled (false);
+                        // both off (the heard one bypassed): the one chosen last still counts as the heard one
+                        const auto both = FxCompare::of (*x);
+                        FxCompare::choose (both, false); x->setEnabled (false);
+                        check (both.active() == x, "A / B: A heard, then bypassed: A is still the one that comes back");
+                        FxCompare::choose (both, true); y->setEnabled (false);
+                        check (both.active() == y, "A / B: the same with B");
+                        x->setEnabled (false); y->setEnabled (true);
+                        TrackHelpers::leavePair (*y, &e.getUndoManager());
+                        check (x->isEnabled() && ! x->state.hasProperty ("maxAB") && ! y->state.hasProperty ("maxAB"), "A / B: one leaves, the other is on again, no mark left");
+                        x->state.setProperty ("maxAB", "t2:A", nullptr);
+                        ChannelStrip::draggedPlugin() = x; sideStrip.itemDropped (d1);          // (the strip shows `a`: a copy of x from `b`)
+                        bool marked = false; for (auto pl2 : a->pluginList) marked = marked || pl2->state.hasProperty ("maxAB");
+                        check (! marked && count (*a) == 2, "a copy of a compared plug-in carries no mark");
+                    }
                     e.getUndoManager().undo();
                     std::cout << "DROPCOPY done, failed=" << failed << std::endl;
                 }); });

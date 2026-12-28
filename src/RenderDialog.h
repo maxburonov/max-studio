@@ -2224,7 +2224,8 @@ private:
             last = written;
             if (opts.add && f != mp3 && f != m4a) toAdd.push_back ({ written, j.range.getStart(), j.part > 0 ? partName (j.part) : j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)" });
         }
-        groupGains().clear();
+        // (2026-12-28) only this render's own: the queue may be between two files of a group of its own, and lost its common gain
+        for (auto it = groupGains().begin(); it != groupGains().end();) it = it->first.startsWith (group) ? groupGains().erase (it) : std::next (it);
         if (! toAdd.empty())
         {
             edit.getUndoManager().beginNewTransaction ("Add renders to the project");

@@ -31,11 +31,13 @@ namespace Tools
             {
                 te::Plugin* other = nullptr;
                 for (auto p : list->getPlugins()) if (p != plugin.get() && p->state["maxAB"].toString().upToLastOccurrenceOf (":", false, false) == pair) other = p;
-                if (other != nullptr && ! plugin->isEnabled() && (other->isEnabled() || ! plugin->state["maxAB"].toString().endsWith (":B"))) continue;
+                const bool isB = plugin->state["maxAB"].toString().endsWith (":B");
+                const bool bLast = other == nullptr || (bool) (isB ? other->state : plugin->state).getProperty ("maxABheard", true);       // (both off: the one chosen last)
+                if (other != nullptr && ! plugin->isEnabled() && (other->isEnabled() || isB != bLast)) continue;
             }
             plugin->flushPluginStateToValueTree();
             auto v = plugin->state.createCopy();
-            v.removeProperty ("maxAB", nullptr);
+            v.removeProperty ("maxAB", nullptr); v.removeProperty ("maxABheard", nullptr);
             v.setProperty ("maxChainSlot", slot, nullptr);
             names.add (plugin->getName());
             if (auto x = v.createXml()) root.addChildElement (x.release());
@@ -80,7 +82,7 @@ namespace Tools
             auto v = ValueTree::fromXml (*child);
             if (! v.isValid()) continue;
             const auto slot = jmax (1, (int) v.getProperty ("maxChainSlot", n + 1));
-            for (auto& id : { Identifier ("maxChainSlot"), Identifier ("maxAB"), te::IDs::id, te::IDs::sidechainSourceID }) v.removeProperty (id, nullptr);
+            for (auto& id : { Identifier ("maxChainSlot"), Identifier ("maxAB"), Identifier ("maxABheard"), te::IDs::id, te::IDs::sidechainSourceID }) v.removeProperty (id, nullptr);
             // (2026-12-27) no automation of the song it was saved in, and new IDs inside it too, as a pasted plug-in
             std::function<void (ValueTree&)> strip = [&] (ValueTree& x) { for (int i = x.getNumChildren(); --i >= 0;) { auto c = x.getChild (i); if (c.hasType (te::IDs::AUTOMATIONCURVE)) x.removeChild (i, nullptr); else strip (c); } };
             strip (v);

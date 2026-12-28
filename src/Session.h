@@ -751,6 +751,17 @@ namespace TrackHelpers
     // track (nullptr: the master, or no track) does; slot -1: after the last one
     inline std::function<void (te::Track*, int slot, bool onMaster)>& browserDrop() { static std::function<void (te::Track*, int, bool)> f; return f; }
 
+    // (2026-12-28) one of two compared plug-ins (Quick FX, A / B) leaves its place (deleted here, or moved to another track): the
+    // other one is a plain plug-in again and is on - it stood there switched off, with the mark, and nothing showed why
+    inline void leavePair (te::Plugin& p, UndoManager* um)
+    {
+        const auto id = p.state["maxAB"].toString().upToLastOccurrenceOf (":", false, false);
+        if (id.isEmpty()) return;
+        if (auto* l = p.getOwnerList())
+            for (auto o : l->getPlugins())
+                if (o != &p && o->state["maxAB"].toString().upToLastOccurrenceOf (":", false, false) == id) { o->state.removeProperty ("maxAB", um); o->state.removeProperty ("maxABheard", um); o->setEnabled (true); }
+        p.state.removeProperty ("maxAB", um); p.state.removeProperty ("maxABheard", um);
+    }
     // (2026-12-27) how often each plug-in was put in by the user: Quick FX shows the most used first
     inline std::map<String, int>& fxCounts()
     {

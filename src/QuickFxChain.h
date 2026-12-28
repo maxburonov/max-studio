@@ -9,10 +9,11 @@
 namespace FxCompare
 {
     static const Identifier mark ("maxAB");                       // "<pair>:A" / "<pair>:B"
+    static const Identifier heard ("maxABheard");                  // (on A, 2026-12-28) B was chosen last: which one comes back when both are off (bypassed)
     inline String pairOf (te::Plugin& p)  { return p.state[mark].toString().upToLastOccurrenceOf (":", false, false); }
     inline bool isB (te::Plugin& p)       { return p.state[mark].toString().endsWith (":B"); }
 
-    struct Pair { te::Plugin::Ptr a, b; bool valid() const { return a != nullptr && b != nullptr; } te::Plugin::Ptr active() const { return b != nullptr && (b->isEnabled() || ! a->isEnabled()) ? b : a; } };
+    struct Pair { te::Plugin::Ptr a, b; bool valid() const { return a != nullptr && b != nullptr; } te::Plugin::Ptr active() const { return b != nullptr && (b->isEnabled() || (! a->isEnabled() && (bool) a->state.getProperty (heard, true))) ? b : a; } };
     inline Pair find (te::PluginList& list, const String& id)
     {
         Pair r;
@@ -26,6 +27,7 @@ namespace FxCompare
     {
         if (! x.valid()) return;
         x.a->edit.getUndoManager().beginNewTransaction (b ? "Hear B" : "Hear A");
+        x.a->state.setProperty (heard, b, &x.a->edit.getUndoManager());
         x.a->setEnabled (! b); x.b->setEnabled (b);
     }
     // the one that is heard stays, the other goes
@@ -34,7 +36,7 @@ namespace FxCompare
         if (! x.valid()) return;
         auto& um = x.a->edit.getUndoManager(); um.beginNewTransaction ("Keep " + x.active()->getName());
         const auto stays = x.active(); const auto goes = stays == x.a ? x.b : x.a;
-        stays->state.removeProperty (mark, &um);
+        stays->state.removeProperty (mark, &um); stays->state.removeProperty (heard, &um);
         goes->deleteFromParent();
     }
     // `choice` in the place of `old`, which waits beside it, off, with its settings. A third one takes the place of B
@@ -50,7 +52,7 @@ namespace FxCompare
         else id = Uuid().toString().substring (0, 12);
         int slot = 1;
         for (auto& s : TrackHelpers::fxSlots (*list)) if (s.second == old) slot = s.first;
-        old->state.setProperty (mark, id + ":A", &um);
+        old->state.setProperty (mark, id + ":A", &um); old->state.setProperty (heard, true, &um);
         fresh->state.setProperty (mark, id + ":B", &um);
         TrackHelpers::insertAtSlot (edit, track, fresh, slot);
         old->setEnabled (false); fresh->setEnabled (true);
@@ -382,7 +384,7 @@ struct FxChainView : public Component, public SettableTooltipClient
             if (! alive()) return;
             auto& um = p->edit.getUndoManager(); um.beginNewTransaction ("Delete plugin " + p->getName());
             // (one of two that are compared: the other one is heard again)
-            if (const auto x = FxCompare::of (*p); x.valid()) { auto other = x.a == p ? x.b : x.a; other->state.removeProperty (FxCompare::mark, &um); other->setEnabled (true); }
+            if (const auto x = FxCompare::of (*p); x.valid()) { auto other = x.a == p ? x.b : x.a; other->state.removeProperty (FxCompare::mark, &um); other->state.removeProperty (FxCompare::heard, &um); other->setEnabled (true); }
             p->deleteFromParent(); sp->changed();
         });
         m.showMenuAsync (PopupMenu::Options().withMousePosition());

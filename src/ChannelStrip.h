@@ -1111,6 +1111,7 @@ public:
                 else if (e.mods.isAltDown())
                 {
                     project.getEdit().getUndoManager().beginNewTransaction ("Delete plug-in " + s.plugin->getName());
+                    TrackHelpers::leavePair (*s.plugin, &project.getEdit().getUndoManager());
                     if (auto* ws = s.plugin->windowState.get()) ws->closeWindowExplicitly();
                     s.plugin->deleteFromParent();
                     triggerAsyncUpdate();
@@ -1302,6 +1303,7 @@ public:
             { const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true); plugin->flushPluginStateToValueTree(); }      // (2026-12-26, code-8)
             auto v = plugin->state.createCopy();
             v.removeProperty (te::IDs::id, nullptr);
+            v.removeProperty ("maxAB", nullptr); v.removeProperty ("maxABheard", nullptr);          // (2026-12-28) a copy of one of two compared plug-ins (Quick FX, A / B) is a plain plug-in
             // (2026-12-26, c4-17) switched off by "Bypass all" of the strip it comes from: the copy is on, without that strip's mark
             if ((bool) v.getProperty ("maxBypassAll", false)) { v.removeProperty ("maxBypassAll", nullptr); v.setProperty (te::IDs::enabled, true, nullptr); }
             if (auto copy = edit.getPluginCache().createNewPlugin (v))
@@ -1309,6 +1311,7 @@ public:
         }
         else
         {
+            if (! sameTrack) TrackHelpers::leavePair (*plugin, &edit.getUndoManager());
             plugin->removeFromParent();
             TrackHelpers::insertAtSlot (edit, target, plugin, slot);
         }
@@ -2404,7 +2407,7 @@ private:
         m.addSubMenu ("Move to Slot", move);
         m.addItem (String (CharPointer_UTF8 ("Add a plug-in\xe2\x80\xa6")), [sp = SafePointer<ChannelStrip> (this)] { if (sp != nullptr) sp->addPluginAfter(); });      // (2026-12-26, c4-11: a low strip that is full has no "+" row)
         m.addSeparator();
-        m.addItem ("Remove", [plugin] { plugin->edit.getUndoManager().beginNewTransaction ("Remove " + plugin->getName()); plugin->deleteFromParent(); });
+        m.addItem ("Remove", [plugin] { plugin->edit.getUndoManager().beginNewTransaction ("Remove " + plugin->getName()); TrackHelpers::leavePair (*plugin, &plugin->edit.getUndoManager()); plugin->deleteFromParent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
