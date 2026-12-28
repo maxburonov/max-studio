@@ -3206,3 +3206,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 03:37 UTC (TODO 375): design/inspector_collapse_v5.html / .png. No app code changed (0.1.193).
 - 2026-12-28 04:29 UTC (0.1.194, TODO 375): folding Clip section, send dot + Shift-click, 2 : 1 rows, short fader in the left column. Linux gcc build + screenshots + smartinsp / settingstest failed=0. Only on the working branch; not on main, not on T9.
 - 2026-12-28 04:31 UTC (user: "Main'ga chiqar"): main = 0.1.194, one commit under the user's name (same files as the working branch). T9 still at 0.1.191.
+- 2026-12-28 05:07 UTC (TODO 376): question "a plug-in that mixes a vocal like a finished song's vocal" answered from the code (Max Voice Reference = tone only, from an isolated vocal file; Stem Splitter exists). Other makers' tools named from memory, not checked today. No app code changed (0.1.194).
