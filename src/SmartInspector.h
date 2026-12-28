@@ -75,6 +75,21 @@ public:
                 case Item::link:
                     if (onAction) onAction (it.action, shownClip.get(), this);
                     return;
+                case Item::section:
+                    if (it.action != "foldclip") return;
+                    if (foldDots (it.r).contains (pos) && ! clipActions.empty())
+                    {
+                        PopupMenu m;
+                        for (size_t k = 0; k < clipActions.size(); ++k) m.addItem ((int) k + 1, clipActions[k].second);
+                        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (foldDots (it.r).translated (0, -scroll))),
+                                         [safe = SafePointer<SmartInspector> (this), acts = clipActions] (int r)
+                                         { if (r > 0 && safe != nullptr && safe->onAction) safe->onAction (acts[(size_t) r - 1].first, safe->shownClip.get(), safe.getComponent()); });
+                        return;
+                    }
+                    Settings::get().setValue ("inspector.clipOpen", it.amount > 0.5f ? 0 : 1);
+                    scroll = 0; repaint();
+                    if (onHeightChanged) onHeightChanged();
+                    return;
                 case Item::chips:
                     for (size_t k = 0; k < it.chipR.size(); ++k)
                         if (it.chipR[k].contains (pos) && it.chipList[k].click) { model.beginEdit (it.chipList[k].label); it.chipList[k].click(); repaint(); }
@@ -180,6 +195,7 @@ public:
 
     // how tall its content is now (the channel strip goes under it)
     int idealHeight() { layout(); return contentH; }
+    static Rectangle<int> foldDots (Rectangle<int> line) { return line.withLeft (line.getRight() - 24).withSizeKeepingCentre (24, 16); }
     // (independent UI test 2026-11-12: a row cut in half where the strip starts) the tallest height up to limit that
     // ends between two rows (the rest scrolls)
     int heightAtRowEnd (int limit)
@@ -203,6 +219,7 @@ public:
             if (it.text.isNotEmpty()) s << it.text << (v.isNotEmpty() ? " = " + v : String()) << "\n";
             else if (it.type == Item::chips) s << "\n";
         }
+        for (auto& a : clipActions) s << "action: " << a.second << "\n";      // (the Clip line's "..." menu)
         return s;
     }
     // (tests) a control's value set as if dragged / picked
@@ -252,6 +269,7 @@ private:
     };
     std::vector<Item> items;
     int contentH = 0, scroll = 0;
+    std::vector<std::pair<String, String>> clipActions;      // (action, shown name): the Clip line's "..." menu
     RegionInspector model { project };          // the clip / track rows (not shown itself)
     int dragCtl = -1; double dragCtlStart = 0;  // a value being dragged (index into items)
     te::Clip::Ptr shownClip;
@@ -469,6 +487,7 @@ private:
         auto add = [&] (Item it, int h) { it.r = { pad, y, W - 2 * pad, h }; items.push_back (it); y += h; };
         auto section = [&] (const String& t) { y += 8; Item it; it.type = Item::section; it.text = t; add (it, 18); };
         auto row = [&] (const String& t, const String& v) { Item it; it.type = Item::row; it.text = t; it.value = v; add (it, 20); };
+        clipActions.clear();
         if (project.getEditPtr() == nullptr) { contentH = 0; return; }
         auto& e = project.getEdit();
         auto& sel = project.getSelection();
@@ -568,75 +587,67 @@ private:
                 if (auto* at = dynamic_cast<te::AudioTrack*> (tr)) for (auto* d : inputsOf (e, *at)) { sb.text << u8 (" \xc2\xb7 input: ") << d->getName(); break; }
                 add (sb, 18);
             }
-            // ---- the clip: always these rows, in these places
+            // (user 2026-12-28, TODO 375, design/inspector_collapse_v5.png) ONE clip section, and it folds: a click on its line shuts
+            // or opens it (kept in the settings), "..." on the line has the actions that were the DO buttons. No Analysis, no Source,
+            // no More: the fade curve stands beside its fade, Channels is the last row. Shut, the column is the strip's
+            const bool open = Settings::get().getIntValue ("inspector.clipOpen", 1) != 0;
             section ("CLIP|" + (clip == nullptr ? String ("no clip") : numClips > 1 ? String (numClips) + " clips" : clip->getName()));
+            items.back().action = "foldclip"; items.back().amount = open ? 1.0f : 0.0f;
+            if (open)
             {
-                std::vector<Item::Chip> cl;
-                for (auto nm : { "Mute", "Loop", "Reverse" })
                 {
-                    if (auto c = chipFor (nm, nm, P().accent)) cl.push_back (*c);
-                    else cl.push_back ({ nm, [] { return false; }, [] {}, P().accent });
+                    std::vector<Item::Chip> cl;
+                    for (auto nm : { "Mute", "Loop", "Reverse" })
+                    {
+                        if (auto c = chipFor (nm, nm, P().accent)) cl.push_back (*c);
+                        else cl.push_back ({ nm, [] { return false; }, [] {}, P().accent });
+                    }
+                    chips (cl);
                 }
-                chips (cl);
-            }
-            auto fixed = [&] (const String& key, const String& shownAs, bool slider = false)
-            {
-                auto f = rowsByLabel.find (key);
-                if (f != rowsByLabel.end() && f->second.enabled) { ctl (key, shownAs, slider); return; }
-                if (f != rowsByLabel.end()) used.add (key);
-                Item it; it.type = Item::row; it.text = shownAs; it.value = "-"; add (it, 24);      // (not for this kind of clip)
-            };
-            fixed ("Quantize", "Quantize"); fixed ("Q-Strength", "Q-Strength", true); fixed ("Transpose", "Transpose");
-            fixed ("Fine Tune", "Fine tune"); fixed ("Follow", "Follow tempo");
-            if (mc != nullptr) fixed ("Velocity", "Velocity"); else fixed ("Gain", "Gain", true);
-            fixed ("Delay", "Delay"); fixed ("Fade In", "Fade in"); fixed ("Fade Out", "Fade out");
-
-            // (user 2026-12-28, TODO 372, design/inspector_slots_v1.png A) the TRACK rows (Freeze / Group / Monitoring) and a MIDI clip's
-            // "what is in it" are gone: the strip under the inspector has the group and the input, the track menu has Freeze; the
-            // freed height goes to the strip's plug-in and send slots
-            if (mc != nullptr && rowsByLabel.count ("Gain") && rowsByLabel["Gain"].enabled) ctl ("Gain", "Gain", true);
-
-            // ---- under them (it scrolls): the clip's other settings, what was measured, the file
-            if (clip != nullptr)
-            {
-                bool more = false;
-                auto extra = [&] (const String& k, const String& shownAs = {})
+                auto fixed = [&] (const String& key, const String& shownAs, bool slider = false)
                 {
-                    auto f = rowsByLabel.find (k);
-                    if (f == rowsByLabel.end() || used.contains (k) || k == "Source" || f->second.kind == RegionInspector::Kind::toggle || ! f->second.enabled) return;
-                    if (! more) { section ("MORE"); more = true; }
-                    ctl (k, shownAs);
+                    auto f = rowsByLabel.find (key);
+                    if (f != rowsByLabel.end() && f->second.enabled) { ctl (key, shownAs, slider); return; }
+                    if (f != rowsByLabel.end()) used.add (key);
+                    Item it; it.type = Item::row; it.text = shownAs; it.value = "-"; add (it, 24);      // (not for this kind of clip)
                 };
-                extra ("Channels"); extra ("Curve", "Fade in curve"); extra ("Curve 2", "Fade out curve");
-                for (auto& k : rowOrder) extra (k);
-            if (w != nullptr)
-            {
-                section ("ANALYSIS");
-                const auto facts = factsOf (w->getOriginalFile());
-                auto q = request (*w, facts.time);
-                if (auto it = loudCache().find (q.key); it != loudCache().end())
+                // the curve of a fade, on the fade's own row at the right (its own row when the fade has no - value + there)
+                auto beside = [&] (const String& key, const String& shownAs)
                 {
-                    const auto& m = it->second;
-                    // (2026-12-26, ui-26) under 0.4 s there is no loudness, but it is not silent
-                    row ("Loudness", m.lufs > -100 ? String (m.lufs, 1) + u8 (" LUFS  \xc2\xb7  peak ") + String (m.peak, 1)
-                                     : m.tooShort && m.peak > -100 ? u8 ("too short for LUFS  \xc2\xb7  peak ") + String (m.peak, 1) : String ("silent"));
-                    Item mt; mt.type = Item::meter; mt.amount = (float) jlimit (0.0, 1.0, (m.lufs + 40.0) / 34.0); add (mt, 10);
-                }
-                else { if (facts.known) startMeasure (q); row ("Loudness", u8 ("measuring\xe2\x80\xa6")); }
-                const auto kk = w->getOriginalFile().getFullPathName();
-                if (auto it = keyCache().find (kk); it != keyCache().end())
+                    auto f = rowsByLabel.find (key);
+                    if (f == rowsByLabel.end() || ! f->second.enabled) return;
+                    const bool fits = ! items.empty() && items.back().type == Item::ctl && ! items.back().minusR.isEmpty() && W >= 220;
+                    const size_t fadeAt = items.size() - 1;
+                    ctl (key, shownAs);
+                    if (! fits) return;
+                    y -= 24;
+                    auto& cv = items.back(); auto& fd = items[fadeAt];
+                    const int cw = 64, dx = -(cw + 5);
+                    cv.segR.clear();
+                    cv.valueR = { fd.r.getRight() - cw, fd.r.getCentreY() - 9, cw, 18 };
+                    cv.r = cv.valueR;
+                    fd.minusR = fd.minusR.translated (dx, 0); fd.plusR = fd.plusR.translated (dx, 0); fd.valueR = fd.valueR.translated (dx, 0);
+                    fd.r.setRight (cv.valueR.getX() - 3);
+                };
+                fixed ("Quantize", "Quantize"); fixed ("Q-Strength", "Q-Strength", true); fixed ("Transpose", "Transpose");
+                fixed ("Fine Tune", "Fine tune"); fixed ("Follow", "Follow tempo");
+                if (mc != nullptr) fixed ("Velocity", "Velocity"); else fixed ("Gain", "Gain", true);
+                fixed ("Delay", "Delay");
+                fixed ("Fade In", "Fade in"); beside ("Curve", "Fade in curve");
+                fixed ("Fade Out", "Fade out"); beside ("Curve 2", "Fade out curve");
+                if (mc != nullptr && rowsByLabel.count ("Gain") && rowsByLabel["Gain"].enabled) ctl ("Gain", "Gain", true);
+                if (clip != nullptr)
                 {
-                    row ("Tempo (from the audio)", it->second.bpm > 0 ? String (it->second.bpm, 1) + " BPM" : String ("no steady beat"));
-                    row ("Key", it->second.root >= 0 ? Warp::keyName (it->second.root, it->second.minor) + u8 ("  \xc2\xb7  ") + String (roundToInt (it->second.keyConfidence * 100.0f)) + " %" : String ("-"));
+                    // the clip's other settings (Channels ...): rows of the same section, nothing of the model is lost
+                    auto extra = [&] (const String& k)
+                    {
+                        auto f = rowsByLabel.find (k);
+                        if (f == rowsByLabel.end() || used.contains (k) || k == "Source" || f->second.kind == RegionInspector::Kind::toggle || ! f->second.enabled) return;
+                        ctl (k);
+                    };
+                    extra ("Channels");
+                    for (auto& k : rowOrder) extra (k);
                 }
-                else { Item l; l.type = Item::link; l.text = u8 ("Read tempo & key\xe2\x80\xa6"); l.action = "readkey"; add (l, 20); }
-                section ("SOURCE");
-                const auto f = w->getOriginalFile();
-                row ("File", f.getFileName());
-                row ("Format", ! facts.known ? u8 ("\xe2\x80\xa6") : facts.rate <= 0 ? String ("not found")
-                                   : String (facts.rate / 1000.0, facts.rate == 44100.0 ? 1 : 0) + u8 (" kHz \xc2\xb7 ") + String (facts.bits) + u8 ("-bit \xc2\xb7 ")
-                                     + (facts.channels == 1 ? "mono" : facts.channels == 2 ? "stereo" : String (facts.channels) + " ch"));
-            }
             }
         }
         else if (project.masterSelected)
@@ -697,15 +708,7 @@ private:
                 b.push_back ({ "template", u8 ("Save as Template\xe2\x80\xa6") });
             }
             if (clip != nullptr) b.push_back ({ "props", u8 ("Clip Properties\xe2\x80\xa6") });
-            if (! b.empty()) section ("DO");
-            const int bw = (W - 2 * pad - 6) / 2;
-            for (size_t i = 0; i < b.size(); ++i)
-            {
-                Item it; it.type = Item::button; it.action = b[i].first; it.text = b[i].second; it.colour = P().bg3;
-                it.r = { pad + (int) (i % 2) * (bw + 6), y, bw, 26 };
-                items.push_back (it);
-                if (i % 2 == 1 || i + 1 == b.size()) y += 32;
-            }
+            clipActions = b;          // (TODO 375) in the "..." menu of the Clip line, not a grid of buttons under it
         }
         contentH = y + 10;
         scroll = jlimit (0, jmax (0, contentH - getHeight()), scroll);         // (2026-12-26, ui-13: another, shorter selection stood scrolled out of sight)
@@ -730,6 +733,28 @@ private:
                 break;
             }
             case Item::section:
+                if (it.action == "foldclip")
+                {
+                    // the folding Clip line: arrow, name, the clip's name, "..."
+                    const bool hot = isMouseOver() && it.r.contains (getMouseXYRelative().translated (0, scroll));
+                    g.setColour (Colours::white.withAlpha (hot ? 0.09f : 0.05f)); g.fillRoundedRectangle (r.toFloat().expanded (5.0f, 2.0f), 5.0f);
+                    Path ch; const float ax = (float) r.getX() + 5.0f, ay = (float) r.getCentreY();
+                    if (it.amount > 0.5f) { ch.startNewSubPath (ax - 3.5f, ay - 1.8f); ch.lineTo (ax, ay + 1.8f); ch.lineTo (ax + 3.5f, ay - 1.8f); }
+                    else { ch.startNewSubPath (ax - 1.8f, ay - 3.5f); ch.lineTo (ax + 1.8f, ay); ch.lineTo (ax - 1.8f, ay + 3.5f); }
+                    g.setColour (c.text2); g.strokePath (ch, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+                    g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                    g.drawText ("Clip", r.withTrimmedLeft (15), Justification::centredLeft, true);
+                    const auto dots = foldDots (it.r);
+                    if (! clipActions.empty())
+                    {
+                        g.setColour (c.bg3); g.fillRoundedRectangle (dots.toFloat(), 4.0f);
+                        g.setColour (c.text2);
+                        for (int k = -1; k <= 1; ++k) g.fillEllipse ((float) dots.getCentreX() + (float) k * 5.0f - 1.2f, (float) dots.getCentreY() - 1.2f, 2.4f, 2.4f);
+                    }
+                    g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.5f)));
+                    g.drawText (it.text.fromFirstOccurrenceOf ("|", false, false), r.withTrimmedLeft (50).withRight (dots.getX() - 6), Justification::centredRight, true);
+                    break;
+                }
                 // a quiet heading in normal letters (small bold capitals looked cheap)
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
                 g.drawText (it.text.substring (0, 1) + it.text.substring (1).upToFirstOccurrenceOf ("|", false, false).toLowerCase(), r, Justification::centredLeft, true);

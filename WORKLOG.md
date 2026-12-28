@@ -3204,3 +3204,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 03:30 UTC (TODO 375): design/inspector_collapse_v2.html / .png. No app code changed (0.1.193).
 - 2026-12-28 03:33 UTC (TODO 375): design/inspector_collapse_v4.html / .png (v3 was a step to it, not kept). No app code changed (0.1.193).
 - 2026-12-28 03:37 UTC (TODO 375): design/inspector_collapse_v5.html / .png. No app code changed (0.1.193).
+- 2026-12-28 04:29 UTC (0.1.194, TODO 375): folding Clip section, send dot + Shift-click, 2 : 1 rows, short fader in the left column. Linux gcc build + screenshots + smartinsp / settingstest failed=0. Only on the working branch; not on main, not on T9.

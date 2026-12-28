@@ -281,8 +281,8 @@ public:
         for (auto& sr : sendRects)
             if (sr.plugin != nullptr && sr.area.contains (pos))
                 return sendKnobArea (sr.area).expanded (2).contains (pos) || pos.x > sr.area.getX() + sr.area.getWidth() * 0.55f
-                         ? "Drag up / down: the level (Shift = fine). Sideways to another track: a copy. Click: type it. Double-click: 0 dB"
-                         : "Drag up / down: the level (Shift = fine). Sideways to another track: a copy. Right-click: more";
+                         ? "Drag up / down: the level. Click: type it. Double-click: 0 dB. Shift + click: off / on"
+                         : "Drag up / down: the level. Sideways to another track: a copy. Shift + click or the dot: off / on. Right-click: more";
         // (2026-12-26, mixer-44) the level box: its label lets no mouse through, so its own tooltip never came
         if ((dbLabel.isVisible() && dbLabel.getBounds().contains (pos)) || (cLevelLcd.contains (pos) && pos.x < cLevelLcd.getCentreX()))
             return "Click: type the level (+3 / --3 = change, -6 = set)";
@@ -767,6 +767,12 @@ public:
             g.fillRoundedRectangle (sr.area.toFloat(), 3.5f);
             auto rr = sr.area.withTrimmedLeft (6);
             if (! kr.isEmpty()) { drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), on); rr.setRight (kr.getX() - 3); }
+            if (const auto dot = sendDotArea (sr.area); ! dot.isEmpty())
+            {
+                if (on) { g.setColour (c.text.withAlpha (0.9f)); g.fillEllipse (dot.toFloat()); }
+                else { g.setColour (c.text.withAlpha (0.35f)); g.drawEllipse (dot.toFloat().reduced (0.75f), 1.2f); }
+                if (kr.isEmpty()) rr.setRight (dot.getX() - 3);
+            }
             const auto ink = c.text.withAlpha (on ? 1.0f : 0.45f);
             const float db = sr.plugin->getGainDb();
             const auto level = db > -60.0f && std::abs (db - std::round (db)) < 0.05f ? String (roundToInt (db)) : UI::dbToString (db);
@@ -1135,6 +1141,14 @@ public:
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
                 if (onSendPicked && ! e.mods.isPopupMenu()) onSendPicked (sr.plugin->getBusNumber());
                 if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin.get()); return; }
+                // (user 2026-12-28, TODO 375) the dot, or Shift + click anywhere on the row: the send off / on
+                if (e.mods.isShiftDown() || sendDotArea (sr.area).expanded (2).contains (e.getPosition()))
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction (sr.plugin->isEnabled() ? "Send off" : "Send on");
+                    sr.plugin->setEnabled (! sr.plugin->isEnabled());
+                    repaint();
+                    return;
+                }
                 // (2026-12-26, user) the knob and the number: a drag turns it, one click = type the level (when the second click did not come),
                 // double-click or Option-click = 0 dB
                 if (sendKnobArea (sr.area).expanded (2).contains (e.getPosition()) || e.x > sr.area.getX() + sr.area.getWidth() * 0.55f)
@@ -1329,6 +1343,7 @@ private:
     Style style;
 public:
     bool inspectorStrip = false;      // the strip under the track inspector (not the mixer): quieter, auto + group on one row
+    bool sideColumn = false;          // (TODO 375) a strip of the left column (one or two): a short fader, no comments box - the height is the slots'
 private:
     te::Track::Ptr currentTrack;      // an audio track, or a folder bus (293: the mixer's folder buses are full strips)
     bool isMaster = false, selected = false;
@@ -1962,7 +1977,7 @@ private:
     {
         int fx = 0, sends = 0;
         usedRows (e, fx, sends);
-        return { jlimit (3, 16, fx + 1), jlimit (6, 12, sends + 1) };       // (user 2026-12-27 00:50: two send rows were too few; 2026-12-28, TODO 372: six)
+        return { jlimit (3, 16, fx + 1), jlimit (5, 12, sends + 1) };       // (user 2026-12-27 00:50: two send rows were too few)
     }
     std::pair<int, int> laidRows { -1, -1 };
 public:
@@ -1996,7 +2011,7 @@ private:
         cColBot = {}; cTypeRow = {}; cLblIns = cLblSends = cLblIO = cLblAuto = cPanLcd = {};
         dbLabel.setVisible (false);
         cNameRow = r.removeFromBottom (22).expanded (4, 0).withBottom (getHeight()); r.removeFromBottom (5);
-        bool roomy = r.getHeight() > 900;
+        bool roomy = r.getHeight() > 900 && ! sideColumn;
         if (roomy) { commentEd.setVisible (true); commentEd.setBounds (r.removeFromBottom (30)); r.removeFromBottom (5); }
         else commentEd.setVisible (false);
         {
@@ -2019,7 +2034,7 @@ private:
         // (user 20:49: "aren't the faders too long?"); the height that is left goes to the slots
         const auto wanted = consoleRows (project.getEdit());
         const int topNeeds = 11 + (rowH + 2) * (1 + wanted.first) + 4 + 11 + (rowH + 2) * wanted.second, between = 6 + 16 + 5 + 42 + 12 + 6 + 4 * (ctl + 2) + 6;
-        auto faderZone = r.removeFromBottom (jlimit (150, 210, r.getHeight() - between - topNeeds));
+        auto faderZone = r.removeFromBottom (jlimit (150, sideColumn ? 150 : 210, r.getHeight() - between - topNeeds));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
@@ -2052,7 +2067,16 @@ private:
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
             const auto before = std::exchange (laidRows, consoleRows (project.getEdit()));
             if (before != laidRows && onRowsChanged) onRowsChanged();
-            int fxRows = laidRows.first + moreRows, sendRows = laidRows.second;
+            // (user 2026-12-28, TODO 375: many plug-in rows AND many send rows) of the free rows two go to the inserts, one to the sends
+            // (all the rows of the strip together: a third for the sends, never fewer than the sends in use + 1 or four; the rest inserts)
+            int fxRows = 0, sendRows = 0;
+            {
+                int fxUsedNow = 0, sendsUsedNow = 0;
+                usedRows (project.getEdit(), fxUsedNow, sendsUsedNow);
+                const int total = laidRows.first + laidRows.second + moreRows;
+                sendRows = jmax (jmax (4, sendsUsedNow + 1), total / 3);
+                fxRows = jmax (laidRows.first, total - sendRows);
+            }
             {
                 // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box. (2026-12-26, mixer-39: in a
                 // low mixer window too; what does not fit is in the last row's "more") (user 2026-12-27 00:50) the empty rows go first, of the
@@ -2414,10 +2438,18 @@ private:
     // the send knob: its own round control right of the row (as in Logic's mixer)
     // (2026-11-14 16:10, the user's screenshot: the knobs of A / B ran over each other and off the strip) the knob stays
     // inside its own row: at most the row's height less 2 px, 2 px in from the right edge
+    // (user 2026-12-28, TODO 375, design/inspector_collapse_v5.png) the on / off dot of a send, at the right end of its row (sends only)
+    static Rectangle<int> sendDotArea (Rectangle<int> row)
+    {
+        if (row.getWidth() < 84 || row.getHeight() < 12) return row.removeFromRight (0);
+        row.removeFromRight (3);
+        return row.removeFromRight (9).withSizeKeepingCentre (9, 9);
+    }
     static Rectangle<int> sendKnobArea (Rectangle<int> row)
     {
         auto d = jmin (20, row.getHeight() - 1);
         if (d < 10) return row.removeFromRight (0);
+        if (! sendDotArea (row).isEmpty()) row.removeFromRight (12);
         row.removeFromRight (3);
         return row.removeFromRight (d).withSizeKeepingCentre (d, d);
     }

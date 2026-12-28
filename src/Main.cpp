@@ -364,6 +364,7 @@ public:
         project.endWait = [this] { Jobs::finish (holdJob); holdJob = 0; };
         addAndMakeVisible (top);
         sideStrip.inspectorStrip = true;
+        sideStrip.sideColumn = sideStrip2.sideColumn = true;          // (TODO 375)
         addAndMakeVisible (sideStrip);
 
         addChildComponent (smartInspector);
@@ -4660,8 +4661,8 @@ public:
                     auto d = smartInspector.describe();
                     std::cout << d;
                     // 1. an audio clip: its own controls (the old inspector's), analysis, source, actions; no chain
-                    check (d.contains ("Gain") && d.contains ("Transpose") && d.contains ("Fade in curve") && d.contains ("Follow") && d.contains ("Loudness")
-                           && d.contains ("Auto FX") && d.contains ("File = smart sine.wav"), "audio clip: controls, analysis, source, actions");
+                    check (d.contains ("Gain") && d.contains ("Transpose") && d.contains ("Fade in curve") && d.contains ("Follow") && d.contains ("Channels")
+                           && d.contains ("action: Auto FX") && ! d.contains ("Loudness") && ! d.contains ("File ="), "audio clip: controls and actions; no analysis, no source (TODO 375)");
                     check (smartInspector.setControl ("Gain", 3.0) && std::abs (c->getGainDB() - 3.0f) < 0.01f, "Gain in the inspector -> the clip +3 dB");
                     check (smartInspector.setControl ("Transpose", 2.0) && std::abs (c->getPitchChange() - 2.0f) < 0.01f, "Transpose +2");
                     const bool m0 = c->isMuted();
@@ -4676,7 +4677,7 @@ public:
                     project.getSelection().selectOnly (mcp.get());
                     d = smartInspector.describe();
                     std::cout << d;
-                    check (d.contains ("Quantize") && d.contains ("Velocity") && d.contains ("Notes = 6") && d.contains ("Chords = Cm"), "MIDI clip: quantize, velocity, notes, chords");
+                    check (d.contains ("Quantize") && d.contains ("Velocity") && d.contains ("Gain") && ! d.contains ("Notes =") && ! d.contains ("Chords ="), "MIDI clip: quantize, velocity, gain; no note facts (TODO 372)");
                     pic ("midi");
                     if (smartInspector.onAction) smartInspector.onAction ("tochords", mcp.get(), &smartInspector);
                     auto cl = Chords::list (e, false);
@@ -4686,7 +4687,7 @@ public:
                     project.selectTrack (t.get());
                     d = smartInspector.describe();
                     std::cout << d;
-                    check (d.contains ("Freeze") && d.contains ("Group") && d.contains ("Gain") && d.contains ("CLIP|Lead Vox 3") && ! d.contains ("Volume"), "track, no clip selected: the same rows, with the track's clip");
+                    check (! d.contains ("Freeze") && ! d.contains ("Monitoring") && d.contains ("Gain") && d.contains ("CLIP|Lead Vox 3") && ! d.contains ("Volume"), "track, no clip selected: the clip rows with the track's clip, no track rows (TODO 372)");
                     check (smartInspector.setControl ("Gain", 1.0) && std::abs (c->getGainDB() - 1.0f) < 0.01f, "Gain with no clip selected -> the track's clip");
                     t->getVolumePlugin()->setVolumeDb (-6.0f);
                     pic ("track");
@@ -4708,7 +4709,7 @@ public:
                                && t3->getName() == "Vox 2" && t3->getVolumePlugin() != nullptr && std::abs (t3->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.05f,
                                "From Template: " + names.joinIntoString (", ") + ", clip kept, volume " + String (t3->getVolumePlugin() != nullptr ? t3->getVolumePlugin()->getVolumeDb() : 99.0f, 1));
                         d = smartInspector.describe();
-                        check (d.contains (String (CharPointer_UTF8 ("From Template\xe2\x80\xa6"))), "the From Template button");
+                        check (d.contains ("action: " + String (CharPointer_UTF8 ("From Template\xe2\x80\xa6"))), "From Template in the Clip line's menu");
                     }
                     std::cout << "SMARTI done, failed=" << failed << std::endl;
                 }); });
