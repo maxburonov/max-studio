@@ -3224,3 +3224,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 18:08 UTC (TODO 376, step 3): design/maxmatch_v10.py / .html / .png (hardware unit look, after the user's reference pictures). No app code changed (0.1.194).
 - 2026-12-28 18:10 UTC (TODO 376, step 3): maxmatch_v10 - green scope replaced by a warm-lit graph plate (user disliked the scope). No app code changed (0.1.194).
 - 2026-12-28 18:11 UTC (TODO 376, step 3): design/maxmatch_v11.py / .html / .png (hardware unit, no graph). No app code changed (0.1.194).
+- 2026-12-28 18:13 UTC (TODO 376, step 3): design/maxmatch_v12.py / .html / .png (crisp hardware look, two colourways). No app code changed (0.1.194).
