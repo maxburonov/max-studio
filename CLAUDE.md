@@ -54,6 +54,9 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - Time (user, 2026-12-02 20:20): "there is a lot of work, I do not have the time". So: few questions, small safe steps, no new features piled on
   untested builds; every build comes with a SHORT check list (3-5 steps, a few minutes). Do the rest myself.
 - Drums taste (user, 2026-12-25 02:26): no thin kicks. A kick is always layered (sub + punch + click, in phase, tuned to the song) and must hit.
+- Grounds (user, 2026-12-28 05:08): "Menga asosing bo'lmasa biror narsani aytma". Say nothing to him without a ground: before stating what he did or did not do,
+  what was built, tested or is on T9, check the record (WORKLOG, T9, his logs). What is not checked is said as not checked, or not said.
+  New code is read for its logic before it is handed over, not only run through the hooks (2026-12-28: fades, Bounce Track).
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)
