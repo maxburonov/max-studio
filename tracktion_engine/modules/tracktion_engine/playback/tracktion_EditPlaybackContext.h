@@ -17,6 +17,10 @@ struct CreateNodeParams;
 class EditPlaybackContext
 {
 public:
+    // Max Studio (2026-12-23): how long the playback graph took to make (message thread), read by the performance log
+    struct BuildTimes { int count = 0; double nodesMs = 0, prepareMs = 0, longestMs = 0; };
+    static BuildTimes& buildTimes()     { static BuildTimes b; return b; }
+
     EditPlaybackContext (TransportControl&);
     ~EditPlaybackContext();
 
@@ -46,7 +50,7 @@ public:
 
     // Prepares the graph but doesn't actually start the playhead
     void prepareForPlaying (TimePosition startTime);
-    void prepareForRecording (TimePosition startTime, TimePosition punchIn);
+    [[nodiscard]] juce::Result prepareForRecording (TimePosition startTime, TimePosition punchIn);
 
     // Plays this context in sync with another context
     void syncToContext (EditPlaybackContext* contextToSyncTo, TimePosition previousBarTime, TimeDuration syncInterval);
@@ -141,6 +145,14 @@ public:
     TimePosition globalStreamTimeToEditTimeUnlooped (double) const;
     void resyncToGlobalStreamTime (juce::Range<double>, double sampleRate);
 
+    /** Max Studio (2026-12-26, c9-1): the unlooped edit time of the block that is about to be played. The input that comes
+        in with it belongs there: the playhead runs one block ahead of the device's stream time. Audio thread, before the block. */
+    TimePosition getUnloopedStartOfNextBlock() const;
+
+    /** (c9-1) The place of the song that left the speakers when a MIDI message came in (its time as MidiInputDevice stamps it:
+        the stream time + the output latency). */
+    TimePosition getTimeHeardAtMidiTime (double messageTime, bool unlooped) const;
+
     /** @internal. Will be removed in a future release. */
     tracktion::graph::PlayHead* getNodePlayHead() const;
 
@@ -210,6 +222,7 @@ private:
     TimeDuration syncInterval;
     bool hasSynced = false;
     double lastStreamPos = 0;
+    std::atomic<double> playHeadLead { 0.0 };       // (c9-1) how far the playhead's reference is ahead of the stream time, in s
 
     struct ContextSyncroniser;
     std::unique_ptr<ContextSyncroniser> contextSyncroniser;

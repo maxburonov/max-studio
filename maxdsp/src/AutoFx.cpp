@@ -972,7 +972,7 @@ namespace maxdsp::autofx
                 style = styleAt (p.start);
                 if (weight (reverseSwell) <= 0) continue;
                 const double beat = beatLen (p.start), before = p.start - (i > 0 ? ph[i - 1].end : 0.0);
-                if (before < beat) continue;
+                if (before < s.minBeforeBeats * beat) continue;
                 if (uni (rng) > std::min (1.0, s.startDensity * weight (reverseSwell)) * partWeight (p.start)) continue;
                 const auto ch = choices (reverseSwell, tm.beatsPerBar);
                 const auto& cv = ch[choiceOf (reverseSwell, ch.size())];
@@ -1137,4 +1137,68 @@ namespace maxdsp::autofx
         std::sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.start < b.start; });
         return events;
     }
+    // ---- marks and recipes: each item made by generate() itself, alone, for the one phrase and for sure
+    RecipeResult applyRecipe (const float* x, size_t n, double sr, const std::vector<Phrase>& ph, const TempoMap& tm,
+                              int phrase, const Recipe& recipe, const Settings& base, bool atEnd)
+    {
+        RecipeResult r;
+        if (phrase < 0 || phrase >= (int) ph.size()) { r.notes.push_back ("no phrase there"); return r; }
+        for (size_t it = 0; it < recipe.items.size(); ++it)
+        {
+            const auto& item = recipe.items[it];
+            if (item.kind < 0 || item.kind >= numKinds) continue;
+            const Kind k = item.kind;
+            // the phrase this item works on (a swell after an end mark: into the next phrase)
+            const int at = placeOf (k) == Place::before && atEnd ? phrase + 1 : phrase;
+            if (at >= (int) ph.size()) { r.notes.push_back (std::string (kindName (k)) + ": no phrase after the mark to lead into"); continue; }
+            Settings s = base;
+            s.style = Style::manual;
+            for (int j = 0; j < numKinds; ++j) s.on[j] = false;
+            s.on[k] = true;
+            const auto ch = choices (k, tm.beatsPerBar);
+            s.choice[k] = std::clamp (item.choice, 0, (int) ch.size() - 1);
+            s.onlyPhrase = at;
+            s.density = s.underDensity = s.startDensity = s.fillDensity = s.washDensity = s.pumpDensity = 100.0;
+            s.variety = s.underVariety = 1;
+            s.levelDb = s.underLevelDb = item.levelDb;
+            s.minGapBeats = 0.25;
+            s.minBeforeBeats = 0.0;
+            s.seed = base.seed + (uint32_t) it * 7919u;
+            auto ev = generate (x, n, sr, ph, tm, s);
+            bool made = false;
+            for (auto& e : ev)
+                if (e.kind == k && e.phrase == at) { r.events.push_back (std::move (e)); made = true; break; }
+            const std::string name = kindName (k);
+            if (! made)
+            {
+                const auto& p = ph[(size_t) at];
+                const double after = at + 1 < (int) ph.size() ? ph[(size_t) at + 1].start - p.end : 1e9;
+                if (placeOf (k) == Place::before) r.notes.push_back (name + ": too little silence before the phrase");
+                else if (k == gapFill) r.notes.push_back (name + ": needs a gap of 2 bars after the phrase");
+                else if (placeOf (k) == Place::after && after < 0.5) r.notes.push_back (name + ": too little silence after the phrase");
+                else r.notes.push_back (name + ": does not fit this phrase");
+            }
+            else if (k == reverseSwell)
+            {
+                const auto& p = ph[(size_t) at];
+                const double beat = tm.toSeconds (tm.toBeats (p.start) + 1.0) - p.start;
+                const auto& e = r.events.back();
+                if ((double) e.left.size() / sr < ch[(size_t) s.choice[k]].second * beat - 0.1)
+                    r.notes.push_back (name + ": cut to the silence before the phrase");
+            }
+        }
+        std::sort (r.events.begin(), r.events.end(), [] (const Event& a, const Event& b) { return a.start < b.start; });
+        return r;
+    }
+
+    std::vector<Recipe> defaultRecipes()
+    {
+        return {
+            { "Chorus end",     { { reverseSwell, 0, -9.0 }, { octaveDouble, 0, -14.0 }, { delayThrow, 0, -7.0 } } },
+            { "Into the verse", { { reverseSwell, 0, -9.0 }, { reverbThrow, 0, -8.0 } } },
+            { "Last word echo", { { wordRepeat, 0, -7.0 }, { delayThrow, 2, -9.0 } } },
+            { "Long note",      { { gateChop, 0, -12.0 }, { harmony, 1, -12.0 } } },
+        };
+    }
 }
+

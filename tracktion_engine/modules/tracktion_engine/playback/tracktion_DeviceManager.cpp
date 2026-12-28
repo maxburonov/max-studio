@@ -404,6 +404,16 @@ void DeviceManager::applyNewMidiDeviceList()
 
     restartMidiCheckTimer();
 
+    // Max Studio (2026-12-26, session-6): a keyboard plugged in during a take rebuilt the device list and threw the take away
+    for (auto tc : TransportControl::getAllActiveTransports (engine))
+    {
+        if (tc->isRecording())
+        {
+            startTimer (1000);
+            return;
+        }
+    }
+
     if (lastMIDIDeviceList == nullptr)
         lastMIDIDeviceList = std::make_unique<MIDIDeviceList>();
 
@@ -484,6 +494,13 @@ void DeviceManager::applyNewMidiDeviceList()
         }
     }
 
+    // Max Studio (2026-12-26, app-1-7): a keyboard switched on or off stopped the song: it goes on from where it was
+    std::vector<std::pair<EditPlaybackContext*, TimePosition>> playing;
+
+    for (auto c : activeContexts)
+        if (c->isPlaying())
+            playing.emplace_back (c, c->getPosition());
+
     clearAllContextDevices();
 
     {
@@ -494,6 +511,15 @@ void DeviceManager::applyNewMidiDeviceList()
     }
 
     reloadAllContextDevices();
+
+    for (auto& [context, position] : playing)
+    {
+        if (activeContexts.contains (context))
+        {
+            context->postPosition (position);
+            context->play();
+        }
+    }
 
     int enabledMidiOuts = 0;
 
@@ -783,6 +809,14 @@ void DeviceManager::deviceListChanged (bool reloadAllDevices)
         reloadAllContextDevices();
 }
 
+// Max Studio (2026-12-26, session-6): the audio device changed or went away during a take: the take becomes its clip before
+// the inputs are taken down (they discarded it, and its file was deleted)
+static void keepRunningRecordings (Engine& engine)
+{
+    for (auto tc : TransportControl::getAllActiveTransports (engine))
+        tc->stopIfRecording();
+}
+
 void DeviceManager::handleAsyncUpdate()
 {
     CRASH_TRACER
@@ -795,6 +829,8 @@ void DeviceManager::handleAsyncUpdate()
         return;
 
     const juce::ScopedValueSetter<bool> v (reentrant, true);
+
+    keepRunningRecordings (engine);
 
     TRACKTION_LOG ("Rebuilding Wave Device List...");
 
@@ -1316,6 +1352,15 @@ void DeviceManager::audioDeviceIOCallbackWithContext (const float* const* inputC
     CRASH_TRACER
     juce::FloatVectorOperations::disableDenormalisedNumberSupport();
 
+    // Max Studio (2026-12-23): when a buffer is lost: did the device call late, did we wait for a lock, or did the block itself take long
+    struct Timed
+    {
+        CallbackTimes& t; const double start = juce::Time::getMillisecondCounterHiRes();
+        static void raise (std::atomic<double>& a, double v) { if (v > a.load (std::memory_order_relaxed)) a.store (v, std::memory_order_relaxed); }
+        explicit Timed (CallbackTimes& ct) : t (ct) { if (const auto last = t.lastStart.exchange (start); last > 0) raise (t.startGapMs, start - last); }
+        ~Timed() { raise (t.blockMs, juce::Time::getMillisecondCounterHiRes() - start); }
+    } timed { callbackTimes };
+
    #if JUCE_ANDROID
     const ScopedSteadyLoad load (steadyLoadContext, numSamples);
    #endif
@@ -1388,7 +1433,11 @@ void DeviceManager::audioDeviceIOCallbackInternal (const float* const* inputChan
 
             {
                 SCOPED_REALTIME_CHECK
+                const auto beforeLock = juce::Time::getMillisecondCounterHiRes();
                 const std::shared_lock sl (contextLock);
+
+                if (const auto waited = juce::Time::getMillisecondCounterHiRes() - beforeLock; waited > callbackTimes.lockMs.load (std::memory_order_relaxed))
+                    callbackTimes.lockMs.store (waited, std::memory_order_relaxed);
 
                 for (auto c : activeContexts)
                     c->nextBlockStarted();
@@ -1499,6 +1548,8 @@ void DeviceManager::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
 void DeviceManager::prepareToStart()
 {
+    keepRunningRecordings (engine);
+
     if (auto device = deviceManager.getCurrentAudioDevice())
     {
         maxBlockSize = device->getCurrentBufferSizeSamples();
@@ -1598,6 +1649,7 @@ void DeviceManager::clearAllContextDevices()
 
 void DeviceManager::reloadAllContextDevices()
 {
+    keepRunningRecordings (engine);
     const std::shared_lock sl (contextLock);
 
     for (auto c : activeContexts)

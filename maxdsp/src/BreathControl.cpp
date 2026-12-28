@@ -1,4 +1,5 @@
 #include "maxdsp/BreathControl.h"
+#include "maxdsp/Finite.h"
 #include <algorithm>
 #include <cmath>
 
@@ -26,8 +27,17 @@ namespace maxdsp
         reset();
     }
 
+    void BreathControl::recall (double v, double f)
+    {
+        voiceHist.assign (260, 0.0); floorHist.assign (260, 0.0);
+        auto bin = [&] (double db) { return (size_t) std::clamp ((int) ((db + 130.0) * 2.0), 0, 259); };
+        voiceHist[bin (v)] = 2.0 * sr / hop; floorHist[bin (f)] = 1.0;       // (more than the second of singing that is asked for)
+        voiceLevel = v; floorLevel = f; voiceSeen = true; learned = true; voiceDb = (float) v; floorDb = (float) f;
+    }
+
     void BreathControl::reset()
     {
+        const bool hold = ! settings.learn && settings.keep && voiceSeen; const double heldVoice = voiceLevel, heldFloor = floorLevel;
         std::fill (mono.begin(), mono.end(), 0.0f);
         std::fill (delayL.begin(), delayL.end(), 0.0f); std::fill (delayR.begin(), delayR.end(), 0.0f);
         std::fill (target.begin(), target.end(), 1.0f); std::fill (mask.begin(), mask.end(), 0.0f);
@@ -39,6 +49,7 @@ namespace maxdsp
         outBreath = false; outBreathMin = 0.0; cutSum = 0.0; cutCount = 0;
         breathsFound = 0; avgCutDb = 0.0f; learned = false;
         for (int i = 0; i < historySize; ++i) { history[i] = 0.0f; historyPeak[i] = -100.0f; historyLevel[i] = -120.0f; historyMask[i] = 0.0f; }
+        if (hold) recall (heldVoice, heldFloor);
     }
 
     void BreathControl::writeTarget (long long from, long long to, double g, double m)
@@ -193,6 +204,7 @@ namespace maxdsp
     {
         if (numChannels <= 0 || ch == nullptr || target.empty()) return;
         const bool stereo = numChannels > 1;
+        silenceBadSamples (ch, stereo ? 2 : 1, numSamples);
         const double c = smoothCoef;
         for (int i = 0; i < numSamples; ++i)
         {

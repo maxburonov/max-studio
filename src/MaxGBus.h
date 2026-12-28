@@ -18,12 +18,12 @@ public:
     MaxGBusPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+        std::function<float (const String&)> num = MaxType::number;
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, NormalisableRange<float> r, float def,
                         std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, r, toS, num);
+            p = addParam (id, name, r, toS, r.interval == 1.0f ? MaxType::steps (roundToInt (r.end - r.start) + 1, toS) : num);   // (2026-12-26, plugins-14)
             p->attachToCurrentValue (v);
         };
         auto db = [] (float v) { return (v > 0.05f ? "+" : "") + String (v, 1) + " dB"; };
@@ -39,6 +39,10 @@ public:
         add (fadeRate, fadeRateV, "fadeRate", "Fade Rate", rate, 24.8f, [] (float v) { return String (v, v < 10 ? 1 : 0) + " s"; });
         inV.referTo (state, "in", um, true);
         fadeV.referTo (state, "fadeOut", um, false);
+        // (2026-12-26, plugins-42) AUTO FADE and IN can be automated
+        auto onOff = [] (float v) { return String (v > 0.5f ? "On" : "Off"); };
+        fade = addParam ("fadeOut", "Auto Fade", { 0.0f, 1.0f, 1.0f }, onOff, MaxType::steps (2, onOff)); fade->attachToCurrentValue (fadeV);
+        in = addParam ("in", "In", { 0.0f, 1.0f, 1.0f }, onOff, MaxType::steps (2, onOff)); in->attachToCurrentValue (inV);
     }
     ~MaxGBusPlugin() override
     {
@@ -54,7 +58,7 @@ public:
     int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
     bool needsConstantBufferSize() override             { return false; }
 
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; comp.prepare (sr); lastKnobs = {}; known = false; }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; monoBuf.setSize (1, jmax (1024, info.blockSizeSamples)); comp.prepare (sr); lastKnobs = {}; known = false; sound4 = MaxState::version (state) >= 4; }
     void deinitialise() override {}
     void reset() override { comp.reset(); }
 
@@ -67,15 +71,16 @@ public:
         k.release = jlimit (0, 4, roundToInt (release->getCurrentValue()));
         k.ratio = jlimit (0, 2, roundToInt (ratio->getCurrentValue()));
         k.fadeSeconds = fadeRate->getCurrentValue();
-        k.fadeOut = fadeV.get();
-        k.in = inV.get();
+        // (a render starts at full level: a fade that was only pressed belongs to the moment it was pressed, an automated one to the song)
+        k.fadeOut = fade->getCurrentValue() > 0.5f && (! rendering || fade->isAutomationActive());
+        k.in = in->getCurrentValue() > 0.5f;
         return k;
     }
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) { grShown = 0.0f; return; }
-        ScopedNoDenormals noDenormals;
+        ScopedNoDenormals noDenormals; rendering = rc.isRendering;
         processRange (*rc.destBuffer, rc.bufferStartSample, rc.bufferNumSamples);
     }
     void preview (AudioBuffer<float>& b, double rate)
@@ -88,6 +93,7 @@ public:
         const int nch = jmin (2, buf.getNumChannels());
         if (nch <= 0 || n <= 0) return;
         const auto k = knobs();
+        comp.setSoftIn (sound4 || ! in->isAutomationActive());      // (app6-8; a project from before with a drawn curve on IN keeps what it had)
         if (! known || ! same (k, lastKnobs)) { comp.setKnobs (k); lastKnobs = k; known = true; }
         float* ch[2] = { buf.getWritePointer (0, start), nch > 1 ? buf.getWritePointer (1, start) : nullptr };
         if (nch == 1)
@@ -99,7 +105,7 @@ public:
             comp.process (two, 2, n);
         }
         else comp.process (ch, 2, n);
-        grShown = comp.grDb.load();
+        grShown = k.in ? comp.grDb.load() : 0.0f;               // (2026-12-26, plugins-35)
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
@@ -114,19 +120,22 @@ public:
     {
         if (i < 0 || i >= numPresets()) return;
         const auto& p = maxdsp::gbusPresets()[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max G-Bus Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max G-Bus Preset: ") + p.name);
         threshold->setParameter ((float) p.thresholdDb, sendNotification);
         makeup->setParameter ((float) p.makeupDb, sendNotification);
         attack->setParameter ((float) p.attack, sendNotification);
         release->setParameter ((float) p.release, sendNotification);
         ratio->setParameter ((float) p.ratio, sendNotification);
+        fade->setParameter (0.0f, sendNotification); in->setParameter (1.0f, sendNotification);       // (2026-12-26, app6-9) a preset is heard
         state.setProperty ("presetName", p.name, getUndoManager());
-        state.setProperty ("presetIndex", i, nullptr);
+        state.setProperty ("presetIndex", i, getUndoManager());
+        MaxPresets::mark (*this);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
 
-    te::AutomatableParameter::Ptr threshold, makeup, attack, release, ratio, fadeRate;
+    te::AutomatableParameter::Ptr threshold, makeup, attack, release, ratio, fadeRate, fade, in;
+    bool rendering = false;
     CachedValue<float> thresholdV, makeupV, attackV, releaseV, ratioV, fadeRateV;
     CachedValue<bool> inV, fadeV;
     std::atomic<float> grShown { 0.0f };       // gain reduction, dB (>= 0), for the meter
@@ -139,7 +148,7 @@ private:
     }
     maxdsp::GBus comp;
     maxdsp::GBus::Knobs lastKnobs;
-    bool known = false;
+    bool known = false, sound4 = true;
     AudioBuffer<float> monoBuf;
     double sr = 48000.0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxGBusPlugin)
@@ -208,11 +217,16 @@ public:
         g.drawText (u8 ("\xe2\x80\xba"), nextR, Justification::centred, false);
         g.setColour (Colour (0xff202127).brighter (presetR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (presetR, 4);
         g.setFont (FontOptions (11.0f)); g.setColour (barText);
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetR.reduced (10, 0), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetR.reduced (10, 0), Justification::centredLeft, true);
         g.setColour (barDim); g.drawText (u8 ("\xe2\x96\xbe"), presetR.reduced (8, 0), Justification::centredRight, false);
-        g.setFont (FontOptions (12.0f)); g.setColour (undoR.contains (mousePos) ? barText : barDim);
+        for (auto [r, t, on] : { std::tuple<Rectangle<float>, const char*, bool> { aR, "A", (int) plugin.state.getProperty ("abSlot", 0) == 0 }, { bR, "B", (int) plugin.state.getProperty ("abSlot", 0) == 1 } })
+        {
+            g.setColour (on ? Colour (0xff34353d) : Colour (0xff202127)); g.fillRoundedRectangle (r, 3); g.setFont (FontOptions (11.0f, Font::bold));
+            g.setColour (on ? Colours::white : barDim); g.drawText (t, r, Justification::centred, false);
+        }
+        g.setFont (FontOptions (12.0f)); g.setColour (MaxUndo::ink (plugin, false, undoR.contains (mousePos)));
         g.drawText (u8 ("\xe2\x86\xb6"), undoR, Justification::centred, false);
-        g.setColour (redoR.contains (mousePos) ? barText : barDim);
+        g.setColour (MaxUndo::ink (plugin, true, redoR.contains (mousePos)));
         g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
 
         // the needle: gain reduction 0..20 dB on the arc
@@ -242,8 +256,10 @@ public:
         }
 
         // IN: lit warm when in; AUTO FADE: lit while fading
-        button (g, inR, "IN", plugin.inV.get());
-        button (g, fadeR, "AUTO\nFADE", plugin.fadeV.get());
+        button (g, inR, "IN", plugin.in->getCurrentValue() > 0.5f);
+        button (g, fadeR, "AUTO\nFADE", plugin.fade->getCurrentValue() > 0.5f);
+        if (drag.p != nullptr)                                 // (2026-12-26, plugins-41: the panel prints no values)
+            for (auto& k : knobs()) if (paramOf (k.param) == drag.p) MaxLook::bubble (g, at (k.x, k.y).translated (0, -knobR() - 18.0f), drag.p->getCurrentValueAsString(), 1.0f);
     }
 
     void resized() override
@@ -252,6 +268,7 @@ public:
         prevR = { 30.0f, 6.0f, 18.0f, 18.0f };
         presetR = { 50.0f, 5.0f, 200.0f, 20.0f };
         nextR = { 252.0f, 6.0f, 18.0f, 18.0f };
+        aR = { 282.0f, 5.0f, 22.0f, 20.0f }; bR = { 308.0f, 5.0f, 22.0f, 20.0f };
         undoR = { (float) W - 54.0f, 6.0f, 18.0f, 18.0f };
         redoR = { (float) W - 32.0f, 6.0f, 18.0f, 18.0f };
         faceR = Rectangle<float> (at (167, 60), at (437, 202));
@@ -266,7 +283,6 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         drag = {};
         const int n = MaxGBusPlugin::numPresets();
         const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
@@ -276,17 +292,21 @@ public:
         {
             PopupMenu m;
             for (int i = 0; i < n; ++i) m.addItem (maxdsp::gbusPresets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
+            MaxPresets::addTo (m, plugin, *this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
-        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoR.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoR.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
+        if (aR.contains (pos) || bR.contains (pos)) { MaxAB::switchTo (plugin, bR.contains (pos) ? 1 : 0); repaint(); return; }     // (2026-12-26, plugins-40)
+        if (e.mods.isCommandDown())
+            if (auto i = knobIndex (pos); i >= 0) { auto* p = paramOf (knobs()[(size_t) i].param); MaxType::open (*this, plugin, p, pos, "Max G-Bus " + p->getParameterName()); return; }
         if (pos.getDistanceFrom (powerC) < 12) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
-        if (inR.contains (pos)) { um.beginNewTransaction ("Max G-Bus In"); plugin.inV = ! plugin.inV.get(); repaint(); return; }
-        if (fadeR.contains (pos)) { um.beginNewTransaction ("Max G-Bus Auto Fade"); plugin.fadeV = ! plugin.fadeV.get(); repaint(); return; }
+        if (inR.contains (pos)) { MaxUndo::begin (plugin, "Max G-Bus In"); plugin.in->setParameter (plugin.in->getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); repaint(); return; }
+        if (fadeR.contains (pos)) { MaxUndo::begin (plugin, "Max G-Bus Auto Fade"); plugin.fade->setParameter (plugin.fade->getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); repaint(); return; }
         if (auto i = knobIndex (pos); i >= 0)
         {
-            um.beginNewTransaction ("Max G-Bus");
+            MaxUndo::begin (plugin, "Max G-Bus");
             drag.p = paramOf (knobs()[(size_t) i].param); drag.steps = stepsOf (knobs()[(size_t) i].param);
             drag.startY = pos.y; drag.start = drag.p->getCurrentNormalisedValue();
             drag.p->parameterChangeGestureBegin();
@@ -299,7 +319,7 @@ public:
         // a stepped knob moves a step per 18 px; a continuous one 0.5 % per px (Shift: fine)
         const float dy = drag.startY - e.position.y;
         float v = drag.steps > 0 ? drag.start + std::round (dy / 18.0f) / (float) (drag.steps - 1)
-                                 : drag.start + dy * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+                                 : drag.start + FineDrag::up (e) * 0.005f;
         drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, v), sendNotification);
         repaint();
     }
@@ -309,7 +329,7 @@ public:
         if (auto i = knobIndex (e.position); i >= 0)
         {
             auto* p = paramOf (knobs()[(size_t) i].param);
-            plugin.edit.getUndoManager().beginNewTransaction ("Max G-Bus Default");
+            MaxUndo::begin (plugin, "Max G-Bus Default");
             if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
             repaint();
         }
@@ -320,7 +340,12 @@ public:
         {
             auto* p = paramOf (knobs()[(size_t) i].param);
             const int steps = stepsOf (knobs()[(size_t) i].param);
-            const float d = steps > 0 ? (w.deltaY > 0 ? 1.0f : -1.0f) / (float) (steps - 1) : w.deltaY * 0.05f;
+            if (Wheel::turn (w) == 0.0f || w.isInertial) return;    // (2026-12-26, control-18: not by the momentum of a swipe)
+            static Wheel::Steps notch;
+            const int notches = steps > 0 ? notch.turn (w) : 0;     // (a stepped knob flew through its places on a trackpad)
+            if (steps > 0 && notches == 0) return;
+            MaxWheel::step (plugin, p, "Max G-Bus");
+            const float d = steps > 0 ? (float) notches / (float) (steps - 1) : Wheel::turn (w) * (e.mods.isShiftDown() ? 0.01f : 0.05f);
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + d), sendNotification);
             repaint();
         }
@@ -330,6 +355,7 @@ private:
     MaxGBusPlugin& plugin;
     Image back;
     Point<float> mousePos { -100, -100 }, powerC, pivot;
+    MaxUndo::Watch undoWatch; bool changedShown = false; int64 knobsShown = 0; Rectangle<float> aR, bR;
     Rectangle<float> prevR, nextR, presetR, undoR, redoR, faceR, inR, fadeR;
     float pivotLen = 100;
     MaxHW::Needle needle;
@@ -348,6 +374,8 @@ private:
     {
         needle.step (plugin.isEnabled() ? plugin.grShown.load() : 0.0f, 1.0f / 30.0f);
         repaint (faceR.toNearestInt().expanded (2));
+        const bool changed = MaxPresets::changed (plugin), undo = undoWatch.moved (plugin); const auto knobs = MaxState::shown (plugin);
+        if (undo || changed != changedShown || knobs != knobsShown) { changedShown = changed; knobsShown = knobs; repaint(); }      // (dsp-16: automation)
     }
 
     // a square push button in a well: lit warm (IN) or a dim grey cap
@@ -425,14 +453,15 @@ private:
 
         // knob scales and labels
         const Colour ink (0xffeceef0);
-        auto scaleAt = [&] (int i, const StringArray& texts)
+        auto scaleAt = [&] (int i, const StringArray& texts, bool atValue = false)
         {
             const auto& k = knobs()[(size_t) i];
             const auto c = at (k.x, k.y);
             const int n = texts.size();
             for (int j = 0; j < n; ++j)
             {
-                const float a = degreesToRadians (k.a0 + (k.a1 - k.a0) * (n > 1 ? (float) j / (float) (n - 1) : 0.0f));
+                // (2026-12-26, plugins-35) RATE is not even: each number sits where the knob points at it
+                const float a = degreesToRadians (k.a0 + (k.a1 - k.a0) * (atValue ? paramOf (k.param)->valueRange.convertTo0to1 (texts[j].getFloatValue()) : n > 1 ? (float) j / (float) (n - 1) : 0.0f));
                 const float rd = knobR() * 1.32f, rt = knobR() * 1.75f;
                 g.setColour (ink.withAlpha (0.9f)); g.fillEllipse (Rectangle<float> (3.0f, 3.0f).withCentre ({ c.x + rd * std::cos (a), c.y + rd * std::sin (a) }));
                 if (texts[j].isNotEmpty()) labelAt (g, texts[j], { c.x + rt * std::cos (a), c.y + rt * std::sin (a) }, ink, 8.5f, 0.0f, false);
@@ -444,7 +473,7 @@ private:
         scaleAt (2, { ".1", ".3", "1", "3", "10", "30" });
         scaleAt (3, { ".1", ".3", ".6", "1.2", "Auto" });
         scaleAt (4, { "2", "4", "10" });
-        scaleAt (5, { "1", "3", "5", "10", "20", "40", "60" });
+        scaleAt (5, { "1", "3", "5", "10", "20", "40", "60" }, true);
         // the series name and the CLASSIC plate
         label (g, "G-BUS SERIES", Rectangle<float> (220, 16).withCentre (at (301, 820)), ink, 11.5f, 0.04f);
         label (g, "STEREO COMPRESSOR", Rectangle<float> (220, 16).withCentre (at (301, 843)), ink, 11.5f, 0.04f);

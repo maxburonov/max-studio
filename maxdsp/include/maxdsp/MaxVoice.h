@@ -53,6 +53,7 @@ namespace maxdsp
         const std::vector<float>& voiceDb() const { return ltasDb; }
         const std::vector<float>& referenceDb() const { return refDb; }
         std::vector<float> targetDb() const;   // the measured target, or the reference's spectrum
+        void clearVoice() { hasLearnt = false; }                    // nothing learnt: the match does nothing
         void setVoiceSpectrum (const std::vector<float>& db);       // restore (message thread)
         void setReferenceSpectrum (const std::vector<float>& db);
         // the 100 % curve in dB at hz (display)
@@ -124,6 +125,16 @@ namespace maxdsp
         void stopFeeding() { learning = false; }
         bool finishLearning() { const bool ok = match.learnStop(); updateTone(); return ok; }
         void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); tone.setAmount (pct / 70.0 * 100.0); }
+        void setMatchAuto() { matchUser = -1; }                    // (2026-12-26, plugins-7) follows Intensity again (from the next setIntensity)
+        // (2026-12-26, plugins-20) COLOR, AIR's width / doubler and SPACE work by themselves; false: the sound of projects saved
+        // before (silent while TONE and DYNAMICS are both off)
+        void setCardsAlone (bool on) { cardsAlone = on; }
+        // (2026-12-26, app6-3) a card switched on or off crossfades with its input over 20 ms; false: at once, as before
+        void setSoftSwitches (bool on) { softSw = on; }
+        // (2026-12-26, app6-2) the dry part of a Mix gets the phase of the chain's crossovers, as all-passes: TONE's low cut (its phase
+        // is the all-pass at the same corner) and TAME's de-esser split. No delay of its own. Call it once per block, before or after process()
+        void alignDry (float* const* ch, int numChannels, int numSamples);
+        void setDeltaAllowed (bool on) { deltaAllowed = on; }      // (plugins-9) TAME's listen is for the ear, never in a render
         VoiceMatchEq& matchEq() { return match; }
         bool isLearning() const { return learning; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
@@ -189,7 +200,7 @@ namespace maxdsp
         // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
         double tameCutDb (double hz) const
         {
-            double d = toneOn ? res.curveDb (hz) + mud.curveDb (hz) : 0.0;
+            double d = (tameOn ? res.curveDb (hz) : 0.0) + (toneOn ? mud.curveDb (hz) : 0.0);      // (2026-12-26, dsp-27: each by the switch it runs under)
             if (tameMode == TameMode::spectral)
             {
                 const double pos = std::log (std::max (hz, 30.0) / 30.0) / std::log (20000.0 / 30.0) * VoiceSpectralTame::kDisp - 0.5;
@@ -212,6 +223,16 @@ namespace maxdsp
         bool spSync = true, spaceOn = true; double spFb = 28, spEcho = std::numeric_limits<double>::quiet_NaN(), spDecay = 1.8, spPre = 24,
                spRev = std::numeric_limits<double>::quiet_NaN(), spEchoNow = -22, spRevNow = -26;
         bool tameOn = true, airOn = true, delta = false, tuneOn = false; VoiceTune tune;
+        // the cards' crossfades: 0 off .. 1 on, < 0 = not started (the next block takes the switch as it is). A card's two places have two
+        enum { fTone, fRes, fDyn, fColor, fShelf, fDeEss, fPeak, fWidth, fSpace, fDryTone, fDryTame, numFades };
+        std::array<double, numFades> fades; bool softSw = false; std::vector<float> xf[2];
+        bool startsAt (int i) const { return ! softSw || fades[(size_t) i] <= 0.0; }          // nothing of the card is heard now
+        template <typename Reset, typename Run> void card (int i, bool on, float* const* ch, int nc, int n, Reset&& clean, Run&& run);
+        // what goes into a card's delay lines while it comes on: 0 .. 1 (a sound that begins at once clicks in its echo)
+        double rise (int i, int k) const { const double f = fades[(size_t) i]; if (! softSw || f < 0.0 || f >= 1.0) return 1.0; const double x = std::min (1.0, f + (k + 1) / (0.02 * sr)); return x * x * (3.0 - 2.0 * x); }
+        Bq dryAp[3];                       // the low cut's two sections, the de-esser's split
+        bool cardsAlone = true, deltaAllowed = true, spaceWas = true, dblWas = true, dlWas = true, airWas = true;   // (...Was: the stage ran in the last block)
+        float ginS = -1, goutS = -1;      // (the last block's gains: they glide over a block)
         double tSmooth = std::numeric_limits<double>::quiet_NaN(), tDeess = std::numeric_limits<double>::quiet_NaN(), tSens = 75, tRange = 12,
                tHarsh = 0, tFocus = 4500; int tSpeed = 1; bool tWide = false;
         int dStyle = 1; double dAmount = std::numeric_limits<double>::quiet_NaN(), dMix = 100, dThr = std::numeric_limits<double>::quiet_NaN(),

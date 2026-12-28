@@ -106,9 +106,8 @@ void MidiInputDeviceNode::handleIncomingMidiMessage (const juce::MidiMessage& me
     {
         const bool isLooping = state->canLoop && playHead.isLooping();
         const auto loopTimes = timeRangeFromSamples (playHead.getLoopRange(), sampleRate);
-        const auto messageReferenceSamplePosition = tracktion::graph::timeToSample (message.getTimeStamp(), sampleRate);
-        const auto timelinePosition = playHead.referenceSamplePositionToTimelinePosition (messageReferenceSamplePosition);
-        auto sourceTime = TimePosition::fromSamples (timelinePosition, sampleRate);
+        auto sourceTime = midiInputDevice.isTrackDevice() ? instance.context.globalStreamTimeToEditTime (message.getTimeStamp())
+                                                          : instance.context.getTimeHeardAtMidiTime (message.getTimeStamp(), false);     // Max Studio (2026-12-26, c9-1): as in the clip
 
         if (message.isNoteOff())
             sourceTime = midiInputDevice.quantisation.roundUp (sourceTime, instance.edit);

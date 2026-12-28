@@ -406,6 +406,7 @@ namespace PluginLab
         inst->releaseResources();
         inst.reset();
         auto at = [] (AudioPluginInstance& p, int i) -> AudioProcessorParameter* { return i >= 0 && i < p.getParameters().size() ? p.getParameters()[i] : nullptr; };
+        std::set<String> foldersMade;
         for (size_t ci = 0; ci < configs.size(); ++ci)
         {
             auto& c = configs[ci];
@@ -444,6 +445,13 @@ namespace PluginLab
                 folderName = "[" + kv.joinIntoString (" ") + "] " + folderName;
             }
             auto out = dir.getChildFile (safeName (folderName));
+            // (2026-12-24) a long request line: the names are cut to the same 60 letters - numbered, so none is written over
+            if (! foldersMade.insert (out.getFileName()).second)
+                for (int k = 2;; ++k)
+                {
+                    const auto s = safeName (folderName).substring (0, 55) + "_" + String (k);
+                    if (foldersMade.insert (s).second) { out = dir.getChildFile (s); break; }
+                }
             out.createDirectory();
             cur->reset();
             AudioBuffer<float> silence (2, (int) sr); silence.clear();
@@ -570,6 +578,9 @@ namespace PluginLab
         }
         req.moveFileTo (labFolder().getChildFile ("request.done"));
         StringArray log;
+        // (2026-12-26, tools-59) what this run has to do; gone when it is done, so a helper that closed in the middle is seen
+        const auto running = labFolder().getChildFile ("running.txt");
+        running.replaceWithText (names.joinIntoString ("\n")); labFolder().getChildFile ("report.txt").replaceWithText ({});
         Jobs::Scoped job ("Plugin Lab", "measuring " + String (names.size()) + " plugins");
         for (int i = 0; i < names.size(); ++i)
         {
@@ -593,6 +604,7 @@ namespace PluginLab
             labFolder().getChildFile ("report.txt").replaceWithText (log.joinIntoString ("\n"));
         }
         labFolder().getChildFile ("report.txt").replaceWithText (Time::getCurrentTime().toString (true, true) + "\n" + log.joinIntoString ("\n"));
+        running.deleteFile();
         if (status) status ("Plugin Lab: " + log.joinIntoString (" | "));
     }
 
@@ -608,8 +620,17 @@ namespace PluginLab
             {
                 if (child->isRunning()) return;
                 child.reset();
-                auto rep = labFolder().getChildFile ("report.txt");
-                if (status) status ("Plugin Lab finished: " + String (StringArray::fromLines (rep.loadFileAsString()).size()) + " plugins (Plugin Lab/report.txt)");
+                auto linesOf = [] (const char* name) { auto l = StringArray::fromLines (labFolder().getChildFile (name).loadFileAsString()); l.removeEmptyStrings(); return l; };
+                const int done = linesOf ("report.txt").size();
+                const auto running = labFolder().getChildFile ("running.txt");
+                const auto asked = linesOf ("running.txt");
+                if (running.existsAsFile())
+                {
+                    running.deleteFile();
+                    if (status) status ("Plugin Lab stopped at \"" + asked[jlimit (0, jmax (0, asked.size() - 1), done)].upToFirstOccurrenceOf ("|", false, false).trim() + "\" (the plug-in closed the helper): "
+                                        + String (done) + " of " + String (asked.size()) + " measured (Plugin Lab/report.txt)");
+                }
+                else if (status) status ("Plugin Lab finished: " + String (jmax (0, done - 1)) + " plugins (Plugin Lab/report.txt)");          // (the first line is the date)
             }
             // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
@@ -625,7 +646,7 @@ namespace PluginLab
             child = std::make_unique<ChildProcess>();
             const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
             if (! child->start (StringArray { exe, "--plugin-lab" }, 0)) { child.reset(); return; }
-            if (status) status ("Plugin Lab: measuring in the background...");
+            if (status) status (String (CharPointer_UTF8 ("Plugin Lab: measuring in the background\xe2\x80\xa6")));
         }
     };
 }

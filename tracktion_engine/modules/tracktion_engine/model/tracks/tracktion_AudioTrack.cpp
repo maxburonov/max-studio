@@ -1090,12 +1090,21 @@ void AudioTrack::freezeTrack()
 
     auto& dm = edit.engine.getDeviceManager();
 
-    const bool shouldBeMuted = isMuted (true);
+    // [Max Studio] (2026-12-26, render-settings-14) the folders above are unmuted for the render too, and only the track's own mute is put back on it
+    const bool shouldBeMuted = isMuted (false);
     setMute (false);
     const FreezePointPlugin::ScopedTrackUnsoloer stu (edit);
+    Track::Array above;
+
+    for (auto f = getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack())
+        above.add (f);
+
+    const FreezePointPlugin::ScopedTrackSoloIsolator aboveHeard (edit, above);
+    edit.updateMuteSoloStatuses();
 
     juce::BigInteger trackNum;
     trackNum.setBit (getIndexInEditTrackList());
+    const auto feeders = addFreezeFeeders ? addFreezeFeeders (edit, trackNum) : nullptr;    // [Max Studio] (render-settings-1)
     auto freezeFile = getFreezeFile();
     freezeFile.deleteFile();
 
@@ -1116,7 +1125,8 @@ void AudioTrack::freezeTrack()
     r.audioFormat = edit.engine.getAudioFileFormatManager().getFrozenFileFormat();
     r.blockSizeForAudio = dm.getBlockSize();
     r.sampleRateForAudio = dm.getSampleRate();
-    r.time = { {}, getLengthIncludingInputTracks() };
+    // [Max Studio] (2026-12-26, app5-5) 10 s more: the allowance alone ended at the first quiet block (between two echoes)
+    r.time = { {}, getLengthIncludingInputTracks() + TimeDuration::fromSeconds (10.0) };
     r.endAllowance = RenderOptions::findEndAllowance (edit, &trackIDs, nullptr);
     r.canRenderInMono = true;
     r.mustRenderInMono = false;
@@ -1134,6 +1144,10 @@ void AudioTrack::freezeTrack()
 
     freezePlugins (juce::Range<int> (0, getIndexOfFreezePoint()));
     setMute (shouldBeMuted);
+
+    // [Max Studio] (2026-12-26, sound-11) the file was asked for before it was there: the cache tried it once more only after 4 - 7 seconds,
+    // and the track was silent until then
+    edit.engine.getAudioFileManager().validateFile (AudioFile (edit.engine, freezeFile), true);
 
     // setFrozen reports this as a failure
     if (! r.destFile.existsAsFile())

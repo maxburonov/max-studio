@@ -26,6 +26,7 @@ public:
     {
         if (sampleRate <= 0) return;
         float tp = truePeakRun.load (std::memory_order_relaxed);
+        const float held = paused.load (std::memory_order_relaxed) ? tp : -1.0f;      // (2026-12-26, c4-10: the song's true peak stands still too)
         float tpc[2] = { tpCh[0].load (std::memory_order_relaxed), tpCh[1].load (std::memory_order_relaxed) };
         for (int i = 0; i < n; ++i)
         {
@@ -70,7 +71,7 @@ public:
                 blockPos = 0; blockSum = 0;
             }
         }
-        truePeakRun.store (tp, std::memory_order_relaxed);
+        truePeakRun.store (held >= 0.0f ? held : tp, std::memory_order_relaxed);
         tpCh[0].store (tpc[0], std::memory_order_relaxed);
         tpCh[1].store (tpc[1], std::memory_order_relaxed);
     }
@@ -135,7 +136,7 @@ public:
     float momentary = -100, shortTerm = -100, integrated = -100, lra = -100, truePeakDb = -100;
     float maxMomentary = -100, maxShortTerm = -100;
     float downmixDeviation = 0;          // loudness of the mono fold-down minus the stereo loudness (LU)
-    bool paused = false;                 // the integration (I, LRA, maxima, time) stands still
+    std::atomic<bool> paused { false };  // the integration (I, LRA, maxima, true peak, time) stands still
     double seconds = 0;
     std::vector<float> history;            // last 30 s of short-term values (10 / s)
     float getCorrelation() const { return correlation.load(); }
@@ -145,17 +146,20 @@ public:
 
     //==============================================================================
     // offline: integrated loudness of a whole file (for reference level matching)
-    static float measureFile (AudioFormatReader& reader)
+    // (2026-12-26, app-13) oneChannel: a mono file counts as ONE channel, as BS.1770 and the streaming services have it (3 LU less); else as it
+    // is heard here, on both speakers (level match against the mix)
+    static float measureFile (AudioFormatReader& reader, bool oneChannel = false)
     {
         LoudnessMeter m;
         m.prepare (reader.sampleRate);
         const int chunk = 8192;
+        const std::vector<float> none (oneChannel ? (size_t) chunk : 0, 0.0f);
         AudioBuffer<float> buf ((int) jmax (1u, reader.numChannels), chunk);
         for (int64 pos = 0; pos < reader.lengthInSamples; pos += chunk)
         {
             auto num = (int) std::min<int64> ((int64) chunk, reader.lengthInSamples - pos);
             reader.read (&buf, 0, num, pos, true, true);
-            m.process (buf.getReadPointer (0), buf.getNumChannels() > 1 ? buf.getReadPointer (1) : nullptr, num);
+            m.process (buf.getReadPointer (0), buf.getNumChannels() > 1 ? buf.getReadPointer (1) : oneChannel ? none.data() : nullptr, num);
             m.update();
         }
         m.update();
@@ -164,15 +168,16 @@ public:
 
     // offline: integrated loudness and true peak (dBTP) of a buffer (one channel = played on both speakers, as the
     // file check above reads it)
-    static void measureBuffer (const AudioBuffer<float>& b, double rate, float& lufs, float& truePeak)
+    static void measureBuffer (const AudioBuffer<float>& b, double rate, float& lufs, float& truePeak, bool oneChannel = false)
     {
+        const std::vector<float> none (oneChannel ? (size_t) 8192 : 0, 0.0f);
         LoudnessMeter m;
         m.prepare (rate);
         const int chunk = 8192, len = b.getNumSamples();
         for (int pos = 0; pos < len; pos += chunk)
         {
             const int num = jmin (chunk, len - pos);
-            m.process (b.getReadPointer (0, pos), b.getNumChannels() > 1 ? b.getReadPointer (1, pos) : nullptr, num);
+            m.process (b.getReadPointer (0, pos), b.getNumChannels() > 1 ? b.getReadPointer (1, pos) : oneChannel ? none.data() : nullptr, num);
             m.update();
         }
         m.update();
@@ -537,28 +542,28 @@ inline void drawSpectrumFrom (Graphics& g, Rectangle<int> area, bool large, Spec
             g.fillRoundedRectangle (x, toY (sa.peak[b]) - 1.0f, w, large ? 2.0f : 1.2f, 1.0f);
             if (large && w > 26.0f)
             {
-                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
-                g.drawText (String (sa.peak[b], 0), Rectangle<float> (x, toY (sa.peak[b]) - 14.0f, w, 11.0f), Justification::centred);
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.5f)));
+                g.drawText (UI::whole (sa.peak[b]), Rectangle<float> (x, toY (sa.peak[b]) - 14.0f, w, 11.0f), Justification::centred);
             }
         }
     }
 
-    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 7.0f)));
+    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 9.5f)));
     for (int b = 0; b < n; b += (labelEvery > 0 ? labelEvery : (large ? 1 : 3)))
-        g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 6.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 12.0f, large ? 14.0f : 10.0f), Justification::centred);
+        g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 14.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 28.0f, large ? 14.0f : 10.0f), Justification::centred, false);
 }
 
 inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large) { drawSpectrumFrom (g, area, large, SpectrumAnalyzer::get()); }
 
 //==============================================================================
 // Full-screen analyzer (double-click the small one; double-click or Esc closes)
-class SpectrumWindow : public DocumentWindow, private Timer
+class SpectrumWindow : public DocumentWindow, private Timer, private DeletedAtShutdown
 {
 public:
     static void show()
     {
-        static std::unique_ptr<SpectrumWindow> w;
-        if (w == nullptr) w = std::make_unique<SpectrumWindow>();
+        auto*& w = instance();            // (2026-12-26, dsp-35: freed by JUCE before it shuts down, not by the program's end after it)
+        if (w == nullptr) w = new SpectrumWindow();
         w->setVisible (true);
         w->toFront (true);
     }
@@ -573,9 +578,11 @@ public:
         startTimerHz (30);
     }
 
+    ~SpectrumWindow() override { stopTimer(); instance() = nullptr; }
     void closeButtonPressed() override { setVisible (false); }
 
 private:
+    static SpectrumWindow*& instance() { static SpectrumWindow* w = nullptr; return w; }
     struct View : public Component
     {
         View() { setWantsKeyboardFocus (true); }
@@ -588,9 +595,10 @@ private:
             g.drawText ("Master spectrum", head, Justification::centredLeft);
             auto& lm = LoudnessMeter::get();
             g.setColour (P().text2); g.setFont (FontOptions (UI::fs (13.0f)));
-            g.drawText ("Short-term " + (lm.shortTerm > -70 ? String (lm.shortTerm, 1) : String ("-inf")) + " LUFS     Integrated "
-                        + (lm.integrated > -70 ? String (lm.integrated, 1) : String ("-inf")) + " LUFS     True peak "
-                        + (lm.truePeakDb > -70 ? String (lm.truePeakDb, 1) : String ("-inf")) + " dBTP     (double-click or Esc to close)",
+            const String none (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e"));
+            g.drawText ("Short-term " + (lm.shortTerm > -70 ? String (lm.shortTerm, 1) : none) + " LUFS     Integrated "
+                        + (lm.integrated > -70 ? String (lm.integrated, 1) : none) + " LUFS     True peak "
+                        + (lm.truePeakDb > -70 ? String (lm.truePeakDb, 1) : none) + " dBTP     (double-click or Esc to close)",
                         head, Justification::centredRight);
             r.removeFromTop (10);
             drawSpectrum (g, r, true);

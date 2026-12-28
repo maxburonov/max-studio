@@ -59,7 +59,13 @@ namespace ChordPad
             setSize (1040, 470);
             startTimerHz (30);
         }
-        ~Keyboard() override { allOff(); }
+        ~Keyboard() override
+        {
+            allOff();
+            if (! inputAsked) return;
+            Project::chordPadsOpen() = false;
+            if (auto* d = input(); d != nullptr && ! (project.getEditPtr() != nullptr && project.getEdit().getTransport().isRecording())) d->setEnabled (false);
+        }
 
         // tests / hooks
         Array<int> soundingNotes() const { Array<int> a; for (int i = 0; i < 128; ++i) if (down[(size_t) i] > 0) a.add (i); return a; }
@@ -89,12 +95,57 @@ namespace ChordPad
             if (auto t = dynamic_cast<te::AudioTrack*> (playing.get()))
             {
                 project.getEdit().getTransport().ensureContextAllocated();
-                t->injectLiveMidiMessage (m, te::MidiMessageArray::notMPE);
+                // (2026-12-26, midi-22) through the window's own MIDI input, so it is recorded; straight to the track (as before) while
+                // that input is not on this track. A note-off goes both ways: the notes held may have come by the other one
+                if (throughInput) if (auto* d = input()) d->handleIncomingMidiMessage (m, d->getMPESourceID());
+                if (! throughInput || m.isNoteOff()) t->injectLiveMidiMessage (m, te::MidiMessageArray::notMPE);
             }
         }
+        // the window's MIDI input: made once, switched on while the window is open
+        bool throughInput = false, inputAsked = false;
+        int ticks = 0;
+        te::MidiInputDevice* input() const
+        {
+            auto& dm = project.engine.getDeviceManager();
+            for (int i = 0; i < dm.getNumMidiInDevices(); ++i)
+                if (auto d = dm.getMidiInDevice (i); d != nullptr && d->getName() == Project::chordPadsInput()) return dynamic_cast<te::MidiInputDevice*> (&*d);
+            return nullptr;
+        }
+        bool inputIsOn (te::AudioTrack* t) const
+        {
+            if (t == nullptr) return false;
+            for (auto in : project.getEdit().getAllInputDevices())
+                if (in->getInputDevice().getName() == Project::chordPadsInput() && in->getInputDevice().isEnabled() && te::isOnTargetTrack (*in, *t, 0)) return true;
+            return false;
+        }
+        void followInput()
+        {
+            // (never under a recording: a new input makes the engine build its devices again)
+            if (! isShowing() || project.getEditPtr() == nullptr || project.getEdit().getTransport().isRecording()) return;
+            Project::chordPadsOpen() = true;
+            auto* d = input();
+            if (! inputAsked)
+            {
+                inputAsked = true;
+                if (d == nullptr) { [[maybe_unused]] auto r = project.engine.getDeviceManager().createVirtualMidiDevice (Project::chordPadsInput()); return; }
+            }
+            if (d == nullptr) return;
+            if (! d->isEnabled()) { d->setEnabled (true); return; }
+            if (d->getMonitorMode() != te::InputDevice::MonitorMode::on) { d->setMonitorMode (te::InputDevice::MonitorMode::on); project.applyMidiRecordMode(); }
+            if (auto* t = target(); t != nullptr && TrackHelpers::findInstrument (t) != nullptr && ! inputIsOn (t))
+            {
+                if (triedFor != t->itemID) { triedFor = t->itemID; tries = 0; }
+                if (++tries <= 3) project.routeMidiTo (t);          // (a few times, not for ever: each one builds the playback again)
+            }
+            else tries = 0;
+        }
+        te::EditItemID triedFor; int tries = 0;
+        // (2026-12-26, c6-12) which way the messages go; Mod and Pitch ask too (moved before the first note they were not recorded)
+        void chooseWay() { if (soundingNotes().isEmpty()) throughInput = inputIsOn (dynamic_cast<te::AudioTrack*> (playing != nullptr ? playing.get() : target())); }
         void noteOn (int n)
         {
             if (! isPositiveAndBelow (n, 128)) return;
+            chooseWay();
             if (down[(size_t) n]++ == 0) send (MidiMessage::noteOn (1, n, (uint8) jlimit (1, 127, roundToInt (velocity * 127.0f))));
             repaint();
         }
@@ -107,10 +158,24 @@ namespace ChordPad
         void allOff()
         {
             for (int i = 0; i < 128; ++i) if (down[(size_t) i] > 0) { down[(size_t) i] = 0; send (MidiMessage::noteOff (1, i)); }
-            padNotes.clear(); padCol = padRow = -1; keyNote = -1;
+            padNotes.clear(); padCol = padRow = -1; keyNote = -1; heldKeys.clear();
         }
+        // (2026-12-26, midi-39) Sustain holds the keys too, until it is switched off
+        Array<int> heldKeys;
+        void keyDown (int n)
+        {
+            if (heldKeys.contains (n)) { heldKeys.removeFirstMatchingValue (n); noteOff (n); }      // (struck again)
+            keyNote = n;
+            if (n >= 0) noteOn (n);
+        }
+        void keyUp()
+        {
+            if (keyNote >= 0) { if (sustain) heldKeys.addIfNotAlreadyThere (keyNote); else noteOff (keyNote); }
+            keyNote = -1;
+        }
+        void sustainOff() { sustain = false; for (auto n : heldKeys) noteOff (n); heldKeys.clear(); padUp(); }
 
-        String keyName() const { return project.getEdit().state.getProperty ("maxKey", "Cm").toString(); }   // (the top bar's default)
+        String keyName() const { return GlobalLanes::keyOf (project.getEdit()); }   // (2026-12-26, ui-21: empty = none was set)
         int keyRoot() const { int r, q, b; if (ChordAI::parseChord (keyName().toStdString(), r, q, b)) return r; return -1; }
         bool keyMinor() const { return keyName().endsWith ("m"); }
 
@@ -183,15 +248,15 @@ namespace ChordPad
             g.fillAll (c.bg1);
             auto pill = [&] (Rectangle<float> b, const String& s, bool on)
             {
-                g.setColour (on ? c.accent : c.bg3); g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
-                g.setColour (on ? Colours::white : c.text2); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+                g.setColour (on ? c.neutralOn : c.bg3); g.fillRoundedRectangle (b, b.getHeight() * 0.5f);      // (2026-12-26, design-16: no blue in this window)
+                g.setColour (on ? c.onNeutral() : c.text2); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
                 g.drawText (s, b, Justification::centred);
             };
             for (size_t i = 0; i < setBs.size(); ++i) pill (setBs[i], setNames()[(int) i], (int) i == set);
             pill (sustainB, "Sustain", sustain);
             pill (octDown, "-", false); pill (octUp, "+", false);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
-            g.drawText ("C" + String (octave), octDown.getRight() + 4.0f, octDown.getY(), 64.0f, octDown.getHeight(), Justification::centred);
+            g.drawText ("C" + String (octave - 4 + Prefs::middleC()), octDown.getRight() + 4.0f, octDown.getY(), 64.0f, octDown.getHeight(), Justification::centred);
             // velocity
             {
                 auto v = velArea;
@@ -199,7 +264,7 @@ namespace ChordPad
                 g.drawText ("VELOCITY", v.removeFromLeft (64.0f), Justification::centredLeft);
                 auto bar = v.withSizeKeepingCentre (v.getWidth(), 8.0f);
                 g.setColour (c.bg3); g.fillRoundedRectangle (bar, 4.0f);
-                g.setColour (c.accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * velocity), 4.0f);
+                g.setColour (c.neutralFill); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * velocity), 4.0f);
                 g.setColour (Colours::white); g.fillEllipse (bar.getX() + bar.getWidth() * velocity - 7.0f, bar.getCentreY() - 7.0f, 14.0f, 14.0f);
             }
             // key / target
@@ -222,10 +287,10 @@ namespace ChordPad
                     auto b = Rectangle<float> (padArea.getX() + col * pw, padArea.getY() + row * ph, pw, ph).reduced (3.0f);
                     const bool lit = kr >= 0 && inKey (col, types[(size_t) row], kr, km);
                     const bool on = col == padCol && row == padRow;
-                    auto base = lit ? Colour (0xff2b3550) : c.bg2;
-                    g.setColour (on ? c.accent : base); g.fillRoundedRectangle (b, 8.0f);
-                    g.setColour (on ? c.accent.brighter (0.3f) : (lit ? c.accent.withAlpha (0.5f) : c.line)); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
-                    g.setColour (on ? Colours::white : (lit ? c.text : c.text3));
+                    auto base = lit ? c.bg4 : c.bg2;
+                    g.setColour (on ? c.neutralFill : base); g.fillRoundedRectangle (b, 8.0f);
+                    g.setColour (on || lit ? c.neutralFill : c.line); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
+                    g.setColour (on ? Colour (0xff141414) : (lit ? c.text : c.text3));
                     g.setFont (FontOptions (UI::fs (jlimit (11.0f, 17.0f, ph * 0.26f)), Font::bold));
                     g.drawText (String (ChordAI::pcNames[col]) + types[(size_t) row].suffix, b, Justification::centred);
                 }
@@ -236,7 +301,7 @@ namespace ChordPad
                 g.setColour (c.bg2); g.fillRoundedRectangle (s, 8.0f);
                 auto inner = s.reduced (4.0f).withTrimmedBottom (16.0f);
                 const float y = inner.getBottom() - inner.getHeight() * v;
-                g.setColour (c.accent.withAlpha (0.6f));
+                g.setColour (c.neutralFill.withAlpha (0.6f));
                 if (centred) g.fillRect (inner.getX(), jmin (y, inner.getCentreY()), inner.getWidth(), std::abs (y - inner.getCentreY()));
                 else g.fillRoundedRectangle (inner.withTop (y), 5.0f);
                 g.setColour (Colours::white); g.fillRoundedRectangle (inner.getX(), y - 2.0f, inner.getWidth(), 4.0f, 2.0f);
@@ -252,18 +317,18 @@ namespace ChordPad
                 if (! isBlack (n))
                 {
                     auto b = whiteRect (n, ww).reduced (1.0f, 0.0f);
-                    g.setColour (down[(size_t) n] > 0 ? c.accent : Colour (0xffe9ebef)); g.fillRoundedRectangle (b, 4.0f);
+                    g.setColour (down[(size_t) n] > 0 ? Colour (0xff8e8e8e) : Colour (0xffebebeb)); g.fillRoundedRectangle (b, 4.0f);
                     if (n % 12 == 0)
                     {
-                        g.setColour (down[(size_t) n] > 0 ? Colours::white : Colour (0xff70757f)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-                        g.drawText ("C" + String (n / 12 - 1), b.removeFromBottom (18.0f), Justification::centred);
+                        g.setColour (down[(size_t) n] > 0 ? Colours::white : Colour (0xff757575)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+                        g.drawText ("C" + String (n / 12 - 5 + Prefs::middleC()), b.removeFromBottom (18.0f), Justification::centred);
                     }
                 }
             for (int n = firstNote(); n < firstNote() + 48; ++n)
                 if (isBlack (n))
                 {
                     auto b = blackRect (n, ww);
-                    g.setColour (down[(size_t) n] > 0 ? c.accent.darker (0.2f) : Colour (0xff17191e)); g.fillRoundedRectangle (b, 3.0f);
+                    g.setColour (down[(size_t) n] > 0 ? Colour (0xff6e6e6e) : Colour (0xff191919)); g.fillRoundedRectangle (b, 3.0f);
                 }
         }
 
@@ -272,22 +337,22 @@ namespace ChordPad
             auto p = e.position;
             for (size_t i = 0; i < setBs.size(); ++i)
                 if (setBs[i].contains (p)) { allOff(); set = (int) i; Settings::get().setValue ("chordPadSet", set); repaint(); return; }
-            if (sustainB.contains (p)) { sustain = ! sustain; if (! sustain) padUp(); repaint(); return; }
+            if (sustainB.contains (p)) { if (sustain) sustainOff(); else sustain = true; repaint(); return; }
             if (octDown.contains (p) || octUp.contains (p))
             {
                 allOff(); octave = jlimit (1, 6, octave + (octUp.contains (p) ? 1 : -1));
                 Settings::get().setValue ("chordPadOctave", octave); repaint(); return;
             }
             if (velArea.withTrimmedLeft (64.0f).contains (p)) { draggingVel = true; mouseDrag (e); return; }
-            if (modStrip.contains (p)) { draggingMod = true; mouseDrag (e); return; }
-            if (bendStrip.contains (p)) { draggingBend = true; mouseDrag (e); return; }
+            if (modStrip.contains (p)) { draggingMod = true; chooseWay(); mouseDrag (e); return; }
+            if (bendStrip.contains (p)) { draggingBend = true; chooseWay(); mouseDrag (e); return; }
             if (padArea.contains (p))
             {
                 const int rows = (int) sets()[(size_t) jlimit (0, (int) sets().size() - 1, set)].size();
                 padDown ((int) ((p.x - padArea.getX()) / (padArea.getWidth() / 12.0f)), (int) ((p.y - padArea.getY()) / (padArea.getHeight() / rows)));
                 return;
             }
-            if (auto n = noteAt (p); n >= 0) { keyNote = n; noteOn (n); }
+            if (auto n = noteAt (p); n >= 0) keyDown (n);
         }
         void mouseDrag (const MouseEvent& e) override
         {
@@ -299,14 +364,14 @@ namespace ChordPad
             if (keyNote >= 0)
             {
                 auto n = noteAt (p);
-                if (n != keyNote) { noteOff (keyNote); keyNote = n; if (n >= 0) noteOn (n); }
+                if (n != keyNote) { keyUp(); keyDown (n); }
             }
         }
         void mouseUp (const MouseEvent&) override
         {
             if (draggingBend) { bend = 0.5f; send (MidiMessage::pitchWheel (1, 8192)); }
             draggingMod = draggingBend = draggingVel = false;
-            if (keyNote >= 0) { noteOff (keyNote); keyNote = -1; }
+            keyUp();
             if (padCol >= 0) padUp();
             repaint();
         }
@@ -319,6 +384,7 @@ namespace ChordPad
         {
             // the selected track can change while the window is open
             if (target() != playing.get()) { allOff(); playing = target(); repaint(); }
+            if (++ticks % 10 == 0 && soundingNotes().isEmpty()) followInput();
         }
     };
 }

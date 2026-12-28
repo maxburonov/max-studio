@@ -21,6 +21,7 @@ public:
         float corr = 0, width = 0, bal = 0;
         std::vector<float> sx, sy;          // sound field points, -1 .. 1
         std::vector<float> hist;            // short-term LUFS, 10 per second, last 5 minutes
+        int histTotal = 0;                  // (2026-12-26, ui-27) all values since the reset: the radar's angle (it stood still after 5 minutes)
         std::vector<float> db, dbHold;      // detailed spectrum
         std::array<HQSpectrum::Peak, 3> peaks {};
         int frame = 0;
@@ -38,11 +39,38 @@ public:
         static const std::vector<Preset> p {
             { "EBU R128", -23, -1, -99 }, { "EBU R128 S1 short form", -23, -1, -18 }, { "ATSC A/85 (USA)", -24, -2, -99 },
             { "OP-59 (Australia)", -24, -2, -99 }, { "TR-B32 (Japan)", -24, -1, -99 }, { "Spotify / YouTube", -14, -1, -99 },
-            { "Apple Music", -16, -1, -99 }, { "Podcast", -16, -1, -99 }, { "Music -12", -12, -1, -99 }, { "Club -9", -9, -1, -99 } };
+            { "Apple Music", -16, -1, -99 }, { "Podcast", -16, -1, -99 }, { "Music -12", -12, -1, -99 }, { "Club -9", -9, -1, -99 }, { "Club -8", -8, -1, -99 } };      // (-8: 2026-12-26, the master strip has it)
         return p;
     }
     static int presetIndex()           { return jlimit (0, (int) presets().size() - 1, Settings::get().getIntValue ("dash.preset", 5)); }
-    static void setPreset (int i)      { Settings::get().setValue ("dash.preset", jlimit (0, (int) presets().size() - 1, i)); }
+    // (2026-12-26, mixer-41) one loudness target: this preset. The master strip's box and Settings > Mixing > Loudness target
+    // choose the preset with their level; a preset with one of their five levels moves them along
+    static void setPreset (int i)
+    {
+        Settings::get().setValue ("dash.preset", jlimit (0, (int) presets().size() - 1, i));
+        for (int k = 0; k < 5; ++k)
+            if (ChannelStrip::targetOf (k) == target() && Prefs::choice ("loud.target") != k) { Prefs::S().set ("loud.target", k); break; }
+    }
+    static void setTargetLufs (float t)
+    {
+        if (target() == t) return;
+        for (size_t i = 0; i < presets().size(); ++i) if (presets()[i].target == t) { setPreset ((int) i); return; }
+    }
+    // at the start: the two old settings made one, once (the strip's goes first: it is the one always in sight)
+    static void linkTargets()
+    {
+        auto& pf = Settings::get();
+        if (! pf.getBoolValue ("dash.linked", false))
+        {
+            pf.setValue ("dash.linked", true);
+            if (pf.containsKey ("dash.preset") && ! pf.containsKey ("loud.target")) setPreset (presetIndex());
+            else setTargetLufs (ChannelStrip::targetOf (Prefs::choice ("loud.target")));
+        }
+        ChannelStrip::loudTarget = [] { return target(); };
+        ChannelStrip::setLoudTarget = [] (float t) { setTargetLufs (t); };
+        ChannelStrip::resetLoudness = [] { get().resetLoudness(); };
+        ChannelStrip::followPlay = [] { if (! get().isTimerRunning()) get().follow(); };       // (mixer-21; with watchers the timer here does it)
+    }
     static bool followsPlay()          { return Settings::get().getBoolValue ("dash.follow", true); }
 
     std::function<bool()> isPlaying;    // set by the main window: a new play = a new measurement
@@ -56,7 +84,15 @@ public:
         else if (c == "pause") lm.paused = true;
         else if (c == "start") lm.paused = false;
         else if (c.startsWith ("preset:")) setPreset (c.fromFirstOccurrenceOf (":", false, false).getIntValue());
-        else if (c.startsWith ("follow:")) Settings::get().setValue ("dash.follow", c.endsWith ("1"));
+        else if (c.startsWith ("follow:"))
+        {
+            // (2026-12-26, c4-6) switched off, nothing would end the pause that Stop had set; switched on, it takes the state there is now
+            const bool on = c.endsWith ("1");
+            Settings::get().setValue ("dash.follow", on);
+            const bool pl = isPlaying && isPlaying();
+            lm.paused = on && ! pl;
+            wasPlaying = pl;
+        }
     }
 
     // phones (from the stream server, any thread) + the app window
@@ -69,7 +105,7 @@ public:
     {
         LoudnessMeter::get().reset();
         const std::scoped_lock sl (lock);
-        snap.hist.clear(); snap.mMax = -100; snap.TP = -100; snap.sMax = -100;
+        snap.hist.clear(); snap.histTotal = 0; snap.mMax = -100; snap.TP = -100; snap.sMax = -100;
         holdTime[0] = holdTime[1] = 0; snap.hold[0] = snap.hold[1] = -100;
         tpTime[0] = tpTime[1] = 0; snap.tpHold[0] = snap.tpHold[1] = -100;
     }
@@ -82,7 +118,7 @@ private:
     Snap snap;
     std::atomic<int> phones { 0 }, app { 0 };
     double lastSecs = 0, lastTick = 0, holdTime[2] {}, tpTime[2] {};
-    bool wasPlaying = false;
+    std::optional<bool> wasPlaying;
 
     void apply()
     {
@@ -90,21 +126,25 @@ private:
         HQSpectrum::get().users = w;
         LevelTap::get().users = w;
         if (w > 0 && ! isTimerRunning()) { lastTick = Time::getMillisecondCounterHiRes(); startTimerHz (30); }
-        if (w <= 0 && isTimerRunning()) stopTimer();
+        if (w <= 0 && isTimerRunning()) stopTimer();       // (2026-12-26, mixer-21: from here the master strip's timer follows Play)
+    }
+
+    // the measurement follows play: play starts a new one, stop pauses it
+    void follow()
+    {
+        if (! followsPlay() || ! isPlaying) return;
+        const bool pl = isPlaying();
+        if (wasPlaying == pl) return;            // (2026-12-26, c4-6: only when Play / Stop changes - Pause and Start were undone 33 ms later)
+        wasPlaying = pl;
+        if (pl) resetLoudness();
+        LoudnessMeter::get().paused = ! pl;
     }
 
     void timerCallback() override
     {
         auto& lm = LoudnessMeter::get();
         auto& ps = PhaseScope::get();
-        // the measurement follows play: play starts a new one, stop pauses it
-        if (followsPlay() && isPlaying)
-        {
-            auto pl = isPlaying();
-            if (pl && ! wasPlaying) resetLoudness();
-            lm.paused = ! pl;
-            wasPlaying = pl;
-        }
+        follow();
         lm.update();
         auto [tpl, tpr] = lm.takeChannelPeaks();
         ps.update();
@@ -158,11 +198,13 @@ private:
             snap.sy[(size_t) i] = jlimit (-1.0f, 1.0f, ps.py[(size_t) k] / g);
         }
         // loudness history for the radar (10 values a second)
-        if (lm.seconds < lastSecs) snap.hist.clear();
+        if (lm.seconds < lastSecs) { snap.hist.clear(); snap.histTotal = 0; lastSecs = lm.seconds; }      // (2026-12-26: a new measurement may have started while this window was closed)
+        const bool gap = lm.seconds - lastSecs > 1.0;        // (2026-12-26, c4-5) nobody watched: that time is empty, not this moment's value all over
         while (lastSecs + 0.1 <= lm.seconds)
         {
             lastSecs += 0.1;
-            snap.hist.push_back (lm.shortTerm > -99 ? lm.shortTerm : lm.momentary);
+            snap.hist.push_back (gap ? -100.0f : lm.shortTerm > -99 ? lm.shortTerm : lm.momentary);
+            ++snap.histTotal;
             if (snap.hist.size() > 3000) snap.hist.erase (snap.hist.begin());
         }
         if (lm.seconds < 0.05) lastSecs = 0;
@@ -178,7 +220,7 @@ namespace DashDraw
 {
     inline Colour panel()  { return Colour (0xff1a1a1a); }
     inline Colour edge()   { return Colour (0xff2c2c2c); }
-    inline Colour label()  { return Colour (0xff7d8292); }
+    inline Colour label()  { return Colour (0xff828282); }
 
     inline Rectangle<float> card (Graphics& g, Rectangle<float> r, const String& title)
     {
@@ -186,7 +228,7 @@ namespace DashDraw
         g.setColour (edge()); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
         auto t = r.reduced (12.0f, 8.0f).removeFromTop (16.0f);
         g.setColour (label()); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-        g.drawText (title.toUpperCase(), t, Justification::centredLeft);
+        g.drawText (title, t, Justification::centredLeft);
         return r.reduced (12.0f, 8.0f).withTrimmedTop (20.0f);
     }
 
@@ -200,11 +242,11 @@ namespace DashDraw
         return Colour (0xffff5a5f);
     }
 
-    inline String num (float v, int dec = 1) { return v > -99.0f ? String (v, dec) : String ("-inf"); }
+    inline String num (float v, int dec = 1) { return v > -99.0f ? String (v, dec) : String (CharPointer_UTF8 ("\xe2\x88\x92\xe2\x88\x9e")); }      // (2026-12-26, design-25: as the master panel)
 
     inline void loudness (Graphics& g, Rectangle<float> r, const MasterDash::Snap& s, float target)
     {
-        auto in = card (g, r, "Loudness  (target " + String (target, 0) + " LUFS)");
+        auto in = card (g, r, "Loudness  (target " + UI::whole (target) + " LUFS)");
         auto big = in.removeFromTop (in.getHeight() * 0.42f);
         auto cell = [&] (Rectangle<float> a, const String& name, const String& value, const String& unit, Colour c, float size)
         {
@@ -245,11 +287,13 @@ namespace DashDraw
                 g.drawText ("last 60 s", gr.reduced (6, 2), Justification::topLeft);
                 auto n = (int) s.hist.size(), from = jmax (0, n - 600);
                 Path p;
+                bool pen = false;            // (c4-5: a new line after a part that was not measured)
                 for (int i = from; i < n; ++i)
                 {
+                    if (s.hist[(size_t) i] < -99) { pen = false; continue; }
                     auto x = gr.getRight() - gr.getWidth() * (float) (n - 1 - i) / 600.0f;
-                    auto y = gy (s.hist[(size_t) i] > -99 ? s.hist[(size_t) i] : lo);
-                    if (i == from) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                    auto y = gy (s.hist[(size_t) i]);
+                    if (! std::exchange (pen, true)) p.startNewSubPath (x, y); else p.lineTo (x, y);
                 }
                 g.setColour (lufsColour (s.S, target)); g.strokePath (p, PathStrokeType (1.6f));
             }
@@ -278,16 +322,17 @@ namespace DashDraw
         const int perTurn = 2400;                       // 4 minutes at 10 values a second
         auto n = (int) s.hist.size();
         auto start = jmax (0, n - perTurn);
+        const int gone = jmax (0, s.histTotal - n);      // (ui-27: values that are no longer kept)
         for (int i = start; i < n; ++i)
         {
             auto v = s.hist[(size_t) i];
             if (v < -99) continue;
-            auto a0 = MathConstants<float>::twoPi * (float) (i % perTurn) / perTurn, a1 = a0 + MathConstants<float>::twoPi / perTurn * 1.6f;
+            auto a0 = MathConstants<float>::twoPi * (float) ((gone + i) % perTurn) / perTurn, a1 = a0 + MathConstants<float>::twoPi / perTurn * 1.6f;
             Path p; p.addPieSegment (Rectangle<float> (rad (v) * 2, rad (v) * 2).withCentre (c), a0, a1, inner / rad (v));
             g.setColour (lufsColour (v, target).withAlpha (0.85f)); g.fillPath (p);
         }
         // the sweep line
-        auto now = MathConstants<float>::twoPi * (float) (n % perTurn) / perTurn;
+        auto now = MathConstants<float>::twoPi * (float) ((gone + n) % perTurn) / perTurn;
         g.setColour (Colours::white.withAlpha (0.5f));
         g.drawLine (c.x, c.y, c.x + R * 0.9f * std::sin (now), c.y - R * 0.9f * std::cos (now), 1.2f);
         // momentary on the outer ring
@@ -413,7 +458,7 @@ namespace DashDraw
         {
             auto row = in.removeFromTop (rh);
             g.setColour (Colours::white.withAlpha (0.04f)); g.fillRect (row.removeFromBottom (1.0f));
-            g.setColour (Colour (0xffb7bbc8)); g.setFont (FontOptions (jmin (14.0f, rh * 0.45f)));
+            g.setColour (Colour (0xffbbbbbb)); g.setFont (FontOptions (jmin (14.0f, rh * 0.45f)));
             g.drawText (name, row, Justification::centredLeft);
             bool bad = (String (name) == "Max true peak" && s.overTP) || (String (name) == "Max short-term" && pr.maxShort > -90 && s.sMax > pr.maxShort);
             g.setColour (bad ? red : Colours::white); g.setFont (FontOptions (jmin (16.0f, rh * 0.5f), Font::bold));

@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxModule.h"
+#include "maxdsp/Finite.h"
 
 //==============================================================================
 // Max Verb: Max Studio's own algorithmic reverb.
@@ -167,6 +168,26 @@ namespace MaxVerb
         }
     };
 
+    // (2026-12-26, plugins-22) a length that moves without a click: the old and the new place are read together and
+    // crossfaded over 50 ms; one asked for meanwhile is taken when that is done
+    struct Moving
+    {
+        float from = 0, to = 0, w = 1.0f, step = 0;
+        void want (float v, float sampleRate, bool now)
+        {
+            if (now) { from = to = v; w = 1.0f; }
+            else if (w >= 1.0f && v != to) { from = to; to = v; w = 0; step = 1.0f / (0.05f * sampleRate); }
+        }
+        bool moving() const { return w < 1.0f; }
+        void next() { if (w < 1.0f) w = jmin (1.0f, w + step); }
+    };
+    // a value that glides (20 ms) and then stands exactly on its target
+    struct Glide
+    {
+        float now = 0; void set (float v) { now = v; }
+        inline float to (float v, float k) { if (now != v) { now += (v - now) * k; if (std::abs (v - now) < 1.0e-5f * (1.0f + std::abs (v))) now = v; } return now; }
+    };
+
     //==========================================================================
     struct Core
     {
@@ -192,7 +213,7 @@ namespace MaxVerb
             for (auto& l : loss) l.clear();
             for (auto& b : cutL) b.clear(); for (auto& b : cutR) b.clear();
             duckEnv = 0; erLp = {}; erLpR = {}; phase = 0;
-            preNow = (float) preSamples;
+            start = true;
             for (auto* b : { &mudL, &mudR, &lowL, &lowR, &essL, &essR }) b->clear();
             envAll = envHi = 0; essGain = 1.0f;
             octave.clear(); shHp.clear(); shLp.clear(); shimmerFb = 0; gateEnv = 1.0f; gateFree = 0;
@@ -204,7 +225,35 @@ namespace MaxVerb
 
         void process (float* const* ch, int nch, int n)
         {
-            apply (false);
+            apply (start);
+            // LOW CUT and HIGH CUT move in steps of 32 samples (they stepped per block)
+            const float hc = jmin (cur.highCut, character.highCut);
+            if (start) { hcNow = hc; lcNow = cur.lowCut; cuts(); }
+            const double beat0 = cur.beatPos;
+            for (int at = 0; at < n;)
+            {
+                int m = n - at;
+                if (std::abs (hcNow / hc - 1.0f) > 1.0e-3f || std::abs (lcNow / cur.lowCut - 1.0f) > 1.0e-3f)
+                {
+                    m = jmin (m, 32); const float k = 1.0f - std::exp (-(float) m / (0.02f * sr));
+                    hcNow *= std::pow (hc / hcNow, k); lcNow *= std::pow (cur.lowCut / lcNow, k); cuts();
+                }
+                else if (hcNow != hc || lcNow != cur.lowCut) { hcNow = hc; lcNow = cur.lowCut; cuts(); }
+                float* c[2] = { ch[0] + at, nch > 1 ? ch[1] + at : nullptr };
+                cur.beatPos = beat0 + (cur.beatsPerSample > 0 ? cur.beatsPerSample : 2.0 / sr) * at;
+                run (c, nch, m); at += m;
+            }
+            cur.beatPos = beat0;
+        }
+
+    private:
+        void cuts()
+        {
+            cutL[0].pass (lcNow, sr, true); cutR[0].pass (lcNow, sr, true);
+            cutL[1].pass (hcNow, sr, false); cutR[1].pass (hcNow, sr, false);
+        }
+        void run (float* const* ch, int nch, int n)
+        {
             const auto& s = cur;
             const bool stereoIn = nch > 1;
             float* L = ch[0]; float* R = stereoIn ? ch[1] : ch[0];
@@ -214,15 +263,17 @@ namespace MaxVerb
             // input, so a send had to be about 8 dB higher than in other hosts for the same amount of reverb)
             static constexpr float makeupDb[numModes] = { 5.77f, 7.40f, 8.94f, 7.41f, 8.73f, 10.74f, 10.40f };
             const float makeup = Decibels::decibelsToGain (makeupDb[jlimit (0, numModes - 1, s.mode)]);
-            const float dryG = std::cos (mix * MathConstants<float>::halfPi), wetG = std::sin (mix * MathConstants<float>::halfPi) * makeup;
-            const float outG = Decibels::decibelsToGain (s.outputDb);
-            const float erG = s.early * character.erLevel * 1.4f, tailG = (1.0f - 0.6f * s.early);
-            const float diff = jlimit (0.0f, 0.82f, s.diffusion * character.diffusion * 0.82f);
-            const float modDepthS = s.freeze ? 0.0f : s.modDepth * character.mod * 0.0016f * sr;     // up to ~1.6 ms (x mode); none while frozen (lossless)
+            const float dryTo = std::cos (mix * MathConstants<float>::halfPi), wetTo = std::sin (mix * MathConstants<float>::halfPi) * makeup;
+            const float outTo = Decibels::decibelsToGain (s.outputDb);
+            const float erTo = s.early * character.erLevel * 1.4f, tailTo = (1.0f - 0.6f * s.early);
+            const float diffTo = jlimit (0.0f, 0.82f, s.diffusion * character.diffusion * 0.82f);
+            const float modTo = s.freeze ? 0.0f : s.modDepth * character.mod * 0.0016f * sr;     // up to ~1.6 ms (x mode); none while frozen (lossless)
+            if (std::exchange (start, false))
+            { gDry.set (dryTo); gWet.set (wetTo); gOut.set (outTo); gEr.set (erTo); gTail.set (tailTo); gDiff.set (diffTo); gMod.set (modTo); gDuck.set (s.duckDb); gWidth.set (s.width); gEcho.set (s.echoLevel); }
+            const float gk = 1.0f - std::exp (-1.0f / (0.02f * sr));
             const float modInc = MathConstants<float>::twoPi * jmax (0.05f, s.modRate) / sr;
             const float duckA = 1.0f - std::exp (-1.0f / (0.004f * sr)), duckR = 1.0f - std::exp (-1.0f / (jmax (20.0f, s.duckRelease) * 0.001f * sr));
-            const float echoD = s.echoMs * 0.001f * sr;
-            const bool echoOn = s.echoLevel > 0.001f && echoD > 1.0f;
+            const bool echoOn = (s.echoLevel > 0.001f || gEcho.now > 0.001f) && echoLen.to > 1.0f;
             const float grit = character.grit;
             const float essA = 1.0f - std::exp (-1.0f / (0.002f * sr)), essR2 = 1.0f - std::exp (-1.0f / (0.06f * sr));
             const float shimmerAmt = (s.mode == shimmer && ! s.freeze) ? 0.32f : 0.0f;
@@ -232,37 +283,36 @@ namespace MaxVerb
             for (int i = 0; i < n; ++i)
             {
                 const float inL = L[i], inR = R[i];
+                const float dryG = gDry.to (dryTo, gk), wetG = gWet.to (wetTo, gk), outG = gOut.to (outTo, gk), erG = gEr.to (erTo, gk), tailG = gTail.to (tailTo, gk),
+                            diff = gDiff.to (diffTo, gk), modDepthS = gMod.to (modTo, gk), duckDb = gDuck.to (s.duckDb, gk), widthNow = gWidth.to (s.width, gk), echoLevel = gEcho.to (s.echoLevel, gk);
+                preLen.next(); echoLen.next();
+                const bool geo = geoW < 1.0f; if (geo) geoW = jmin (1.0f, geoW + geoStep);
                 // duck: follow the dry level
                 const float lvl = jmax (std::abs (inL), std::abs (inR));
                 duckEnv += (lvl - duckEnv) * (lvl > duckEnv ? duckA : duckR);
                 // pre-delay
                 pre.push (0.5f * (inL + inR) * (s.freeze ? 0.0f : 1.0f));
-                // (2026-11-14, review AE8) a pre-delay change glides over ~20 ms (read between samples while it
-                // moves) instead of jumping whole samples once per block (a click / zipper when automated)
-                float x;
-                if (preNow != (float) preSamples)
-                {
-                    preNow += ((float) preSamples - preNow) * preGlide;
-                    if (std::abs (preNow - (float) preSamples) < 0.01f) preNow = (float) preSamples;
-                    x = pre.read (jmax (0.0f, preNow));
-                }
-                else x = pre.readInt (preSamples);
+                // (2026-11-14, review AE8: no jump once per block) a pre-delay change crossfades from the old place to the new
+                float x = pre.readInt ((int) preLen.to);
+                if (preLen.moving()) x = x * preLen.w + pre.readInt ((int) preLen.from) * (1.0f - preLen.w);
                 // echo (before the space), ping-pong when bouncing
                 float exL = 0, exR = 0;
                 if (echoOn)
                 {
-                    const float dl = echoL.read (echoD), dr = echoR.read (echoD);
+                    float dl = echoL.read (echoLen.to), dr = echoR.read (echoLen.to);
+                    if (echoLen.moving()) { dl = dl * echoLen.w + echoL.read (echoLen.from) * (1.0f - echoLen.w); dr = dr * echoLen.w + echoR.read (echoLen.from) * (1.0f - echoLen.w); }
                     const float fb = jlimit (0.0f, 0.95f, s.echoFeedback);
                     if (s.echoBounce) { echoL.push (x + dr * fb); echoR.push (dl * fb); }
                     else              { echoL.push (x + dl * fb); echoR.push (x + dr * fb); }
-                    exL = dl * s.echoLevel; exR = dr * s.echoLevel;
+                    exL = dl * echoLevel; exR = dr * echoLevel;
                     x += 0.5f * (exL + exR);
                 }
                 else { echoL.push (0); echoR.push (0); }
                 // input diffusion: 4 all-passes
                 for (int a = 0; a < 4; ++a)
                 {
-                    const float d = ap[(size_t) a].readInt (apLen[a]);
+                    float d = ap[(size_t) a].readInt (apLen[a]);
+                    if (geo) d = d * geoW + ap[(size_t) a].readInt (apWas[a]) * (1.0f - geoW);
                     const float v = x + diff * d;
                     ap[(size_t) a].push (v);
                     x = d - diff * v;
@@ -274,7 +324,8 @@ namespace MaxVerb
                 {
                     for (int t = 0; t < numTaps; ++t)
                     {
-                        const float v = er.readInt (tapPos[t]) * tapGain[t];
+                        float v = er.readInt (tapPos[t]) * tapGain[t];
+                        if (geo) v = v * geoW + er.readInt (tapWas[t]) * tapGain[t] * (1.0f - geoW);
                         if (t & 1) erR += v; else erL += v;
                     }
                     erL = erLp.lp (erL, 0.55f) * erG;
@@ -289,6 +340,7 @@ namespace MaxVerb
                 {
                     const float m = modDepthS > 0.0f ? modDepthS * (1.0f + std::sin (phase * modMul[k] + (float) k * 0.78f)) : 0.0f;
                     o[k] = modDepthS > 0.0f ? lines[(size_t) k].read (len[k] + m) : lines[(size_t) k].readInt ((int) len[k]);
+                    if (geo) o[k] = o[k] * geoW + lines[(size_t) k].read (lenWas[k] + m) * (1.0f - geoW);
                     sum += o[k];
                 }
                 const float hh = sum * (2.0f / numLines);
@@ -319,14 +371,14 @@ namespace MaxVerb
                     wl += hl * (essGain - 1.0f); wr += hr * (essGain - 1.0f);
                 }
                 // width
-                const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * s.width;
+                const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * widthNow;
                 wl = mid + side; wr = mid - side;
                 // duck
                 float duck = 1.0f;
-                if (s.duckDb < -0.05f)
+                if (duckDb < -0.05f)
                 {
                     const float k = jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (duckEnv, -100.0f) + 40.0f) / 30.0f);
-                    duck = Decibels::decibelsToGain (s.duckDb * k);
+                    duck = Decibels::decibelsToGain (duckDb * k);
                 }
                 duckGainDb = Decibels::gainToDecibels (duck);
                 // gate: the step under the song position (or a free clock when stopped) sets the wet level
@@ -346,8 +398,11 @@ namespace MaxVerb
             tailRms = (float) std::sqrt (e / jmax (1, 2 * n));
         }
 
-    private:
         static constexpr int numTaps = 12;
+        bool start = true; float hcNow = 14000.0f, lcNow = 80.0f;
+        Glide gDry, gWet, gOut, gEr, gTail, gDiff, gMod, gDuck, gWidth, gEcho;
+        Moving preLen, echoLen;
+        float geoW = 1.0f, geoStep = 0, lenWas[numLines] {}; int apWas[4] {}, tapWas[numTaps] {};     // SPACE moving: the lengths it comes from
         float sr = 44100.0f;
         Settings target, cur;
         Character character = characterOf (hall);
@@ -362,7 +417,7 @@ namespace MaxVerb
         OctaveUp octave; Biquad shHp, shLp; float shimmerFb = 0, gateEnv = 1.0f; double gateFree = 0; int gateStepNow = 0;
         float len[numLines] {}, inGain[numLines] {}, outL[numLines] {}, outR[numLines] {}, modMul[numLines] {};
         int apLen[4] {}, tapPos[numTaps] {}, preSamples = 0;
-        float preNow = -1.0f, preGlide = 0.001f;
+
         float tapGain[numTaps] {};
         float duckEnv = 0, duckGainDb = 0, tailRms = 0, phase = 0;
         std::vector<float> wetL, wetR;
@@ -371,7 +426,8 @@ namespace MaxVerb
         // the settings turned into lengths and gains (when they change)
         void apply (bool force)
         {
-            const auto& t = target;
+            auto t = target;
+            if (! force && geoW < 1.0f) { t.size = cur.size; t.mode = cur.mode; }        // (the last move first)
             const bool geometry = force || t.mode != cur.mode || std::abs (t.size - cur.size) > 1.0e-4f;
             const bool decayChanged = geometry || t.freeze != cur.freeze || t.decay != cur.decay || t.bassMult != cur.bassMult || t.damping != cur.damping || t.trebleMult != cur.trebleMult;
             const bool toneChanged = force || t.lowCut != cur.lowCut || t.highCut != cur.highCut || t.mode != cur.mode;
@@ -379,6 +435,10 @@ namespace MaxVerb
             if (geometry)
             {
                 character = characterOf (cur.mode);
+                for (int k = 0; k < numLines; ++k) lenWas[k] = len[k];
+                for (int a = 0; a < 4; ++a) apWas[a] = apLen[a];
+                for (int tp = 0; tp < numTaps; ++tp) tapWas[tp] = tapPos[tp];
+                geoW = force ? 1.0f : 0.0f; geoStep = 1.0f / (0.05f * sr);
                 const float scale = (0.25f + 1.0f * cur.size) * character.lineScale;
                 const float base[numLines] = { 1031, 1327, 1523, 1871, 2053, 2371, 2689, 3001 };     // primes (44.1 kHz samples)
                 for (int k = 0; k < numLines; ++k)
@@ -423,13 +483,9 @@ namespace MaxVerb
                 shHp.pass (400.0, sr, true); shLp.pass (7000.0, sr, false);
                 lowL.pass (220.0, sr, true); lowR.pass (220.0, sr, true);
                 essL.pass (5500.0, sr, true, 0.6); essR.pass (5500.0, sr, true, 0.6);
-                const float hc = jmin (cur.highCut, character.highCut);
-                cutL[0].pass (cur.lowCut, sr, true); cutR[0].pass (cur.lowCut, sr, true);
-                cutL[1].pass (hc, sr, false);        cutR[1].pass (hc, sr, false);
             }
             preSamples = jlimit (0, pre.mask - 4, (int) (cur.predelayMs * 0.001f * sr));
-            preGlide = 1.0f - std::exp (-1.0f / (0.02f * (float) sr));
-            if (preNow < 0.0f) preNow = (float) preSamples;        // the first block: no glide from zero
+            preLen.want ((float) preSamples, sr, force); echoLen.want (cur.echoMs * 0.001f * sr, sr, force);
         }
     };
 }
@@ -453,12 +509,17 @@ public:
         auto pct = [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; };
         auto ms = [] (float v) { return v >= 1000.0f ? String (v / 1000.0f, 2) + " s" : String (roundToInt (v)) + " ms"; };
         auto db = [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; };
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, NormalisableRange<float> r, float def,
                         std::function<String (float)> toS)
         {
             v.referTo (state, id, um, def);
-            p = addParam (id, name, r, toS, num);
+            // (2026-12-26, plugins-14) what is typed means what is shown: "25 %", "1.2 kHz", "1.5 s"
+            const auto t = toS (r.start); std::function<float (const String&)> read = MaxType::number;
+            if (String (id) == "duck") read = [] (const String& s) { return -30.0f * std::abs (MaxType::percent (s)); };
+            else if (t.endsWith ("%")) read = MaxType::percent; else if (t.endsWith ("Hz")) read = MaxType::hertz; else if (t.endsWith ("ms")) read = MaxType::millis;
+            else if (t == "Off") read = MaxType::steps (2, toS);
+            p = addParam (id, name, r, toS, read);
             p->attachToCurrentValue (v);
         };
         add (mix, mixV, "mix", "Mix", { 0.0f, 1.0f }, 0.25f, pct);
@@ -542,16 +603,23 @@ public:
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
         ScopedNoDenormals noDenormals;                  // (long decaying tails: no slow denormal maths)
+        // (2026-12-24) the tempo and the beat at the place that plays (it was the cursor's tempo, and seconds x tempo: wrong
+        // after a tempo change, and a render differed from playback)
+        const auto at = rc.editTime.getStart();
+        auto& ts = edit.tempoSequence.getInternalSequence();        // (app9-1: the finished sequence only, no waiting on the audio thread)
+        bpmNow = ts.getBpmAt (at);
         auto s = settings();
         s.playing = rc.isPlaying;
         const double bpb = bpm() / 60.0;
-        s.beatPos = rc.editTime.getStart().inSeconds() * bpb;
+        s.beatPos = ts.toBeats (at).inBeats() * 4.0 / jmax (1, ts.getTimeSignatureAt (at).denominator);        // quarters
         s.beatsPerSample = bpb / jmax (1.0, sampleRate);
         core.set (s);
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
+        maxdsp::silenceBadSamples (ch, nch, rc.bufferNumSamples);            // (2026-12-26, app6-1)
         core.process (ch, nch, rc.bufferNumSamples);
+        if (! maxdsp::goodOrSilent (ch, nch, rc.bufferNumSamples)) core.reset();
         tailNow = core.tailLevel();
         duckNow = core.duckNow();
         gateStepNow = core.gateStep();
@@ -693,12 +761,17 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Verb Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Verb Preset: ") + p.name);
         modeV = p.mode;
+        // (2026-12-26, plugins-21) a preset is the whole sound: what it does not name goes to its default
+        for (auto* q : { freeze.get(), echoLevel.get(), output.get(), duckRelease.get(), echoTime.get(), echoFeedback.get() }) if (auto d = q->getDefaultValue()) q->setParameter (*d, sendNotification);
+        gateOnV = false; cleanTailV = false; predelaySyncV = 0; toneV = 0.5f; echoSyncV = 0; echoBounceV = true;      // (app6-9: the echo, heard as soon as it is turned up)
         te::AutomatableParameter* prm[] = { mix.get(), predelay.get(), size.get(), decay.get(), diffusion.get(), early.get(), lowCut.get(), highCut.get(),
                                             bassMult.get(), damping.get(), trebleMult.get(), modDepth.get(), modRate.get(), width.get(), duck.get() };
         for (int k = 0; k < 15; ++k) prm[k]->setParameter (p.v[k], sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
+        state.setProperty ("presetIndex", i, getUndoManager());
+        MaxPresets::mark (*this);
     }
 
 private:
@@ -709,8 +782,9 @@ private:
     // the tempo for synced pre-delay / echo, read on the message thread
     void timerCallback() override
     {
+        if (! state.getRoot().hasType (te::IDs::EDIT)) return;       // (2026-12-26, app7-11: its song is gone)
         auto& tr = edit.getTransport();
-        bpmNow = edit.tempoSequence.getTempoAt (tr.getPosition()).getBpm();
+        if (! edit.isRendering()) bpmNow = edit.tempoSequence.getTempoAt (tr.getPosition()).getBpm();
         parseGateLevels();
     }
 
@@ -729,7 +803,7 @@ public:
     explicit MaxVerbEditor (MaxVerbPlugin& p) : Editor (p, "Verb", Colour (0xff00d68f), 700, 392), plugin (p)
     {
         presetNames = [] { StringArray n; for (auto& q : MaxVerbPlugin::presets()) n.add (q.name); return n; };
-        loadPreset = [this] (int i) { plugin.loadPreset (i); plugin.state.setProperty ("presetIndex", i, nullptr); };
+        loadPreset = [this] (int i) { plugin.loadPreset (i); };
         auto main = [this] { return ! advanced; };
         auto adv = [this] { return advanced; };
 
@@ -762,6 +836,7 @@ public:
             return String (MaxVerb::modeName (plugin.modeV.get())) + MaxModule::u8 (" \xc2\xb7 ")
                  + (plugin.freeze->getCurrentValue() > 0.5f ? MaxModule::u8 ("\xe2\x88\x9e") : String (d, d < 10 ? 1 : 0) + " s");
         };
+        space.typed = [this] (const String& t) { plugin.decay->setParameter (MaxType::number (t), sendNotification); };        // the decay, in seconds
         space.shown = main;
         auto& pre = addKnob (Rectangle<float> (52, 52).withCentre ({ 505, 215 }), plugin.predelay.get(), "Pre-delay");
         syncedKnob (pre, plugin.predelay.get(), plugin.predelaySyncV);
@@ -787,7 +862,7 @@ public:
             {
                 k.param = plugin.duck.get();
                 k.frac = [this] { return jlimit (0.0f, 1.0f, -plugin.duck->getCurrentValue() / 30.0f); };
-                k.setFrac = [this] (float v) { plugin.duck->setParameter (-30.0f * v, sendNotification); plugin.duckRelease->setParameter (200.0f + 300.0f * v, sendNotification); };
+                k.setFrac = [this] (float v) { plugin.duck->setParameter (-30.0f * v, sendNotification); };      // (2026-12-26, plugins-24: its release has its own knob)
                 k.value = [this] { const float v = -plugin.duck->getCurrentValue() / 30.0f; return v > 0.005f ? String (roundToInt (v * 100.0f)) + " %" : String ("Off"); };
             }
             else if (l == "Echo time") syncedKnob (k, plugin.echoTime.get(), plugin.echoSyncV);
@@ -796,25 +871,28 @@ public:
                 k.frac = [this] { return std::log (plugin.gateAttackV.get() / 0.2f) / std::log (250.0f); };
                 k.setFrac = [this] (float v) { plugin.gateAttackV = 0.2f * std::pow (250.0f, v); };
                 k.value = [this] { return String (plugin.gateAttackV.get(), 1) + " ms"; };
+                k.reset = [this] { plugin.gateAttackV = 2.0f; }; k.typed = [this] (const String& t) { plugin.gateAttackV = jlimit (0.2f, 50.0f, MaxType::millis (t)); };
             }
             else if (l == "Gate rel")
             {
                 k.frac = [this] { return std::log (plugin.gateReleaseV.get() / 5.0f) / std::log (100.0f); };
                 k.setFrac = [this] (float v) { plugin.gateReleaseV = 5.0f * std::pow (100.0f, v); };
                 k.value = [this] { return String (roundToInt (plugin.gateReleaseV.get())) + " ms"; };
+                k.reset = [this] { plugin.gateReleaseV = 60.0f; }; k.typed = [this] (const String& t) { plugin.gateReleaseV = jlimit (5.0f, 500.0f, MaxType::millis (t)); };
             }
             else if (l == "Gate depth")
             {
                 k.frac = [this] { return plugin.gateDepthV.get(); };
                 k.setFrac = [this] (float v) { plugin.gateDepthV = v; };
                 k.value = [this] { return String (roundToInt (plugin.gateDepthV.get() * 100.0f)) + " %"; };
+                k.reset = [this] { plugin.gateDepthV = 1.0f; }; k.typed = [this] (const String& t) { plugin.gateDepthV = jlimit (0.0f, 1.0f, MaxType::percent (t)); };
             }
         }
 
         StringArray modes; for (int m = 0; m < MaxVerb::numModes; ++m) modes.add (String (MaxVerb::modeName (m)).toUpperCase());
         advanced = (bool) plugin.state.getProperty ("shotMore", false);      // screenshots only
         plugin.state.removeProperty ("shotMore", nullptr);
-        addSegment ({ 41, 339, 619, 33 }, modes, [this] { return plugin.modeV.get(); }, [this] (int m) { plugin.setMode (m); });
+        addSegment ({ 41, 339, 619, 33 }, modes, [this] { return plugin.modeV.get(); }, [this] (int m) { if (m != plugin.modeV.get()) plugin.setMode (m); });
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -836,9 +914,8 @@ public:
     {
         if (auto* k = knobAt (e.position))
         {
-            auto& um = plugin.edit.getUndoManager();
-            if (k->label == "Space") { um.beginNewTransaction ("Max Verb Default"); plugin.setSpace (0.5f); return; }
-            if (k->label == "Tone")  { um.beginNewTransaction ("Max Verb Default"); plugin.setTone (0.5f); return; }
+            if (k->label == "Space") { MaxUndo::begin (plugin, "Max Verb Default"); plugin.setSpace (0.5f); return; }
+            if (k->label == "Tone")  { MaxUndo::begin (plugin, "Max Verb Default"); plugin.setTone (0.5f); return; }
         }
         Editor::mouseDoubleClick (e);
     }
@@ -859,6 +936,7 @@ private:
         k.frac = [p, s] { return s->get() > 0 ? (float) s->get() / 13.0f : p->getCurrentNormalisedValue(); };
         k.setFrac = [p, s] (float v) { if (s->get() > 0) *s = jlimit (1, 13, roundToInt (v * 13.0f)); else p->setNormalisedParameter (v, sendNotification); };
         k.value = [p, s] { return s->get() > 0 ? MaxVerbPlugin::noteNames()[s->get()] : p->getCurrentValueAsString(); };
+        k.typed = [p, s] (const String& t) { if (const int i = MaxVerbPlugin::noteNames().indexOf (t.trim()); i > 0) *s = i; else { *s = 0; p->setParameter (MaxType::millis (t), sendNotification); } };
     }
     void showSyncMenu (CachedValue<int>& sync, const String& what)
     {
@@ -867,7 +945,7 @@ private:
         const auto& names = MaxVerbPlugin::noteNames();
         for (int i = 0; i < names.size(); ++i)
             m.addItem (i == 0 ? String ("Milliseconds") : names[i], true, s->get() == i,
-                       [this, s, i, what] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb " + what); *s = i; });
+                       [this, s, i, what] { MaxUndo::begin (plugin, "Max Verb " + what); *s = i; });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
     void showEchoMenu()
@@ -877,15 +955,15 @@ private:
         for (int i = 1; i < names.size(); ++i)
             times.addItem (names[i], true, plugin.echoSyncV.get() == i, [this, i]
             {
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Echo Time");
+                MaxUndo::begin (plugin, "Max Verb Echo Time");
                 plugin.echoSyncV = i;
                 if (plugin.echoLevel->getCurrentValue() < 0.001f) plugin.echoLevel->setParameter (0.3f, sendNotification);
             });
         m.addSubMenu ("Time", times);
-        m.addItem ("Ping-Pong", true, plugin.echoBounceV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Ping-Pong"); plugin.echoBounceV = ! plugin.echoBounceV.get(); });
+        m.addItem ("Ping-Pong", true, plugin.echoBounceV.get(), [this] { MaxUndo::begin (plugin, "Max Verb Ping-Pong"); plugin.echoBounceV = ! plugin.echoBounceV.get(); });
         for (int k : { 15, 30, 45, 60, 75 })
             fb.addItem (String (k) + " %", true, std::abs (plugin.echoFeedback->getCurrentValue() * 100.0f - (float) k) < 3.0f,
-                        [this, k] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Echo Feedback"); plugin.echoFeedback->setParameter ((float) k / 100.0f, sendNotification); });
+                        [this, k] { MaxUndo::begin (plugin, "Max Verb Echo Feedback"); plugin.echoFeedback->setParameter ((float) k / 100.0f, sendNotification); });
         m.addSubMenu ("Feedback", fb);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
@@ -896,7 +974,7 @@ private:
         for (int i = 1; i < names.size(); ++i)
             m.addItem (names[i], true, plugin.gateNoteV.get() == i, [this, i]
             {
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Gate Rate");
+                MaxUndo::begin (plugin, "Max Verb Gate Rate");
                 plugin.gateNoteV = i;
                 plugin.gateOnV = true;
             });
@@ -906,17 +984,16 @@ private:
     bool mouseDownExtra (const MouseEvent& e) override
     {
         if (advanced || ! plugin.gateOnV.get() || ! display.contains (e.position)) return false;
-        auto& um = plugin.edit.getUndoManager();
         if (gateRateR.contains (e.position)) { showGateMenu(); return true; }
         if (gateRandomR.contains (e.position))
         {
-            um.beginNewTransaction ("Max Verb Gate Random");
+            MaxUndo::begin (plugin, "Max Verb Gate Random");
             Random rnd;
             for (int i = 0; i < 8; ++i) { const float r = rnd.nextFloat(); plugin.setGateLevel (i, r < 0.2f ? 0.0f : r < 0.45f ? 0.35f : r < 0.65f ? 0.6f : 1.0f); }
             plugin.setGateLevel (0, 1.0f);          // the downbeat stays
             return true;
         }
-        um.beginNewTransaction ("Max Verb Gate Step");
+        MaxUndo::begin (plugin, "Max Verb Gate Step");
         draggingSteps = true; setStepFrom (e.position);
         return true;
     }
@@ -1005,7 +1082,7 @@ private:
         caps (g, "Motion", Rectangle<float> (531, 111, 139, 14), text2());
         for (auto r : { echoR, gateR })
         {
-            g.setColour (text3()); g.setFont (FontOptions (UI::fs (8.0f)));
+            g.setColour (text3()); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (u8 ("\xe2\x96\xbe"), r.withTrimmedLeft (r.getWidth() - 14), Justification::centredLeft, false);
         }
     }

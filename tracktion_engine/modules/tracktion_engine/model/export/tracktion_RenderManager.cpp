@@ -137,7 +137,8 @@ void RenderManager::Job::handleMessage (const juce::Message& message)
 
         case UpdateMessage::succeded:
         case UpdateMessage::cancelled:
-            if (isRunning())
+            // Max Studio (2026-12-26, app9-6): a job that has just ended is still written to by the pool, under the pool's lock: not deleted before it is out
+            if (isRunning() || engine.getBackgroundJobs().getPool().contains (this))
             {
                 const juce::ScopedLock sl (messageLock);
                 messagesToResend.addIfNotAlreadyThere (type);

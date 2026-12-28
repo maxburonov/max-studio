@@ -604,13 +604,30 @@ void Track::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier
         }
         else if (i == IDs::process)
         {
+            // Max Studio (2026-12-23): this listener is called before the cached value's own one, so "processing" still held
+            // the OLD value when the property was set on the tree (or by an undo): a track switched on told its plug-ins
+            // "off" and they were unloaded, and the other way round
+            processing.forceUpdateOfCachedValue();
+
             juce::Array<Track*> tracks;
             tracks.add (this);
             tracks.addArray (getAllSubTracks (true));
 
+            // Max Studio: a track that only sleeps (it has nothing to play) leaves the graph but keeps its plug-ins loaded
+            static const juce::Identifier sleepID ("maxIdleSleep");
+            auto wantsPlugins = [] (Track* t)
+            {
+                for (; t != nullptr; t = t->getParentTrack())
+                    if (! t->isProcessing (false) && ! (bool) t->state.getProperty (sleepID, false))
+                        return false;
+
+                return true;
+            };
+
             for (auto t : tracks)
                 for (auto p : t->getAllPlugins())
-                    p->setProcessingEnabled (p->getOwnerTrack()->isProcessing (true));
+                    if (const bool wanted = wantsPlugins (p->getOwnerTrack()); wanted != p->isProcessingEnabled())
+                        p->setProcessingEnabled (wanted);
         }
     }
 }

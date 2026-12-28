@@ -17,6 +17,7 @@ namespace Prefs
         std::function<String()> diagnostics;                               // text for a bug report
         std::function<void()> trackHeaderPanel;                            // the track header's own panel (track menu)
         std::function<String (const String&)> problems;                    // a page's problem badge ("1 !"), empty = none
+        std::function<void()> lookForPlugins;                              // PluginWatch, now
         std::function<void()> testTone;                                    // plays a short tone on the output
         std::function<void()> resetLayout;                                 // panel sizes back to the start
         std::function<void (const String&)> claudeSignIn;                  // Max AI: "check" | "login" | "logout" (the answer goes to the status line)
@@ -30,6 +31,7 @@ namespace Prefs
                                     te::PanLaw3dBCompensated, te::PanLaw4point5dBCompensated, te::PanLaw6dBCompensated };
         return laws[jlimit (0, 7, i)];
     }
+    inline int middleC() { return 3 + S().getInt ("midi.middleC"); }
     inline double gridBeatsFor (int i) { const double g[] = { 0.25, 0.5, 1.0, 2.0, 4.0 }; return g[jlimit (0, 4, i)]; }
     inline int undoStepsFor (int i) { const int u[] = { 30, 100, 500, 2000 }; return u[jlimit (0, 3, i)]; }
 
@@ -124,6 +126,15 @@ namespace Prefs
             add (d);
         }
         {
+            // (2026-12-26, sound-6) the engine reads the project's own value; "off" is what every project made before has
+            auto d = toggle ("mix.busLaw", "Mixing", "Panning", "Buses at full level",
+                             "Buses and tracks that other tracks play into are stereo: 0 dB in the middle, whatever the pan law. "
+                             "On in new projects. Off in projects made before: there the pan law turns them down (3 dB with -3 dB); on makes them that much louder", false);
+            d.scope = Scope::project;
+            d.keywords = { "bus", "pan", "law", "send", "aux", "level" };
+            add (d);
+        }
+        {
             auto d = choice ("mix.sendTap", "Mixing", "Sends", "New send taps", "Where a new send takes the signal from",
                              { "Post-fader", "Pre-fader", "Pre-FX (dry)" }, 0);
             d.keywords = { "send", "aux", "bus", "pre", "post", "fader", "tap" };
@@ -198,18 +209,19 @@ namespace Prefs
         add (toggle ("flex.anchors", "Editing", "Tools", "Word Stretch: also hold the neighbouring words",
                      "Off: one marker per click. On: the words more than one grid step away (at least a beat) stay exactly in place", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
-        add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
-        add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
+        add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "Acts at once, and is what Max Studio starts with", true));
+        add (choice ("edit.grid", "Editing", "Grid", "Grid size", "Acts at once, and is what Max Studio starts with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
         {
             auto d = toggle ("ui.glass", "Appearance", "Windows", "Glass pop-up windows", "Stem Splitter windows, menus, tooltips and alerts are see-through and blur what is behind them; off: solid. Mac only; applies to windows opened after the change", true);
             d.apply = [] (const var& v) { Glass::set ((bool) v); };
             add (d);
         }
-        add (number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 % (after a restart)", 107, 85, 140, 1, "%"));
+        { auto d = number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 %", 107, 85, 140, 1, "%"); d.restart = true; add (d); }
         add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
         add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
         add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));
+        add (toggle ("th.phase", "Appearance", "Track Header", "Phase button", "Polarity (phase) invert from the track header", true));
         add (toggle ("th.freeze", "Appearance", "Track Header", "Freeze button", "Render the track to audio from its header", false));
         add (toggle ("th.record", "Appearance", "Track Header", "Record button", "", true));
         add (toggle ("th.input", "Appearance", "Track Header", "Input Monitoring button", "Hear the input while not recording", false));
@@ -217,12 +229,13 @@ namespace Prefs
         add (toggle ("th.volume", "Appearance", "Track Header", "Volume", "", true));
         add (toggle ("th.pan", "Appearance", "Track Header", "Pan", "", true));
         add (toggle ("th.numbers", "Appearance", "Track Header", "Track numbers", "", true));
-        add (toggle ("th.colourBar", "Appearance", "Track Header", "Colour column", "Off: a thin colour edge only", true));
+        add (toggle ("th.colourBar", "Appearance", "Track Header", "Colour column", "A wide column in the track's colour; off: a thin colour edge", false));
         add (toggle ("th.icons", "Appearance", "Track Header", "Track icons", "They grow with the track height", true));
         add (toggle ("th.instrument", "Appearance", "Track Header", "Instrument name", "", true));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
-        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: Options > Channel EQ", true));
+        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: View > More options > Channel EQ", true));
         add (choice ("mix.newTrackDb", "Mixing", "New tracks", "Fader of a new track", "Where the fader of a track you add starts", { "0 dB", "-6 dB", "-10 dB" }, 0));
+        add (number ("mix.doublePan", "Mixing", "New tracks", "Pan of a new double", "Track menu > Next Double: the doubles go left and right by turns. 0: centre", 50, 0, 100, 5, "%"));
         add (toggle ("mix.soloExclusive", "Mixing", "Panning", "Exclusive solo", "Soloing a track un-solos the others (Cmd+click on Solo still adds)", false));
         add (toggle ("clips.layer", "Editing", "Tracks", "Overlapping clips: layer them",
                      "On: a clip can sit over another on the same track and both play (the track shows them in rows, W mutes one); off: a clip put over another cuts the part under it",
@@ -254,6 +267,11 @@ namespace Prefs
         add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
         add (choice ("rec.preRoll", "Recording", "Count-in", "Pre-roll for new projects", "Play starts this much before the playhead when recording (Record > Pre-roll changes it per project)",
                      { "Off", "1 bar", "2 bars", "4 bars" }, 0));
+        add (toggle ("rec.muteUnder", "Recording", "Takes", "A new take mutes the old one under it",
+                     "Audio: the old take is silent where the new one runs, and stays muted there (W brings it back). With \"Overlapping clips: layer them\" off it is cut away instead",
+                     true));
+        add (choice ("rec.midiOver", "Recording", "MIDI", "MIDI in a cycle or over a clip", "Merge: every pass goes into the same clip. New take: each pass of a cycle is a take (Piano Roll > Notes > Takes), over a clip a clip of its own. Replace: the last pass takes the place of what was there",
+                     { "Merge", "New take", "Replace" }, 0));
         {
             auto d = choice ("rec.bits", "Recording", "Recording files", "Bit depth of recorded audio", "24-bit is plenty; 32-bit float can not clip in the file", { "16-bit", "24-bit", "32-bit float" }, 1);
             add (d);
@@ -270,6 +288,7 @@ namespace Prefs
         add (toggle ("view.follow", "Playback", "Playhead", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
         // ("Follow style" was never read by the arrange: Scroll in Play below is the smooth way)
         add (toggle ("edit.clickLocates", "Playback", "Playhead", "Clicking in the arrange moves the playhead", "Off: a click selects; the playhead moves from the ruler or by dragging it", false));
+        add (toggle ("edit.pasteMoves", "Playback", "Playhead", "Pasting clips moves the playhead to their end", "While stopped, so pasting again puts the next copy after the last one", true));
         add (toggle ("playback.scrub", "Playback", "Playhead", "Hear the audio while dragging the playhead", "Scrubbing: drag the playhead or the ruler while stopped", false));
 
         //============================================================================== Audio
@@ -278,7 +297,7 @@ namespace Prefs
                      "Play", [] { if (ctx().testTone) ctx().testTone(); }));
         add (number ("mix.dimDb", "Audio", "Device", "DIM lowers the master by", "The master panel's DIM button", 20, 6, 40, 1, "dB"));
         {
-            auto d = choice ("lowLatencyMs", "Audio", "Low Latency", "Low Latency bypasses plugins that delay more than",
+            auto d = choice ("lowLatencyMs", "Audio", "Low Latency", "Low Latency bypasses plug-ins that delay more than",
                              "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1);
             add (d);
         }
@@ -287,14 +306,16 @@ namespace Prefs
         add (toggle ("followOnDrop", "Audio files", "Dropping files", "Loops follow the project tempo and key", "One-shots stay as they are", true));
         add (toggle ("followChordsOnDrop", "Audio files", "Dropping files", "...and the chord track", "A loop is cut at the chord changes and follows them", true));
         add (toggle ("ai.nameOnDrop", "Audio files", "Dropping files", "AI names, icons and colours new tracks", "From the sound of a file dropped on empty space", true));
+        add (toggle ("render.intoProject", "Audio files", "Render", "Render into the project's folder", "Files go to the Renders folder beside the project file; off: to the folder below. The Render window can change it too", false));      // (2026-12-26, render-settings-18)
         {
             Def d; d.key = "render.folder"; d.section = "Audio files"; d.group = "Render"; d.label = "Render folder";
-            d.help = "Where Render saves files (empty: next to the project)"; d.type = T::folder; d.def = String();
+            d.help = "Where Render saves files (empty: Music / Max Studio / Renders)"; d.type = T::folder; d.def = String();
+            d.unavailable = [&s] { return s.getBool ("render.intoProject") ? String ("Renders go into the project's folder") : String(); };
             add (d);
         }
         {
             Def d; d.key = "render.pattern"; d.section = "Audio files"; d.group = "Render"; d.label = "File name";
-            d.help = "Tokens: $project $region $track $date"; d.type = T::text; d.def = String ("$project $region");
+            d.help = "Tokens: $project $part $region $track $date $bpm $key"; d.type = T::text; d.def = String ("$project $part $region");
             add (d);
         }
         add (choice ("render.bits", "Audio files", "Render", "Bit depth", "WAV / AIFF renders", { "16-bit", "24-bit", "32-bit float" }, 1));
@@ -312,24 +333,25 @@ namespace Prefs
                      "Clear", [] { if (ctx().clearCache) ctx().clearCache(); }));
 
         //============================================================================== Plugins
-        add (toggle ("bridge.enabled", "Plugins", "Intel plugins", "Run Intel-only plugins (Max Bridge)", "In their own Rosetta process, so they load on Apple Silicon", true));
-        add (action ("bridge.unblock", "Plugins", "Intel plugins", "Blocked plugins", "Plugins that crashed while being scanned are skipped",
-                     "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plugins will be scanned again"); }));
-        add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plugins", { "By type", "A-Z", "My order" }, 0));
-        add (toggle ("plugins.onTop", "Plugins", "Plugin windows", "Plugin windows stay on top", "While Max Studio is in front; off: they can go behind the main window", true));
-        add (toggle ("plugins.openOnAdd", "Plugins", "Plugin windows", "Open a plugin's window when it is added", "Off: it goes into the slot quietly (double-click the slot to open it)", true));
-        add (choice ("plugins.prefer", "Plugins", "Plugin list", "A plugin installed as both AU and VST3", "Which one the plugin lists show",
+        add (toggle ("bridge.enabled", "Plugins", "Intel plugins", "Run Intel-only plug-ins (Max Bridge)", "In their own Rosetta process, so they load on Apple Silicon", true));
+        add (action ("bridge.unblock", "Plugins", "Intel plugins", "Blocked plug-ins", "Plug-ins that crashed while being scanned are skipped",
+                     "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plug-ins will be scanned again"); }));
+        add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plug-ins", { "By type", "A-Z", "My order" }, 0));
+        add (toggle ("plugins.onTop", "Plugins", "Plugin windows", "Plug-in windows stay on top", "While Max Studio is in front; off: they can go behind the main window", true));
+        add (toggle ("plugins.openOnAdd", "Plugins", "Plugin windows", "Open a plug-in's window when it is added", "Off: it goes into the slot quietly (double-click the slot to open it)", true));
+        add (choice ("plugins.prefer", "Plugins", "Plugin list", "A plug-in installed as both AU and VST3", "Which one the plug-in lists show",
                      { "Show both", "Only VST3", "Only AU" }, 0));
-        add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plugins (scan, remove, sort)", "plugins", 380));
+        add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plug-ins (scan, remove, sort)", "plugins", 380));
 
         //============================================================================== Appearance
         {
             // (the choice index is the theme mode: 0 match system, 1 dark, 2 Studio Grey)
             auto d = choice ("theme2", "Appearance", "Theme", "Theme", "Match system: macOS Light = Studio Grey, Dark = Dark (Option+Cmd+T)",
-                             { "Match system", "Dark", "Studio Grey" }, 2);
+                             { "Match system", "Dark", "Studio Grey" }, 1);
             d.apply = [] (const var& v) { if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}).isEmpty() && ThemeManager::get().getMode() != (ThemeManager::Mode) (int) v) ThemeManager::get().setMode ((ThemeManager::Mode) jlimit (0, 2, (int) v)); };
             add (d);
         }
+        { auto d = toggle ("ui.fastDraw", "Appearance", "Theme", "Draw only what changed", "The playhead and the meters do not make the whole window be drawn again. Off: the older way (or hold Option at the start)", true); d.restart = true; add (d); }
         {
             auto d = choice ("ui.scale", "Appearance", "Theme", "Interface size", "Makes everything bigger or smaller", { "90%", "100%", "110%", "125%", "150%" }, 1);
             d.apply = [] (const var& v)
@@ -350,7 +372,7 @@ namespace Prefs
         }
         {
             auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
-                             "By type: drums red, vocals pink, bass violet... (not recognised: a palette colour)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
+                             "Calm: two colours for the whole song. By type: instruments green, drums red, vocals pink ... Old projects: Track > Re-colour Tracks by Type", { "By type", "Cycle palette", "Single colour", "None", "Calm: instruments green, audio blue" }, 4);
             d.keywords = { "colour", "color", "rainbow", "import", "palette" };
             add (d);
         }
@@ -366,7 +388,6 @@ namespace Prefs
         add (toggle ("animateWindows", "Appearance", "Windows", "Windows fade in", "Off: windows and dialogs appear at once (snappiest)", false));
         add (toggle ("ui.slidePanels", "Appearance", "Windows", "Slide panels in", "Mixer, browser, editors slide in instead of appearing at once", false));
         add (toggle ("masterVisible", "Appearance", "Windows", "Show the master channel (F4)", "Hide it e.g. while its analyser is on another device", true));
-        add (toggle ("tempoAtBottom", "Appearance", "Windows", "Tempo lane under the tracks", "Off: above the tracks", true));
         add (action ("ui.resetLayout", "Appearance", "Windows", "Panel sizes", "The inspector, master, library and editor sizes back to where they started",
                      "Reset", [] { if (ctx().resetLayout) ctx().resetLayout(); }));
 
@@ -404,12 +425,12 @@ namespace Prefs
             add (d);
         }
         {
-            auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plugins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
+            auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plug-ins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
             d.restart = true;
             add (d);
         }
         add (toggle ("perf.clipCache", "Performance", "Drawing", "Cache clip pictures", "Clips are drawn once and reused while scrolling", true));
-        add (toggle ("perf.neuralEngine", "Performance", "AI", "Use the Neural Engine", "Stem Splitter and chord detection run on the Apple Neural Engine + GPU (off: the CPU). Restart to apply", true));
+        { auto d = toggle ("perf.neuralEngine", "Performance", "AI", "Use the Neural Engine", "Stem Splitter and chord detection run on the Apple Neural Engine + GPU (off: the CPU)", true); d.restart = true; add (d); }
         {
             StringArray cores { "Automatic (" + String (jlimit (1, 4, SystemStats::getNumCpus())) + ")" };
             for (int i = 1; i <= SystemStats::getNumCpus(); ++i) cores.add (i == SystemStats::getNumCpus() ? "All (" + String (i) + ")" : String (i));
@@ -422,16 +443,16 @@ namespace Prefs
         //============================================================================== Advanced
         add (action ("adv.log", "Advanced", "Diagnostics", "Logs and crash reports", "bridge.log, render.log, crash-*.txt",
                      String (juce::CharPointer_UTF8 ("Show in Finder")), [] { Settings::appDataDir().revealToUser(); }));
-        add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plugin count and settings (no personal paths), for a bug report",
+        add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plug-in count and settings (no personal paths), for a bug report",
                      "Copy", [] { if (ctx().diagnostics) { SystemClipboard::copyTextToClipboard (ctx().diagnostics()); if (ctx().status) ctx().status ("Diagnostics copied"); } }));
-        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Save every setting to a file (to move to another Mac)",
+        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Every setting, the keyboard shortcuts, your Quick Actions and track colours in a file (to move to another Mac). Not in it: the Claude API key",
                      String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")), []
                      {
                          static std::unique_ptr<FileChooser> fc;
                          fc = std::make_unique<FileChooser> ("Export settings", File::getSpecialLocation (File::userDesktopDirectory).getChildFile ("Max Studio settings.json"), "*.json");
                          fc->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [] (const FileChooser& c)
                          {
-                             if (c.getResult() != File()) { Store::get().exportTo (c.getResult()); if (ctx().status) ctx().status ("Settings exported"); }
+                             if (c.getResult() != File()) { const bool ok = Store::get().exportTo (c.getResult()); if (ctx().status) ctx().status (ok ? String ("Settings exported") : "The settings could not be written to " + c.getResult().getFullPathName()); }       // (2026-12-26, main-31)
                          });
                      }));
         add (action ("adv.import", "Advanced", "Settings file", "Import settings", "A backup of the current settings is made first",
@@ -449,7 +470,7 @@ namespace Prefs
                          });
                      }));
         add (action ("adv.saveDefaults", "Advanced", "Settings file", "Use this project's settings for new projects",
-                     "Its own Project values become the global ones", "Save as default", []
+                     "A new project starts with this project's pan law; projects made before stay as they are", "Save as default", []
                      {
                          Store::get().saveProjectAsDefaults();
                          if (ctx().status) ctx().status ("This project's settings are now the defaults");
@@ -472,8 +493,10 @@ namespace Prefs
 
         //============================================================================== settings that lived only in a window / menu
         add (toggle ("view.scrollInPlay", "Playback & Playhead", "Playhead", "Scroll in Play",
-                     "While playing, the playhead stays in the middle and the song glides under it", false));
+                     "While playing, the playhead stays in the middle and the song glides under it. Scrolled away, the view waits until the playhead is back in it", false));
         add (toggle ("prGhost", "Editing", "Piano roll", "Ghost notes", "The notes of the other MIDI clips, greyed, to play along with", true));
+        add (toggle ("prVelColours", "Editing", "Piano roll", "Colour notes by velocity", "Quiet notes blue, loud ones red; off: the track's colour, a quiet note darker", false));
+        add (toggle ("pr.bar", "Editing", "Piano roll", "Bar over the chosen notes", "-12, -1, +1, +12, length and velocity right above the notes you choose", true));
         add (toggle ("prScaleLock", "Editing", "Piano roll", "Scale lock", "New and moved notes always land on the project key's scale", false));
         add (toggle ("browserAuto", "Files & Render", "Library", "Preview files when they are clicked", "The Library plays a sound as soon as it is selected", true));
         add (toggle ("browserLoop", "Files & Render", "Library", "Loop the preview", "The Library's preview repeats until it is stopped", false));
@@ -481,7 +504,36 @@ namespace Prefs
         add (toggle ("stems.instrumental", "Audio & Performance", "Stem Splitter", "Also make an instrumental", "Everything but the vocal, as one more stem", false));
         add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
         add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",
-                     "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));
+                     "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plug-in. Needs NI's Komplete Kontrol software installed", true));
+        //============================================================================== small things done by hand before (user 2026-12-22 19:25)
+        add (toggle ("plugins.autoScan", "Plugins", "New plug-ins", "Find new plug-ins by themselves", "At the start and while Max Studio is open: a plug-in you install (or update) is added to the lists, no Scan needed. Not while playing or recording", true));
+        add (toggle ("plugins.forget", "Plugins", "New plug-ins", "Take uninstalled plug-ins out of the lists", "Only when their folder is there: a drive that is not plugged in changes nothing", true));
+        {
+            Def d; d.key = "plugins.extraFolder"; d.section = "Plugins"; d.group = "New plug-ins"; d.label = "One more folder to look in";
+            d.help = "Besides the usual plug-in folders of the Mac (VST3 and AU)"; d.type = T::folder; d.def = String();
+            add (d);
+        }
+        add (action ("plugins.lookNow", "Plugins", "New plug-ins", "Look for new plug-ins", "Now, also at those that gave nothing before", "Look now", [] { if (ctx().lookForPlugins) ctx().lookForPlugins(); }));
+        add (toggle ("system.awake", "General", "While you work", "Keep the Mac awake while playing, recording or rendering", "The screen does not go dark and the Mac does not sleep in the middle of a take or a render", true));
+        add (toggle ("jobs.call", "General", "While you work", "Call me when a long job is done", "A short sound and a jump of the Dock icon when a render, a stem split ... of more than 15 seconds ends while you are in another app", true));
+        add (toggle ("audio.reconnect", "Audio & Performance", "Device", "Take my interface again when it comes back", "Switched off or unplugged: the Mac's own output plays meanwhile; when the interface is back it is used again (once playback stops)", true));
+        add (toggle ("rec.diskWarn", "Recording", "Recording files", "Say when the disk is nearly full", "At the start of a recording, when less than 5 GB are free", true));
+        add (toggle ("new.click", "General", "New projects", "Metronome on", "A new project starts with the click switched on", false));
+        add (toggle ("pr.hear", "Editing", "Piano roll", "Hear a note when it is clicked or drawn", "", true));
+        { auto d = number ("pr.velocity", "Editing", "Piano roll", "Velocity of the first note drawn", "After that: as the note you touched last. From the next piano roll on", 100, 1, 127, 1, ""); add (d); }
+        add (choice ("midi.middleC", "Editing", "Piano roll", "Middle C is called", "The name of MIDI note 60: C3 in most DAWs and Yamaha, C4 in Roland and in music books", { "C3", "C4" }, 0));
+        add (choice ("view.zoomSpeed", "Editing", "Navigation", "Zoom speed", "How much one turn of the wheel / one swipe zooms", { "Slow", "Normal", "Fast" }, 1));
+        { auto d = choice ("grid.clips", "Appearance", "Grid lines", "Grid lines", "Behind: the clips stay clean. Over: faint dark lines on the clips too, to cut and move by", { "Behind the clips", "Over the clips" }, 0);
+          d.apply = [] (const var&) { if (ctx().repaintClips) ctx().repaintClips(); }; add (d); }
+        add (toggle ("autofx.oneTrack", "Editing", "Auto FX", "All effects on one track", "Off: a track for every kind of effect", false));
+
+        // Bounce in Place: what its window starts with (Ctrl/Cmd key: at once, with these)
+        add (choice ("bounce.source", "Files & Render", "Bounce in Place", "The original", "What happens to the clips (or the track) that were bounced", { "Stays as it is", "Is muted", "Is deleted" }, 1));
+        add (choice ("bounce.tail", "Files & Render", "Bounce in Place", "Reverb and delay tail", "In the file: the clip ends where the original did, pull its edge to hear the rest", { "Cut off", "In the file", "In the file and the clip" }, 1));
+        add (choice ("bounce.norm", "Files & Render", "Bounce in Place", "Level", "Protect: a 32-bit float file, nothing can clip in it", { "As it is, 24-bit", "Protect from overload", "Normalise to -0.1 dB" }, 1));
+        add (toggle ("bounce.fx", "Files & Render", "Bounce in Place", "With the track's effects", "Off: the plug-ins are left out of the file and put on the new track", true));
+        add (toggle ("bounce.vol", "Files & Render", "Bounce in Place", "With volume and pan", "Off: the new track gets the old one's fader and pan instead", true));
+        add (toggle ("bounce.sends", "Files & Render", "Bounce in Place", "Keep the sends", "The new track sends to the same reverb and delay buses as the old one", true));      // (2026-12-26, render-settings-40)
         //============================================================================== Max AI (MaxAI.h, user 2026-11-18)
         add (choice ("ai.brain", "Max AI", "Brain", "What Max AI thinks with",
                      "Claude - signed in: your own Claude plan through Claude Code on this Mac (press \"Sign in with Claude\" below; counts against the plan's limits). "
@@ -505,7 +557,7 @@ namespace Prefs
         {
             Def d; d.key = "ai.apiKey"; d.section = "Max AI"; d.group = "API key"; d.label = "Claude API key";
             d.help = "Only for \"Claude - API key\": a key from platform.claude.com, kept on this computer, sent only to api.anthropic.com";
-            d.type = T::text; d.def = String();
+            d.type = T::text; d.def = String(); d.secret = true;
             add (d);
         }
         add (action ("ai.keytest", "Max AI", "API key", "Test the key", "One tiny request with the key above; the answer appears in the status line",
@@ -563,7 +615,6 @@ namespace Prefs
         s.markInPlace ("view.follow", "View > Follow Playhead (F)");
         s.markInPlace ("view.scrollInPlay", "View > Scroll in Play");
         s.markInPlace ("masterVisible", "View > Master (F4)");
-        s.markInPlace ("tempoAtBottom", "View > Tempo Track: Top / Bottom");
         s.markInPlace ("tooltips.show", "Help > Quick Help (Shift+/)");
         s.markInPlace ("quickFxSort", "the Quick FX window");
     }

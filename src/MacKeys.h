@@ -5,7 +5,7 @@
 // macOS: sees every key press of the app before it is delivered, even the ones that go
 // into a plugin's own window (which never reach JUCE). The handler gets the hardware key
 // code (top-row digits and numpad digits are different keys) and returns true to swallow it.
-struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = false, ctrl = false, numpad = false; bool repeat = false; double time = 0; void* nsEvent = nullptr; };   // time: seconds since boot; nsEvent: the NSEvent (Mac)
+struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = false, ctrl = false, numpad = false; bool repeat = false; double time = 0; void* nsEvent = nullptr; bool typing = false; };   // time: seconds since boot; nsEvent: the NSEvent (Mac); typing: a native text field has the keyboard (2026-12-26)
 
 #if defined (__APPLE__)
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
@@ -23,6 +23,7 @@ void maxSetGlassPane (void* nativeView, float inset, float radius);
 bool maxIsKeyDown (int keyCode);
 bool maxIsMouseDown();
 double maxUptime();          // seconds since boot (the clock of key events, the same in every process)
+void maxJobDone();           // a short system sound and one jump of the Dock icon
 bool maxFrontIsUs();         // Max Studio or one of its Intel plugin helpers is the frontmost app
 // a thread that watches Space in the window server (every 4 ms). A new press while the left mouse button is held
 // (a plugin's own mouse loop, e.g. an EQ band's "listen" button) calls onPress(when) on the main thread - inside
@@ -36,7 +37,10 @@ bool maxSendKeyToPluginViewUnderMouse (void* nsEvent);
 // screen points, top-left origin), written as PNG; false when it can't be taken. The window server's own image, so plug-in
 // views drawn with Metal / OpenGL come out too
 bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const char* pngPath);
+// (2026-12-26, app-13) the Mac does not go to sleep while a song plays, records or renders, also with another app in front
+void maxKeepAwake (bool on);
 #else
+inline void maxKeepAwake (bool) {}
 inline bool maxSnapshotWindowRect (void*, int, int, int, int, const char*) { return false; }
 inline bool maxSendKeyToPluginViewUnderMouse (void*) { return false; }
 inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}
@@ -47,6 +51,7 @@ inline void maxSetGlassPane (void*, float, float) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
 inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
+inline void maxJobDone() {}
 inline bool maxFrontIsUs() { return true; }
 #endif
 

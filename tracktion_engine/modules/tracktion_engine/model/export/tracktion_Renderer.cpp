@@ -406,6 +406,9 @@ bool Renderer::RenderTask::performNormalisingAndTrimming (const Renderer::Parame
         if (! foldWrapRemainder (target, intermediate))
             return false;
 
+    // Max Studio (2026-12-26, app5-9): the second file gets the time stamp too
+    auto startInSamples = (SampleCount) tracktion::toSamples (intermediate.time.getStart(), intermediate.sampleRateForAudio);
+
     if (target.trimSilenceAtEnds)
     {
         setJobName (TRANS("Trimming silence") + "...");
@@ -422,7 +425,11 @@ bool Renderer::RenderTask::performNormalisingAndTrimming (const Renderer::Parame
         AudioFileUtils::applyBWAVStartTime (intermediate.destFile,
                                             (SampleCount) tracktion::toSamples (intermediate.time.getStart(), intermediate.sampleRateForAudio)
                                                + doneRange.getStart());
+        startInSamples += doneRange.getStart();
     }
+
+    auto metadata = target.metadata;
+    AudioFileUtils::addBWAVStartToMetadata (metadata, startInSamples);
 
     if (target.shouldNormalise || target.shouldNormaliseByRMS || target.shouldNormaliseByLUFS)
         setJobName (TRANS("Normalising") + "...");
@@ -438,7 +445,7 @@ bool Renderer::RenderTask::performNormalisingAndTrimming (const Renderer::Parame
 
     AudioFileWriter writer (AudioFile (params.edit->engine, target.destFile),
                             target.audioFormat, (int) reader->numChannels, target.sampleRateForAudio,
-                            target.bitDepth, target.metadata, target.quality,
+                            target.bitDepth, metadata, target.quality,
                             reader->getChannelLayout());
 
     if (! writer.isOpen())
@@ -477,7 +484,7 @@ bool Renderer::RenderTask::performNormalisingAndTrimming (const Renderer::Parame
     else if (target.shouldNormaliseByRMS)
         gain = juce::jlimit (0.0f, 100.0f, dbToGain (target.normaliseToLevelDb) / (intermediate.resultRMS + 2.0f / 32768.0f));
     else if (target.shouldNormalise)
-        gain = juce::jlimit (0.0f, 100.0f, dbToGain (target.normaliseToLevelDb) * (1.0f / (intermediate.resultMagnitude * 1.005f + 2.0f / 32768.0f)));
+        gain = juce::jlimit (0.0f, 100.0f, dbToGain (target.normaliseToLevelDb) * (1.0f / std::max (intermediate.resultMagnitude, 1.0e-6f)));      // Max Studio (app5-12: exactly the asked peak)
 
     Ditherers ditherers ((int) reader->numChannels, target.bitDepth);
 
@@ -495,6 +502,10 @@ bool Renderer::RenderTask::performNormalisingAndTrimming (const Renderer::Parame
 
         if (target.ditheringEnabled && target.bitDepth < 32)
             ditherers.apply (tempBuffer, samps);
+
+        if (target.bitDepth == 16 && dynamic_cast<juce::OggVorbisAudioFormat*> (target.audioFormat) == nullptr)      // Max Studio (app5-11: rounded, not cut off)
+            for (int i = tempBuffer.getNumChannels(); --i >= 0;)
+                juce::FloatVectorOperations::add (tempBuffer.getWritePointer (i), 0.5f / 32768.0f, samps);
 
         if (! writer.appendBuffer (tempBuffer, samps))
         {

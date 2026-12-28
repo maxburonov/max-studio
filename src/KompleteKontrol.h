@@ -78,6 +78,7 @@ public:
     // the app's commands: "playStop", "record", "goStart", "toggleLoop", "toggleClick", "tapTempo", "undo", "redo",
     // "prevMarker", "nextMarker", "quantize", "deleteItems", "selectTrack" (the project selection changed)
     std::function<void (const char*)> action;
+    std::function<void()> moved;                 // (2026-12-26, control-8) the playhead was moved from here: the view goes along
     // shows a short message (status line)
     std::function<void (const String&)> notify;
     // tests: every message that would go to the keyboard
@@ -99,11 +100,11 @@ public:
         input = MidiInput::openDevice (inInfo.identifier, this);
         output = MidiOutput::openDevice (outInfo.identifier);
         if (input == nullptr || output == nullptr) { close(); status = "The Komplete Kontrol DAW port could not be opened"; return; }
-        inName = inInfo.name;
+        inName = inInfo.name; inId = inInfo.identifier;
         Project::surfacePorts().addIfNotAlreadyThere (inName);      // the DAW port never plays notes on a track
         if (project.hasEdit()) project.routeMidiTo (project.selectedAudioTrack());
         input->start();
-        status = "Found " + inName + ", connecting...";
+        status = "Found " + inName + ", connecting" + String (CharPointer_UTF8 ("\xe2\x80\xa6"));
         helloTries = 0; helloWait = 0;
         sayHello();
     }
@@ -113,7 +114,7 @@ public:
         if (input != nullptr) input->stop();
         input.reset(); output.reset();
         if (inName.isNotEmpty()) Project::surfacePorts().removeString (inName);
-        inName.clear();
+        inName.clear(); inId.clear();
         connected = false;
         forget();
     }
@@ -144,6 +145,7 @@ public:
         if (cmd == KK::goodbye) { connected = false; status = "The keyboard said goodbye (Komplete Kontrol closed?)"; forget(); return; }
         if (! connected || ! project.hasEdit()) return;
         auto& edit = project.getEdit();
+        if (edit.isRendering()) return;
         auto& tr = edit.getTransport();
         const int step = KK::signedStep (v);
         auto slot = [&] (int base) { return cmd - base; };
@@ -157,6 +159,8 @@ public:
                 // record with a count-in (one bar when the project has none set)
                 if (edit.getCountInMode() == te::Edit::CountIn::none) { edit.setCountInMode (te::Edit::CountIn::oneBar); restoreCountIn = true; }
                 run ("record");
+                // (2026-12-26, commands-33) it did not start (nothing armed): the count-in goes back at once
+                if (restoreCountIn && ! tr.isRecording()) { edit.setCountInMode (te::Edit::CountIn::none); restoreCountIn = false; }
                 break;
             case KK::stop:     if (tr.isPlaying() || tr.isRecording()) run ("playStop"); else run ("goStart"); break;
             case KK::clear:    run ("deleteItems"); break;
@@ -173,13 +177,13 @@ public:
             case KK::moveTransport: nudgeBeats (step > 0 ? 1.0 : -1.0); break;
             case KK::moveLoop:  shiftLoop (step > 0 ? 1 : -1); break;
             case KK::trackSelected: if (auto* t = slotTrack (v)) select (t); break;
-            case KK::trackMuted:    if (auto* t = slotTrack (v)) { edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;
-            case KK::trackSoloed:   if (auto* t = slotTrack (v)) { edit.getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case KK::trackMuted:    if (auto* t = slotTrack (v)) project.toggleMute (*t); break;
+            case KK::trackSoloed:   if (auto* t = slotTrack (v)) project.toggleSolo (*t); break;
             case KK::playClip:      focusBankOnSelection(); break;
             case KK::selVolume:     if (auto* t = selected()) changeVolume (*t, step); break;
             case KK::selPan:        if (auto* t = selected()) changePan (*t, step); break;
-            case KK::selMute:       if (auto* t = selected()) { edit.getUndoManager().beginNewTransaction ("Mute"); t->setMute (! t->isMuted (false)); } break;
-            case KK::selSolo:       if (auto* t = selected()) { edit.getUndoManager().beginNewTransaction ("Solo"); t->setSolo (! t->isSolo (false)); } break;
+            case KK::selMute:       if (auto* t = selected()) project.toggleMute (*t); break;
+            case KK::selSolo:       if (auto* t = selected()) project.toggleSolo (*t); break;
             default:
                 if (cmd >= KK::knobVolume0 && cmd < KK::knobVolume0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobVolume0))) changeVolume (*t, step); }
                 else if (cmd >= KK::knobPan0 && cmd < KK::knobPan0 + KK::bankSize) { if (auto* t = slotTrack (slot (KK::knobPan0))) changePan (*t, step); }
@@ -213,7 +217,7 @@ private:
     Project& project;
     std::unique_ptr<MidiInput> input;
     std::unique_ptr<MidiOutput> output;
-    String inName, status { "Not started" };
+    String inName, inId, status { "Not started" };
     bool connected = false, dirty = true, restoreCountIn = false, wasRecording = false;
     int helloTries = 0, helloWait = 0, scanWait = 0, bank = 0, vuTick = 0;
     bool midiListChanged = false;
@@ -346,10 +350,11 @@ private:
     // one knob step = 1/200 of the fader's travel (about 0.3 dB around 0 dB, coarser lower down)
     void changeVolume (te::Track& t, int step)
     {
+        ControllerStep::next (t.edit.getUndoManager(), (int64) t.itemID.getRawID(), "Fader");       // (2026-12-26, control-25)
         if (auto* ft = dynamic_cast<te::FolderTrack*> (&t)) { TrackHelpers::setFolderSliderPos (*ft, jlimit (0.0f, 1.0f, TrackHelpers::folderSliderPos (*ft) + (float) step / 200.0f)); return; }
         if (auto* v = volOf (t)) v->setSliderPos (jlimit (0.0f, 1.0f, v->getSliderPos() + (float) step / 200.0f));
     }
-    void changePan (te::Track& t, int step) { if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
+    void changePan (te::Track& t, int step) { ControllerStep::next (t.edit.getUndoManager(), -(int64) t.itemID.getRawID(), "Pan"); if (auto* v = volOf (t)) v->setPan (jlimit (-1.0f, 1.0f, v->getPan() + (float) step / 100.0f)); }
 
     void nudgeBeats (double beats)
     {
@@ -357,6 +362,7 @@ private:
         auto& tr = edit.getTransport();
         auto b = edit.tempoSequence.toBeats (tr.getPosition()).inBeats() + beats;
         tr.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (jmax (0.0, b))));
+        if (moved) moved();
     }
     void shiftLoop (int dir)
     {
@@ -495,6 +501,14 @@ private:
     void timerCallback() override
     {
         if (! enabledSetting()) { if (input != nullptr) close(); return; }
+        // (2026-12-26, commands-7) unplugged: let go of the port, so that it is opened anew when the keyboard is back
+        if (input != nullptr && midiListChanged)
+        {
+            midiListChanged = false;
+            bool there = false;
+            for (auto& d : MidiInput::getAvailableDevices()) there = there || d.identifier == inId;
+            if (! there) { close(); status = "Komplete Kontrol keyboard unplugged"; midiListChanged = true; return; }
+        }
         if (! connected)
         {
             // not answered yet: say hello again (the service may still be starting), else look for the keyboard

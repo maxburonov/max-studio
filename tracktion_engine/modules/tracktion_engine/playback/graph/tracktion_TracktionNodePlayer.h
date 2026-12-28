@@ -57,6 +57,11 @@ public:
         nodePlayer.setNumThreads (numThreads);
     }
 
+    void setAudioWorkgroup (juce::AudioWorkgroup wg)      // [Max Studio]
+    {
+        nodePlayer.setAudioWorkgroup (std::move (wg));
+    }
+
     tracktion::graph::Node* getNode()
     {
         return nodePlayer.getNode();

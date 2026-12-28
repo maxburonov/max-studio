@@ -1,4 +1,5 @@
 #pragma once
+#include "Resample.h"
 // The neural models Max Studio can use (Neural.h runs them: Neural Engine + GPU on a Mac, the CPU elsewhere).
 // They are not in the app: the first use downloads them (GitHub) into <Max Studio folder>/Models, or
 // ~/Library/Application Support/Max Studio/Models. Without them everything works as before (DSP).
@@ -51,13 +52,22 @@ namespace NeuralModels
     inline File dir()
     {
         File drive ("/Volumes/T9/Max Studio");
-        auto d = drive.isDirectory() ? drive.getChildFile ("Models")
-                                     : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Models");
+        static const File local = AppFolder::kept ("Models");           // (2026-12-26, main-38)
+        auto d = drive.isDirectory() ? drive.getChildFile ("Models") : local;
         if (auto env = SystemStats::getEnvironmentVariable ("MAXSTUDIO_MODELS", {}); env.isNotEmpty()) d = File (env);
         return d;
     }
 
-    inline File fileOf (const Info& m) { return dir().getChildFile (m.file); }
+    // (2026-12-26, tools-60) a model downloaded without the T9 drive is found with it, and the other way round: both places are looked in
+    inline File fileOf (const Info& m)
+    {
+        const auto here = dir().getChildFile (m.file);
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_MODELS", {}).isNotEmpty()) return here;
+        static const File local = AppFolder::kept ("Models");
+        for (auto& f : { here, local.getChildFile (m.file), AppFolder::old().getChildFile ("Models").getChildFile (m.file) })
+            if (f.existsAsFile() && f.getSize() == m.bytes) return f;
+        return here;
+    }
     inline bool have (const Info& m)   { auto f = fileOf (m); return f.existsAsFile() && f.getSize() == m.bytes; }
 
     // blocking: call it on a background thread. progress 0..1; returns false when it failed or was cancelled
@@ -111,6 +121,9 @@ namespace NeuralModels
                                                                std::function<void (const String&)> step = {})
     {
         if (! have (m) || ! have (demucsData)) { if (error != nullptr) *error = "the model is not downloaded"; return {}; }
+        // the model reads dft.bin beside it: when that one is in the other folder it is copied over (once, 136 MB)
+        if (const auto beside = fileOf (m).getSiblingFile (demucsData.file); beside.getSize() != demucsData.bytes && ! fileOf (demucsData).copyFileTo (beside))
+        { if (error != nullptr) *error = "the model's data file could not be copied to " + beside.getParentDirectory().getFullPathName(); return {}; }
         const auto path = fileOf (m).getFullPathName().toStdString();
         auto load = [&] (bool ane) -> std::shared_ptr<Neural::DemucsSplitter>
         {
@@ -160,7 +173,7 @@ namespace NeuralModels
         if (best != nullptr)
         {
             Settings::get().setValue ("neural.demucsDevice", tA <= tC ? "ane" : "cpu");
-            Settings::get().setValue ("neural.demucsTimes", String (tA, 0) + " ms Neural Engine / " + String (tC, 0) + " ms CPU per 7.8 s");
+            Settings::get().setValue ("neural.demucsTimes", UI::whole (tA) + " ms Neural Engine / " + UI::whole (tC) + " ms CPU per 7.8 s");
             Settings::get().saveIfNeeded();
         }
         return best;
@@ -193,6 +206,7 @@ namespace NeuralModels
             if (step) step ("Loading " + String (m.what));
             auto d = loadDemucs (m, &error, step);
             if (d == nullptr) { if (error.isEmpty()) error = "the model could not be loaded"; return false; }
+            error.clear();                       // (2026-12-26, c10-21: the Neural Engine failed, the CPU loaded it; a Cancel later is no failure)
             bool w[4] = { false, false, false, false };
             for (int j = 0; j < 4; ++j) w[j] = k < 0 ? wanted[j] : j == k;
             std::vector<float> got[8];
@@ -209,6 +223,7 @@ namespace NeuralModels
                 Settings::get().setValue ("neural.demucsDevice", "cpu"); Settings::get().saveIfNeeded();
                 d.reset();
                 d = loadDemucs (m, &error, step);
+                if (d != nullptr) error.clear();
                 ok = d != nullptr && d->separate (L, R, w, got, prog, overlap);
             }
             if (! ok) { if (error.isEmpty() && d != nullptr) error = d->model.error; return false; }
@@ -261,7 +276,7 @@ namespace NeuralModels
     inline File rmvpeFile()
     {
         if (have (rmvpe)) return fileOf (rmvpe);
-        for (auto d : { File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models") })
+        for (auto d : { File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models"), AppFolder::old().getChildFile ("AI models") })      // (main-38: Models moved, this one is the user's own)
             if (auto f = d.getChildFile (rmvpe.file); f.existsAsFile() && f.getSize() == rmvpe.bytes) return f;
         return {};
     }
@@ -337,7 +352,7 @@ namespace NeuralModels
     // <Max Studio folder>/AI models.
     inline File contentVecFile (const char* name)
     {
-        for (auto d : { dir(), File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models") })
+        for (auto d : { dir(), File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models"), AppFolder::old().getChildFile ("Models"), AppFolder::old().getChildFile ("AI models") })
             if (auto f = d.getChildFile (name); f.existsAsFile() && f.getSize() > 0) return f;
         return {};
     }
@@ -366,6 +381,7 @@ namespace NeuralModels
        #endif
     }
 
+    struct RawNotes { std::vector<double> t; std::vector<float> frames, onsets; };
     struct NoteOut { double start, len; int pitch, vel; };
 
     // mono audio at any rate -> notes (seconds from the start of the audio). monophonic: one note at a time
@@ -374,7 +390,7 @@ namespace NeuralModels
     inline String& notesError() { static String e; return e; }
 
     inline bool notes (const std::vector<float>& a, double rate, bool monophonic, std::vector<NoteOut>& out,
-                       std::function<bool (float)> progress = {})
+                       std::function<bool (float)> progress = {}, RawNotes* raw = nullptr)
     {
        #if MAXSTUDIO_NEURAL
         static std::mutex lock;
@@ -407,25 +423,39 @@ namespace NeuralModels
         }
         // -> 22050 Hz (linear; the model looks at pitch, not at the top octave)
         const double step = rate / (double) Neural::BasicPitch::sr;
+        // (2026-12-26, main-37) going down: what is above the new top is taken off first (as in readStereo), it folded into the notes
+        std::vector<float> filtered;
+        if (step > 1.0001)
+        {
+            filtered = a;
+            for (double q : { 0.5412, 1.3066 })
+            {
+                IIRFilter flt; flt.setCoefficients (IIRCoefficients::makeLowPass (rate, 0.45 * rate / step, q));
+                flt.processSamples (filtered.data(), (int) filtered.size());
+            }
+        }
+        const auto& in = filtered.empty() ? a : filtered;
         std::vector<float> x ((size_t) ((double) a.size() / step));
         for (size_t i = 0; i < x.size(); ++i)
         {
             auto p = (double) i * step; auto k = (size_t) p; auto fr = (float) (p - (double) k);
-            x[i] = a[k] + fr * (a[std::min (k + 1, a.size() - 1)] - a[k]);
+            x[i] = in[k] + fr * (in[std::min (k + 1, in.size() - 1)] - in[k]);
         }
         std::vector<Neural::BasicPitch::Note> got;
-        if (! bp->notes (x, got, progress))
+        Neural::BasicPitch::Raw r; auto* rp = raw != nullptr ? &r : nullptr;
+        if (! bp->notes (x, got, progress, 0.5f, 0.3f, 11, true, rp))
         {
             if (bp->model.error.empty()) return false;                     // stopped by the user (progress said no)
             String why = "run: " + String (bp->model.error);
             if (! onCpu && useNeuralEngine())                              // once more on the CPU
             {
                 onCpu = true; bp = nullptr;
-                if (open (false) && bp->notes (x, got, progress)) why = {};
+                if (open (false) && bp->notes (x, got, progress, 0.5f, 0.3f, 11, true, rp)) why = {};
                 else why << "; on the CPU: " << (bp != nullptr ? String (bp->model.error) : notesError());
             }
             if (why.isNotEmpty()) { notesError() = why; return false; }
         }
+        if (raw != nullptr) { raw->t = std::move (r.t); raw->frames = std::move (r.frames); raw->onsets = std::move (r.onsets); return true; }
         out.clear();
         for (auto& n : got) out.push_back ({ n.start, n.len, n.pitch, jlimit (1, 127, (int) std::round (n.amp * 127.0f)) });
         if (monophonic && ! out.empty())
@@ -445,7 +475,7 @@ namespace NeuralModels
         }
         return true;
        #else
-        (void) a; (void) rate; (void) monophonic; (void) out; (void) progress;
+        (void) a; (void) rate; (void) monophonic; (void) out; (void) raw; (void) progress;
         return false;
        #endif
     }
@@ -474,6 +504,38 @@ namespace NeuralModels
         (void) L; (void) R; (void) vL; (void) vR; (void) iL; (void) iR; (void) progress;
         return false;
        #endif
+    }
+
+    // (2026-12-26, tools-5) for the Stem Splitter: the audio at the file's own rate, untouched (mono on both sides) ...
+    inline bool readAtFileRate (const File& f, double offsetSec, double lengthSec, std::vector<float>& L, std::vector<float>& R, double& rate)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr || r->sampleRate <= 0) return false;
+        rate = r->sampleRate;
+        const auto s0 = (int64) std::llround (jmax (0.0, offsetSec) * rate);
+        const auto n = jmin ((int64) std::llround (lengthSec * rate), r->lengthInSamples - s0, (int64) 0x7ffffff0);
+        if (n <= 2) return false;
+        L.assign ((size_t) n, 0.0f); R.assign ((size_t) n, 0.0f);
+        float* ch[] = { L.data(), R.data() };
+        AudioBuffer<float> buf (ch, 2, (int) n);
+        r->read (&buf, 0, (int) n, s0, true, true);
+        if (r->numChannels < 2) R = L;
+        return true;
+    }
+    // ... and brought to another rate by the band-limited converter (straight lines between the samples took 1 - 4 dB off the top
+    // and left false tones). n: the length wanted (0: as it comes)
+    inline void toRate (std::vector<float>& L, std::vector<float>& R, double from, double to, size_t n = 0)
+    {
+        if (std::abs (from - to) > 0.01 && ! L.empty())
+        {
+            std::vector<float> r;
+            std::thread other ([&] { r = maxresample::convert (R.data(), (int) R.size(), from, to); });
+            auto l = maxresample::convert (L.data(), (int) L.size(), from, to);
+            other.join();
+            L = std::move (l); R = std::move (r);
+        }
+        if (n > 0) { L.resize (n, 0.0f); R.resize (n, 0.0f); }
     }
 
     // a file's audio between two times, as stereo at 44.1 kHz (linear resampling)

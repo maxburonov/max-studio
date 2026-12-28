@@ -12,7 +12,9 @@
 namespace Prefs
 {
     class Store;
-    void registerCatalogue (Store&);       // SettingsCatalogue.h
+    void registerCatalogue (Store&);
+    int middleC();                         // the octave number written for MIDI note 60 (3 or 4)
+    //       // SettingsCatalogue.h
 
     enum class Type { toggle, choice, number, text, folder, colour, action, embed };
     enum class Scope { global, project };
@@ -27,7 +29,8 @@ namespace Prefs
         String unit;                                // "ms", "dB", "%", "px", "bars", "min"...
         Scope scope = Scope::global;
         bool restart = false;                       // takes effect after a restart (shown as a tag)
-        bool advanced = false;                      // only with "Show hidden / experimental settings"
+        bool secret = false;                        // Type::text: shown as dots (2026-12-26, render-settings-36)
+        bool advanced = false;                     // only with "Show hidden / experimental settings"
         String inPlace;                             // has a place of its own in the app (that place): not on the pages, search finds it
         std::function<String()> unavailable;        // non-empty text = disabled on this system, with the reason
         std::function<String (const var&)> warning; // inline warning for a risky value
@@ -76,7 +79,7 @@ namespace Prefs
         {
             static const StringArray o { "General", "Recording", "Playback & Playhead", "Editing", "Mixing",
                                          "Audio & Performance", "MIDI & Controllers", "Plugins", "Files & Render",
-                                         "Appearance", "Keyboard Shortcuts", "Advanced" };
+                                         "Appearance", "Keyboard Shortcuts", "Max AI", "Advanced" };
             return o;
         }
         static String pageGroup (const String& section)
@@ -110,6 +113,7 @@ namespace Prefs
             applyAll();
             sendChangeMessage();
         }
+        Identifier idOf (const String& key) const { return Identifier (safeId (key)); }
         bool hasProject() const { return project.isValid(); }
 
         bool hasProjectValue (const String& key) const { return project.isValid() && project.hasProperty (Identifier (safeId (key))); }
@@ -146,7 +150,7 @@ namespace Prefs
         void set (const String& key, const var& v, bool inProject = false)
         {
             auto* d = find (key);
-            if (inProject && d != nullptr && d->scope == Scope::project && project.isValid())
+            if ((inProject || onlyInProject (key)) && d != nullptr && d->scope == Scope::project && project.isValid())
                 project.setProperty (Identifier (safeId (key)), v, nullptr);           // never in Undo
             else
             {
@@ -166,28 +170,38 @@ namespace Prefs
         {
             auto* d = find (key);
             if (d == nullptr || d->type == Type::action || d->type == Type::embed) return true;
-            if (hasProjectValue (key)) return false;
+            if (hasProjectValue (key)) return (key == "mix.panLaw" && (int) get (key) == (int) get ("new.panLaw"))      // (2026-12-26, render-settings-7: what a new project has)
+                                               || (onlyInProject (key) && getBool (key));
             return ! Settings::get().containsKey (key) || getGlobal (key) == d->def
                    || (d->type == Type::number && std::abs ((double) getGlobal (key) - (double) d->def) < 1.0e-9);
         }
 
         void reset (const String& key)
         {
+            if (hasProjectValue (key))
+            {
+                // (2026-12-24) back to what a new project gets (it fell to the app's own default: another pan law, a louder mix)
+                // (2026-12-26, render-settings-7) only the project's own value: the app-wide one is what older projects play with
+                if (key == "mix.panLaw") project.setProperty (Identifier (safeId (key)), get ("new.panLaw"), nullptr);
+                else if (onlyInProject (key)) project.setProperty (Identifier (safeId (key)), true, nullptr);
+                else project.removeProperty (Identifier (safeId (key)), nullptr);
+                changed (key);
+                return;
+            }
             Settings::get().removeValue (key);
             Settings::get().saveIfNeeded();
-            if (project.isValid()) project.removeProperty (Identifier (safeId (key)), nullptr);
             changed (key);
         }
-        void resetSection (const String& section) { for (auto& d : defs) if (d.section == section) reset (d.key); }
-        void resetAll() { for (auto& d : defs) reset (d.key); }
+        void resetSection (const String& section) { for (auto& d : defs) if (d.section == section && d.key != "ai.apiKey" && ! hasProjectValue (d.key)) reset (d.key); }      // (the open project's own values stay)
+        void resetAll() { for (auto& d : defs) if (d.key != "ai.apiKey" && ! hasProjectValue (d.key)) reset (d.key); }      // (2026-12-26, code-19: the key is no setting, as in resetSection)
 
         // the current project's values become the defaults for new projects, or the other way round
         void saveProjectAsDefaults()
         {
             if (! project.isValid()) return;
             for (auto& d : defs)
-                if (d.scope == Scope::project && hasProjectValue (d.key))
-                    set (d.key, project.getProperty (Identifier (safeId (d.key))));
+                if (d.scope == Scope::project && hasProjectValue (d.key) && ! onlyInProject (d.key))
+                    set (d.key == "mix.panLaw" ? String ("new.panLaw") : d.key, project.getProperty (Identifier (safeId (d.key))));      // (2026-12-26, render-settings-6: the app-wide law is the older projects' one)
         }
 
         //==============================================================================
@@ -206,6 +220,8 @@ namespace Prefs
         }
 
         //==============================================================================
+        // (2026-12-26, render-settings-31) kept in the settings file but not settings of the pages: the shortcuts, the Quick Actions (c1-7) and the user's own track colours
+        static const StringArray& besides() { static const StringArray k { "keyMappings", "contextKeys", "quickMacros", "palette.custom" }; return k; }
         bool exportTo (const File& f) const
         {
             DynamicObject::Ptr o = new DynamicObject();
@@ -213,7 +229,8 @@ namespace Prefs
             o->setProperty ("version", currentVersion);
             DynamicObject::Ptr vals = new DynamicObject();
             for (auto& d : defs)
-                if (! isDefault (d.key) || Settings::get().containsKey (d.key)) vals->setProperty (d.key, getGlobal (d.key));
+                if (d.key != "ai.apiKey" && (! isDefault (d.key) || Settings::get().containsKey (d.key))) vals->setProperty (d.key, getGlobal (d.key));
+            for (auto k : besides()) if (Settings::get().getValue (k).isNotEmpty()) vals->setProperty (Identifier (k), Settings::get().getValue (k));
             o->setProperty ("settings", var (vals.get()));
             return f.replaceWithText (JSON::toString (var (o.get())));
         }
@@ -227,9 +244,11 @@ namespace Prefs
             backupFile ("before-import");
             int n = 0;
             for (auto& p : vals->getProperties())
-                if (find (p.name.toString()) != nullptr) { Settings::get().setValue (p.name.toString(), p.value); ++n; }
+                if (find (p.name.toString()) != nullptr || besides().contains (p.name.toString())) { Settings::get().setValue (p.name.toString(), p.value); ++n; }
             Settings::get().saveIfNeeded();
             applyAll();
+            auto copy = listeners;                      // (2026-12-26, render-settings-17: they act at once, not after a restart)
+            for (auto& l : copy) l.fn();
             sendChangeMessage();
             return n;
         }
@@ -272,6 +291,9 @@ namespace Prefs
         }
 
         static String safeId (const String& key) { return key.replaceCharacters (".:/ ", "____"); }
+
+        // (2026-12-26, sound-6) a rule of the project itself, never an app-wide value: it would change the sound of every older project
+        static bool onlyInProject (const String& key) { return key == "mix.busLaw"; }
 
     private:
         std::vector<Def> defs;

@@ -20,6 +20,8 @@ class EditToClipTimeReader;
 class ResamplerReader;
 class PitchAdjustReader;
 class SpeedFadeEditReader;
+class PreparedStretchReader;        // [Max Studio]
+struct StretchVoices;
 
 struct WarpPoint
 {
@@ -62,6 +64,8 @@ public:
     bool isReadyToProcess() override;
     void process (ProcessContext&) override;
 
+    std::vector<float> getLastSamples() const;      // [Max Studio] the last sample of each channel (for the node that comes after it)
+
 private:
     //==============================================================================
     TimeRange editPosition, loopSection;
@@ -80,6 +84,8 @@ private:
 
     struct PerChannelState;
     std::shared_ptr<juce::OwnedArray<PerChannelState>> channelState;
+    bool fadeFirstBlock = false;                    // [Max Studio]
+    bool continues (const WaveNode&) const;         // [Max Studio]
 
     int64_t editPositionToFileSample (int64_t) const noexcept;
     int64_t editTimeToFileSample (TimePosition) const noexcept;
@@ -215,6 +221,20 @@ public:
     bool isReadyToProcess() override;
     void process (ProcessContext&) override;
 
+    // [Max Studio] (sound-13) what comes next on the timeline: the stretcher is filled for it ahead, outside the audio block
+    struct LookAhead
+    {
+        TimePosition now;                       // where the playhead is
+        bool playing = false, looping = false;
+        TimePosition loopStart, loopEnd;
+        const tempo::Sequence* tempo = nullptr;
+    };
+
+    static constexpr double lookAheadSeconds = 4.0;
+    void prepareNext (const LookAhead&);        // (the audio thread, in every block)
+    bool usesStretcher() const                  { return timeStretcherMode != TimeStretcher::Mode::disabled && ! isOfflineRender; }
+    std::vector<float> getLastSamples() const   { return channelState != nullptr ? *channelState : std::vector<float>(); }
+
 private:
     //==============================================================================
     BeatRange editPositionBeats, loopSectionBeats;
@@ -244,6 +264,10 @@ private:
     size_t stateHash = 0;
     ResamplerReader* resamplerReader = nullptr;
     PitchAdjustReader* pitchAdjustReader = nullptr;
+    PreparedStretchReader* preparedStretch = nullptr;       // [Max Studio] (sound-13)
+    std::vector<std::shared_ptr<StretchVoices>> voicesBefore;   // [Max Studio] (left-1) the clip's stretchers in the graph that is replaced, while this one is made
+    int newGraphNumber = 0;
+    std::shared_ptr<std::array<float, 2>> lastGains;        // [Max Studio] the clip's gain, when it is applied after the stretcher
     std::shared_ptr<SpeedFadeEditReader> editReader;
     std::shared_ptr<std::vector<float>> channelState;
     std::shared_ptr<BeatDuration> dynamicOffsetBeats = std::make_shared<BeatDuration>();
@@ -256,6 +280,7 @@ private:
     std::shared_ptr<tempo::Sequence::Position> chordPitchPosition;
 
     bool buildAudioReaderGraph();
+    TimeRange getClipTime (const tempo::Sequence*) const;       // [Max Studio]
     void replaceStateIfPossible (NodeGraph*);
     void replaceStateIfPossible (WaveNodeRealTime&);
     void processSection (ProcessContext&);

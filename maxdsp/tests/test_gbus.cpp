@@ -68,3 +68,20 @@ TEST_CASE ("G-Bus presets: 32 read from the reference's panel, all within the kn
     CHECK (ps[2].makeupDb == Catch::Approx (3.1).margin (0.3));
     CHECK (ps[2].attack == 2); CHECK (ps[2].release == 4); CHECK (ps[2].ratio == 0);
 }
+
+// (2026-12-26, app6-8) IN crossfades: no step; as it was without setSoftIn
+TEST_CASE ("GBus: IN on and off without a click")
+{
+    using namespace maxdsp;
+    const double sr = 48000; const int n = 48128, at = 24064;
+    auto step = [&] (bool soft, bool to)
+    {
+        std::vector<float> l ((size_t) n), r; for (int i = 0; i < n; ++i) l[(size_t) i] = (float) (0.3 * std::sin (2 * 3.14159265358979 * 150 * i / sr)); r = l;
+        GBus g; g.setSoftIn (soft); g.prepare (sr); GBus::Knobs k; k.thresholdDb = -15; k.makeupDb = 6; k.in = ! to; g.setKnobs (k);
+        for (int i = 0; i < n; i += 512) { if (i == at) { k.in = to; g.setKnobs (k); } float* c[2] = { l.data() + i, r.data() + i }; g.process (c, 2, 512); }
+        double m = 0; for (int i = at - 4; i < at + 1200; ++i) m = std::max (m, std::abs ((double) l[(size_t) i] - 2.0 * l[(size_t) i - 1] + l[(size_t) i - 2]));
+        return m;
+    };
+    const double own = 0.6 * std::pow (2 * 3.14159265358979 * 150 / sr, 2);         // a sine of 0.6: its own curve
+    for (bool to : { false, true }) { INFO (to << ": " << step (false, to) << " -> " << step (true, to)); CHECK (step (true, to) < 2.0 * own); }
+}

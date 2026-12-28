@@ -231,6 +231,11 @@ public:
     */
     void setNumThreads (size_t);
 
+    /** [Max Studio] The audio device changed: its workgroup, used by the threads made from now on
+        (they are made again here if there are any and the workgroup is another one).
+    */
+    void setAudioWorkgroup (juce::AudioWorkgroup);
+
     /** Sets the Node to process. */
     void setNode (std::unique_ptr<Node>);
 

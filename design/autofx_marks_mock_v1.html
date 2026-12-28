@@ -1,0 +1,136 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+/* Auto FX - marks and recipes (2026-12-22, the user: "place my chosen effects at my chosen places, several at one place";
+   "not purple"). Max Studio's own palette: graphite surfaces, the blue accent, each FX kind its own vivid colour. */
+*{box-sizing:border-box;margin:0}
+:root{--bg0:#141414;--bg1:#1d1d1d;--bg2:#262626;--bg3:#313131;--bg4:#474747;--line:#2a2a2a;--line2:#3a3a3a;--t:#eaeaea;--t2:#b6b6b6;--t3:#868686;--acc:#2f7de1;--acc2:#5aa2f0;
+ --swell:#14b8a6;--oct:#00c853;--dly:#2563ff;--wrd:#ff2d95;--rev:#0ea5e9;--gate:#ff4500;--harm:#e11d48;--stut:#ff1f5a}
+body{width:1600px;height:1000px;overflow:hidden;background:var(--bg0);color:var(--t);font:500 13px Inter,-apple-system,"Segoe UI",sans-serif}
+.row{display:flex;align-items:center}
+.top{height:60px;background:#282828;border-bottom:1px solid #0e0e0e;padding:0 18px;gap:14px}
+.title{font:700 19px Inter;display:flex;gap:8px;align-items:center}
+.pill{background:var(--bg1);border:1px solid var(--line2);border-radius:16px;padding:6px 12px;color:var(--t2);font-size:12px}
+.pill b{color:var(--t)}
+.seg{display:inline-flex;background:var(--bg1);border:1px solid var(--line2);border-radius:9px;padding:3px}
+.seg span{padding:6px 13px;border-radius:6px;color:var(--t2);font-weight:600;font-size:12.5px}
+.seg .on{background:var(--acc);color:#fff}
+.btn{height:34px;border-radius:8px;background:var(--bg3);border:1px solid var(--line2);color:var(--t);font-weight:600;font-size:12.5px;display:inline-flex;align-items:center;padding:0 14px;gap:7px}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.s{height:28px;font-size:12px;padding:0 10px}
+.cap{font:700 10.5px Inter;letter-spacing:.14em;color:var(--t3)}
+.panel{background:var(--bg1);border:1px solid var(--line);border-radius:10px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;border-radius:5px;padding:0 7px;font-size:11px;font-weight:700;color:#fff}
+.dot{width:8px;height:8px;border-radius:2px;display:inline-block}
+.rc{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.rc.on{background:#202a38;box-shadow:inset 3px 0 0 var(--acc)}
+.rc b{font-size:13px}
+.fx{display:grid;grid-template-columns:10px 108px 126px 64px 64px 12px;gap:6px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);font-size:12px}
+.sel{background:var(--bg2);border:1px solid var(--line2);border-radius:6px;height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 7px;color:var(--t);font-size:11.5px}
+.sel i{font-style:normal;color:var(--t3);font-size:9px}
+.k{color:var(--t3);font-size:11px}
+</style></head><body>
+<div class="row top">
+ <div class="title"><svg width="20" height="20"><path d="M10 1l2.2 6.8L19 10l-6.8 2.2L10 19l-2.2-6.8L1 10l6.8-2.2z" fill="#5aa2f0"/></svg>Auto FX</div>
+ <div class="pill">Listened: <b>"Lead Vox"</b> · 4 phrases · 31 places · <b>123 BPM</b> · 4/4</div>
+ <span style="flex:1"></span>
+ <div class="seg"><span>Automatic</span><span>By hand</span><span class="on">Mixed</span></div>
+ <span style="flex:1"></span>
+ <span class="btn">Random the rest</span><span class="btn">Cancel</span><span class="btn p">Create FX tracks</span>
+</div>
+<div class="row" style="height:940px;align-items:stretch;gap:12px;padding:12px">
+ <!-- recipes -->
+ <div style="width:450px;display:flex;flex-direction:column;gap:12px">
+  <div class="panel" style="overflow:hidden">
+   <div class="row" style="padding:12px 12px 8px"><span class="cap">RECIPES</span><span style="flex:1"></span><span class="btn s">+ New</span></div>
+   <div class="rc on"><div class="row"><b>Chorus end</b><span style="flex:1"></span><span class="k">used at 2 marks</span></div>
+    <div class="row" style="gap:5px"><span class="chip" style="background:var(--swell)">◀ Reverse swell</span><span class="chip" style="background:var(--oct)">▬ Octave double</span><span class="chip" style="background:var(--dly)">▶ Delay 1/4</span></div></div>
+   <div class="rc"><div class="row"><b>Into the verse</b><span style="flex:1"></span><span class="k">1 mark</span></div>
+    <div class="row" style="gap:5px"><span class="chip" style="background:var(--swell)">◀ Reverse swell</span><span class="chip" style="background:var(--rev)">▶ Reverb throw</span></div></div>
+   <div class="rc"><div class="row"><b>Last word echo</b><span style="flex:1"></span><span class="k">not used</span></div>
+    <div class="row" style="gap:5px"><span class="chip" style="background:var(--wrd)">▶ Word repeat</span><span class="chip" style="background:var(--dly)">▶ Delay 1/8.</span></div></div>
+   <div class="rc"><div class="row"><b>Long note</b><span style="flex:1"></span><span class="k">not used</span></div>
+    <div class="row" style="gap:5px"><span class="chip" style="background:var(--gate)">▬ Gate 1/16</span><span class="chip" style="background:var(--harm)">▬ Harmony 3rd</span></div></div>
+  </div>
+  <div class="panel" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+   <div class="row" style="padding:12px"><span class="cap">CHORUS END</span><span style="flex:1"></span><span class="k">◀ before · ▬ over · ▶ after the mark</span></div>
+   <div class="fx" style="color:var(--t3);font-size:10.5px;font-weight:700;letter-spacing:.06em"><span></span><span>EFFECT</span><span>WHERE</span><span>LENGTH</span><span>LEVEL</span><span></span></div>
+   <div class="fx"><span class="dot" style="background:var(--swell)"></span><b>Reverse swell</b><span class="sel">Before the mark<i>▾</i></span><span class="sel">1 beat<i>▾</i></span><span class="sel">−9 dB<i>▾</i></span><span class="k">✕</span></div>
+   <div class="fx"><span class="dot" style="background:var(--oct)"></span><b>Octave double</b><span class="sel">Over the words<i>▾</i></span><span class="sel">last 2<i>▾</i></span><span class="sel">−14 dB<i>▾</i></span><span class="k">✕</span></div>
+   <div class="fx"><span class="dot" style="background:var(--dly)"></span><b>Delay throw</b><span class="sel">After the mark<i>▾</i></span><span class="sel">1/4 · 2×<i>▾</i></span><span class="sel">−7 dB<i>▾</i></span><span class="k">✕</span></div>
+   <div style="padding:10px 12px"><span class="btn s">+ Add an effect</span></div>
+   <div style="padding:4px 12px 0;display:flex;flex-direction:column;gap:9px">
+    <div class="row" style="gap:8px"><span class="k" style="width:132px">Together, at the mark</span><div style="flex:1;height:6px;border-radius:3px;background:var(--bg3);position:relative"><div style="position:absolute;left:0;top:0;bottom:0;width:58%;border-radius:3px;background:var(--acc2)"></div></div><b style="font-size:12px">−5.8 dB</b></div>
+    <div class="row" style="gap:8px"><span class="k" style="width:132px">Duck under the voice</span><span class="seg" style="padding:2px"><span class="on" style="padding:3px 10px">On</span><span style="padding:3px 10px">Off</span></span><span class="k">the effects dip 8 dB while it sings</span></div>
+   </div>
+   <span style="flex:1"></span>
+   <div class="row" style="gap:8px;padding:12px;border-top:1px solid var(--line)"><span class="btn p" style="flex:1;justify-content:center">Put at the selected mark</span><span class="btn" style="flex:1;justify-content:center">At every chorus end (3)</span></div>
+  </div>
+ </div>
+ <!-- timeline -->
+ <div class="panel" style="flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative">
+  <div class="row" style="height:52px;gap:12px;padding:0 14px;border-bottom:1px solid var(--line)">
+   <span class="btn" style="width:38px;justify-content:center;padding:0">▶</span>
+   <span style="background:#0f1110;border-radius:8px;padding:6px 12px;font:500 18px 'DejaVu Sans Mono',monospace"><span style="color:#3a3a3a">00:</span>27.4 <span style="font-size:11px;color:#6c6c6c">bar 15.2</span></span>
+   <div class="seg"><span>Dry</span><span class="on">With FX</span></div>
+   <span style="flex:1"></span>
+   <span class="k">Snap to:</span><div class="seg"><span class="on">Analysis</span><span>Grid 1/8</span><span>Free</span></div>
+  </div>
+  <div id="tl" style="position:relative;flex:1"></div>
+  <div style="border-top:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:6px">
+   <div class="row" style="gap:16px;font-size:12px"><span><b style="color:var(--acc2)">3 marks</b> by hand (locked) · <b>9</b> effects</span><span style="color:var(--t3)">·</span><span><b>12</b> placed automatically in the rest</span><span style="flex:1"></span>
+    <span style="color:#ff6b57">⚠ Mark 2: 0.4 beat of silence before it - the reverse swell is cut to 0.4 beat</span></div>
+   <div class="k">Click a ▾ on the vocal: a place the analysis found · drag a mark along the grid · right-click a mark: recipe / single effect / remove · Space: play</div>
+  </div>
+ </div>
+</div>
+<script>
+const tl=document.getElementById('tl'),W=tl.clientWidth,H=tl.clientHeight,L=150,RT=30;
+const bars=[12,13,14,15,16,17,18,19],bw=(W-L)/8,X=b=>L+(b-12)*bw;
+let s='';
+s+=`<div style="position:absolute;left:0;right:0;top:0;height:${RT}px;background:#1a1a1a;border-bottom:1px solid #2a2a2a"></div>`;
+bars.forEach(b=>{for(let q=0;q<4;q++){const x=X(b)+q*bw/4;s+=`<div style="position:absolute;left:${x}px;top:${q?22:14}px;width:1px;height:${q?8:16}px;background:${q?'#3a3a3a':'#6c6c6c'}"></div><div style="position:absolute;left:${x}px;top:${RT}px;bottom:0;width:1px;background:${q?'rgba(255,255,255,.025)':'rgba(255,255,255,.06)'}"></div>`}
+ s+=`<span style="position:absolute;left:${X(b)+5}px;top:6px;font:600 11px Inter;color:#b6b6b6">${b}</span>`});
+const lanes=[['VOX',150,'#eaeaea'],['REVERSE SWELL',96,'var(--swell)'],['OCTAVE DOUBLE',96,'var(--oct)'],['DELAY',96,'var(--dly)'],['REVERB THROW',96,'var(--rev)'],['WORD REPEAT',96,'var(--wrd)']];
+let y=RT;const LY={};
+lanes.forEach(([n,h,c],i)=>{LY[n]=[y,h];s+=`<div style="position:absolute;left:0;top:${y}px;width:${L}px;height:${h}px;border-bottom:1px solid #2a2a2a;background:#1d1d1d;display:flex;align-items:center;gap:9px;padding-left:12px;font:700 11.5px Inter;color:#d6d6d6"><span style="width:4px;height:${h-24}px;border-radius:2px;background:${c}"></span>${n}</div><div style="position:absolute;left:${L}px;right:0;top:${y+h-1}px;height:1px;background:#2a2a2a"></div>`;y+=h});
+// the vocal phrases (as waveform blocks)
+const ph=[[12.15,13.7],[14.05,15.6],[16.1,17.85],[18.2,19.95]];
+const vy=LY['VOX'][0],vh=LY['VOX'][1];
+ph.forEach(([a,b])=>{s+=`<div style="position:absolute;left:${X(a)}px;width:${X(b)-X(a)}px;top:${vy+16}px;height:${vh-32}px;border-radius:5px;background:#2b2f36;border:1px solid #4a5361"></div>`});
+s+=`<canvas id="wv" width="${W}" height="${H}" style="position:absolute;left:0;top:0;pointer-events:none"></canvas>`;
+// analysis places (small markers under the ruler on the vocal lane)
+const places=[[12.15,'start'],[13.7,'end'],[14.05,'start'],[15.25,'long'],[15.6,'end'],[16.1,'start'],[17.85,'end'],[18.2,'start'],[19.5,'word']];
+places.forEach(([b,k])=>{const x=X(b);s+=`<div style="position:absolute;left:${x-5}px;top:${vy+2}px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:8px solid ${k=='end'?'#5aa2f0':k=='start'?'#14b8a6':'#b6b6b6'};opacity:.85"></div>`});
+// marks by hand: flags over the ruler + a line through all lanes
+const marks=[[13.7,'1','Chorus end'],[16.1,'2','Into the verse'],[17.85,'3','Chorus end']];
+marks.forEach(([b,n,r],i)=>{const x=X(b),sel=i==0;s+=`<div style="position:absolute;left:${x}px;top:${RT}px;bottom:0;width:${sel?2:1.5}px;background:${sel?'#5aa2f0':'#2f7de1'};opacity:${sel?1:.75}"></div>
+ <div style="position:absolute;left:${x}px;top:2px;height:24px;border-radius:0 6px 6px 0;background:${sel?'#2f7de1':'#23456f'};color:#fff;font:700 11px Inter;display:flex;align-items:center;gap:6px;padding:0 9px 0 7px;box-shadow:0 2px 6px rgba(0,0,0,.5)">🔒 ${n} · ${r}</div>`});
+// effects placed for the marks
+function clip(lane,a,b,c,label,auto){const [ly,lh]=LY[lane];return `<div style="position:absolute;left:${X(a)}px;width:${X(b)-X(a)}px;top:${ly+12}px;height:${lh-24}px;border-radius:6px;background:${c}33;border:1.5px ${auto?'dashed':'solid'} ${c};color:#fff;font:700 10.5px Inter;padding:4px 7px;overflow:hidden;opacity:${auto?.6:1}">${label}${auto?' <span style="opacity:.8">· auto</span>':''}</div>`}
+s+=clip('REVERSE SWELL',13.45,13.7,'#14b8a6','◀');
+s+=clip('OCTAVE DOUBLE',13.2,13.7,'#00c853','▬ −12');
+s+=clip('DELAY',13.7,14.03,'#2563ff','1/4 ×2');
+s+=clip('REVERSE SWELL',16.0,16.1,'#14b8a6','◀');
+s+=clip('REVERB THROW',16.1,16.9,'#0ea5e9','1 bar tail');
+s+=clip('REVERSE SWELL',17.6,17.85,'#14b8a6','◀');
+s+=clip('OCTAVE DOUBLE',17.35,17.85,'#00c853','▬ −12');
+s+=clip('DELAY',17.85,18.18,'#2563ff','1/4 ×2');
+// automatic ones in the rest (dashed, dimmer)
+s+=clip('WORD REPEAT',15.6,16.0,'#ff2d95','last word',1);
+s+=clip('DELAY',19.95,20,'#2563ff','',1);
+s+=clip('REVERB THROW',12.0,12.15,'#0ea5e9','',1);
+// the popover at a found place
+const px=X(15.6);
+s+=`<div style="position:absolute;left:${px-10}px;top:${vy+vh+8}px;width:250px;background:#262626;border:1px solid #474747;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.6);padding:8px;z-index:9">
+ <div style="font:700 12px Inter;padding:4px 6px 8px;color:#eaeaea">Phrase end · bar 15.3 <span style="color:#868686;font-weight:500">· 0.45 beat of silence after</span></div>
+ ${[['Chorus end','#14b8a6,#00c853,#2563ff',1],['Into the verse','#14b8a6,#0ea5e9'],['Last word echo','#ff2d95,#2563ff']].map(([n,c,on])=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;${on?'background:#2f7de1;color:#fff':'color:#eaeaea'};font-size:12.5px">${c.split(',').map(x=>`<span class="dot" style="background:${x}"></span>`).join('')}<span>${n}</span></div>`).join('')}
+ <div style="height:1px;background:#3a3a3a;margin:6px 0"></div>
+ <div style="padding:6px 8px;font-size:12.5px;color:#eaeaea">A single effect…</div><div style="padding:6px 8px;font-size:12.5px;color:#b6b6b6">Leave it to automatic</div></div>
+ <div style="position:absolute;left:${px-1}px;top:${vy+vh-20}px;width:2px;height:28px;background:#eaeaea;z-index:8"></div>`;
+// playhead
+const hx=X(15.2);s+=`<div style="position:absolute;left:${hx}px;top:0;bottom:0;width:1.5px;background:#fff;z-index:7"></div>`;
+tl.innerHTML=s;
+// vocal waveform inside the phrases
+const g=document.getElementById('wv').getContext('2d');g.fillStyle='rgba(215,222,232,.85)';
+ph.forEach(([a,b])=>{for(let x=X(a)+3;x<X(b)-3;x+=1.5){const t=(x-X(a))/(X(b)-X(a));const env=Math.min(1,t*8,(1-t)*5)*(.45+.4*Math.abs(Math.sin(x*.045)*Math.sin(x*.011+1)));const h=env*(vh-40)/2;g.fillRect(x,vy+vh/2-h,1,h*2)}});
+document.title='ok';
+</script></body></html>

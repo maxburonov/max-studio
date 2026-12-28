@@ -136,7 +136,7 @@ namespace MaxAI::Listen
     inline String compare (const Numbers& a, const Numbers& b, const String& nameA, const String& nameB)
     {
         if (! a.ok || ! b.ok) return "one of the two is too short to measure\n";
-        String o; double bandErr = 0; int nb = 0;
+        String o; double bandErr = 0, nb = 0;
         o << "COMPARED " << nameA << " with " << nameB << ":\n";
         o << "loudness " << String (a.integrated, 1) << " vs " << String (b.integrated, 1) << " LUFS (" << String (a.integrated - b.integrated, 1) << " dB)"
           << ", crest " << String (a.peakDb - a.rmsDb, 1) << " vs " << String (b.peakDb - b.rmsDb, 1) << " dB\n";
@@ -146,12 +146,14 @@ namespace MaxAI::Listen
             {
                 const double d = a.band[i] - b.band[i];
                 o << " " << bandName (i) << " " << (d >= 0 ? "+" : "") << String (d, 1) << ";";
-                bandErr += d * d; ++nb;
+                // (2026-12-25) a band the stem hardly has does not make it another sound
+                const double w = jlimit (0.0, 1.0, (jmax (a.band[i], b.band[i]) + 40.0) / 25.0);
+                bandErr += w * d * d; nb += w;
             }
         o << "\n";
         const double rms = nb > 0 ? std::sqrt (bandErr / nb) : 20.0;
         const double like = jlimit (0.0, 100.0, 100.0 - 8.0 * rms - 2.0 * std::abs (a.integrated - b.integrated) - 1.5 * std::abs ((a.peakDb - a.rmsDb) - (b.peakDb - b.rmsDb)));
-        o << "likeness " << String (like, 0) << " % (100 = the same bands, loudness and crest; under 70 = clearly another sound)\n";
+        o << "likeness " << roundToInt (like) << " % (100 = the same bands, loudness and crest; under 70 = clearly another sound)\n";
         return o;
     }
 
@@ -177,6 +179,20 @@ namespace MaxAI::Listen
             }
         p.tracksToDo = bits; p.usePlugins = true; p.useMasterPlugins = mix;
         return p;
+    }
+
+    // (2026-12-26) starts the render of `params`. Chosen tracks sound as in a stem of the Render window: a side-chained effect gets its
+    // key, a bus what is sent to it, and a track that plays into another track is written too. All of that only shapes the render's
+    // graph, which is built before this returns: the project is as it was right after
+    inline std::shared_ptr<te::EditRenderer::Handle> render (te::Edit& e, const Array<te::Track*>& tracks, double fromSec, double toSec, const File& f,
+                                                             std::function<void (tl::expected<File, std::string>)> done)
+    {
+        auto p = params (e, tracks, fromSec, toSec, f);
+        const auto chosen = tracks.isEmpty() ? BigInteger() : p.tracksToDo;
+        const TrackHelpers::DirectOut direct (e, chosen);
+        const RenderDialog::BusFeed feed (e, chosen);
+        p.tracksToDo |= feed.extra;
+        return te::EditRenderer::render (p, std::move (done));
     }
 
     // the rendered file's numbers (any thread); the file is removed

@@ -171,6 +171,19 @@ juce::ValueTree VolumeAndPanPlugin::create()
 const char* VolumeAndPanPlugin::xmlTypeName = "volume";
 
 //==============================================================================
+static bool isFedByOtherTracks (AudioTrack& track)     // Max Studio (sound-6)
+{
+    for (auto p : track.pluginList)
+        if (dynamic_cast<AuxReturnPlugin*> (p) != nullptr)
+            return true;
+
+    for (auto t : getAudioTracks (track.edit))
+        if (t != &track && t->getOutput().getDestinationTrack() == &track)
+            return true;
+
+    return false;
+}
+
 void VolumeAndPanPlugin::refreshSourceChannels()
 {
     bool stereo = true;    // the master, a folder / submix, an instrument: stereo
@@ -193,6 +206,19 @@ void VolumeAndPanPlugin::refreshSourceChannels()
 
             // no clips (a live input, an empty track): mono, the law applies
             stereo = anyClip && anyStereo;
+
+            // Max Studio (2026-12-26, sound-6): an instrument plays in stereo before its first clip too (its level jumped by 3 dB when
+            // that clip was recorded). A bus and a track that other tracks play into: only in projects made from now on ("maxBusLaw"
+            // of the project's settings), in the older ones every bus would get louder
+            // (app10-3: in an older project an instrument without clips that other tracks play keeps its old level too)
+            const bool busLaw = (bool) edit.state.getChildWithName ("MAXSETTINGS").getProperty ("mix_busLaw", false);
+
+            if (! anyClip && (busLaw || ! isFedByOtherTracks (*at)))
+                for (auto p : at->pluginList)
+                    stereo = stereo || p->isSynth();
+
+            if (! stereo && busLaw)
+                stereo = isFedByOtherTracks (*at);
         }
 
     sourceIsStereo = stereo;
@@ -220,19 +246,21 @@ void VolumeAndPanPlugin::initialiseWithoutStopping (const PluginInitialisationIn
 void VolumeAndPanPlugin::deinitialise()
 {
     juce::ReferenceCountedObjectPtr<AudioTrack> deleter;
+    juce::ReferenceCountedArray<FolderTrack> folderDeleter;
 
     {
         const std::scoped_lock sl (vcaTrackLock);
         std::swap (vcaTrack, deleter);
+        vcaFolders.swapWith (folderDeleter);
     }
 }
 
 //==============================================================================
-static float getParentVcaDb (Track& track, TimePosition time)
+static float getParentVcaDb (const juce::ReferenceCountedArray<FolderTrack>& folders, TimePosition time)
 {
     float posOffset = 0.0f;
 
-    for (FolderTrack::Ptr p = track.getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack())
+    for (auto p : folders)
     {
         float db = p->getVcaDb (time);
 
@@ -251,7 +279,7 @@ float VolumeAndPanPlugin::getVCAPosDelta (TimePosition time)
     const std::scoped_lock sl (vcaTrackLock);
 
     if (vcaTrack != nullptr)
-        return decibelsToVolumeFaderPosition (getParentVcaDb (*vcaTrack, time))
+        return decibelsToVolumeFaderPosition (getParentVcaDb (vcaFolders, time))
                  - decibelsToVolumeFaderPosition (0.0f);
 
     return {};
@@ -275,6 +303,17 @@ void VolumeAndPanPlugin::gainsFor (float sliderPos, float& gainL, float& gainR) 
     {
         getGainsFromVolumeFaderPositionAndPan (sliderPos, getPan(), law, gainL, gainR);
     }
+}
+
+float VolumeAndPanPlugin::getMonoClipCentreGain() const
+{
+    const auto law = getPanLaw();
+    float l = 1.0f, r = 1.0f;
+
+    if (law != PanLawLinear && rtPanMode.load() != 2 && ! isMasterVolume && isEnabled())
+        getGainsFromVolumeFaderPositionAndPan (decibelsToVolumeFaderPosition (0.0f), 0.0f, law, l, r);
+
+    return l;
 }
 
 void VolumeAndPanPlugin::setSmoothedValueTargets (TimePosition time, bool updateGain)
@@ -420,10 +459,16 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
 void VolumeAndPanPlugin::refreshVCATrack()
 {
     juce::ReferenceCountedObjectPtr<AudioTrack> newVcaTrack (ignoreVca ? nullptr : dynamic_cast<AudioTrack*> (getOwnerTrack()));
+    juce::ReferenceCountedArray<FolderTrack> newFolders;
+
+    if (newVcaTrack != nullptr)
+        for (auto p = newVcaTrack->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack())
+            newFolders.add (p);
 
     {
         const std::scoped_lock sl (vcaTrackLock);
         std::swap (vcaTrack, newVcaTrack);
+        vcaFolders.swapWith (newFolders);
     }
 }
 

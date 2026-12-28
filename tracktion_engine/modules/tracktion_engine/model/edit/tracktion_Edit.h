@@ -306,8 +306,9 @@ public:
     {
         /** Constructs a ScopedRenderStatus, removing an Edit from the device manager.
             @param shouldReallocateOnDestruction Re-attaches the Edit to the output when this goes out of scope
+            @param forRendering [Max Studio] false = only the playback is taken down for a moment, nothing is rendered
         */
-        ScopedRenderStatus (Edit&, bool shouldReallocateOnDestruction);
+        ScopedRenderStatus (Edit&, bool shouldReallocateOnDestruction, bool forRendering = true);
 
         /** Destructor.
             Re-allocates an EditPlaybackContext if this is the last object for this Edit.
@@ -317,6 +318,7 @@ public:
     private:
         Edit& edit;
         const bool reallocateOnDestruction;
+        juce::ReferenceCountedArray<Plugin> switchedOn;     // [Max Studio] (sound-9)
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopedRenderStatus)
     };
 

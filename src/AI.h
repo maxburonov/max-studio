@@ -67,7 +67,7 @@ namespace AI
         if (has ({ "808", "sub" })) return "bass808";
         if (has ({ "bass", "bs" })) return "bass";
         if (has ({ "backing", "bvs", "bv", "choir", "harmony", "harm" })) return "choir";
-        if (has ({ "vox", "vocal", "vocals", "voc", "vocal", "lead vox", "adlib", "ad lib", "voice", "acapella", "acappella", "hook", "verse" })) return "vocal";
+        if (has ({ "vox", "vocal", "vocals", "voc", "vocal", "lead vox", "adlib", "ad lib", "voice", "acapella", "acappella" }) || StringArray::fromTokens (n, " _-.()[]0123456789", "").contains ("hook") || StringArray::fromTokens (n, " _-.()[]0123456789", "").contains ("verse")) return "vocal";      // ("Reverse Piano" is no verse)
         if (has ({ "gtr", "guitar", "gt", "acoustic" })) return "guitar";
         if (has ({ "piano", "keys", "rhodes", "wurli", "epiano", "ep", "organ" })) return "keys";
         if (has ({ "pad", "atmos", "ambient" })) return "pad";
@@ -235,6 +235,10 @@ namespace AI
         if (auto k = kindFromName (f.getFileNameWithoutExtension()); k.isNotEmpty())
         {
             r.kind = k; r.confidence = 0.95f; r.why = "the file name";
+            // (2026-12-26, tools-44) "beat", "break", "top" are also what a whole instrumental is called ("Sevgi Beat.wav"): a long file is
+            // listened to, and a full mix stays a full mix
+            if (Features x; k == "drums" && ! f.getFileNameWithoutExtension().containsIgnoreCase ("drum") && listen (engine, f, x) && x.totalSec > 25.0)
+                if (const auto heard = decide (x); heard.kind == "audio") r = heard;
         }
         else
         {
@@ -247,13 +251,13 @@ namespace AI
         return r;
     }
 
-    // the audio that tells most about a track: its longest audio clip
+    // the audio that tells most about a track: its longest audio clip (2026-12-26, c10-21: a muted one only when there is no other)
     inline te::WaveAudioClip* mainClipOf (te::AudioTrack& t)
     {
         te::WaveAudioClip* best = nullptr;
         for (auto c : t.getClips())
             if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
-                if (best == nullptr || w->getPosition().getLength() > best->getPosition().getLength()) best = w;
+                if (best == nullptr || (w->isMuted() != best->isMuted() ? best->isMuted() : w->getPosition().getLength() > best->getPosition().getLength())) best = w;
         return best;
     }
 

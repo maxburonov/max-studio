@@ -20,10 +20,20 @@ TrackMuteState::TrackMuteState (Track& t, bool muteForInputsWhenRecording, bool 
     if (muteForInputsWhenRecording)
         if (auto at = dynamic_cast<AudioTrack*> (&t))
             for (auto in : edit.getAllInputDevices())
-                if (in->isRecordingActive (t.itemID) && in->getTargets().contains (at->itemID))
-                    inputDevicesToMuteFor.add (in);
+                if (in->getTargets().contains (at->itemID))
+                {
+                    // Max Studio (2026-12-26, ideas-A 1): an audio input armed or not: R may arm it just before the recording
+                    if (dynamic_cast<WaveInputDevice*> (&in->getInputDevice()) != nullptr)
+                        audioInputs.add (in);
+                    else if (in->isRecordingActive (t.itemID))
+                        inputDevicesToMuteFor.add (in);
+                }
 
-    wasBeingPlayedFlag = t.shouldBePlayed();
+    // Max Studio (2026-12-26, c9-4): as isBeingPlayed(), or each new graph takes a track heard through a soloed bus as just unmuted
+    wasBeingPlayedFlag = t.shouldBePlayed() || t.soloFeed.load (std::memory_order_relaxed) > 1;
+
+    // (a graph built in the middle of a take: no blip of the old one)
+    recordedOverFlag = isAudioTakeOver();
 }
 
 TrackMuteState::TrackMuteState (Edit& e)
@@ -38,6 +48,18 @@ void TrackMuteState::update()
     wasJustMutedFlag.store (wasBeingPlayedFlag && ! isPlayingNow, std::memory_order_release);
     wasJustUnMutedFlag.store (! wasBeingPlayedFlag && isPlayingNow, std::memory_order_release);
     wasBeingPlayedFlag = isPlayingNow;
+
+    wasRecordedOverFlag.store (recordedOverFlag.load (std::memory_order_relaxed), std::memory_order_release);
+    recordedOverFlag.store (isAudioTakeOver(), std::memory_order_release);
+}
+
+bool TrackMuteState::isAudioTakeOver() const
+{
+    for (auto in : audioInputs)
+        if (in->shouldTrackContentsBeMuted (*track))
+            return true;
+
+    return false;
 }
 
 bool TrackMuteState::shouldTrackBeAudible() const
@@ -47,7 +69,15 @@ bool TrackMuteState::shouldTrackBeAudible() const
 
 bool TrackMuteState::shouldTrackContentsBeProcessed() const
 {
-    return callInputWhileMuted || wasBeingPlayedFlag;
+    // Max Studio (2026-12-26, mixer-23): a track silenced by the solo of a bus that it feeds keeps running for its sends
+    return callInputWhileMuted || wasBeingPlayedFlag
+            || (track != nullptr && track->soloFeed.load (std::memory_order_relaxed) > 0);
+}
+
+bool TrackMuteState::shouldSendsBeHeard() const
+{
+    return (shouldTrackBeAudible() || (track != nullptr && track->soloFeed.load (std::memory_order_relaxed) > 0))
+            && shouldTrackContentsBeProcessed();
 }
 
 bool TrackMuteState::shouldTrackMidiBeProcessed() const
@@ -57,7 +87,8 @@ bool TrackMuteState::shouldTrackMidiBeProcessed() const
 
 bool TrackMuteState::isBeingPlayed() const
 {
-    bool playing = track != nullptr ? track->shouldBePlayed() : ! edit.areAnyTracksSolo();
+    bool playing = track != nullptr ? (track->shouldBePlayed() || track->soloFeed.load (std::memory_order_relaxed) > 1)   // Max Studio (mixer-23)
+                                    : ! edit.areAnyTracksSolo();
 
     if (! playing)
         return false;
@@ -155,6 +186,7 @@ void TrackMutingNode::process (ProcessContext& pc)
     const bool ignoreMuteStates = dontMuteIfTrackContentsShouldBeProcessed && trackMuteState->shouldTrackContentsBeProcessed();
     const bool wasJustMuted     = ! ignoreMuteStates && trackMuteState->wasJustMuted();
     const bool wasJustUnMuted   = ! ignoreMuteStates && trackMuteState->wasJustUnMuted();
+    const bool over = trackMuteState->isRecordedOver(), wasOver = trackMuteState->wasRecordedOver();     // Max Studio (ideas-A 1)
 
     if (trackMuteState->shouldTrackBeAudible() || ignoreMuteStates)
     {
@@ -162,7 +194,9 @@ void TrackMutingNode::process (ProcessContext& pc)
 
         // If we've just been muted/unmuted we need to copy the data to
         // apply a fade to, otherwise we can just pass on the view
-        if (wasJustMuted || wasJustUnMuted)
+        if (over && wasOver)
+            destAudioView.clear();
+        else if (wasJustMuted || wasJustUnMuted || over != wasOver)
             copyIfNotAliased (destAudioView, sourceBuffers.audio);
         else
             setAudioOutput (input.get(), sourceBuffers.audio);
@@ -177,6 +211,9 @@ void TrackMutingNode::process (ProcessContext& pc)
         rampBlock (destAudioView, 1.0f, 0.0f);
     else if (wasJustUnMuted)
         rampBlock (destAudioView, 0.0f, 1.0f);
+
+    if (over != wasOver)
+        rampBlock (destAudioView, over ? 1.0f : 0.0f, over ? 0.0f : 1.0f);
 }
 
 //==============================================================================

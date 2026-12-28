@@ -19,7 +19,7 @@
 
 namespace MaxBridge
 {
-    static constexpr int protocolVersion = 5;
+    static constexpr int protocolVersion = 7;
     static constexpr const char* commandLineId = "maxbridge-7f3a";
 
     // ---- control messages
@@ -41,7 +41,10 @@ namespace MaxBridge
                            // offsetX, offsetY (the editor's place inside the host window's frame)  (no reply)
                            //   the plugin's window sits exactly in Max Studio's plugin window, as if it were inside it
         editorSize,        // from the slave, unasked: w, h of the plugin's window
-        hostKey,           // from the slave, unasked: a key pressed in the plugin's window that is Max Studio's (Space)
+        hostKey,           // from the slave, unasked: a key pressed in the plugin's window that is Max Studio's (Space; 2026-12-26: Esc,
+                           // Cmd+Z, Cmd+Shift+Z, Cmd+S): the Mac key code, + 0x10000 with Cmd, + 0x20000 with Shift
+        paramText,         // index, value (no reply)          -> from the slave as the same message: index, value, its text
+        paramFromText,     // index, text                      -> the value
         replyFlag = 0x1000
     };
 
@@ -115,6 +118,8 @@ namespace MaxBridge
 
     struct MidiItem  { int64_t pos; int32_t size; uint8_t data[4]; };       // pos: in stream samples
     struct ParamItem { int32_t index; float value; };
+    // paramsToHost carries where a knob move begins and ends too (value unused): these bits on top of the index
+    static constexpr int32_t gestureBegin = 0x40000000, gestureEnd = 0x20000000, indexMask = 0x1fffffff;
 
     struct Transport
     {

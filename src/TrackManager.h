@@ -14,6 +14,7 @@ public:
     explicit TrackManager (Project& p) : project (p)
     {
         filter.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Filter by name\xe2\x80\xa6")), P().text3);
+        UI::styleField (filter);
         filter.onTextChange = [this] { refresh(); };
         addAndMakeVisible (filter);
         for (int i = 0; i < 4; ++i)
@@ -75,7 +76,10 @@ public:
             it = still ? std::next (it) : selected.erase (it);
         }
         for (int i = 0; i < tabs.size(); ++i)
-            tabs[i]->setColour (TextButton::buttonColourId, i == kind ? UI::vivid (Colour (0xff1f6bff)) : P().bg2);
+        {
+            tabs[i]->setColour (TextButton::buttonColourId, i == kind ? P().neutralOn : P().bg2);      // (2026-12-26, design-16 / 17)
+            tabs[i]->setColour (TextButton::textColourOffId, i == kind ? P().onNeutral() : P().text);
+        }
         rows.setSize (jmax (100, vp.getWidth() - (vp.isVerticalScrollBarShown() ? vp.getScrollBarThickness() : 0)), jmax (10, listed.size() * rowH + 8));
         rows.repaint();
         repaint();
@@ -113,8 +117,8 @@ public:
                 t.setProcessing (v);
                 edit.restartPlayback();
                 break;
-            case cMute: t.setMute (v); break;
-            case cSolo: t.setSolo (v); break;
+            case cMute: t.state.setProperty (te::IDs::mute, v, um); break;      // (2026-12-26, mixer-17: setMute / setSolo write past Undo)
+            case cSolo: t.state.setProperty (te::IDs::solo, v, um); break;
             case cRec:  if (at != nullptr && armed (*at) != v && ! (v && RecSafe::is (*at))) setArmed (*at, v); break;   // (a record-safe track stays off)
             case cFreeze:
                 if (at != nullptr && at->isFrozen (te::Track::individualFreeze) != v)
@@ -124,21 +128,56 @@ public:
         }
     }
 
+    // (2026-12-26, mixer-17) with Exclusive solo the later rows do not un-solo the first
+    void setAll (const Array<te::Track::Ptr>& targets, int col, bool v)
+    {
+        for (int i = 0; i < targets.size(); ++i)
+        {
+            const ScopedValueSetter<bool> keep (Project::addingSolo(), i > 0);
+            set (*targets[i], col, v);
+        }
+    }
+
+    // (2026-12-26, c4-7) the row whose value decides on / off: `first`, or when it has no such cell (R and FREEZE of a folder, R of a
+    // record-safe track: always off, so the column could only be switched on) the first one that has
+    te::Track& deciding (const Array<te::Track::Ptr>& targets, te::Track& first, int col) const
+    {
+        if (col != cRec && col != cFreeze) return first;
+        auto has = [col] (te::Track& t) { auto* at = dynamic_cast<te::AudioTrack*> (&t); return at != nullptr && ! (col == cRec && RecSafe::is (*at)); };
+        if (has (first)) return first;
+        for (auto& t : targets) if (has (*t)) return *t;
+        return first;
+    }
+
     // a cell clicked: this row, or every selected row when it is one of them
     void clickCell (int row, int col)
     {
         if (listedStale()) { refresh(); return; }
         if (! isPositiveAndBelow (row, listed.size())) return;
+        lastError = {};                       // (2026-12-26, mixer-35: one failed freeze hid the help line for good)
         auto* t = listed[row].get();
-        if (col == cOutput) { if (auto* at = dynamic_cast<te::AudioTrack*> (t)) showOutputMenu (*at); return; }
+        if (col == cOutput || col == cInput)
+        {
+            // (mixer-35) every selected row, as the help line says; the input could only be read
+            Array<te::AudioTrack::Ptr> targets;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (t)) targets.add (at);
+            if (selected.count (t->itemID) > 0)
+                for (auto& o : listed) if (auto* at = dynamic_cast<te::AudioTrack*> (o.get()); at != nullptr && at != t && selected.count (at->itemID) > 0) targets.add (at);
+            if (dynamic_cast<te::AudioTrack*> (t) != nullptr) { if (col == cInput) showInputMenu (targets); else showOutputMenu (targets); }
+            repaint();
+            return;
+        }
         if (col < cArrange || col > cFreeze) return;
-        const bool v = ! get (*t, col);
+        bool v = ! get (*t, col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
         if (selected.count (t->itemID) > 0 && selected.size() > 1)
         {
-            for (auto& o : listed) if (selected.count (o->itemID) > 0) set (*o, col, v);
+            Array<te::Track::Ptr> targets;       // (2026-12-24) a copy: freezing runs the message loop and the list is made again meanwhile
+            for (auto& o : listed) if (selected.count (o->itemID) > 0) targets.add (o);
+            v = ! get (deciding (targets, *t, col), col);
+            setAll (targets, col, v);
         }
-        else set (*t, col, v);
+        else { te::Track::Ptr keep (t); set (*keep, col, v); }
         refresh();
     }
 
@@ -147,12 +186,13 @@ public:
     {
         if (listedStale()) { refresh(); return; }
         if (col < cArrange || col > cFreeze || listed.isEmpty()) return;
-        Array<te::Track*> targets;
-        for (auto& t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t.get());
+        Array<te::Track::Ptr> targets;
+        for (auto& t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t);
         if (targets.isEmpty()) return;
-        const bool v = ! get (*targets.getFirst(), col);
+        const bool v = ! get (deciding (targets, *targets.getFirst(), col), col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
-        for (auto* t : targets) set (*t, col, v);
+        lastError = {};
+        setAll (targets, col, v);
         refresh();
     }
 
@@ -190,7 +230,8 @@ public:
         auto& c = P();
         g.fillAll (c.bg1.darker (0.15f));
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-        g.drawText (String (te::getAllTracks (project.getEdit()).size() - 0) + " tracks  ·  " + String ((int) selected.size()) + " selected",
+        g.drawText (String (listed.size()) + (listed.size() == 1 ? " track  ·  " : " tracks  ·  ")      // (2026-12-26, design-31: the rows in the list)
+                    + String ((int) selected.size()) + " selected",
                     getWidth() - 316, 18, 300, 16, Justification::centredRight);
         auto head = headArea();
         g.setColour (c.bg2); g.fillRoundedRectangle (head.toFloat(), 6.0f);
@@ -216,12 +257,14 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
-        if (! headArea().contains (e.getPosition())) return;
+        if (! headArea().contains (e.getPosition()) || e.mods.isPopupMenu()) return;       // (2026-12-26, c4-15)
         for (int i = cArrange; i <= cFreeze; ++i) if (e.x >= colX[i] && e.x < colX[i + 1]) clickHead (i);
     }
 
 private:
     Project& project;
+    // (2026-12-26, app-8-3) opens ready to type: a typed word ran as shortcuts on the song
+    void parentHierarchyChanged() override { if (isShowing()) MessageManager::callAsync ([sp = SafePointer<TrackManager> (this)] { if (sp != nullptr && sp->isShowing()) sp->filter.grabKeyboardFocus(); }); }
     TextEditor filter, rename;
     OwnedArray<TextButton> tabs;
     Viewport vp;
@@ -234,7 +277,7 @@ private:
     {
         if (! rename.isVisible()) return;
         rename.setVisible (false);
-        if (keep && renaming != nullptr && rename.getText().trim().isNotEmpty()) renaming->setName (rename.getText().trim());
+        if (keep && renaming != nullptr && rename.getText().trim().isNotEmpty()) { project.getEdit().getUndoManager().beginNewTransaction ("Rename Track"); renaming->setName (rename.getText().trim()); }
         renaming = nullptr;
         refresh();
     }
@@ -250,12 +293,7 @@ private:
     static void setArmed (te::AudioTrack& at, bool on)
     {
         auto& edit = at.edit;
-        bool hasInput = false;
-        for (auto in : edit.getAllInputDevices()) if (te::isOnTargetTrack (*in, at, 0)) hasInput = true;
-        if (! hasInput && on)
-            for (auto in : edit.getAllInputDevices())
-                if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice)
-                { [[maybe_unused]] auto r = in->setTarget (at.itemID, true, &edit.getUndoManager(), 0); break; }
+        if (on && ! TrackHelpers::giveInputForArm (at)) return;       // (2026-12-26, midi-1)
         for (auto in : edit.getAllInputDevices())
             if (te::isOnTargetTrack (*in, at, 0)) in->setRecordingEnabled (at.itemID, on);
     }
@@ -269,23 +307,67 @@ private:
     static String outputOf (te::Track& t)
     {
         if (auto* at = dynamic_cast<te::AudioTrack*> (&t))
-            return at->getOutput().getDestinationTrack() != nullptr ? at->getOutput().getDestinationTrack()->getName() : String ("Master");
+            return outputTargetName (*at);          // (2026-12-26, code-24)
         if (auto* p = t.getParentFolderTrack()) return p->getName();
         return "Master";
     }
 
-    void showOutputMenu (te::AudioTrack& t)
+    // (2026-12-26, mixer-35) the devices are looked up again by name when one is picked: a restarted device makes new ones
+    void showInputMenu (const Array<te::AudioTrack::Ptr>& targets)
     {
         PopupMenu m;
-        te::AudioTrack::Ptr keep (&t);
+        auto pick = [this, targets] (const String& name, bool midi)
+        {
+            if (project.getEditPtr() == nullptr || targets.getFirst()->state.getParent().isValid() == false) return;
+            auto& edit = project.getEdit();
+            te::InputDeviceInstance* wanted = nullptr;
+            for (auto in : Inputs::choices (edit))
+                if (in->getInputDevice().getName() == name && (in->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice) == midi) wanted = in;
+            // (2026-12-26, c4-20) gone since the menu opened: nothing is changed (it took every input off)
+            if (wanted == nullptr && name.isNotEmpty()) { lastError = name + " is not there any more"; refresh(); return; }
+            edit.getUndoManager().beginNewTransaction ("Track input");
+            for (auto& k : targets) if (auto why = Inputs::set (*k, wanted); why.isNotEmpty()) lastError = why;
+            edit.restartPlayback();
+            refresh();
+        };
+        bool any = false, midiHead = false;
+        PopupMenu list;
+        for (auto in : Inputs::choices (project.getEdit()))
+        {
+            const bool midi = in->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice, on = te::isOnTargetTrack (*in, *targets.getFirst(), 0);
+            if (midi && ! midiHead) { midiHead = true; list.addSectionHeader ("MIDI"); }
+            const auto name = in->getInputDevice().getName();
+            list.addItem (name, true, on, [pick, name, midi] { pick (name, midi); });
+            any = any || on;
+        }
+        m.addItem ("No input", true, ! any, [pick] { pick ({}, false); });
+        m.addSeparator();
+        for (PopupMenu::MenuItemIterator it (list); it.next();) m.addItem (it.getItem());
+        m.showMenuAsync ({});
+    }
+
+    void showOutputMenu (const Array<te::AudioTrack::Ptr>& targets)     // (the first one is the row that was clicked)
+    {
+        PopupMenu m;
+        auto& t = *targets.getFirst();
         auto* cur = t.getOutput().getDestinationTrack();
-        m.addItem ("Master", true, cur == nullptr, [this, keep] { keep->getOutput().setOutputToDefaultDevice (false); refresh(); });
+        m.addItem (defaultTargetName (t), true, goesToMaster (t), [this, targets]
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Track output");
+            for (auto& k : targets) k->getOutput().setOutputToDefaultDevice (false);
+            refresh();
+        });
         m.addSeparator();
         for (auto* o : te::getAudioTracks (project.getEdit()))
-            if (o != &t && o->getOutput().getDestinationTrack() != &t)
+            if (o != &t && ! o->getOutput().feedsInto (&t))
             {
                 te::AudioTrack::Ptr dst (o);
-                m.addItem (String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, keep, dst] { keep->getOutput().setOutputToTrack (dst.get()); refresh(); });
+                m.addItem (String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + o->getName(), true, cur == o, [this, targets, dst]
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction ("Track output");
+                    for (auto& k : targets) if (k != dst && ! dst->getOutput().feedsInto (k.get())) k->getOutput().setOutputToTrack (dst.get());      // (no circles)
+                    refresh();
+                });
             }
         m.showMenuAsync ({});
     }
@@ -302,9 +384,9 @@ private:
         {
             auto& o = *owner;
             auto& c = P();
-            const auto txt = Colour (0xffe1e4e8), dim = c.text3;
-            const auto green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e)), cyan = UI::vivid (Colour (0xff1fc8f0));
-            const auto mute = UI::vivid (Colour (0xff508cff)), solo = UI::vivid (Colour (0xff00c878));
+            const auto txt = Colour (0xffe4e4e4), dim = c.text3;
+            const auto green = UI::vivid (Colour (0xff00c853)), red = P().rec, cyan = UI::vivid (Colour (0xff1fc8f0));
+            const auto mute = P().mute, solo = P().solo;           // (2026-12-26, design-18: the colours of every other M S R)
             for (int i = 0; i < o.listed.size(); ++i)
             {
                 auto* t = o.listed[i].get();
@@ -345,9 +427,9 @@ private:
                 pill (cFreeze, "F", o.get (*t, cFreeze), cyan, audio);
                 g.setFont (FontOptions (UI::fs (11.5f)));
                 const auto in = audio ? inputOf (*t) : String ("-");
-                g.setColour (in == "-" ? dim : Colour (0xffd2d4d8));
+                g.setColour (in == "-" ? dim : Colour (0xffd4d4d4));
                 g.drawText (in, colX[cInput] + X + 10, (int) y + 7, colX[cOutput] - colX[cInput] - 14, 16, Justification::centredLeft, true);
-                g.setColour (Colour (0xffd2d4d8));
+                g.setColour (Colour (0xffd4d4d4));
                 const auto out = outputOf (*t);
                 g.drawText (out, colX[cOutput] + X + 10, (int) y + 7, colX[cPlugins] - colX[cOutput] - 30, 16, Justification::centredLeft, true);
                 if (audio)
@@ -375,6 +457,7 @@ private:
         void mouseDown (const MouseEvent& e) override
         {
             const int r = rowAt (e.y), col = colAt (e.x);
+            if (e.mods.isPopupMenu() && col != cInput && col != cOutput) return;       // (2026-12-26, c4-15: a right-click switched the cell)
             if (col == cName) owner->clickName (r, e.mods);
             else if (col >= 0) owner->clickCell (r, col);
         }

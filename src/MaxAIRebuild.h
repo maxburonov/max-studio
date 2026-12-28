@@ -12,11 +12,22 @@
 namespace MaxAI::Rebuild
 {
     //==========================================================================
-    inline String groove (te::Edit& e, te::WaveAudioClip& c, int fromBar, int toBar)
+    // clips: all the audio clips of the stem's track (2026-12-26, tools-37: it was the first one only)
+    inline String groove (te::Edit& e, const juce::Array<te::WaveAudioClip*>& clips, int fromBar, int toBar)
     {
-        std::vector<float> audio; double rate = 0;
-        if (! AudioToMidi::readUsed (c, audio, rate)) return "could not read " + c.getName();
-        const auto hits = AudioToMidi::drumsByBands (audio, rate);
+        if (clips.isEmpty()) return "no audio clip";
+        auto& c = *clips.getFirst();
+        struct Hit { te::TimePosition at; int pitch = 0, vel = 0; };
+        std::vector<Hit> hits;
+        for (auto* w : clips)
+        {
+            std::vector<float> audio; double rate = 0;
+            if (! AudioToMidi::readUsed (*w, audio, rate)) return "could not read " + w->getName();
+            auto notes = AudioToMidi::drumsByBands (audio, rate);
+            const auto part = Tools::partOf (*w);
+            AudioToMidi::toClipTime (notes, part, part);                                        // (2026-12-26, tools-19: the times are the file's; c3-1)
+            for (auto& n : notes) hits.push_back ({ w->getPosition().getStart() + te::TimeDuration::fromSeconds (n.start), n.pitch, n.vel });
+        }
         if (hits.empty()) return "no drum hits heard in " + c.getName();
         auto& ts = e.tempoSequence;
         const auto clipStart = c.getPosition().getStart();
@@ -28,8 +39,7 @@ namespace MaxAI::Rebuild
         std::vector<H> all;
         for (auto& n : hits)
         {
-            const auto t = clipStart + te::TimeDuration::fromSeconds (n.start);
-            const double beats = ts.toBeats (t).inBeats();
+            const double beats = ts.toBeats (n.at).inBeats();
             const double step = beats * 4.0;
             const int si = (int) std::round (step);
             const double offBeats = (step - si) / 4.0;
@@ -57,8 +67,8 @@ namespace MaxAI::Rebuild
             const double mV = sumV / n, sdV = std::sqrt (jmax (0.0, sumV2 / n - mV * mV));
             o << names[cls] << ": " << n << " hits (" << String (n / (double) bars, 1) << " per bar); on which 16th of the bar (% of bars):";
             for (int s = 0; s < stepsPerBar; ++s) { const int pc = roundToInt (100.0 * hist[(size_t) s] / bars); if (pc >= 5) o << " " << (s + 1) << ":" << pc; }
-            o << "; timing vs the grid: mean " << (mOff >= 0 ? "+" : "") << String (mOff, 0) << " ms, sd " << String (sdOff, 0) << " ms"
-              << (sdOff < 8 ? " (tight)" : sdOff < 18 ? " (human)" : " (loose)") << "; strength mean " << String (mV, 0) << ", sd " << String (sdV, 0) << "\n";
+            o << "; timing vs the grid: mean " << (mOff >= 0 ? "+" : "") << UI::whole (mOff) << " ms, sd " << UI::whole (sdOff) << " ms"
+              << (sdOff < 8 ? " (tight)" : sdOff < 18 ? " (human)" : " (loose)") << "; strength mean " << UI::whole (mV) << ", sd " << UI::whole (sdV) << "\n";
         }
         // the first 8 bars as patterns
         const int showBars = jmin (8, lastBar - firstBar + 1);
@@ -82,7 +92,7 @@ namespace MaxAI::Rebuild
     }
 
     //==========================================================================
-    inline String notesOf (te::Edit& e, te::Track& t, int maxNotes = 400)
+    inline String notesOf (te::Edit& e, te::Track& t, int maxNotes = 1200, int fromBar = 0, int toBar = 0)
     {
         auto* ct = dynamic_cast<te::ClipTrack*> (&t);
         if (ct == nullptr) return "not a clip track";
@@ -92,11 +102,14 @@ namespace MaxAI::Rebuild
         for (auto* c : ct->getClips())
             if (auto* mc = dynamic_cast<te::MidiClip*> (c))
             {
-                const double clipBeat = ts.toBeats (mc->getPosition().getStart()).inBeats();
-                for (auto* n : mc->getSequence().getNotes())
-                    all.push_back ({ clipBeat + n->getStartBeat().inBeats() - mc->getContentBeatAtTime (mc->getPosition().getStart()).inBeats(), n->getLengthBeats().inBeats(), n->getNoteNumber(), n->getVelocity() });
+                for (auto& n : TrackHelpers::heardNotes (*mc)) all.push_back ({ n.beat, n.length, n.pitch, n.velocity });      // (2026-12-26, main-15: with the passes of a loop)
             }
-        if (all.empty()) return "no notes on " + t.getName();
+        if (fromBar > 0)
+        {
+            const int bpb = ts.getTimeSigAt (te::TimePosition()).numerator.get(); if (toBar < fromBar) toBar = fromBar + 7;
+            std::erase_if (all, [&] (const N& n) { const int b = (int) std::floor (n.b / bpb) + 1; return b < fromBar || b > toBar; });
+        }
+        if (all.empty()) return "no notes on " + t.getName() + (fromBar > 0 ? " in those bars" : "");
         std::sort (all.begin(), all.end(), [] (auto& x, auto& y) { return x.b < y.b; });
         int lo = 127, hi = 0; for (auto& n : all) { lo = jmin (lo, n.p); hi = jmax (hi, n.p); }
         String o;
@@ -114,7 +127,9 @@ namespace MaxAI::Rebuild
 
     // notes: [[pitch, startBeat, lengthBeats, velocity], ...] (beats from the song start) or [{"p","b","l","v"}, ...]
     // replace: the track's MIDI clips go first; else the notes join a new clip after what is there
-    inline String writeNotes (te::Edit& e, te::Track& t, const var& notes, bool replace, int& written)
+    // (2026-12-26, tools-4) with a bar range (0: none) replace takes out only the notes that start in those bars; it took the whole
+    // part off. removed: what went, in words
+    inline String writeNotes (te::Edit& e, te::Track& t, const var& notes, bool replace, int& written, int fromBar = 0, int toBar = 0, String* removed = nullptr)
     {
         auto* at = dynamic_cast<te::AudioTrack*> (&t);
         auto* arr = notes.getArray();
@@ -148,7 +163,35 @@ namespace MaxAI::Rebuild
         b1 = std::ceil (b1 / beatsPerBar) * beatsPerBar;
         e.getUndoManager().beginNewTransaction ("Max AI: notes on " + t.getName());
         if (replace)
-            for (auto* c : at->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) c->removeFromParent();
+        {
+            const bool range = fromBar > 0 || toBar > 0;
+            const double r0 = (jmax (1, fromBar) - 1) * (double) beatsPerBar, r1 = toBar > 0 ? toBar * (double) beatsPerBar : 1.0e9;
+            int gone = 0, goneClips = 0;
+            const auto cutAt = [&] (double beat)                    // (a loop plays its notes again and again: it is cut at the range instead)
+            {
+                const auto time = ts.toTime (te::BeatPosition::fromBeats (beat));
+                const Array<te::Clip*> now (at->getClips());
+                for (auto* c : now)
+                    if (auto* m = dynamic_cast<te::MidiClip*> (c); m != nullptr && m->isLooping() && m->getPosition().getStart() < time && time < m->getPosition().getEnd()) at->splitClip (*m, time);
+            };
+            if (range) { cutAt (r0); if (toBar > 0) cutAt (r1); }
+            const Array<te::Clip*> clips (at->getClips());        // (a copy: removing takes the clip out of the track's own list)
+            for (auto* c : clips)
+                if (auto* m = dynamic_cast<te::MidiClip*> (c))
+                {
+                    const double a = ts.toBeats (m->getPosition().getStart()).inBeats(), z = ts.toBeats (m->getPosition().getEnd()).inBeats();
+                    if (! range || (a >= r0 - 1.0e-6 && z <= r1 + 1.0e-6)) { m->removeFromParent(); ++goneClips; continue; }
+                    if (m->isLooping() || z <= r0 || a >= r1) continue;
+                    const double off = a - m->getContentBeatAtTime (m->getPosition().getStart()).inBeats();
+                    const Array<te::MidiNote*> ns (m->getSequence().getNotes());
+                    for (auto* n : ns)
+                        if (const double b = off + n->getStartBeat().inBeats(); TrackHelpers::noteHeard (*m, *n) && b >= r0 - 1.0e-6 && b < r1 - 1.0e-6)
+                        { PatternModel::detach (*m); m->getSequence().removeNote (*n, &e.getUndoManager()); ++gone; }          // (2026-12-26, app3-2)
+                }
+            if (removed != nullptr && (gone > 0 || goneClips > 0))
+                *removed = "taken out first: " + (goneClips > 0 ? String (goneClips) + " MIDI clip(s)" : String()) + (goneClips > 0 && gone > 0 ? " and " : "") + (gone > 0 ? String (gone) + " notes" : String())
+                         + (range ? " of bars " + String (jmax (1, fromBar)) + "-" + (toBar > 0 ? String (toBar) : String ("the end")) + "; the rest of the part stays" : String());
+        }
         const auto start = ts.toTime (te::BeatPosition::fromBeats (b0)), end = ts.toTime (te::BeatPosition::fromBeats (b1));
         auto mc = at->insertMIDIClip (t.getName() + " part", { start, end }, nullptr);
         if (mc == nullptr) return "could not make the clip";

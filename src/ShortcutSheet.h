@@ -1,24 +1,30 @@
 #pragma once
+#include "ActionList.h"
 // included from Main.cpp (after Dialogs.h)
 
 //==============================================================================
 // Keyboard shortcuts at a glance (Help > Keyboard Shortcuts, Cmd+/): every command that has a key, grouped by
 // what it works on, in columns; type to filter ("zoom", "split", "cmd+d"). The keys come from the live key map,
 // so the keys you changed show up as they are.
-class ShortcutSheet : public Component
+class ShortcutSheet : public Component, private ChangeListener, private ScrollBar::Listener
 {
 public:
     explicit ShortcutSheet (ApplicationCommandManager& cm) : commands (cm)
     {
         search.setTextToShowWhenEmpty (String ("Filter: a command or a key (zoom, split, ") + (SystemStats::getOperatingSystemType() & SystemStats::MacOSX ? "cmd+d)" : "ctrl+d)"), P().text3);
+        commands.getKeyMappings()->addChangeListener (this);       // (2026-12-26, commands-24: a key changed while the sheet is open)
+        bar.addListener (this); bar.setAutoHide (true);
+        addAndMakeVisible (bar);
         search.setColour (TextEditor::backgroundColourId, P().bg0);
         search.setColour (TextEditor::outlineColourId, P().line);
-        search.setFont (FontOptions (UI::fs (13.0f)));
+        search.setFont (FontOptions (UI::fs (13.0f))); UI::styleField (search);
         search.onTextChange = [this] { collect(); repaint(); };
         addAndMakeVisible (search);
         collect();
         setSize (1280, 760);
     }
+
+    ~ShortcutSheet() override { commands.getKeyMappings()->removeChangeListener (this); }
 
     struct Row { String name, keys; };
     struct Group { String name; std::vector<Row> rows; };
@@ -28,7 +34,7 @@ public:
 
     void collect()
     {
-        const auto q = search.getText().trim().toLowerCase();
+        const auto words = KeyImport::searchWords (search.getText());
         std::map<String, Group> byCat;
         StringArray order;
         auto* km = commands.getKeyMappings();
@@ -37,13 +43,17 @@ public:
             auto* info = commands.getCommandForID (id);
             if (info == nullptr || info->shortName.isEmpty()) continue;
             Array<KeyPress> keys = km != nullptr ? km->getKeyPressesAssignedToCommand (id) : info->defaultKeypresses;
-            if (keys.isEmpty()) continue;
             StringArray ks;
             for (auto& k : keys) ks.add (pretty (k));
+            ks.addArray (ContextKeys::textFor (id));            // the shortcuts of one place too
+            if (ks.isEmpty()) continue;
+            keys.addArray (ContextKeys::keysFor (id));
             Row r { info->shortName.trimCharactersAtEnd (String (CharPointer_UTF8 ("\xe2\x80\xa6")) + "."), ks.joinIntoString (" / ") };
-            if (q.isNotEmpty() && ! r.name.toLowerCase().contains (q) && ! r.keys.toLowerCase().contains (q)
-                && ! keyWords (keys).contains (q)) continue;
-            auto cat = info->categoryName.isEmpty() ? String ("Other") : info->categoryName;
+            const auto hay = (r.name + " " + r.keys).toLowerCase();
+            bool ok = true;
+            for (auto& w : words) ok = ok && (hay.contains (w) || KeyImport::matchesKeys (keys, w));
+            if (! ok) continue;
+            auto cat = info->categoryName.isEmpty() ? String ("Other") : UI::categoryText (info->categoryName);
             if (! order.contains (cat)) order.add (cat);
             byCat[cat].name = cat;
             byCat[cat].rows.push_back (r);
@@ -66,7 +76,8 @@ public:
         // groups flow down the columns; the rows get as tight as needed to show everything
         const int cols = jmax (1, (getWidth() - 40) / 290);
         const float colW = (getWidth() - 40.0f - (cols - 1) * 20.0f) / cols;
-        const float top = 72.0f, bottom = getHeight() - 12.0f;
+        const float top = 72.0f;
+        float bottom = getHeight() - 12.0f;
         auto layout = [&] (float rowH, bool draw)
         {
             int col = 0; float y = top;
@@ -79,8 +90,8 @@ public:
                 if (col >= cols) return false;
                 if (draw)
                 {
-                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-                    g.drawText (gr.name.toUpperCase(), Rectangle<float> (x0(), y, colW, head - 4.0f), Justification::centredLeft);
+                    g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));       // (2026-12-26, design-15: deep blue ink was 2.7 : 1)
+                    g.drawText (gr.name, Rectangle<float> (x0(), y, colW, head - 4.0f), Justification::centredLeft);
                 }
                 y += head;
                 for (auto& r : gr.rows)
@@ -90,7 +101,9 @@ public:
                     {
                         const float fs = jmin (12.0f, rowH * 0.6f);
                         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (fs)));
-                        auto keyW = jmin (colW * 0.55f, (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs - 1.0f), Font::bold), r.keys) + 14.0f);
+                        // (2026-12-26, design-22) the keys take what the name leaves: "Slip Contents" ended in three dots
+                        const float nameW = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs)), r.name) + 14.0f;
+                        auto keyW = jmin (jmax (colW * 0.55f, colW - nameW), (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (fs - 1.0f), Font::bold), r.keys) + 14.0f);
                         g.drawText (r.name, Rectangle<float> (x0(), y, colW - keyW - 6.0f, rowH), Justification::centredLeft, true);
                         auto kb = Rectangle<float> (x0() + colW - keyW, y + 1.5f, keyW, rowH - 3.0f);
                         g.setColour (c.bg3); g.fillRoundedRectangle (kb, 4.0f);
@@ -106,7 +119,16 @@ public:
         };
         float rowH = 21.0f;
         while (rowH > 13.0f && ! layout (rowH, false)) rowH -= 0.5f;
-        layout (rowH, true);
+        // (2026-12-26, commands-24) a small window: the columns get longer than the window and the wheel / the bar moves them
+        const float seen = bottom - top;
+        while (! layout (rowH, false) && bottom < 20000.0f) bottom += 40.0f;
+        setScroll (seen, bottom - top);
+        {
+            Graphics::ScopedSaveState keep (g);
+            g.reduceClipRegion (0, (int) top - 4, getWidth(), getHeight() - (int) top + 4);
+            g.addTransform (AffineTransform::translation (0.0f, (float) -bar.getCurrentRangeStart()));
+            layout (rowH, true);
+        }
         if (shown.empty())
         {
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (13.0f)));
@@ -114,28 +136,27 @@ public:
         }
     }
 
-    void resized() override { search.setBounds (getWidth() - 340, 16, 320, 28); }
+    void resized() override { search.setBounds (getWidth() - 340, 16, 320, 28); bar.setBounds (getWidth() - 14, 72, 10, jmax (0, getHeight() - 84)); }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override { if (! bar.isVisible()) return; bar.mouseWheelMove (e.getEventRelativeTo (&bar), w); }
 
-    static String pretty (const KeyPress& k)
-    {
-       #if JUCE_MAC
-        return k.getTextDescriptionWithIcons();
-       #else
-        // (independent UI test 2026-11-12) written as in the menus: "Ctrl+Alt+B", not "ctrl + alt + b"
-        StringArray bits; bits.addTokens (k.getTextDescription(), "+", {});
-        for (auto& b : bits) { b = b.trim(); b = b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase(); }
-        bits.removeEmptyStrings();
-        return bits.joinIntoString ("+");
-       #endif
-    }
+    static String pretty (const KeyPress& k) { return UI::keyText (k); }
 
 private:
-    // "cmd+d" / "ctrl+d" / "shift" typed in the filter
-    static String keyWords (const Array<KeyPress>& keys)
+    ScrollBar bar { true };
+    void scrollBarMoved (ScrollBar*, double) override { repaint(); }
+    void changeListenerCallback (ChangeBroadcaster*) override { collect(); repaint(); }
+    float seenH = 0, wholeH = 0;
+    void setScroll (float seen, float whole)
     {
-        StringArray w;
-        for (auto& k : keys) w.add (k.getTextDescription().toLowerCase().replace ("command", "cmd").replace (" + ", "+"));
-        return w.joinIntoString (" ");
+        if (std::abs (seen - seenH) < 0.5f && std::abs (whole - wholeH) < 0.5f) return;
+        seenH = seen; wholeH = whole;
+        MessageManager::callAsync ([sp = SafePointer<ShortcutSheet> (this), seen, whole]      // (called from paint)
+        {
+            if (sp == nullptr) return;
+            sp->bar.setRangeLimits (0.0, whole);
+            sp->bar.setCurrentRange (jlimit (0.0, (double) jmax (0.0f, whole - seen), sp->bar.getCurrentRangeStart()), seen);
+            sp->bar.setSingleStepSize (30.0);
+        });
     }
     Array<CommandID> getAll() const
     {
@@ -146,6 +167,8 @@ private:
     }
 
     ApplicationCommandManager& commands;
+    // (2026-12-26, app-8-3) opens ready to type: a typed word ran as shortcuts on the song
+    void parentHierarchyChanged() override { if (isShowing()) MessageManager::callAsync ([sp = SafePointer<ShortcutSheet> (this)] { if (sp != nullptr && sp->isShowing()) sp->search.grabKeyboardFocus(); }); }
     TextEditor search;
     std::vector<Group> shown;
 };

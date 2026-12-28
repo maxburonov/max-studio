@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.h"
 #include "MaxLook.h"
+#include "maxdsp/Finite.h"
 
 //==============================================================================
 // Max EQ (Max Studio's own channel EQ). 8 bands, each with its own shape (Bell, Low / High Shelf, Low / High Cut 6-48 dB/oct, Notch,
@@ -238,19 +239,26 @@ namespace ChannelEQ
             t = 0;
         }
 
-        // weights: how much of each bin each Spectral band covers (0..1), made again when the bands change
+        SpectralStage() { for (auto& b : active) b.weight.resize ((size_t) (N / 2 + 1), 0.0f); }
+
+        // weights: how much of each bin each Spectral band covers (0..1), made again when the band's shape changes
+        // (2026-12-26, plugins-25: room for all bands from the start - this runs on the audio thread too)
         void setBands (const std::array<BandParams, numBands>& bands)
         {
-            active.clear();
+            anyOn = false;
             for (int b = 0; b < numBands; ++b)
             {
                 const auto& p = bands[(size_t) b];
-                if (! p.on || p.mode != spectralMode || ! hasGain (p.shape)) continue;
-                Band sb; sb.threshold = p.threshold; sb.range = p.range;
-                auto shapeP = p; shapeP.gainDb = 12.0f; shapeP.mode = staticMode;
+                auto& sb = active[(size_t) b];
+                sb.on = p.on && p.mode == spectralMode && hasGain (p.shape);
+                if (! sb.on) continue;
+                anyOn = true;
+                sb.threshold = p.threshold; sb.range = p.range; sb.place = p.stereo;
+                auto shapeP = p; shapeP.gainDb = 12.0f; shapeP.mode = staticMode; shapeP.threshold = 0; shapeP.range = 0; shapeP.stereo = stereo;
+                if (sb.madeAt == sr && sb.made == shapeP) continue;
+                sb.made = shapeP; sb.madeAt = sr;
                 std::array<BandParams, numBands> one; for (auto& o : one) o.on = false;
                 one[0] = shapeP;
-                sb.weight.resize ((size_t) (N / 2 + 1));
                 for (int k = 0; k <= N / 2; ++k)
                 {
                     const double f = jmax (1.0, (double) k * sr / N);
@@ -258,10 +266,10 @@ namespace ChannelEQ
                     if (p.shape == tiltShelf) w = std::abs (w) * 2.0;
                     sb.weight[(size_t) k] = (float) jlimit (0.0, 1.0, w);
                 }
-                active.push_back (std::move (sb));
             }
         }
-        bool isActive() const { return ! active.empty(); }
+        bool isActive() const { return anyOn; }
+        bool monoAll = true;            // (plugins-33) on a mono track every band works, whatever its placement (false: projects saved before)
 
         void process (float* const* ch, int nch, int n)
         {
@@ -269,7 +277,23 @@ namespace ChannelEQ
             {
                 const int hp = (int) (t % N);
                 for (int c = 0; c < nch; ++c) hist[(size_t) c][(size_t) hp] = ch[c][i];
-                if ((t + 1) % hop == 0) for (int c = 0; c < nch; ++c) frame (c);
+                if ((t + 1) % hop == 0)
+                {
+                    // (2026-12-24) the band's placement: L / R bands work on their side only, Mid / Side bands on the sum / difference
+                    if (nch < 2) { analyse (0, 0); turn (0, 0, true); synth (0, 0); }
+                    else
+                    {
+                        analyse (0, 0); analyse (1, 1);
+                        turn (0, 0, false); turn (1, 1, false);
+                        bool anyMS = false; for (auto& b : active) anyMS = anyMS || (b.on && (b.place == mid || b.place == side));
+                        if (anyMS)
+                        {
+                            auto swap = [this] (float k) { auto &x = spec[0], &y = spec[1]; for (int i = 0; i < N + 2; ++i) { const float p = x[(size_t) i], q = y[(size_t) i]; x[(size_t) i] = (p + q) * k; y[(size_t) i] = (p - q) * k; } };
+                            swap (0.5f); turn (2, 0, false); turn (3, 1, false); swap (1.0f);
+                        }
+                        synth (0, 0); synth (1, 1);
+                    }
+                }
                 const int rp = (int) ((t - latency + 4 * (int64) ringSize) % ringSize);
                 for (int c = 0; c < nch; ++c) { ch[c][i] = out[(size_t) c][(size_t) rp]; out[(size_t) c][(size_t) rp] = 0.0f; }
                 ++t;
@@ -280,26 +304,38 @@ namespace ChannelEQ
         std::array<std::atomic<float>, 64> displayMove {};
 
     private:
-        struct Band { float threshold = -24, range = -6; std::vector<float> weight; };
+        struct Band { float threshold = -24, range = -6; int place = stereo; bool on = false; std::vector<float> weight; BandParams made; double madeAt = 0; };
         double sr = 44100.0;
         dsp::FFT fft { order };
         std::array<float, N> win {};
         std::array<std::array<float, N>, 2> hist {};
         std::array<std::array<float, ringSize>, 2> out {};
-        std::array<std::array<float, N / 2 + 1>, 2> level {};
-        std::vector<Band> active;
-        std::vector<float> buf = std::vector<float> ((size_t) N * 2);
+        std::array<std::array<float, N / 2 + 1>, 4> level {};     // left, right, mid, side
+        std::array<std::vector<float>, 2> spec { std::vector<float> ((size_t) N * 2), std::vector<float> ((size_t) N * 2) };
+        std::array<Band, numBands> active; bool anyOn = false;
         int64 t = 0;
         float scale = 1.0f;
 
-        void frame (int c)
+        void analyse (int c, int s)
         {
+            auto& buf = spec[(size_t) s];
             const int64 start = t - N + 1;                 // the frame: the last N samples
             for (int i = 0; i < N; ++i) buf[(size_t) i] = hist[(size_t) c][(size_t) ((start + i + 4 * (int64) N) % N)] * win[(size_t) i];
             std::fill (buf.begin() + N, buf.end(), 0.0f);
             fft.performRealOnlyForwardTransform (buf.data());
+        }
+
+        // who: 0 left, 1 right, 2 mid, 3 side; one = a mono signal (Mid bands work on it too)
+        void turn (int who, int s, bool one)
+        {
+            auto& buf = spec[(size_t) s];
             const float norm = 2.0f / (N * 0.5f);         // a full-scale sine reads 0 dB
-            auto& lv = level[(size_t) c];
+            auto& lv = level[(size_t) who];
+            auto here = [who, one, all = monoAll] (int place)
+            {
+                if (one) return all || place == stereo || place == left || place == mid;
+                return who == 0 ? place == stereo || place == left : who == 1 ? place == stereo || place == right : who == 2 ? place == mid : place == side;
+            };
             for (int k = 0; k <= N / 2; ++k)
             {
                 const float re = buf[(size_t) (2 * k)], im = buf[(size_t) (2 * k + 1)];
@@ -313,12 +349,18 @@ namespace ChannelEQ
                 for (auto& b : active)
                 {
                     const float w = b.weight[(size_t) k];
-                    if (w > 0.001f) moveDb += w * dynamicMove (l, b.threshold, b.range, 0.75f);
+                    if (b.on && w > 0.001f && here (b.place)) moveDb += w * dynamicMove (l, b.threshold, b.range, 0.75f);
                 }
                 const float g = moveDb != 0.0f ? std::pow (10.0f, moveDb / 20.0f) : 1.0f;
                 buf[(size_t) (2 * k)] = re * g; buf[(size_t) (2 * k + 1)] = im * g;
-                if (c == 0) { auto slot = jlimit (0, 63, (int) (std::log2 (f / 20.0f) / std::log2 (1000.0f) * 64.0f)); displayMove[(size_t) slot] = moveDb; }
+                if (who == 0 || (who > 1 && moveDb != 0.0f)) { auto slot = jlimit (0, 63, (int) (std::log2 (f / 20.0f) / std::log2 (1000.0f) * 64.0f)); displayMove[(size_t) slot] = moveDb; }
             }
+        }
+
+        void synth (int s, int c)
+        {
+            auto& buf = spec[(size_t) s];
+            const int64 start = t - N + 1;
             fft.performRealOnlyInverseTransform (buf.data());
             for (int i = 0; i < N; ++i)
             {
@@ -339,7 +381,7 @@ namespace ChannelEQ
         using Cx = std::complex<float>;
         int P = 16, nch = 2;
         dsp::FFT fft { 10 };
-        struct Spectra { std::vector<Cx> h; };          // [ch][partition][bin]
+        struct Spectra { std::vector<Cx> h, x; bool cross = false; };          // [ch][partition][bin]; x: what the OTHER channel adds to ch (Mid / Side curves)
         std::unique_ptr<Spectra> cur, pending;
         std::atomic<int> handover { 0 };                  // 0 free, 1 a new one waits, 2 the audio thread is taking it
         std::vector<Cx> fdl;                              // [ch][partition][bin], a ring
@@ -351,7 +393,7 @@ namespace ChannelEQ
         void prepare (int taps, int channels)
         {
             nch = channels; P = (taps + B - 1) / B;
-            auto mk = [&] { auto x = std::make_unique<Spectra>(); x->h.assign ((size_t) (nch * P * bins), Cx {}); return x; };
+            auto mk = [&] { auto x = std::make_unique<Spectra>(); x->h.assign ((size_t) (nch * P * bins), Cx {}); x->x = x->h; return x; };
             cur = mk(); pending = mk(); accum.assign ((size_t) bins, {});
             fdl.assign ((size_t) (nch * P * bins), Cx {});
             inBuf.assign ((size_t) (nch * B), 0.0f); outBuf.assign ((size_t) (nch * B), 0.0f);
@@ -366,28 +408,36 @@ namespace ChannelEQ
         static int latency() { return B; }
 
         // message thread: the impulse response (one per channel) -> partition spectra -> handed over (returns false if busy)
-        bool setImpulse (const AudioBuffer<float>& ir)
+        bool setImpulse (const AudioBuffer<float>& ir, const AudioBuffer<float>* crossIr = nullptr)
         {
+            if (pending == nullptr) return false;                    // (2026-12-24) not prepared yet (a bypassed or just loaded EQ)
             int expected = 1;
             handover.compare_exchange_strong (expected, 0);          // a newer one replaces one not taken yet
             if (handover.load() != 0) return false;                   // being taken right now: try again on the next tick
             std::vector<float> buf ((size_t) (2 * M));
+            auto spectraOf = [&] (const AudioBuffer<float>& from, std::vector<Cx>& to)
+            {
             for (int c = 0; c < nch; ++c)
                 for (int p = 0; p < P; ++p)
                 {
                     std::fill (buf.begin(), buf.end(), 0.0f);
-                    const int src = jmin (c, ir.getNumChannels() - 1);
-                    for (int i = 0; i < B; ++i) { const int t = p * B + i; if (t < ir.getNumSamples()) buf[(size_t) i] = ir.getSample (src, t); }
+                    const int src = jmin (c, from.getNumChannels() - 1);
+                    for (int i = 0; i < B; ++i) { const int t = p * B + i; if (t < from.getNumSamples()) buf[(size_t) i] = from.getSample (src, t); }
                     fft.performRealOnlyForwardTransform (buf.data(), true);
-                    auto* dst = pending->h.data() + (size_t) ((c * P + p) * bins);
+                    auto* dst = to.data() + (size_t) ((c * P + p) * bins);
                     for (int k = 0; k < bins; ++k) dst[k] = { buf[(size_t) (2 * k)], buf[(size_t) (2 * k + 1)] };
                 }
+            };
+            spectraOf (ir, pending->h);
+            pending->cross = crossIr != nullptr && nch > 1;
+            if (pending->cross) spectraOf (*crossIr, pending->x);
             handover = 1;
             return true;
         }
 
         void process (float* const* ch, int numCh, int n)
         {
+            one = numCh < 2;
             for (int i = 0; i < n; ++i)
             {
                 for (int c = 0; c < nch; ++c)
@@ -423,6 +473,9 @@ namespace ChannelEQ
                 fft.performRealOnlyForwardTransform (work.data(), true);
                 auto* slot = fdl.data() + (size_t) ((c * P + fdlPos) * bins);
                 for (int k = 0; k < bins; ++k) slot[k] = { work[(size_t) (2 * k)], work[(size_t) (2 * k + 1)] };
+            }
+            for (int c = 0; c < nch; ++c)
+            {
                 auto run = [&] (const Spectra& sp, float* out)
                 {
                     auto& acc = accum; std::fill (acc.begin(), acc.end(), Cx {});
@@ -431,6 +484,12 @@ namespace ChannelEQ
                         const auto* X = fdl.data() + (size_t) ((c * P + (fdlPos + p) % P) * bins);
                         const auto* H = sp.h.data() + (size_t) ((c * P + p) * bins);
                         for (int k = 0; k < bins; ++k) acc[(size_t) k] += X[k] * H[k];
+                        if (! sp.cross) continue;
+                        // the other channel's part; one channel alone is its own Mid: what it gives to the other one comes back to it
+                        const int from = one ? c : 1 - c, by = one ? 1 - c : c;
+                        const auto* Y = fdl.data() + (size_t) ((from * P + (fdlPos + p) % P) * bins);
+                        const auto* G = sp.x.data() + (size_t) ((by * P + p) * bins);
+                        for (int k = 0; k < bins; ++k) acc[(size_t) k] += Y[k] * G[k];
                     }
                     for (int k = 0; k < bins; ++k) { work[(size_t) (2 * k)] = acc[(size_t) k].real(); work[(size_t) (2 * k + 1)] = acc[(size_t) k].imag(); }
                     fft.performRealOnlyInverseTransform (work.data());
@@ -447,24 +506,28 @@ namespace ChannelEQ
             }
         }
         std::vector<Cx> accum;
+        bool one = false;
     };
 
     // Linear Phase: the static bands as one long symmetric FIR (no phase shift at all, the same delay at every frequency),
-    // made from the curve itself; left / right in one stereo convolution, Mid / Side bands in a second one when there are any
+    // made from the curve itself. Mid / Side bands (2026-12-26, dsp-1): folded into the same convolution as what each side gives to
+    // the other. They were a second one behind it, one more delay of 96 ms that nobody was told of
     struct LinearStage
     {
         static int sizeFor (double sr) { return sr > 100000.0 ? 32768 : sr > 50000.0 ? 16384 : 8192; }
         static int latencyFor (double sr) { return sizeFor (sr) / 2 + FirConv::latency(); }
         int N = 8192;
-        FirConv lr, ms;
-        std::atomic<bool> msOn { false }, ready { false };
+        FirConv lr;
+        std::atomic<bool> ready { false };
+        std::array<std::vector<float>, 2> dry; int dryPos = 0;         // (dsp-12) the input in time with the output, for Solo
         void prepare (double sr, int)
         {
             N = sizeFor (sr);
-            lr.prepare (N, 2); ms.prepare (N, 2);
-            ready = false; msOn = false;
+            lr.prepare (N, 2);
+            for (auto& d : dry) d.assign ((size_t) latency(), 0.0f); dryPos = 0;
+            ready = false;
         }
-        void reset() { lr.reset(); ms.reset(); }
+        void reset() { lr.reset(); for (auto& d : dry) std::fill (d.begin(), d.end(), 0.0f); }
         int latency() const { return N / 2 + FirConv::latency(); }
 
         // magnitude (linear) at FFT bins -> a windowed, centred FIR
@@ -490,22 +553,59 @@ namespace ChannelEQ
         // (message thread) returns false when the audio thread is just taking the previous one: call again soon
         bool load (AudioBuffer<float>&& lrIr, AudioBuffer<float>* msIr, double)
         {
-            if (! lr.setImpulse (lrIr)) return false;
-            if (msIr != nullptr) ms.setImpulse (*msIr);
-            msOn = msIr != nullptr;
+            if (msIr == nullptr) { if (! lr.setImpulse (lrIr)) return false; }
+            else
+            {
+                AudioBuffer<float> own (2, N), cross (2, N);
+                fold (lrIr, *msIr, own, cross);
+                if (! lr.setImpulse (own, &cross)) return false;
+            }
             ready = true;
             return true;
+        }
+        // left / right (each its curve), then Mid / Side (each its curve), as one step: own = what a side gives to itself,
+        // cross = what it gets from the other
+        static void fold (const AudioBuffer<float>& lrIr, const AudioBuffer<float>& msIr, AudioBuffer<float>& own, AudioBuffer<float>& cross)
+        {
+            const int N = own.getNumSamples(), W = 2 * N;
+            dsp::FFT fft ((int) std::round (std::log2 (W)));
+            std::array<std::vector<float>, 4> s;
+            for (int i = 0; i < 4; ++i)
+            {
+                s[(size_t) i].assign ((size_t) W * 2, 0.0f);
+                const auto& from = i < 2 ? lrIr : msIr;
+                std::copy (from.getReadPointer (i & 1), from.getReadPointer (i & 1) + N, s[(size_t) i].begin());
+                fft.performRealOnlyForwardTransform (s[(size_t) i].data());
+            }
+            using C = std::complex<float>;
+            std::vector<float> buf ((size_t) W * 2);
+            for (int to = 0; to < 2; ++to) for (int from = 0; from < 2; ++from)
+            {
+                std::fill (buf.begin(), buf.end(), 0.0f);
+                for (size_t k = 0; k <= (size_t) N; ++k)
+                {
+                    auto at = [&] (int i) { return C (s[(size_t) i][2 * k], s[(size_t) i][2 * k + 1]); };
+                    const C y = at (from) * (at (2) + (to == from ? at (3) : -at (3))) * 0.5f;
+                    buf[2 * k] = y.real(); buf[2 * k + 1] = y.imag();
+                }
+                fft.performRealOnlyInverseTransform (buf.data());
+                auto& dst = to == from ? own : cross;                    // (both responses have their middle at N / 2: the product's is at N)
+                dst.copyFrom (to, 0, buf.data() + N / 2, N);
+            }
         }
         void process (float* const* ch, int nch, int n)
         {
             lr.process (ch, nch, n);
-            if (msOn.load() && nch > 1)
+        }
+        // x goes in, the x of latency() samples ago comes out
+        void keepDry (const float* const* ch, int nch, int n, float* const* out)
+        {
+            const int L = (int) dry[0].size();
+            for (int i = 0; i < n; ++i)
             {
-                for (int i = 0; i < n; ++i) { const float m = 0.5f * (ch[0][i] + ch[1][i]), sd = 0.5f * (ch[0][i] - ch[1][i]); ch[0][i] = m; ch[1][i] = sd; }
-                ms.process (ch, 2, n);
-                for (int i = 0; i < n; ++i) { const float m = ch[0][i], sd = ch[1][i]; ch[0][i] = m + sd; ch[1][i] = m - sd; }
+                for (int c = 0; c < nch; ++c) { const float o = dry[(size_t) c][(size_t) dryPos]; dry[(size_t) c][(size_t) dryPos] = ch[c][i]; if (out != nullptr) out[c][i] = o; }
+                if (++dryPos == L) dryPos = 0;
             }
-            else if (msOn.load()) ms.process (ch, 1, n);
         }
     };
 
@@ -513,7 +613,7 @@ namespace ChannelEQ
     {
         void prepare (double sampleRate)
         {
-            sr = sampleRate; reset(); current = target;
+            sr = sampleRate; reset(); current = target; heard.fill (1.0f); heardWas = heard;
             for (auto& d : dyn) d = {};
             spectral.prepare (sampleRate);
             spectral.setBands (target);
@@ -525,7 +625,9 @@ namespace ChannelEQ
             for (auto& b : detState) for (auto& s : b) s = {};
             for (auto& s : soloState) s = {};
             spectral.reset();
+            lin.reset();
         }
+        void recover() { reset(); for (auto& d : dyn) d = {}; }              // (app6-1) after a bad sample: the dynamic bands' levels too
         void setBand (int b, const BandParams& p)
         {
             if (! (target[(size_t) b] == p)) { target[(size_t) b] = p; spectralDirty = spectralDirty || p.mode == spectralMode || current[(size_t) b].mode == spectralMode; }
@@ -541,23 +643,28 @@ namespace ChannelEQ
         {
             numChannels = jmin (2, numChannels);
             if (spectralDirty) { spectralDirty = false; spectral.setBands (target); }
+            const bool byFir = linear && lin.ready.load();
             for (int start = 0; start < numSamples; start += chunk)
             {
                 const int n = jmin (chunk, numSamples - start);
-                glide();
+                glide (n);
                 float* c0 = ch[0] + start;
                 float* c1 = numChannels > 1 ? ch[1] + start : nullptr;
                 float dryL[chunk], dryR[chunk];
-                if (solo >= 0) { std::copy (c0, c0 + n, dryL); if (c1) std::copy (c1, c1 + n, dryR); }
+                // (2026-12-26, dsp-12) in Linear Phase the solo is made behind the FIR (it was heard through the whole curve)
+                const float* in[2] = { c0, c1 }; float* late[2] = { dryL, dryR };
+                if (byFir) lin.keepDry (in, numChannels, n, late);
+                else if (solo >= 0) { std::copy (c0, c0 + n, dryL); if (c1) std::copy (c1, c1 + n, dryR); }
                 for (int b = 0; b < numBands; ++b)
-                    if (! (linear && current[(size_t) b].mode == staticMode)) processBand (b, c0, c1, n);    // (static bands: in the FIR)
-                if (solo >= 0)
+                    if (! (linear && current[(size_t) b].mode == staticMode && ! moving[(size_t) b].load())) processBand (b, c0, c1, n);    // (static bands: in the FIR)
+                auto soloed = [&]
                 {
                     // solo: just what the band listens to, from the dry signal
-                    Coeffs lc[1]; const int m = listenFilterFor (current[(size_t) jlimit (0, 7, solo)], sr, lc);
+                    Coeffs lc[1]; const int m = listenFilterFor (current[(size_t) jlimit (0, numBands - 1, solo)], sr, lc);
                     for (int i = 0; i < n; ++i) { c0[i] = dryL[i]; if (c1) c1[i] = dryR[i]; }
                     if (m > 0) { run (lc[0], soloState[0], c0, n); if (c1) run (lc[0], soloState[1], c1, n); }
-                }
+                };
+                if (solo >= 0 && ! byFir) soloed();
                 const float g = outGain;
                 if (std::abs (g - 1.0f) > 1.0e-6f || std::abs (g - lastOutGain) > 1.0e-6f)
                 {
@@ -565,9 +672,17 @@ namespace ChannelEQ
                     for (int i = 0; i < n; ++i) { const float k = lastOutGain + step * (float) i; c0[i] *= k; if (c1) c1[i] *= k; }
                 }
                 lastOutGain = g;
+                if (byFir)
+                {
+                    float* io[2] = { c0, c1 }; lin.process (io, numChannels, n);
+                    if (solo >= 0) { soloed(); for (int i = 0; i < n; ++i) { c0[i] *= g; if (c1) c1[i] *= g; } }
+                }
             }
-            if (linear && lin.ready.load()) lin.process (ch, numChannels, numSamples);
-            if (spectral.isActive()) spectral.process (ch, numChannels, numSamples);
+            // (2026-12-26, dsp-10) the stage runs as long as its delay is reported, so a band automated off does not move the track
+            const bool runs = spectralRuns || spectral.isActive();
+            if (runs && ! spectralRan) spectral.reset();
+            spectralRan = runs;
+            if (runs) spectral.process (ch, numChannels, numSamples);
             // denormals: the states die down to exactly nothing in silence
             for (auto& b : state) for (auto& c : b) for (auto& z : c) { if (std::abs (z.z1) < 1.0e-20) z.z1 = 0; if (std::abs (z.z2) < 1.0e-20) z.z2 = 0; }
         }
@@ -576,7 +691,12 @@ namespace ChannelEQ
         float dynamicNow (int band) const { return dyn[(size_t) band].move; }
         SpectralStage spectral;
         LinearStage lin;
+        // (2026-12-24) Linear Phase: a static band with automation runs in the ordinary filters (the FIR is made on the window's
+        // thread, far too late for an offline render: it came out different from playback)
+        std::array<std::atomic<bool>, numBands> moving {};
+        bool softOn = false;            // (2026-12-26, app6-8) set from the plugin: a band's On / Off crossfades over 20 ms, it clicked
         bool linear = false;            // set from the plugin (the message thread loads the FIR first)
+        bool spectralRuns = false;      // set from the plugin: the spectral stage's delay is reported
 
     private:
         static constexpr int chunk = 32;
@@ -584,8 +704,10 @@ namespace ChannelEQ
         struct Dyn { float env = 0, move = 0, applied = 0; };
         double sr = 44100.0;
         std::array<BandParams, numBands> target, current;
+        std::array<float, numBands> heard { filled (1.0f) }, heardWas = heard;      // (app6-8) how much of each band is in the sound, now and one step before
+        static std::array<float, numBands> filled (float v) { std::array<float, numBands> a; a.fill (v); return a; }
         float outTarget = 0.0f, outDb = 0.0f, outGain = 1.0f, lastOutGain = 1.0f, autoGainNow = 0.0f;
-        bool autoGain = false, dirty = true, spectralDirty = true;
+        bool autoGain = false, dirty = true, spectralDirty = true, spectralRan = false;
         int solo = -1;
         Coeffs sec[numBands][4];
         int nsec[numBands] {};
@@ -624,6 +746,9 @@ namespace ChannelEQ
             const auto& p = current[(size_t) b];
             const bool dynamic = p.on && p.mode == dynamicMode && hasGain (p.shape);
             if (nsec[b] == 0 && ! dynamic) return;
+            const float h0 = heardWas[(size_t) b], h1 = heard[(size_t) b]; const bool fading = h0 < 1.0f || h1 < 1.0f;
+            float keep0[chunk], keep1[chunk];
+            if (fading) { std::copy (c0, c0 + n, keep0); if (c1 != nullptr) std::copy (c1, c1 + n, keep1); }
             // the channels this band works on (Mid / Side: made here and put back after)
             float m[chunk], s[chunk];
             float* a = nullptr; float* bb = nullptr;
@@ -670,18 +795,30 @@ namespace ChannelEQ
                 if (bb) run (sec[b][k], state[(size_t) b][1][(size_t) k], bb, n);
             }
             if (st == mid || st == side) for (int i = 0; i < n; ++i) { c0[i] = m[i] + s[i]; c1[i] = m[i] - s[i]; }
+            if (fading)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float x = h0 + (h1 - h0) * (float) (i + 1) / (float) n, w = x * x * (3.0f - 2.0f * x);
+                    c0[i] = keep0[i] + (c0[i] - keep0[i]) * w; if (c1 != nullptr) c1[i] = keep1[i] + (c1[i] - keep1[i]) * w;
+                }
         }
 
         // the parameters move towards their targets (frequency on a log scale); a band's sections are rebuilt while
         // it is still moving, and its states start afresh when its layout changes
-        void glide()
+        void glide (int n)
         {
+            const float fade = (float) n / (0.02f * (float) sr);
             constexpr float k = 0.35f;     // per 32 samples: ~90 % of the way in 5 steps (~3.6 ms at 44.1 kHz)
             bool movedAny = dirty;
             for (int b = 0; b < numBands; ++b)
             {
                 auto& c = current[(size_t) b];
                 const auto& t = target[(size_t) b];
+                auto& h = heard[(size_t) b]; heardWas[(size_t) b] = h;
+                if (! softOn || dirty) h = heardWas[(size_t) b] = 1.0f;
+                else if (c.on && ! t.on && h > 0.0f) { h = jmax (0.0f, h - fade); continue; }         // going off: as it was, until it is not heard
+                else if (! c.on && t.on) h = heardWas[(size_t) b] = 0.0f;                              // coming on: from nothing
+                else if (c.on && h < 1.0f) h = jmin (1.0f, h + fade);
                 if (c == t && ! dirty) continue;
                 movedAny = true;
                 const int before = nsec[b];
@@ -735,6 +872,7 @@ public:
         auto db = [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; };
         auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
         auto hzIn = [] (const String& s) { auto v = s.retainCharacters ("0123456789.").getFloatValue(); return s.containsIgnoreCase ("k") ? v * 1000.0f : v; };
+        const bool beforeBands = savedBeforeBands (state);
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
             const auto d = ChannelEQ::defaults (b);
@@ -751,7 +889,7 @@ public:
             v.stereo.referTo (state, id + "stereo", um, 0);
             v.mode.referTo (state, id + "mode", um, 0);
             v.used.referTo (state, id + "used", um, false);
-            if (! state.hasProperty (id + "used") && state.hasProperty (id + "on")) v.used.setValue (true, nullptr);   // saved before bands could be added
+            if (beforeBands && state.hasProperty (id + "on")) v.used.setValue (true, nullptr);
             auto& p = params[(size_t) b];
             p.on = addParam (id + "on", nm + " On", { 0.0f, 1.0f, 1.0f }, [] (float x) { return x > 0.5f ? String ("On") : String ("Off"); }, [] (const String& s) { return s.containsIgnoreCase ("on") ? 1.0f : 0.0f; });
             p.freq = addParam (id + "freq", nm + " Frequency", logRange (20.0f, 20000.0f), hz, hzIn);
@@ -794,7 +932,8 @@ public:
     String getSelectableDescription() override          { return getName(); }
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
     // as many channels out as in: a mono track stays mono (2 outputs would leave the right channel silent)
-    int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
+    int getNumOutputChannelsGivenInputs (int numInputs) override { monoIn = numInputs == 1; return jlimit (1, 2, numInputs); }
+    std::atomic<bool> monoIn { false };
     bool needsConstantBufferSize() override             { return false; }
     double getLatencySeconds() override                 { return latencyNow() / sampleRate; }
     double getTailLength() const override               { return latencyNow() / sampleRate; }
@@ -809,7 +948,8 @@ public:
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
             const auto& v = values[(size_t) b];
-            if (v.used.get() && v.on.get() > 0.5f && v.mode.get() == ChannelEQ::spectralMode && ChannelEQ::hasGain (v.shape.get())) return true;
+            if (v.used.get() && v.mode.get() == ChannelEQ::spectralMode && ChannelEQ::hasGain (v.shape.get())
+                && (v.on.get() > 0.5f || params[(size_t) b].on->isAutomationActive())) return true;           // (dsp-10: On automated: it may come on)
         }
         return false;
     }
@@ -817,11 +957,13 @@ public:
     void initialise (const te::PluginInitialisationInfo& info) override
     {
         sampleRate = info.sampleRate;
+        core.spectral.monoAll = MaxState::fixed (state); sound4 = MaxState::version (state) >= 4;
         pull();
         core.prepare (info.sampleRate);
         core.lin.prepare (info.sampleRate, info.blockSizeSamples);
         linearHash = 0;
         if (linearValue.get()) buildLinear();
+        lastLatency = latencyNow();
     }
     void deinitialise() override {}
     void reset() override { core.reset(); }
@@ -855,14 +997,17 @@ public:
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
         ScopedNoDenormals noDenormals;                  // (long decaying tails: no slow denormal maths)
+        rendering = rc.isRendering;
         pull();
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
         float* chans[2] = { buf.getWritePointer (0, rc.bufferStartSample),
                             nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
+        maxdsp::silenceBadSamples (chans, nch, rc.bufferNumSamples);          // (2026-12-26, app6-1)
         const int mode = analyzerWanted.load() && ! rc.isRendering ? analyzerMode.load() : 0;
         if (mode == 2) feed (chans, nch, rc.bufferNumSamples);          // pre
         core.process (chans, nch, rc.bufferNumSamples);
+        if (! maxdsp::goodOrSilent (chans, nch, rc.bufferNumSamples)) core.recover();
         if (mode == 1) feed (chans, nch, rc.bufferNumSamples);          // post
         for (int b = 0; b < ChannelEQ::numBands; ++b) dynNow[(size_t) b] = core.dynamicNow (b);
         for (int c = 0; c < nch; ++c)
@@ -874,14 +1019,23 @@ public:
         autoGainNow = core.autoGainDb();
     }
 
+    // saved before bands could be added: every band that is written there plays. (2026-12-26, app6-5) told by the whole state, not band
+    // by band: Undo of an added band leaves its other values behind, and the band was there again after opening
+    static bool savedBeforeBands (const ValueTree& s)
+    {
+        if (s.hasProperty ("maxVersion")) return false;
+        for (int b = 0; b < ChannelEQ::numBands; ++b) if (s.hasProperty ("b" + String (b) + "used")) return false;
+        return true;
+    }
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
+        const bool beforeBands = savedBeforeBands (v);
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
             auto& x = values[(size_t) b];
             te::copyPropertiesToCachedValues (v, x.on, x.freq, x.gain, x.q, x.slope, x.threshold, x.range, x.shape, x.stereo, x.mode, x.used);
             const String id ("b" + String (b));
-            if (! v.hasProperty (id + "used") && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
+            if (beforeBands && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
         }
         te::copyPropertiesToCachedValues (v, outputValue, autoGainValue, linearValue);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
@@ -952,8 +1106,10 @@ public:
     {
         const auto& ps = presets();
         if (index < 0 || index >= (int) ps.size()) return;
-        edit.getUndoManager().beginNewTransaction (String ("Max EQ Preset: ") + ps[(size_t) index].name);
+        MaxUndo::begin (*this, String ("Max EQ Preset: ") + ps[(size_t) index].name);
         for (int b = 0; b < ChannelEQ::numBands; ++b) removeBand (b);
+        // (2026-12-26, plugins-21) a preset is the whole sound: Output, Auto Gain and Linear go to their defaults
+        outputParam->setParameter (0.0f, sendNotification); autoGainValue = false; linearValue = false;
         for (auto& pb : ps[(size_t) index].bands)
         {
             const int b = addBand (pb.freq, pb.gain);
@@ -963,12 +1119,14 @@ public:
             params[(size_t) b].q->setParameter (pb.q, sendNotification);
         }
         state.setProperty ("presetName", ps[(size_t) index].name, getUndoManager());
+        state.setProperty ("presetIndex", index, getUndoManager());
+        MaxPresets::mark (*this);
     }
 
     // A / B: two settings to compare; switching keeps the other one
     void switchAB (int slot)
     {
-        MaxAB::switchTo (*this, slot, { "analyzerMode" }, [this] { for (int b = 0; b < ChannelEQ::numBands; ++b) values[(size_t) b].used = false; });
+        MaxAB::switchTo (*this, slot, { "analyzerMode" }, {});       // (2026-12-26, dsp-3: a slot's missing bands go by themselves; done here they were an undo step that brought them back)
     }
     AbstractFifo fifo { 1 << 15 };
     std::vector<float> fifoData = std::vector<float> ((size_t) (1 << 15));
@@ -991,6 +1149,7 @@ public:
     te::AutomatableParameter::Ptr outputParam;
 
 private:
+    bool rendering = false, sound4 = true;
     ChannelEQ::Core core;
     double sampleRate = 44100.0;
     int lastLatency = 0;
@@ -1005,12 +1164,16 @@ private:
             auto s = id.toString();
             if (! (s.endsWith ("mode") || s.endsWith ("on") || s.endsWith ("shape") || s.endsWith ("used") || s == "linearPhase")) return;
             if (s == "linearPhase" && owner.linearValue.get()) owner.buildLinear (true);
-            const int now = owner.latencyNow();
-            if (now == owner.lastLatency) return;
-            owner.lastLatency = now;
-            MessageManager::callAsync ([p = te::Plugin::Ptr (&owner)] { p->edit.restartPlayback(); });
+            owner.tellLatency();
         }
     } latencyWatch { *this };
+    void tellLatency()
+    {
+        const int now = latencyNow();
+        if (now == lastLatency) return;
+        lastLatency = now;
+        MessageManager::callAsync ([p = te::Plugin::Ptr (this)] { p->edit.restartPlayback(); });
+    }
 
     void feed (float* const* ch, int nch, int n)
     {
@@ -1028,8 +1191,13 @@ private:
         for (int b = 0; b < ChannelEQ::numBands; ++b) core.setBand (b, band (b));
         core.setOutputDb (outputParam->getCurrentValue());
         core.setAutoGain (autoGainValue.get());
-        core.setSolo (soloBand.load());
+        const int so = soloBand.load();                       // (2026-12-26, c7-5: not of a band that Undo or A / B took away)
+        core.setSolo (rendering || so < 0 || so >= ChannelEQ::numBands || ! values[(size_t) so].used.get() ? -1 : so);      // (2026-12-24: a Solo left on was printed into the render)
         core.linear = linearValue.get() && core.lin.ready.load();
+        core.spectralRuns = usesSpectral();
+        // (app6-8) a project from before with a drawn curve on a band's On keeps what it had
+        bool soft = sound4; if (! soft) { soft = true; for (auto& p : params) if (p.on->isAutomationActive()) soft = false; }
+        core.softOn = soft;
     }
 
     //==========================================================================
@@ -1037,11 +1205,20 @@ public:
     // Linear Phase: the FIR is made here (message thread) whenever the static bands change, then handed to the convolution
     CachedValue<bool> linearValue;
     int64 linearHash = 0;
-    void timerCallback() override { if (linearValue.get()) buildLinear(); }
+    void timerCallback() override { if (linearValue.get()) buildLinear(); tellLatency(); }      // (the latency: an automation curve on a Spectral band's On)
     void buildLinear (bool force = false)
     {
-        const auto all = bands();
-        int64 h = 17;
+        auto all = bands();
+        std::array<bool, ChannelEQ::numBands> moves {};
+        for (int b = 0; b < ChannelEQ::numBands; ++b)
+        {
+            const auto& p = params[(size_t) b];
+            for (auto& a : { p.on, p.freq, p.gain, p.q, p.slope }) if (a != nullptr && a->isAutomationActive()) moves[(size_t) b] = true;
+            if (all[(size_t) b].mode != ChannelEQ::staticMode) moves[(size_t) b] = false;
+            if (moves[(size_t) b]) all[(size_t) b].on = false;
+        }
+        uint64 h = 17;            // (2026-12-26, app9-7: unsigned, it runs over on purpose)
+        for (int b = 0; b < ChannelEQ::numBands; ++b) h = h * 3 + (moves[(size_t) b] ? 1 : 0);
         bool anyMS = false;
         for (auto& b : all)
             if (b.on && b.mode == ChannelEQ::staticMode)
@@ -1050,9 +1227,13 @@ public:
                 h = h * 31 + b.slope; h = h * 31 + b.stereo;
                 anyMS = anyMS || b.stereo == ChannelEQ::mid || b.stereo == ChannelEQ::side;
             }
-        h = h * 31 + (int64) sampleRate;
-        if (! force && h == linearHash && core.lin.ready.load()) return;
-        linearHash = h;
+        // (2026-12-26, plugins-33) a mono track has one channel: every band works on it, as in Natural (Right and Side bands did nothing)
+        const bool one = monoIn.load() && MaxState::fixed (state);
+        if (one) anyMS = false;
+        h = (h * 31 + (int64) sampleRate) * 31 + (one ? 1 : 0);
+        if (! force && (int64) h == linearHash && core.lin.ready.load()) return;
+        linearHash = (int64) h;
+        auto taken = [&] { for (int b = 0; b < ChannelEQ::numBands; ++b) core.moving[(size_t) b] = moves[(size_t) b]; };
         const int N = ChannelEQ::LinearStage::sizeFor (sampleRate);
         // each static band's sections once, then the response at every bin for the four placements
         std::vector<std::vector<float>> mags (4, std::vector<float> ((size_t) N / 2 + 1, 1.0f));
@@ -1064,7 +1245,7 @@ public:
             ChannelEQ::Coeffs c[4];
             const int ns = ChannelEQ::sectionsFor (b, sampleRate, c);
             if (ns == 0) continue;
-            const int targets[4] = { b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::left, b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::right,
+            const int targets[4] = { one || b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::left, b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::right,
                                      b.stereo == ChannelEQ::mid, b.stereo == ChannelEQ::side };
             for (int k = 0; k <= N / 2; ++k)
             {
@@ -1080,9 +1261,9 @@ public:
         if (anyMS)
         {
             auto ms = ChannelEQ::LinearStage::design ({ mags[2], mags[3] }, N);
-            if (! core.lin.load (std::move (lr), &ms, sampleRate)) linearHash = 0;      // busy: again on the next tick
+            if (core.lin.load (std::move (lr), &ms, sampleRate)) taken(); else linearHash = 0;      // busy: again on the next tick
         }
-        else if (! core.lin.load (std::move (lr), nullptr, sampleRate)) linearHash = 0;
+        else if (core.lin.load (std::move (lr), nullptr, sampleRate)) taken(); else linearHash = 0;
     }
 private:
 
@@ -1169,7 +1350,7 @@ public:
         MaxLook::iconButton (g, nextB, MaxLook::Icon::next, false, teal, hoverOf (nextB));
         cardFill (g, presetB, 10.0f, Colour (0x0affffff));
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f)));
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (12, 0), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Default").toString()), presetB.reduced (12, 0), Justification::centredLeft, true);
         g.setColour (dim); g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")), presetB.reduced (10, 0), Justification::centredRight);
         abRects = segmented (g, abBox, { "A", "B" }, (int) plugin.state.getProperty ("abSlot", 0));
         {
@@ -1184,8 +1365,8 @@ public:
         const int am = plugin.analyzerMode.load();
         anRects = segmented (g, analyzerBox, { "Off", "Pre", "Post" }, am == 0 ? 0 : (am == 2 ? 1 : 2));
         phaseRects = segmented (g, phaseBox, { "Natural", "Linear" }, plugin.linearValue.get() ? 1 : 0);
-        MaxLook::iconButton (g, undoB, MaxLook::Icon::undo, false, teal, hoverOf (undoB));
-        MaxLook::iconButton (g, redoB, MaxLook::Icon::redo, false, teal, hoverOf (redoB));
+        MaxUndo::buttons (g, plugin, undoB, redoB, teal, hoverOf (undoB), hoverOf (redoB));
+        undoWatch.moved (plugin);
         MaxLook::iconButton (g, powerB, MaxLook::Icon::power, plugin.isEnabled(), teal, hoverOf (powerB));
 
         // ---- graph
@@ -1348,7 +1529,7 @@ public:
                 }
                 // the readout
                 const double f = xToFreq (hoverPos.x), dB = yToDb (hoverPos.y);
-                const String txt = (f < 1000.0 ? String (f, 0) + " Hz" : String (f / 1000.0, f < 10000.0 ? 2 : 1) + " kHz")
+                const String txt = (f < 1000.0 ? UI::whole (f) + " Hz" : String (f / 1000.0, f < 10000.0 ? 2 : 1) + " kHz")
                                  + "   " + noteName (f) + "   " + (dB > 0 ? "+" : "") + String (dB, 1) + " dB"
                                  + (plugin.bandsInUse() < ChannelEQ::numBands ? "   " + String (ChannelEQ::shapeName (gb.shape)) : String());
                 g.setFont (FontOptions (UI::fs (11.0f)));
@@ -1455,7 +1636,7 @@ public:
                 struct K { const char* l; te::AutomatableParameter* p; bool en; Colour c; };
                 const K ks[] = { { "FREQ", pr.freq.get(), true, col },
                                  { isCut ? "SLOPE" : "GAIN", isCut ? pr.slope.get() : pr.gain.get(), isCut || canDyn || ChannelEQ::hasGain (bp.shape), col },
-                                 { "Q", pr.q.get(), ChannelEQ::hasQ (bp.shape), col },
+                                 { "Q", pr.q.get(), ChannelEQ::hasQ (bp.shape) && ! (isCut && bp.slope == 0), col },       // (6 dB/oct has no Q)
                                  { "THRESH", pr.threshold.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) },
                                  { "RANGE", pr.range.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) } };
                 auto kr = in;
@@ -1527,14 +1708,12 @@ public:
     {
         drag = {};
         const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
         // top bar
         if (prevB.contains (pos) || nextB.contains (pos))
         {
             const int n = (int) ChannelEQPlugin::presets().size();
             int i = (int) plugin.state.getProperty ("presetIndex", 0);
             i = (i + (prevB.contains (pos) ? n - 1 : 1)) % n;
-            plugin.state.setProperty ("presetIndex", i, nullptr);
             plugin.loadPreset (i); selected = -1; repaint(); return;
         }
         if (presetB.contains (pos)) { showPresetMenu(); return; }
@@ -1543,7 +1722,7 @@ public:
             if (phaseRects[i].contains (pos))
             {
                 // Linear: no phase shift (for the master, parallel paths, drum buses), at the cost of a delay the engine makes up
-                um.beginNewTransaction ("Max EQ Phase");
+                MaxUndo::begin (plugin, "Max EQ Phase");
                 plugin.linearValue = i == 1;
                 repaint(); return;
             }
@@ -1553,17 +1732,17 @@ public:
                 const int m = i == 0 ? 0 : (i == 1 ? 2 : 1);
                 plugin.analyzerMode = m; plugin.state.setProperty ("analyzerMode", m, nullptr); spectrum.clear(); repaint(); return;
             }
-        if (undoB.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoB.contains (pos)) { um.redo(); repaint(); return; }
+        if (undoB.contains (pos)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (pos)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         // the band's bar
         for (auto& it : barItems)
             if (it.area.contains (pos)) { barAction (it.id); return; }
         // bottom
-        if (autoGainB.contains (pos)) { um.beginNewTransaction ("Max EQ Auto Gain"); plugin.autoGainValue = ! plugin.autoGainValue.get(); repaint(); return; }
+        if (autoGainB.contains (pos)) { MaxUndo::begin (plugin, "Max EQ Auto Gain"); plugin.autoGainValue = ! plugin.autoGainValue.get(); repaint(); return; }
         if (selected < 0 && bandPanel.contains (pos) && plugin.bandsInUse() == 0)
         {
-            um.beginNewTransaction ("Max EQ Add Band");
+            MaxUndo::begin (plugin, "Max EQ Add Band");
             selected = plugin.addBand (1000.0f, 0.0f);
             repaint(); return;
         }
@@ -1573,12 +1752,13 @@ public:
             for (int i = 0; i < modeRects.size(); ++i)
                 if (modeRects[i].contains (pos) && ChannelEQ::hasGain (v.shape.get())) { setMode (selected, i); return; }
             for (int i = 0; i < stereoRects.size(); ++i)
-                if (stereoRects[i].contains (pos)) { um.beginNewTransaction ("Max EQ Stereo"); v.stereo = i; repaint(); return; }
+                if (stereoRects[i].contains (pos)) { MaxUndo::begin (plugin, "Max EQ Stereo"); v.stereo = i; repaint(); return; }
 
         }
         if (auto* prm = knobAt (pos))
         {
-            um.beginNewTransaction ("Max EQ");
+            if (e.mods.isCommandDown()) { MaxType::open (*this, plugin, prm, pos, "Max EQ " + prm->getParameterName()); return; }      // (2026-12-26, plugins-41)
+            MaxUndo::begin (plugin, "Max EQ");
             drag.param = prm; drag.startNorm = prm->getCurrentNormalisedValue(); drag.startY = pos.y;
             prm->parameterChangeGestureBegin();
             return;
@@ -1586,16 +1766,18 @@ public:
         if (graph.contains (e.getPosition()))
         {
             const int best = pointAt (pos);
-            if (best >= 0 && e.mods.isAltDown()) { plugin.soloBand = plugin.soloBand.load() == best ? -1 : best; selected = best; repaint(); return; }
             selected = best;
             if (best >= 0 && e.mods.isPopupMenu()) { showBandMenu (best); return; }
             if (best >= 0)
             {
-                um.beginNewTransaction ("Max EQ");
+                MaxUndo::begin (plugin, "Max EQ");
                 drag.band = best; drag.qMode = e.mods.isAltDown(); drag.startY = pos.y;
                 auto& pr = plugin.params[(size_t) best];
                 drag.startNorm = pr.q->getCurrentNormalisedValue();
-                if (pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
+                // (2026-12-26, plugins-18 / 33) a click only looks: a band that is off goes on when it is really dragged; the point
+                // is moved by the way of the mouse from where it is, it does not jump to the pointer
+                const bool tilt = plugin.values[(size_t) best].shape.get() == ChannelEQ::tiltShelf;
+                drag.last = {}; drag.at = { (float) freqToX (pr.freq->getCurrentValue()), (float) dbToY (pr.gain->getCurrentValue() * (tilt ? 0.5 : 1.0)) };
                 for (auto* x : { pr.freq.get(), pr.gain.get(), pr.q.get() }) x->parameterChangeGestureBegin();
             }
             repaint();
@@ -1604,22 +1786,29 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
-        const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
+        const float up = FineDrag::up (e), right = FineDrag::right (e);         // (2026-12-26, control-15)
         if (drag.param != nullptr)
         {
-            drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.005f * fine), sendNotification);
+            drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + up * 0.005f), sendNotification);
             repaint(); return;
         }
         if (drag.band < 0) return;
         auto& pr = plugin.params[(size_t) drag.band];
         const int shape = plugin.values[(size_t) drag.band].shape.get();
+        if (! drag.moved && ! reallyDragged (e)) return;
+        if (! std::exchange (drag.moved, true) && pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
         if (drag.qMode)
-            pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.004f * fine), sendNotification);
+            pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + up * 0.004f), sendNotification);
         else
         {
-            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (jlimit ((float) graph.getX(), (float) graph.getRight(), e.position.x))), sendNotification);
+            // from where the point stood, by the way of the mouse (Shift = fine, FineDrag); past the edge the way back begins at once
+            const float k = shape == ChannelEQ::tiltShelf ? 2.0f : 1.0f;
+            const Point<float> gone (right, -up);
+            drag.at += gone - drag.last; drag.last = gone;
+            drag.at = { jlimit ((float) graph.getX(), (float) graph.getRight(), drag.at.x), jlimit ((float) dbToY (24.0 / k), (float) dbToY (-24.0 / k), drag.at.y) };
+            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (drag.at.x)), sendNotification);
             if (ChannelEQ::hasGain (shape))
-                pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (e.position.y) * (shape == ChannelEQ::tiltShelf ? 2.0 : 1.0)), sendNotification);
+                pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (drag.at.y) * k), sendNotification);
         }
         repaint();
     }
@@ -1636,6 +1825,8 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
+        if (drag.band >= 0 && drag.qMode && ! drag.moved)            // (2026-12-26, dsp-9) Option-click: solo; Option-drag: Q
+        { plugin.soloBand = plugin.soloBand.load() == drag.band ? -1 : drag.band; repaint(); }
         if (drag.param != nullptr) drag.param->parameterChangeGestureEnd();
         if (drag.band >= 0)
         {
@@ -1647,10 +1838,9 @@ public:
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        auto& um = plugin.edit.getUndoManager();
         if (auto* prm = knobAt (e.position))
         {
-            um.beginNewTransaction ("Max EQ Default");
+            MaxUndo::begin (plugin, "Max EQ Default");
             if (auto d = prm->getDefaultValue()) prm->setParameter (*d, sendNotification);
             repaint(); return;
         }
@@ -1659,13 +1849,13 @@ public:
         const int hit = pointAt (e.position);
         if (hit >= 0)
         {
-            um.beginNewTransaction ("Max EQ Band On / Off");
+            MaxUndo::begin (plugin, "Max EQ Band On / Off");
             auto& on = *plugin.params[(size_t) hit].on;
             on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification);
         }
         else
         {
-            um.beginNewTransaction ("Max EQ Add Band");
+            MaxUndo::begin (plugin, "Max EQ Add Band");
             const int b = plugin.addBand ((float) xToFreq (e.position.x), (float) yToDb (e.position.y));
             if (b >= 0) selected = b;
         }
@@ -1674,12 +1864,13 @@ public:
 
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
+        if (w.isInertial) return;               // (2026-12-26, control-18: the momentum of a swipe turned it on after the fingers had left)
         te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
-        MaxWheel::step (plugin.edit.getUndoManager(), prm, "Max EQ " + prm->getParameterName());
+        MaxWheel::step (plugin, prm, "Max EQ " + prm->getParameterName());
         wheelParam = prm; wheelUntil = Time::getMillisecondCounterHiRes() + 600.0;
-        const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+        const float step = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         prm->setNormalisedParameter (jlimit (0.0f, 1.0f, prm->getCurrentNormalisedValue() + step), sendNotification);
         repaint();
     }
@@ -1688,7 +1879,7 @@ public:
     {
         if ((k == KeyPress::backspaceKey || k == KeyPress::deleteKey) && selected >= 0)
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band");
+            MaxUndo::begin (plugin, "Max EQ Remove Band");
             plugin.removeBand (selected); selected = -1; repaint(); return true;
         }
         // arrows nudge the picked band: left / right = frequency (a semitone, Shift a tenth of one), up / down = gain (0.5 dB, Shift 0.1)
@@ -1700,12 +1891,14 @@ public:
             if (kc == KeyPress::leftKey || kc == KeyPress::rightKey)
             {
                 const float st = (kc == KeyPress::rightKey ? 1.0f : -1.0f) * (fine ? 0.1f : 1.0f);
+                MaxWheel::step (plugin, pr.freq.get(), "Max EQ Nudge");      // (2026-12-26, dsp-8: a run of key presses is one step)
                 pr.freq->setParameter (jlimit (20.0f, 20000.0f, pr.freq->getCurrentValue() * std::pow (2.0f, st / 12.0f)), sendNotification);
                 repaint(); return true;
             }
             if ((kc == KeyPress::upKey || kc == KeyPress::downKey) && ChannelEQ::hasGain (plugin.values[(size_t) selected].shape.get()))
             {
                 const float st = (kc == KeyPress::upKey ? 1.0f : -1.0f) * (fine ? 0.1f : 0.5f);
+                MaxWheel::step (plugin, pr.gain.get(), "Max EQ Nudge");
                 pr.gain->setParameter (jlimit (-24.0f, 24.0f, pr.gain->getCurrentValue() + st), sendNotification);
                 repaint(); return true;
             }
@@ -1734,7 +1927,7 @@ private:
     {
         const int m = (int) std::round (69.0 + 12.0 * std::log2 (f / 440.0));
         const char* n[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        return String (n[((m % 12) + 12) % 12]) + String (m / 12 - 1);
+        return String (n[((m % 12) + 12) % 12]) + String (m / 12 - 5 + Prefs::middleC());      // (2026-12-26, dsp-13)
     }
     bool hovering = false;
     Point<float> hoverPos, mousePos { -100, -100 };
@@ -1778,8 +1971,15 @@ private:
     Array<KnobHit> knobRects;
     struct BarItem { Rectangle<float> area; int id; };
     std::vector<BarItem> barItems;
-    static constexpr int range = 18;
-    struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
+    int range = 18;                  // (2026-12-26, plugins-33) 30 while a band has more than 18 dB: gains go to 24
+    bool wideNeeded() const
+    {
+        for (int b = 0; b < ChannelEQ::numBands; ++b)
+            if (plugin.values[(size_t) b].used.get() && ChannelEQ::hasGain (plugin.values[(size_t) b].shape.get()) && std::abs (plugin.params[(size_t) b].gain->getCurrentValue()) > 18.0f) return true;
+        return false;
+    }
+    MaxUndo::Watch undoWatch;
+    struct Drag { int band = -1; bool qMode = false, moved = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; Point<float> last, at; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;
@@ -1794,15 +1994,7 @@ private:
     double dbToY (double d) const { auto gr = graph.toDouble().reduced (0, 20); return gr.getCentreY() - d / range * gr.getHeight() * 0.5; }
     double yToDb (double y) const { auto gr = graph.toDouble().reduced (0, 20); return (gr.getCentreY() - y) / (gr.getHeight() * 0.5) * range; }
 
-    float spectralPeakMove() const { float m = 0; for (auto v : spectralShown) m = jmin (m, v); return m; }
-
-    void iconButton (Graphics& g, Rectangle<float> r, const String& glyph, bool lit = false)
-    {
-        EQLook::cardFill (g, r, 10.0f, lit ? Colour (0x1affffff) : Colour (0x0affffff));
-        if (lit) { g.setColour (Colours::white.withAlpha (0.3f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f); }
-        g.setColour (lit ? Colours::white : EQLook::dim); g.setFont (FontOptions (UI::fs (13.0f)));
-        g.drawText (glyph, r, Justification::centred, false);
-    }
+    float spectralPeakMove() const { float m = 0; for (auto v : spectralShown) if (std::abs (v) > std::abs (m)) m = v; return m; }        // (plugins-33: a positive range too)
 
     Point<float> handleOf (int b, const std::array<ChannelEQ::BandParams, ChannelEQ::numBands>& bands) const
     {
@@ -1838,7 +2030,7 @@ private:
 
     void setMode (int b, int md)
     {
-        plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Mode");
+        MaxUndo::begin (plugin, "Max EQ Mode");
         plugin.values[(size_t) b].mode = md;
         if (md != 0 && std::abs (plugin.params[(size_t) b].range->getCurrentValue()) < 0.1f) plugin.params[(size_t) b].range->setParameter (-6.0f, sendNotification);
         repaint();
@@ -1898,18 +2090,17 @@ private:
     void barAction (int id)
     {
         if (selected < 0) return;
-        auto& um = plugin.edit.getUndoManager();
         const int b = selected;
         switch (id)
         {
-            case 0: { um.beginNewTransaction ("Max EQ Band On / Off"); auto& on = *plugin.params[(size_t) b].on; on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); break; }
+            case 0: { MaxUndo::begin (plugin, "Max EQ Band On / Off"); auto& on = *plugin.params[(size_t) b].on; on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); break; }
             case 1:
             {
                 PopupMenu m;
                 for (int s = 0; s < ChannelEQ::numShapes; ++s)
                     m.addItem (ChannelEQ::shapeName (s), true, plugin.values[(size_t) b].shape.get() == s, [this, b, s]
                     {
-                        plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Shape");
+                        MaxUndo::begin (plugin, "Max EQ Shape");
                         auto& vv = plugin.values[(size_t) b];
                         vv.shape = s;
                         if (! ChannelEQ::hasGain (s)) vv.mode = ChannelEQ::staticMode;
@@ -1921,7 +2112,7 @@ private:
                     const char* sl[] = { "6 dB/Oct", "12 dB/Oct", "24 dB/Oct", "48 dB/Oct" };
                     for (int i = 0; i < 4; ++i)
                         m.addItem (sl[i], true, roundToInt (plugin.params[(size_t) b].slope->getCurrentValue()) == i,
-                                   [this, b, i] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Slope"); plugin.params[(size_t) b].slope->setParameter ((float) i, sendNotification); repaint(); });
+                                   [this, b, i] { MaxUndo::begin (plugin, "Max EQ Slope"); plugin.params[(size_t) b].slope->setParameter ((float) i, sendNotification); repaint(); });
                 }
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
                 return;
@@ -1941,12 +2132,12 @@ private:
                 PopupMenu m;
                 for (int s = 0; s < 5; ++s)
                     m.addItem (ChannelEQ::stereoName (s), true, plugin.values[(size_t) b].stereo.get() == s,
-                               [this, b, s] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Stereo"); plugin.values[(size_t) b].stereo = s; repaint(); });
+                               [this, b, s] { MaxUndo::begin (plugin, "Max EQ Stereo"); plugin.values[(size_t) b].stereo = s; repaint(); });
                 m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
                 return;
             }
             case 4: plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; break;
-            case 5: um.beginNewTransaction ("Max EQ Remove Band"); plugin.removeBand (b); selected = -1; break;
+            case 5: MaxUndo::begin (plugin, "Max EQ Remove Band"); plugin.removeBand (b); selected = -1; break;
             default: break;
         }
         repaint();
@@ -1957,7 +2148,7 @@ private:
         selected = b;
         PopupMenu m;
         m.addItem ("Solo (hear only this band)", true, plugin.soloBand.load() == b, [this, b] { plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; repaint(); });
-        m.addItem ("Remove Band", [this, b] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band"); plugin.removeBand (b); selected = -1; repaint(); });
+        m.addItem ("Remove Band", [this, b] { MaxUndo::begin (plugin, "Max EQ Remove Band"); plugin.removeBand (b); selected = -1; repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
@@ -1966,25 +2157,30 @@ private:
         PopupMenu m;
         const auto& ps = ChannelEQPlugin::presets();
         for (int i = 0; i < (int) ps.size(); ++i)
-            m.addItem (ps[(size_t) i].name, [this, i] { plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); selected = -1; repaint(); });
+            m.addItem (ps[(size_t) i].name, [this, i] { plugin.loadPreset (i); selected = -1; repaint(); });
+        MaxPresets::addTo (m, plugin, *this);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     void timerCallback() override
     {
-        int64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
+        if (drag.band < 0) if (const int r = wideNeeded() ? 30 : 18; r != range) { range = r; repaint(); }
+        if (undoWatch.moved (plugin)) repaint();
+        if (const int so = plugin.soloBand.load(); so >= 0 && ! plugin.values[(size_t) so].used.get()) plugin.soloBand = -1;       // (2026-12-26, c7-5)
+        uint64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
         for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get() + (v.used.get() ? 1000 : 0);
         for (auto& d : plugin.dynNow) h = h * 31 + (int64) (d.load() * 50.0f);
         for (auto& d : plugin.outPeak) h = h * 31 + (int64) (d.load() * 200.0f);
         h = h * 31 + (int64) (plugin.autoGainNow.load() * 100.0f) + plugin.state.getProperty ("abSlot", 0).toString().hashCode();
-        bool changed = h != lastHash;
-        lastHash = h;
+        h = h * 31 + (MaxPresets::changed (plugin) ? 1 : 0);
+        bool changed = (int64) h != lastHash;
+        lastHash = (int64) h;
         for (int i = 0; i < 64; ++i)
         {
             const float v = plugin.spectralMoveAt (i);
             auto& s = spectralShown[(size_t) i];
-            const float ns = v < s ? v : s + (v - s) * 0.2f;
+            const float ns = std::abs (v) > std::abs (s) ? v : s + (v - s) * 0.2f;
             if (std::abs (ns - s) > 0.01f) changed = true;
             s = ns;
         }

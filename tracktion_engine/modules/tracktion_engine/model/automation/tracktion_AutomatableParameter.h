@@ -244,7 +244,9 @@ public:
     /** @internal */
     void resetRecordingStatus();
     /** @internal */
-    void startRecordingStatus();
+    void startRecordingStatus (float valueThatPlays);
+    /** @internal [Max Studio] (2026-12-26, app4-8) The property that the value is attached to, if there is one. */
+    std::pair<juce::ValueTree, juce::Identifier> getAttachedProperty() const;
 
 protected:
     struct AttachedValue;
@@ -269,8 +271,11 @@ protected:
     juce::ValueTree modifiersState;
     struct AutomationSourceList;
     mutable std::unique_ptr<AutomationSourceList> automationSourceList;
+    // Max Studio (2026-12-26, app9-3): the list above once it is complete; other threads read this one and never build a list themselves
+    mutable std::atomic<AutomationSourceList*> readySourceList { nullptr };
 
     AutomationSourceList& getAutomationSourceList() const;
+    AutomationSourceList* getSourceListForThisThread() const;
 
     void setParameterValue (float value, bool isFollowingCurve);
 

@@ -32,13 +32,13 @@ public:
         addAndMakeVisible (list);
         list.setModel (this);
         list.setRowHeight (22);
-        list.setColour (ListBox::backgroundColourId, P().bg1);
+        list.setColour (ListBox::backgroundColourId, Colours::transparentBlack);      // (2026-12-26, design-39: the hint under it was never seen)
         addAndMakeVisible (allB); addAndMakeVisible (noneB);
         allB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = true; list.repaint(); updateAddButton(); };
         noneB.onClick = [this] { for (auto i : shown) rows.getReference (i).import = false; list.repaint(); updateAddButton(); };
         addAndMakeVisible (settingsT);
-        settingsT.setButtonText ("Import project settings (tempo, signature, key)");
-        addAndMakeVisible (addB);
+        settingsT.setButtonText ("Import project settings (first tempo, signature, key)");
+        addAndMakeVisible (addB); addB.main = true;
         addAndMakeVisible (cancelB);
         addB.onClick = [this] { doImport(); };
         cancelB.onClick = [this] { close(); };
@@ -62,12 +62,13 @@ public:
         g.drawText ("NAME", col (2), Justification::centredLeft);
         g.drawText ("TYPE", col (3), Justification::centredLeft);
         g.drawText ("CONTENT", col (4), Justification::centred);
-        g.drawText ("PLUGINS", col (5), Justification::centred);
+        g.drawText ("PLUG-INS", col (5), Justification::centred);
         g.drawText ("SENDS", col (6), Justification::centred);
+        g.setColour (c.bg1); g.fillRect (list.getBounds());
         if (rows.isEmpty())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText ("Pick a project with Choose... or from Recent projects", list.getBounds(), Justification::centred);
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.drawText (String (CharPointer_UTF8 ("Pick a project with Choose\xe2\x80\xa6 or from Recent projects")), list.getBounds(), Justification::centred);
         }
     }
 
@@ -86,8 +87,8 @@ public:
         allB.setBounds (tabRow.removeFromRight (60));
         r.removeFromTop (6);
         auto bottom = r.removeFromBottom (30);
-        cancelB.setBounds (bottom.removeFromRight (90)); bottom.removeFromRight (6);
-        addB.setBounds (bottom.removeFromRight (150));
+        addB.setBounds (bottom.removeFromRight (150)); bottom.removeFromRight (8);      // (design-26: the main button at the right edge)
+        cancelB.setBounds (bottom.removeFromRight (96));
         settingsT.setBounds (bottom);
         r.removeFromBottom (8);
         headerRow = r.removeFromTop (20);
@@ -97,8 +98,17 @@ public:
     void load (const File& f)
     {
         rows.clear(); shown.clear(); source = f; info = {};
+        // (2026-12-26, c5-13) a missing file was read as an empty project ("0 BPM, 0 tracks")
+        if (! f.existsAsFile() || f.getSize() == 0)
+        {
+            sourceState = {}; info = f.existsAsFile() ? "This project's file is empty" : "This project is not there (is its drive plugged in?)";
+            rebuildShown(); repaint(); return;
+        }
         sourceState = te::loadEditFromFile (project.engine, f, te::ProjectItemID {});
-        if (! sourceState.isValid()) { info = "Could not read this project"; list.updateContent(); repaint(); return; }
+        if (! sourceState.isValid()) { info = "Could not read this project"; rebuildShown(); repaint();      // (c5-14: "Add" stayed on)
+            return; }
+        Project::dropLeftovers (sourceState);                 // (2026-12-26, main-3)
+        TempoEdit::keepOldOffsets (sourceState);              // (c2-1)
         int num = 0;
         std::function<void (ValueTree, int, int)> walk = [&] (ValueTree parent, int depth, int parentRow)
         {
@@ -137,6 +147,8 @@ public:
         bool empty = true;
         for (auto t : te::getAudioTracks (project.getEdit())) if (! t->getClips().isEmpty()) empty = false;
         settingsT.setToggleState (empty, dontSendNotification);
+        takesMap = empty && project.getEdit().tempoSequence.getNumTempos() == 1 && project.getEdit().tempoSequence.getNumTimeSigs() == 1;      // (2026-12-26, render-settings-22)
+        settingsT.setButtonText (takesMap ? "Import project settings (tempo and signature changes, key)" : "Import project settings (first tempo, signature, key)");
         rebuildShown();
         repaint();
     }
@@ -165,7 +177,7 @@ private:
     ComboBox recentBox;
     OwnedArray<UI::FlatButton> tabs;
     ListBox list;
-    ToggleButton settingsT;
+    ToggleButton settingsT; bool takesMap = false;
     Rectangle<int> titleRow, infoRow, headerRow;
     std::unique_ptr<FileChooser> chooser;
 
@@ -210,7 +222,7 @@ private:
     {
         int n = 0; for (auto& r : rows) if (r.import) ++n;
         addB.setButtonText (n == 0 ? String ("Add") : "Add " + String (n) + " track" + (n == 1 ? "" : "s"));
-        addB.setEnabled (n > 0);
+        addB.setEnabled (n > 0); allB.setEnabled (! shown.isEmpty()); noneB.setEnabled (n > 0);
     }
 
     // checking a folder checks everything inside it
@@ -235,7 +247,7 @@ private:
             auto b = area.withSizeKeepingCentre (13, 13).toFloat();
             g.setColour (c.bg0); g.fillRoundedRectangle (b, 2.5f);
             g.setColour (enabled ? c.line2 : c.line); g.drawRoundedRectangle (UI::crisp (b, 1.0f), 2.5f, 1.0f);
-            if (on && enabled) { g.setColour (c.accent); g.fillRoundedRectangle (b.reduced (2.5f), 1.5f); }
+            if (on && enabled) { g.setColour (c.accent2); g.fillRoundedRectangle (b.reduced (2.5f), 1.5f); }
         };
         box (columnRect (0, full), r.import, true);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
@@ -315,15 +327,28 @@ private:
         return t;
     }
 
+    // (2026-12-24) the takes too; a backup's paths belong to the project it was made from
     void absolutise (ValueTree v)
     {
-        if (v.hasType (te::IDs::AUDIOCLIP))
+        const auto base = Project::isCopy (source) ? Project::baseOfCopy (source, sourceState) : File();
+        Project::absoluteSources (v, base != File() ? base : source);
+        collectedSamples (v, (base != File() ? base : source).getSiblingFile ("Audio"));
+    }
+    // (2026-12-26, c5-15) the samplers keep whole paths: a sound that is gone is taken from the project's own Audio folder, as when it is
+    // opened itself (Project::relinkSamplerMedia) - its folder was moved, or it is from another Mac
+    static void collectedSamples (ValueTree v, const File& audio)
+    {
+        auto look = [&] (const Identifier& prop)
         {
-            auto src = v[te::IDs::source].toString();
-            if (src.isNotEmpty() && ! File::isAbsolutePath (src) && ! te::ProjectItemID (src).isValid())
-                v.setProperty (te::IDs::source, source.getParentDirectory().getChildFile (src).getFullPathName(), nullptr);
-        }
-        for (auto c : v) absolutise (c);
+            const auto s = v[prop].toString();
+            if (s.isEmpty() || ! File::isAbsolutePath (s) || File (s).existsAsFile()) return;
+            if (const auto here = audio.getChildFile (File (s).getFileName()); here.existsAsFile()) v.setProperty (prop, here.getFullPathName(), nullptr);
+        };
+        if (v.hasType (te::IDs::SOUND)) look (te::IDs::source);
+        else if (te::TrackList::isTrack (v)) look (IDs::sample);
+        else if (v.hasType (te::IDs::PLUGIN) && v[te::IDs::type].toString() == MaxSamplerPlugin::xmlTypeName)
+            for (int i = 0; i < MaxSamp::numLayers; ++i) look (MaxSamplerPlugin::key (i, "file"));
+        for (auto c : v) collectedSamples (c, audio);
     }
 
     void doImport()
@@ -349,9 +374,13 @@ private:
         if (drums)
             if (auto pats = sourceState.getChildWithName (IDs::MAXSTUDIO).getChildWithName (IDs::PATTERNS); pats.isValid())
                 root.appendChild (pats.createCopy(), nullptr);
-        auto added = MaxClipboard::pasteTracks (project, root, MaxClipboard::PluginMode::all, settingsT.getToggleState() ? 1 : 0);
+        // (2026-12-26, render-settings-2) always as from another project: its bus and track numbers are not ours
+        MaxClipboard::describeSource (root, sourceState, "import:" + source.getFullPathName());
+        int gone = 0;
+        auto added = MaxClipboard::pasteTracks (project, root, MaxClipboard::PluginMode::all, settingsT.getToggleState() ? 1 : 0, &gone);
         if (status) status ("Imported " + String (n) + " track(s) from " + source.getFileNameWithoutExtension()
-                            + (settingsT.getToggleState() ? " with its tempo, signature and key" : String()));
+                            + (settingsT.getToggleState() ? String (takesMap ? " with its tempo changes, signatures and key" : " with its first tempo, signature and key") : String())
+                            + (gone > 0 ? "; " + String (gone) + (gone == 1 ? " send" : " sends") + " left out: the bus is not in this project" : String()));
         juce::ignoreUnused (added);
         close();
     }

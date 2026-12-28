@@ -88,6 +88,8 @@ private:
 
     RealTimeSpinLock vcaTrackLock;
     juce::ReferenceCountedObjectPtr<AudioTrack> vcaTrack;
+    // Max Studio (2026-12-26, app9-4): the folders around vcaTrack, from the inside out, collected on the message thread (every graph asks again)
+    juce::ReferenceCountedArray<FolderTrack> vcaFolders;
     const bool isMasterVolume = false;
 
     // [Max Studio] the pan law only shapes a mono source: a stereo track (a stereo file, an instrument, a folder) and
@@ -110,6 +112,10 @@ public:
     bool isSourceStereo() const { return sourceIsStereo.load(); }
     // the left / right gains for a fader position at the current pan (pan law, or balance for a stereo source)
     void gainsFor (float sliderPos, float& left, float& right) const;
+    // (2026-12-26, app-1-1) a mono clip on a track that also has stereo clips gets balance at the fader like them: the pan law's gain in
+    // the centre, applied before the inserts. (app4-9) the same for every pan: the pan knob changed the pre-fader sends, the
+    // side-chain key and what a compressor on the track does. Audio thread
+    float getMonoClipCentreGain() const;
 
 private:
 

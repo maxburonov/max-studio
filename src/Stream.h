@@ -8,6 +8,10 @@
 // A small web server inside Max Studio serves one page; the QR codes open it. Nothing leaves the network.
 
 #include <csignal>
+#if JUCE_MAC || JUCE_LINUX
+ #include <sys/socket.h>
+ #include <sys/time.h>
+#endif
 #include "qr/qrcodegen.hpp"
 #include "qr/qrcodegen.cpp"
 #include "Dash.h"
@@ -166,7 +170,7 @@ body.focus #exitF{display:block}
 <script>
 const q=new URLSearchParams(location.search);let mode=q.get('m')==='listen'?'listen':'spec';
 const $=id=>document.getElementById(id);
-let info={rate:48000,points:1024,fmin:20,fmax:20000},db=null,hold=null,peaks=[],dash=null,hist=[],frozen=false,showHold=true,smoothIdx=1,rta=false;
+let info={rate:48000,points:1024,fmin:20,fmax:20000},db=null,hold=null,peaks=[],dash=null,hist=[],histN=0,frozen=false,showHold=true,smoothIdx=1,rta=false;
 let target=-14,presetsFilled=false;
 const send=c=>{if(ws&&ws.readyState===1)ws.send(c);};
 $('pre').onchange=e=>send('preset:'+e.target.value);
@@ -183,7 +187,8 @@ function fullOff(){if(document.fullscreenElement||document.webkitFullscreenEleme
 $('fs').onclick=()=>document.body.classList.contains('focus')?fullOff():fullOn();$('exitF').onclick=fullOff;
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('focus');});
 const smooths=[0,1/12,1/6,1/3],smoothNames=['Smooth off','Smooth 1/12','Smooth 1/6','Smooth 1/3'];
-let ws,ctx,node,ring,rW=0,playing=false,gain,levelPeak=0;
+let ws,ctx,node,ring,rW=0,playing=false,gain,levelPeak=0,pos=0;
+function newRing(){const N=info.rate*4;ring=[new Float32Array(N),new Float32Array(N)];rW=0;pos=0;}
 function fillPresets(){if(presetsFilled||!info.presets)return;presetsFilled=true;info.presets.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.n;$('pre').appendChild(o);});}
 function setMode(m){mode=m;$('listen').style.display=m==='listen'?'flex':'none';$('spec').style.display=m==='spec'?'grid':'none';$('views').style.display=m==='spec'?'flex':'none';
  $('tL').className=m==='listen'?'on':'';$('tS').className=m==='spec'?'on':'';history.replaceState(null,'','?m='+m);connect();}
@@ -192,7 +197,7 @@ function connect(){ if(ws){ws.onclose=null;ws.close();}
  ws=new WebSocket('ws://'+location.host+'/ws?'+(mode==='listen'?'audio=1&spec=0':'audio=0&spec=1'));ws.binaryType='arraybuffer';
  ws.onopen=()=>$('state').textContent='connected';
  ws.onclose=()=>{$('state').textContent='reconnecting…';setTimeout(connect,1500);};
- ws.onmessage=e=>{ if(typeof e.data==='string'){const o=JSON.parse(e.data);if(o.t==='d'){if(!frozen){dash=o;if(o.h)hist=o.h;}}else{info=o;fillPresets();}return;}
+ ws.onmessage=e=>{ if(typeof e.data==='string'){const o=JSON.parse(e.data);if(o.t==='d'){if(!frozen){dash=o;if(o.h){hist=o.h;histN=o.hn||0;}}}else{const nr=ring&&info.rate!==o.rate;info=o;fillPresets();if(nr)newRing();}return;}
   const t=new Uint16Array(e.data,0,1)[0];
   if(t===2&&!frozen){const n=info.points,a=new Int16Array(e.data,2,n*2);db=new Float32Array(n);hold=new Float32Array(n);
    for(let i=0;i<n;i++){db[i]=a[i]/100;hold[i]=a[n+i]/100;}
@@ -204,8 +209,8 @@ function connect(){ if(ws){ws.onclose=null;ws.close();}
 $('play').onclick=()=>{ if(playing){playing=false;ctx&&ctx.suspend();$('play').textContent='Tap to listen';$('play').className='';return;}
  if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();gain=ctx.createGain();gain.connect(ctx.destination);
   node=ctx.createScriptProcessor(2048,0,2);node.connect(gain);
-  const N=info.rate*4;ring=[new Float32Array(N),new Float32Array(N)];
-  let pos=0;node.onaudioprocess=ev=>{const L=ev.outputBuffer.getChannelData(0),R=ev.outputBuffer.getChannelData(1),N=ring[0].length;
+  newRing();
+  node.onaudioprocess=ev=>{const L=ev.outputBuffer.getChannelData(0),R=ev.outputBuffer.getChannelData(1),N=ring[0].length;
    const step=info.rate/ctx.sampleRate;let avail=(rW-Math.floor(pos)+N)%N;const target=info.rate*0.25;
    if(avail>info.rate*1.0){pos=(rW-target+N)%N;avail=target;}
    let pk=0;for(let i=0;i<L.length;i++){ if(avail<4){L[i]=R[i]=0;continue;}
@@ -249,13 +254,13 @@ function drawLoud(){ if(!dash)return; const set=(id,v,c)=>{const el=$(id);el.tex
  set('vL',fmt(dash.LRA));set('vT',fmt(dash.TP),dash.oT?'#ff5a5f':null);set('vP',dash.TP>-99&&dash.I>-99?(dash.TP-dash.I).toFixed(1):'-');set('vX',fmt(dash.mMax));
  const [g,W,H]=fit($('cHist'));g.clearRect(0,0,W,H);g.fillStyle='#101115';g.fillRect(0,0,W,H);const lo=target-24,hi=target+6,y=v=>H-H*Math.min(1,Math.max(0,(v-lo)/(hi-lo)));
  g.fillStyle='rgba(255,255,255,.35)';g.fillRect(0,y(target),W,1);g.fillStyle='#7d8292';g.font='10px -apple-system';g.fillText('last 60 s',6,12);
- const n=hist.length,from=Math.max(0,n-600);g.beginPath();for(let i=from;i<n;i++){const x=W-W*(n-1-i)/600,yy=y(hist[i]>-99?hist[i]:lo);i===from?g.moveTo(x,yy):g.lineTo(x,yy);}g.strokeStyle=lcol(dash.S);g.lineWidth=1.6;g.stroke();}
+ const n=hist.length,from=Math.max(0,n-600);let pen=false;g.beginPath();for(let i=from;i<n;i++){if(hist[i]<-99){pen=false;continue;}const x=W-W*(n-1-i)/600,yy=y(hist[i]);pen?g.lineTo(x,yy):g.moveTo(x,yy);pen=true;}g.strokeStyle=lcol(dash.S);g.lineWidth=1.6;g.stroke();}
 function drawRadar(){ const [g,W,H]=fit($('cRadar'));g.clearRect(0,0,W,H);const sz=Math.min(W,H),cx=W/2,cy=H/2,R=sz/2-4,inner=R*.18,outer=R*.88,lo=target-24,hi=target+6;
  const rad=v=>inner+(outer-inner)*Math.min(1,Math.max(0,(v-lo)/(hi-lo)));
  for(let d=-24;d<=6;d+=6){g.strokeStyle=d===0?'rgba(255,255,255,.25)':'rgba(255,255,255,.07)';g.beginPath();g.arc(cx,cy,rad(target+d),0,7);g.stroke();}
- const per=2400,n=hist.length,start=Math.max(0,n-per);
- for(let i=start;i<n;i++){const v=hist[i];if(v<-99)continue;const a0=2*Math.PI*(i%per)/per-Math.PI/2,a1=a0+2*Math.PI/per*1.6;g.beginPath();g.arc(cx,cy,rad(v),a0,a1);g.arc(cx,cy,inner,a1,a0,true);g.closePath();g.fillStyle=lcol(v);g.globalAlpha=.85;g.fill();g.globalAlpha=1;}
- const now=2*Math.PI*(n%per)/per-Math.PI/2;g.strokeStyle='rgba(255,255,255,.5)';g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+R*.9*Math.cos(now),cy+R*.9*Math.sin(now));g.stroke();
+ const per=2400,n=hist.length,start=Math.max(0,n-per),gone=Math.max(0,histN-n);
+ for(let i=start;i<n;i++){const v=hist[i];if(v<-99)continue;const a0=2*Math.PI*((gone+i)%per)/per-Math.PI/2,a1=a0+2*Math.PI/per*1.6;g.beginPath();g.arc(cx,cy,rad(v),a0,a1);g.arc(cx,cy,inner,a1,a0,true);g.closePath();g.fillStyle=lcol(v);g.globalAlpha=.85;g.fill();g.globalAlpha=1;}
+ const now=2*Math.PI*((gone+n)%per)/per-Math.PI/2;g.strokeStyle='rgba(255,255,255,.5)';g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+R*.9*Math.cos(now),cy+R*.9*Math.sin(now));g.stroke();
  if(dash&&dash.M>-99){g.strokeStyle=lcol(dash.M);g.lineWidth=4;g.lineCap='round';g.beginPath();g.arc(cx,cy,R-2,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,Math.max(0,(dash.M-lo)/(hi-lo))));g.stroke();g.lineWidth=1;}
  g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.font='700 '+Math.round(sz*.11)+'px -apple-system';g.fillText(dash?fmt(dash.I):'-',cx,cy-sz*.03);
  g.fillStyle='#7d8292';g.font='700 10px -apple-system';g.fillText('I  LUFS',cx,cy+sz*.07);}
@@ -342,7 +347,9 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
             stopThread (3000);            // the accept loop wakes every 200 ms to see this
             listener->close();
             pump.signalThreadShouldExit();
-            pump.stopThread (2000);
+            if (! pump.waitForThreadToExit (300))
+                for (auto& c : clients) if (c->s != nullptr) c->s->close();      // it hangs in a write (the list is only changed by that thread now): the write ends
+            pump.stopThread (4000);
             {
                 const std::scoped_lock sl (clientsLock);
                 clients.clear();
@@ -362,7 +369,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
     private:
         Server() : Thread ("Max Studio stream") {}
 
-        struct Client { std::unique_ptr<StreamingSocket> s; bool audio = false, spec = false, dead = false; };
+        struct Client { std::unique_ptr<StreamingSocket> s; bool audio = false, spec = false, dead = false, newRate = false; uint32 stuckSince = 0; };
         std::unique_ptr<StreamingSocket> listener;
         int port = 0;
         std::mutex clientsLock;
@@ -388,11 +395,23 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
 
 
     private:
+        // (2026-12-26, main-35) a device that takes nothing for 1.5 s ends the write (it had no limit)
+        static void limitWrites (StreamingSocket& s)
+        {
+           #if JUCE_MAC || JUCE_LINUX
+            timeval t {}; t.tv_sec = 1; t.tv_usec = 500000;
+            ::setsockopt (s.getRawSocketHandle(), SOL_SOCKET, SO_SNDTIMEO, &t, sizeof (t));
+           #else
+            ignoreUnused (s);
+           #endif
+        }
         static bool sendAll (StreamingSocket& s, const void* d, int n)
         {
             auto* p = static_cast<const char*> (d);
+            const auto t0 = Time::getMillisecondCounter();
             while (n > 0)
             {
+                if (Time::getMillisecondCounter() - t0 > 3000) return false;
                 auto w = s.write (p, n);
                 if (w <= 0) return false;
                 p += w; n -= w;
@@ -410,24 +429,53 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
             return sendAll (s, h, hl) && sendAll (s, data, (int) len);
         }
 
+        // what a phone must know first: the rate, the spectrum's axis, the presets
+        static String infoJson()
+        {
+            auto json = "{\"rate\":" + String ((int) AudioTap::get().sampleRate.load()) + ",\"points\":" + String (HQSpectrum::points)
+                      + ",\"fmin\":" + String (HQSpectrum::fMin) + ",\"fmax\":" + String (HQSpectrum::fMax) + ",\"presets\":[";
+            for (size_t k = 0; k < MasterDash::presets().size(); ++k)
+            {
+                auto& pr = MasterDash::presets()[k];
+                json << (k ? "," : "") << "{\"n\":\"" << pr.name << "\",\"t\":" << pr.target << ",\"tp\":" << pr.tpLimit << ",\"ms\":" << pr.maxShort << "}";
+            }
+            json << "]}";
+            return json;
+        }
+
         // accepts connections; plain HTTP gets the page, /ws becomes a stream client
         void run() override
         {
+            // (2026-12-26, main-35) a connection that says nothing yet (browsers open spare ones) waits beside the door, not in it
+            struct Waiting { std::unique_ptr<StreamingSocket> s; String req; uint32 since; };
+            std::vector<Waiting> waiting;
             while (! threadShouldExit())
             {
-                if (listener->waitUntilReady (true, 200) <= 0) continue;
-                std::unique_ptr<StreamingSocket> s (listener->waitForNextConnection());
-                if (s == nullptr) { if (threadShouldExit()) break; continue; }
+                if (listener->waitUntilReady (true, waiting.empty() ? 200 : 15) > 0)
+                    if (std::unique_ptr<StreamingSocket> fresh (listener->waitForNextConnection()); fresh != nullptr)
+                    {
+                        limitWrites (*fresh);
+                        waiting.push_back ({ std::move (fresh), {}, Time::getMillisecondCounter() });
+                        if (waiting.size() > 32) waiting.erase (waiting.begin());
+                    }
+                std::unique_ptr<StreamingSocket> s;
                 String req;
-                char buf[2048];
-                auto t0 = Time::getMillisecondCounter();
-                while (! req.contains ("\r\n\r\n") && req.length() < 16000 && Time::getMillisecondCounter() - t0 < 3000)
+                for (size_t i = 0; i < waiting.size() && s == nullptr;)
                 {
-                    if (s->waitUntilReady (true, 500) <= 0) continue;
-                    auto n = s->read (buf, sizeof (buf), false);
-                    if (n <= 0) break;
-                    req += String::fromUTF8 (buf, n);
+                    auto& w = waiting[i];
+                    char buf[2048];
+                    bool gone = Time::getMillisecondCounter() - w.since > 3000;
+                    if (const int ready = w.s->waitUntilReady (true, 0); ready > 0)
+                    {
+                        const auto n = w.s->read (buf, sizeof (buf), false);
+                        if (n > 0) w.req += String::fromUTF8 (buf, n);
+                        else gone = true;
+                    }
+                    else if (ready < 0) gone = true;
+                    if (w.req.contains ("\r\n\r\n") || w.req.length() >= 16000) { s = std::move (w.s); req = w.req; gone = true; }
+                    if (gone) waiting.erase (waiting.begin() + (std::ptrdiff_t) i); else ++i;
                 }
+                if (s == nullptr) continue;
                 auto line = req.upToFirstOccurrenceOf ("\r\n", false, false);
                 auto path = line.fromFirstOccurrenceOf (" ", false, false).upToFirstOccurrenceOf (" ", false, false);
                 String key;
@@ -439,14 +487,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                     String resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                                 + wsAccept (key) + "\r\n\r\n";
                     if (! sendAll (*s, resp.toRawUTF8(), (int) resp.getNumBytesAsUTF8())) continue;
-                    auto json = "{\"rate\":" + String ((int) AudioTap::get().sampleRate.load()) + ",\"points\":" + String (HQSpectrum::points)
-                              + ",\"fmin\":" + String (HQSpectrum::fMin) + ",\"fmax\":" + String (HQSpectrum::fMax) + ",\"presets\":[";
-                    for (size_t k = 0; k < MasterDash::presets().size(); ++k)
-                    {
-                        auto& pr = MasterDash::presets()[k];
-                        json << (k ? "," : "") << "{\"n\":\"" << pr.name << "\",\"t\":" << pr.target << ",\"tp\":" << pr.tpLimit << ",\"ms\":" << pr.maxShort << "}";
-                    }
-                    json << "]}";
+                    const auto json = infoJson();
                     sendFrame (*s, json.toRawUTF8(), json.getNumBytesAsUTF8(), false);
                     auto c = std::make_unique<Client>();
                     c->audio = path.contains ("audio=1");
@@ -488,8 +529,12 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                 double lastSpec = 0;
                 int lastFrame = -1, dashTick = 0;
                 std::string dashMsg;
+                int lastRate = (int) AudioTap::get().sampleRate.load();
                 while (! threadShouldExit())
                 {
+                    // (2026-12-26, render-settings-37) the device plays at another rate now: the phones are told (they went on at the old one, at a wrong pitch)
+                    bool newRate = false;
+                    if (const int r = (int) AudioTap::get().sampleRate.load(); r != lastRate) { lastRate = r; newRate = true; }
                     wait (owner.nAudio.load() > 0 || owner.nSpec.load() > 0 ? 10 : 250);   // (nobody listening: a slow tick)
                     bool anyAudio = owner.nAudio.load() > 0, anySpec = owner.nSpec.load() > 0;
                     int frames = anyAudio ? AudioTap::get().read (pcm, 4096) : 0;
@@ -526,7 +571,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                                 j << ",\"h\":[";
                                 auto from = (int) snap.hist.size() - jmin ((int) snap.hist.size(), 2400);
                                 for (int i = from; i < (int) snap.hist.size(); ++i) j << (i > from ? "," : "") << String (snap.hist[(size_t) i], 1);
-                                j << "],\"hn\":" << (int) snap.hist.size();
+                                j << "],\"hn\":" << jmax (snap.histTotal, (int) snap.hist.size());        // (2026-12-26, ui-27: all since the reset)
                             }
                             j << "}";
                             dashMsg = j.toStdString();
@@ -560,6 +605,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                         for (auto& c : owner.clients)
                         {
                             if (c->dead) continue;
+                            if (newRate) c->newRate = true;
                             // anything from the device (a close, a ping): read it; nothing = still there
                             if (c->s->waitUntilReady (true, 0) > 0)
                             {
@@ -582,8 +628,18 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                                     }
                                 }
                             }
+                            // (2026-12-24) a phone that left the Wi-Fi takes nothing any more: writing to it held everything up
+                            if (c->s->waitUntilReady (false, 0) <= 0)
+                            {
+                                const auto now = Time::getMillisecondCounter();
+                                if (c->stuckSince == 0) c->stuckSince = now;
+                                else if (now - c->stuckSince > 1500) { c->dead = true; changed = true; }
+                                continue;
+                            }
+                            c->stuckSince = 0;
                             bool ok = true;
-                            if (c->audio && frames > 0) ok = sendFrame (*c->s, audioMsg.data(), audioMsg.size(), true);
+                            if (c->newRate) { const auto info = infoJson(); ok = sendFrame (*c->s, info.toRawUTF8(), info.getNumBytesAsUTF8(), false); c->newRate = false; }
+                            if (ok && c->audio && frames > 0) ok = sendFrame (*c->s, audioMsg.data(), audioMsg.size(), true);
                             if (ok && c->spec && sendSpec) ok = sendFrame (*c->s, specMsg.data(), specMsg.size() * 2, true);
                             if (ok && c->spec && sendSpec && ! dashMsg.empty()) ok = sendFrame (*c->s, dashMsg.data(), dashMsg.size(), false);
                             if (! ok) { c->dead = true; changed = true; }
@@ -620,7 +676,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
 // every frequency from 20 Hz to 20 kHz, a grid at every 10 / 100 / 1000 Hz step, the three loudest peaks
 // named (Hz and note), and the exact Hz · note · dB under the mouse.
 inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<float>& db, const std::vector<float>& hold,
-                            float mouseX, int smoothSteps, bool showHold)
+                            const std::array<HQSpectrum::Peak, 3>& peaks, float mouseX, int smoothSteps, bool showHold)
 {
     auto& c = P();
     const float top = -6.0f, bot = -96.0f;
@@ -690,7 +746,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
     auto fmt = [] (float f) { return f >= 1000 ? String (f / 1000.0f, f >= 10000 ? 2 : 3) + " kHz" : String (f, 1) + " Hz"; };
     // the three loudest peaks (exact frequency, measured between the FFT bins)
     g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-    for (auto& pk : HQSpectrum::get().getPeaks())
+    for (auto& pk : peaks)              // (2026-12-26, main-34: the snapshot's, so Freeze holds them too)
     {
         if (pk.hz <= 0 || pk.db < bot + 20.0f) continue;
         auto f = pk.hz;
@@ -807,9 +863,9 @@ private:
             auto bottom = r.removeFromBottom (32);
             stopB.setBounds (bottom.removeFromRight (130));
             bottom.removeFromRight (8);
-            copyS.setBounds (bottom.removeFromRight (120));
+            copyS.setBounds (bottom.removeFromRight (138));       // (2026-12-26, design-26: the words were cut)
             bottom.removeFromRight (8);
-            copyL.setBounds (bottom.removeFromRight (110));
+            copyL.setBounds (bottom.removeFromRight (120));
         }
         Image qrL, qrS;
         UI::FlatButton stopB { "Stop sharing" }, copyL { "Copy Listen link" }, copyS { "Copy Analyzer link" };
@@ -923,7 +979,7 @@ private:
                 auto in = DashDraw::card (g, a, rtaMode ? "Spectrum  1/3 octave" : "Spectrum  (mouse: Hz / note / dB)");
                 specArea = in;
                 if (rtaMode) DashDraw::rta (g, in, snap.db);
-                else drawHQSpectrum (g, in, snap.db, snap.dbHold, mouseX, steps[smoothIdx], holdB.getToggleState());
+                else drawHQSpectrum (g, in, snap.db, snap.dbHold, snap.peaks, mouseX, steps[smoothIdx], holdB.getToggleState());
             };
             auto sgramPanel = [&] (Rectangle<float> a)
             {

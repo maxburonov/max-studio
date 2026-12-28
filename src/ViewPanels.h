@@ -4,7 +4,7 @@
 //==============================================================================
 // Quick Controls: the selected track's main knobs in one bottom panel —
 // volume, pan and the first parameters of a chosen plugin in its chain.
-class SmartControls : public Component, private ChangeListener
+class SmartControls : public Component, private ChangeListener, private Timer
 {
 public:
     SmartControls (Project& p) : project (p)
@@ -16,6 +16,7 @@ public:
         addAndMakeVisible (volKnob);
         addAndMakeVisible (panKnob);
         project.selectionChanged.addChangeListener (this);
+        startTimer (500);
     }
 
     ~SmartControls() override { project.selectionChanged.removeChangeListener (this); }
@@ -24,31 +25,53 @@ public:
     {
         knobs.clear(); names.clear();
         volKnob.bind (nullptr); panKnob.bind (nullptr);
-        current = nullptr; plugins.clear(); track = nullptr;
+        current = nullptr; plugins.clear(); track = nullptr; master = false; shownKey = {};
         pluginBox.clear (dontSendNotification);
     }
 
+    // (2026-12-26, mixer-40) a folder bus and the master too; the plug-in that is shown stays when the list changes
+    te::PluginList* listShown()
+    {
+        if (project.getEditPtr() == nullptr) return nullptr;
+        if (project.masterSelected) return &project.getEdit().getMasterPluginList();
+        auto* t = project.selectedTrack.get();
+        return t != nullptr && (t->isAudioTrack() || t->isFolderTrack()) ? &t->pluginList : nullptr;
+    }
+    String listKey()
+    {
+        String k (project.masterSelected ? "M" : project.selectedTrack != nullptr ? project.selectedTrack->itemID.toString() : String());
+        if (auto* l = listShown()) for (auto pl : *l) k << "," << pl->itemID.toString();
+        return k;
+    }
+    void timerCallback() override { if (isShowing() && project.getEditPtr() != nullptr && listKey() != shownKey) refresh(); }
+
     void refresh()
     {
-        auto* t = project.selectedAudioTrack();
-        track = t;
+        shownKey = listKey();
+        master = project.masterSelected;
+        track = master ? nullptr : project.selectedTrack.get();
+        const te::Plugin::Ptr was = current;
         plugins.clear();
         pluginBox.clear (dontSendNotification);
         volKnob.bind (nullptr); panKnob.bind (nullptr);
-        if (t != nullptr)
+        if (auto* list = listShown())
         {
-            if (auto vp = t->getVolumePlugin())
+            te::VolumeAndPanPlugin::Ptr vp;
+            if (master) vp = project.getEdit().getMasterVolumePlugin(); else vp = ChannelStrip::volumeOf (*track);
+            if (vp != nullptr)
             {
                 volKnob.bind (vp->volParam.get());
                 panKnob.bind (vp->panParam.get());
             }
-            for (auto pl : t->pluginList.getPlugins())
-                if (TrackHelpers::isFxPlugin (*pl) || pl->isSynth())
+            for (auto pl : list->getPlugins())
+                if ((TrackHelpers::isFxPlugin (*pl) || pl->isSynth()) && dynamic_cast<te::VCAPlugin*> (pl) == nullptr)
                     plugins.add (pl);
             for (auto pl : plugins) pluginBox.addItem (pl->getName(), pluginBox.getNumItems() + 1);
         }
-        pluginBox.setSelectedItemIndex (0, dontSendNotification);
-        showPlugin (plugins.isEmpty() ? -1 : 0);
+        volKnob.setEnabled (volKnob.isBound()); panKnob.setEnabled (panKnob.isBound());       // (a plain folder has no fader of its own)
+        const int index = plugins.isEmpty() ? -1 : jmax (0, plugins.indexOf (was));
+        pluginBox.setSelectedItemIndex (index, dontSendNotification);
+        showPlugin (index);
     }
 
     void paint (Graphics& g) override
@@ -57,9 +80,11 @@ public:
         g.fillAll (c.bg1);
         g.setColour (c.line); g.fillRect (0, 0, getWidth(), 1);
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
-        g.drawText (track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
+        g.drawText (master ? String ("Master") : track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-        g.drawText ("SMART CONTROLS", header.withTrimmedLeft (230).withWidth (140), Justification::centredLeft);
+        // (2026-12-26, design-38) right after the name, and called as in the menu
+        const int nameW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (13.0f), Font::bold), track ? track->getName() : String ("No track selected"));
+        g.drawText ("QUICK CONTROLS", header.withTrimmedLeft (jmin (220, nameW) + 12).withWidth (140), Justification::centredLeft);
 
         g.setFont (FontOptions (UI::fs (10.5f)));
         auto label = [&] (Component& k, const String& t)
@@ -70,10 +95,10 @@ public:
         label (volKnob, "Volume");
         label (panKnob, "Pan");
         for (int i = 0; i < knobs.size(); ++i) label (*knobs[i], names[i]);
-        if (track && plugins.isEmpty())
+        if ((track || master) && plugins.isEmpty())
         {
             g.setColour (c.text3);
-            g.drawText ("No plugins on this track yet", knobArea, Justification::centred);
+            g.drawText (master ? "No plugins on the master yet" : "No plugins on this track yet", knobArea, Justification::centred);
         }
         g.setColour (c.line);
         g.fillRect (panKnob.getRight() + 18, header.getBottom() + 10, 1, getHeight() - header.getBottom() - 20);
@@ -84,7 +109,7 @@ public:
         auto r = getLocalBounds().reduced (14, 8);
         header = r.removeFromTop (24);
         auto h = header;
-        openB.setBounds (h.removeFromRight (90));
+        openB.setBounds (h.removeFromRight (112));
         h.removeFromRight (6);
         pluginBox.setBounds (h.removeFromRight (220));
         r.removeFromTop (6);
@@ -99,11 +124,13 @@ public:
 
 private:
     Project& project;
-    te::AudioTrack::Ptr track;
+    te::Track::Ptr track;
+    bool master = false;
+    String shownKey;
     Array<te::Plugin::Ptr> plugins;
     te::Plugin::Ptr current;
     ComboBox pluginBox;
-    UI::FlatButton openB { String (juce::CharPointer_UTF8 ("Open plugin\xe2\x80\xa6")) };
+    UI::FlatButton openB { String (juce::CharPointer_UTF8 ("Open plug-in\xe2\x80\xa6")) };
     ParamKnob volKnob, panKnob;
     OwnedArray<ParamKnob> knobs;
     StringArray names;
@@ -142,13 +169,17 @@ public:
     // the default buttons; your own set (Customize Toolbar...) is kept in the settings
     ToolbarRow (ApplicationCommandManager& cm, Array<CommandID> defaults) : commands (cm), defaultIds (std::move (defaults))
     {
+        addChildComponent (moreB);
+        moreB.setTooltip ("More: the buttons that have no room here");
+        moreB.onClick = [this] { showRest(); };
+        moreB.addMouseListener (this, false);
         setItems (load());
     }
 
     Array<CommandID> load() const
     {
+        if (! Settings::get().containsKey ("toolbarItems")) return defaultIds;       // (2026-12-26, mixer-43: an empty list is a choice too)
         auto saved = Settings::get().getValue ("toolbarItems");
-        if (saved.isEmpty()) return defaultIds;
         Array<CommandID> out;
         for (auto& t : StringArray::fromTokens (saved, ",", {})) out.add (t.getIntValue());
         return out;
@@ -169,7 +200,7 @@ public:
             auto* b = buttons.add (new UI::FlatButton (labelOf (id)));
             auto key = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
             b->setTooltip (nameOf (id) + ": right-click to remove it or customize the toolbar"
-                           + (key.isEmpty() ? String() : " (" + key.getFirst().getTextDescriptionWithIcons() + ")"));
+                           + (key.isEmpty() ? String() : " (" + UI::keyText (key.getFirst()) + ")"));
             b->onClick = [this, id] { commands.invokeDirectly (id, true); };
             b->addMouseListener (this, false);
             addAndMakeVisible (b);
@@ -179,6 +210,7 @@ public:
 
     // a button may name what it opens (the external editor chosen in the settings): the main window calls this now and then
     std::function<String (CommandID)> dynamicLabel, dynamicName;
+    std::function<Colour (CommandID)> dynamicColour;       // (2026-12-26, design-16) an "on" that is not grey: violet = a transport mode, blue = snap
     String labelOf (CommandID id) const { auto t = dynamicLabel ? dynamicLabel (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     String nameOf (CommandID id) const  { auto t = dynamicName ? dynamicName (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     // an on / off action shows its state on its button (lit = on)
@@ -189,6 +221,7 @@ public:
             {
                 ApplicationCommandInfo info (items[i]);
                 bool on = false;
+                if (dynamicColour) b->onColour = dynamicColour (items[i]);
                 if (auto* t = commands.getTargetForCommand (items[i], info)) { (void) t; on = (info.flags & ApplicationCommandInfo::isTicked) != 0; }
                 if (b->getToggleState() != on) b->setToggleState (on, dontSendNotification);
             }
@@ -208,14 +241,37 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (14, 5);
-        for (auto* b : buttons)
+        auto widthOf = [] (const Button& b) { return GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), b.getButtonText()) + 22; };
+        // (2026-12-26, app-8-10) what does not fit is in a menu behind the last button (it was gone without a sign)
+        int total = -4;
+        for (auto* b : buttons) total += b == nullptr ? 14 : widthOf (*b) + 4;
+        firstHidden = buttons.size();
+        const bool more = total > r.getWidth();
+        const int right = r.getRight() - (more ? 38 : 0);
+        for (int i = 0; i < buttons.size(); ++i)
         {
+            auto* b = buttons[i];
             if (b == nullptr) { r.removeFromLeft (14); continue; }
-            auto w = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), b->getButtonText()) + 22;
+            const int w = widthOf (*b);
+            if (firstHidden == buttons.size() && r.getX() + w > right) firstHidden = i;
+            b->setVisible (i < firstHidden);
+            if (i >= firstHidden) continue;
             b->setBounds (r.removeFromLeft (w));
             r.removeFromLeft (4);
         }
+        moreB.setVisible (more);
+        moreB.setBounds (r.getX(), r.getY(), 34, r.getHeight());
     }
+
+    // the buttons that have no room, as a menu with their keys and ticks
+    void showRest()
+    {
+        PopupMenu m;
+        for (int i = firstHidden; i < items.size(); ++i)
+            if (i < buttons.size() && buttons[i] != nullptr) m.addCommandItem (&commands, items[i], nameOf (items[i])); else m.addSeparator();
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreB));
+    }
+    int numHidden() const { int n = 0; for (int i = firstHidden; i < buttons.size(); ++i) if (buttons[i] != nullptr) ++n; return n; }      // (tests)
 
     void mouseDown (const MouseEvent& e) override
     {
@@ -226,7 +282,7 @@ public:
         if (index >= 0)
             m.addItem ("Remove \"" + labelOf (items[index]) + "\" from the toolbar", [this, index] { auto ids = items; ids.remove (index); save (ids); setItems (ids); });
         m.addItem (String (juce::CharPointer_UTF8 ("Customize Toolbar\xe2\x80\xa6")), [this] { customize(); });
-        m.addItem ("Reset to the default buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
+        m.addItem ("Reset to the Default Buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
@@ -236,6 +292,8 @@ private:
     ApplicationCommandManager& commands;
     Array<CommandID> defaultIds, items;
     OwnedArray<UI::FlatButton> buttons;
+    UI::FlatButton moreB { ">>" };
+    int firstHidden = 0;
 };
 
 // Customize Toolbar: your buttons on the left (order, separators), every action on the right (search, add)
@@ -246,7 +304,7 @@ public:
     {
         ids = bar.load();
         addAndMakeVisible (current); current.setModel (this); current.setRowHeight (22);
-        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3);
+        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3); UI::styleField (search);
         search.onTextChange = [this] { filter(); };
         search.onReturnKey = [this] { addSelected(); };
         allModel.owner = this; addAndMakeVisible (all); all.setModel (&allModel); all.setRowHeight (22);
@@ -273,7 +331,8 @@ public:
         auto left = r.removeFromLeft (r.getWidth() / 2 - 6); r.removeFromLeft (12);
         auto lb = left.removeFromBottom (28); left.removeFromBottom (6);
         current.setBounds (left);
-        for (auto* b : { &upB, &downB, &removeB, &sepB }) { b->setBounds (lb.removeFromLeft (lb.getWidth() / 4 + 1).reduced (2, 0)); }
+        const int w = lb.getWidth() / 4;        // (2026-12-26, design-14: a quarter of the whole row, not of what is left)
+        for (auto* b : { &upB, &downB, &removeB, &sepB }) b->setBounds (lb.removeFromLeft (w).reduced (2, 0));
         search.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
         addB.setBounds (r.removeFromBottom (28)); r.removeFromBottom (6);
         all.setBounds (r);
@@ -307,7 +366,7 @@ private:
             g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
             g.drawText (owner->commands.getNameOfCommand (id), 8, 0, w - 90, h, Justification::centredLeft, true);
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (ci->categoryName, w - 90, 0, 84, h, Justification::centredRight, true);
+            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (UI::categoryText (ci->categoryName), w - 90, 0, 84, h, Justification::centredRight, true);
         }
         void listBoxItemDoubleClicked (int, const MouseEvent&) override { owner->addSelected(); }
     } allModel;

@@ -199,6 +199,10 @@ void TemporaryFileManager::cleanUp()
     for (auto entry : juce::RangedDirectoryIterator (tempDir, false, "*", juce::File::findDirectories))
         tempFiles.addArray (entry.getFile().findChildFiles (juce::File::findFiles, false));
 
+    // [Max Studio] (2026-12-26, c5-1) recordings of a song not saved yet lie here too ("<track>_Take_<n>.wav"): never deleted, whatever
+    // the track is called ("temp", "preview", "comp" ... looked like files of the engine's own)
+    tempFiles.removeIf ([] (const juce::File& f) { return f.getFileName().containsIgnoreCase ("_Take_"); });
+
     deleteEditPreviewsNotInUse (engine, tempFiles);
 
     int64_t totalBytes = 0;

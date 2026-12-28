@@ -218,6 +218,10 @@ public:
         deferredUpdateTimer.startTimer (10);
     }
 
+    /** Max Studio (2026-12-26, app4-16): the points were changed: while stopped the parameter goes to the line at once
+        (only when the playhead was moved before). Not for a fader that is moved by hand. */
+    void pointsChanged()                { followWhenStopped = true; }
+
     void updateIteratorIfNeeded()
     {
         if (deferredUpdateTimer.isTimerRunning())
@@ -274,6 +278,7 @@ private:
     std::atomic<bool> automationActive { false };
     std::atomic<TimePosition> lastTime { TimePosition::fromSeconds (-1.0) };
     std::unique_ptr<AutomatableParameter::ScopedActiveParameter> scopedActiveParameter;
+    bool followWhenStopped = false;
 
     void updateIterator()
     {
@@ -313,6 +318,16 @@ private:
             }
 
             lastTime = -1.0s;
+        }
+
+        if (auto& edit = parameter.getEdit(); std::exchange (followWhenStopped, false) && ! editLoading && automationActive && ! edit.isRendering())
+        {
+            auto& tc = edit.getTransport();
+            auto plugin = parameter.getPlugin();
+
+            if (! tc.isPlaying() && ! tc.isRecording() && edit.getAutomationRecordManager().isReadingAutomation()
+                 && (plugin == nullptr || ! plugin->isClipEffectPlugin()))
+                parameter.updateToFollowCurve (tc.getPosition());
         }
     }
 
@@ -884,6 +899,7 @@ struct AutomatableParameter::AttachedValue  : public juce::AsyncUpdater
     virtual void detach (juce::ValueTree::Listener*) = 0;
     virtual bool updateIfMatches (juce::ValueTree&, const juce::Identifier&) = 0;
     virtual void updateParameterFromValue() = 0;
+    virtual std::pair<juce::ValueTree, juce::Identifier> getProperty() const = 0;
 
     AutomatableParameter& parameter;
 };
@@ -917,6 +933,8 @@ struct AutomatableParameter::AttachedFloatValue : public AutomatableParameter::A
         parameter.setParameter (value, juce::dontSendNotification);
     }
 
+    std::pair<juce::ValueTree, juce::Identifier> getProperty() const override   { return { value.getValueTree(), value.getPropertyID() }; }
+
     juce::CachedValue<float>& value;
 };
 
@@ -949,6 +967,8 @@ struct AutomatableParameter::AttachedIntValue : public AutomatableParameter::Att
         parameter.setParameter ((float) value.get(), juce::dontSendNotification);
     }
 
+    std::pair<juce::ValueTree, juce::Identifier> getProperty() const override   { return { value.getValueTree(), value.getPropertyID() }; }
+
     juce::CachedValue<int>& value;
 };
 
@@ -980,6 +1000,8 @@ struct AutomatableParameter::AttachedBoolValue : public AutomatableParameter::At
     {
         parameter.setParameter (value.get() ? 1.0f : 0.0f, juce::dontSendNotification);
     }
+
+    std::pair<juce::ValueTree, juce::Identifier> getProperty() const override   { return { value.getValueTree(), value.getPropertyID() }; }
 
     juce::CachedValue<bool>& value;
 };
@@ -1033,6 +1055,7 @@ AutomatableParameter::~AutomatableParameter()
 
     notifyListenersOfDeletion();
 
+    readySourceList = nullptr;
     automationSourceList.reset();
 
     if (attachedValue != nullptr)
@@ -1209,14 +1232,14 @@ void AutomatableParameter::updateFromAutomationSources (TimePosition time)
                              return currentParameterValue.load();
                          }();
 
-    getAutomationSourceList()
-        .visitSources ([&newBaseValue, &newModifierValue, time] (AutomationSource& m) mutable
-                       {
-                           m.setPosition (time);
+    if (auto sources = getSourceListForThisThread())
+        sources->visitSources ([&newBaseValue, &newModifierValue, time] (AutomationSource& m) mutable
+                               {
+                                   m.setPosition (time);
 
-                           if (m.isEnabled())
-                               m.processValue (newBaseValue, newModifierValue);
-                       });
+                                   if (m.isEnabled())
+                                       m.processValue (newBaseValue, newModifierValue);
+                               });
 
     if (newModifierValue != 0.0f)
     {
@@ -1239,6 +1262,7 @@ void AutomatableParameter::valueTreePropertyChanged (juce::ValueTree& v, const j
         if (i == IDs::bypass)
             changed();
 
+        curveSource->pointsChanged();
         curveHasChanged();
     }
     else if (attachedValue != nullptr && attachedValue->updateIfMatches (v, i))
@@ -1251,12 +1275,20 @@ void AutomatableParameter::valueTreePropertyChanged (juce::ValueTree& v, const j
         // N.B. we shouldn't call attachedValue->updateParameterFromValue here as this
         // will set the base value of the parameter. The change in property could be due
         // to a Modifier or automation change so we don't want to force that to be the base value
+        // [Max Studio] (2026-12-26, plugins-1) but Undo / Redo gives the property back: the value that plays follows it
+        // (only the saved text changed before: the knob and the sound stayed)
+        if (getEdit().getUndoManager().isPerformingUndoRedo() && ! isAutomationActive())
+            attachedValue->updateParameterFromValue();
+
         listeners.call (&Listener::currentValueChanged, *this);
     }
 }
 
 void AutomatableParameter::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& newChild)
 {
+    if (parent == getCurve().state || newChild == getCurve().state)     // (the curve joins the plug-in with its first point)
+        curveSource->pointsChanged();
+
     if (parent == getCurve().state || parent == modifiersState)
         curveHasChanged();
     else if (parent == getCurve().parentState)
@@ -1267,6 +1299,9 @@ void AutomatableParameter::valueTreeChildAdded (juce::ValueTree& parent, juce::V
 
 void AutomatableParameter::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int)
 {
+    if (parent == getCurve().state)
+        curveSource->pointsChanged();
+
     if (parent == getCurve().state || parent == modifiersState)
         curveHasChanged();
     else if (parent == getCurve().parentState)
@@ -1402,7 +1437,8 @@ void AutomatableParameter::setParameterValue (float value, bool isFollowingCurve
 {
     auto& curve = getCurve();
     value = snapToState (getValueRange().clipValue (value));
-    currentBaseValue = value;
+    const auto baseValue = value;
+    const auto oldBaseValue = currentBaseValue.exchange (value);
 
     if (currentModifierValue != 0.0f)
         value = snapToState (getValueRange().clipValue (value + currentModifierValue));
@@ -1442,14 +1478,17 @@ void AutomatableParameter::setParameterValue (float value, bool isFollowingCurve
                     {
                         auto time = epc->getPosition();
 
-                        if (! isRecording)
+                        // Max Studio (2026-12-26): Read writes nothing, and what Undo gives back is no move of the fader
+                        if (getAutomationMode (*this) != AutomationMode::read && ! ed.getUndoManager().isPerformingUndoRedo())
                         {
-                            isRecording = true;
-                            arm.postFirstAutomationChange (*this, oldValue, AutomationTrigger::value);
-                            listeners.call (&Listener::recordingStatusChanged, *this);
-                        }
+                            if (! isRecording)
+                            {
+                                arm.postFirstAutomationChange (*this, oldBaseValue, AutomationTrigger::value);
+                                startRecordingStatus (baseValue);
+                            }
 
-                        arm.postAutomationChange (*this, time, value);
+                            arm.postAutomationChange (*this, time, baseValue);
+                        }
                     }
                     else
                     {
@@ -1462,7 +1501,12 @@ void AutomatableParameter::setParameterValue (float value, bool isFollowingCurve
             if (attachedValue != nullptr)
             {
                 attachedValue->cancelPendingUpdate();
-                attachedValue->setValue (value);
+
+                // Max Studio (2026-12-26, app4-8): while automation is written the pass itself is the undo step
+                if (isRecording)
+                    attachedValue->handleAsyncUpdate();
+                else
+                    attachedValue->setValue (value);
             }
         }
 
@@ -1520,13 +1564,24 @@ juce::String AutomatableParameter::getCurrentValueAsStringWithLabel()
 }
 
 
-void AutomatableParameter::startRecordingStatus()
+void AutomatableParameter::startRecordingStatus (float valueThatPlays)
 {
     if (isRecording)
         return;
 
+    // Max Studio (2026-12-26, app4-2): the automation is not read while it is written: what was heard until now plays on, not the
+    // value that was last set by hand
+    currentParameterValue = valueThatPlays;
     isRecording = true;
     listeners.call (&Listener::recordingStatusChanged, *this);
+}
+
+std::pair<juce::ValueTree, juce::Identifier> AutomatableParameter::getAttachedProperty() const
+{
+    if (attachedValue != nullptr)
+        return attachedValue->getProperty();
+
+    return {};
 }
 
 AutomatableParameter::AutomationSourceList& AutomatableParameter::getAutomationSourceList() const
@@ -1535,9 +1590,20 @@ AutomatableParameter::AutomationSourceList& AutomatableParameter::getAutomationS
     {
         automationSourceList = std::make_unique<AutomationSourceList> (*this);
         automationSourceList->initialise();
+        readySourceList.store (automationSourceList.get(), std::memory_order_release);
     }
 
     return *automationSourceList;
+}
+
+// Max Studio (2026-12-26, app9-3): the first point of a line made the audio thread and the message thread build this list at the same time.
+// Only the message thread builds it; without one there is nothing to modify the value yet, the line itself is read from curveSource
+AutomatableParameter::AutomationSourceList* AutomatableParameter::getSourceListForThisThread() const
+{
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        return &getAutomationSourceList();
+
+    return readySourceList.load (std::memory_order_acquire);
 }
 
 void AutomatableParameter::updateToFollowCurve (TimePosition time)
@@ -1594,16 +1660,18 @@ void AutomatableParameter::parameterChangeGestureBegin()
             if (epc->isPlaying() && arm.isWritingAutomation())
             {
                 auto time = epc->getPosition();
-                auto value = currentValue.load();
+                auto value = currentBaseValue.load();
 
-                if (! isRecording)
+                if (getAutomationMode (*this) != AutomationMode::read)
                 {
-                    isRecording = true;
-                    arm.postFirstAutomationChange (*this, value, AutomationTrigger::touch);
-                    listeners.call (&Listener::recordingStatusChanged, *this);
-                }
+                    if (! isRecording)
+                    {
+                        arm.postFirstAutomationChange (*this, value, AutomationTrigger::touch);
+                        startRecordingStatus (value);
+                    }
 
-                arm.postAutomationChange (*this, time, value);
+                    arm.postAutomationChange (*this, time, value);
+                }
             }
         }
     }

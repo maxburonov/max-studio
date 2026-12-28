@@ -60,13 +60,18 @@ public:
     /** Appends a block of samples to the file from an audio format reader. */
     bool writeFromAudioReader (juce::AudioFormatReader&, SampleCount startSample, SampleCount numSamples);
 
+    /** [Max Studio] (2026-12-26, app-1-2) How often the header is brought up to date: a recording does it twice a second,
+        so that a crash leaves a take that every program can read. Call it before the first block. */
+    void setSamplesPerFlush (int samples)       { samplesPerFlush = samplesUntilFlush = std::max (1, samples); }
+    static constexpr int defaultSamplesPerFlush = 48000 * 6;
+
     /** Deletes the writer and releases the file handle. */
     void closeForWriting();
 
     AudioFile file;
 
 private:
-    int samplesUntilFlush;
+    int samplesPerFlush = defaultSamplesPerFlush, samplesUntilFlush;
     std::unique_ptr<juce::AudioFormatWriter> writer;
     juce::CriticalSection writerLock;
 };

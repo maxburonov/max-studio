@@ -94,6 +94,7 @@ public:
         float gainDb = 0, pan = 0;
         double startTime = 0, length = 0;
         AudioFile audioFile;
+        double fileSampleRate = 44100.0;     // [Max Studio] (2026-12-26, app-13) for the audio thread
         juce::AudioBuffer<float> audioData { 2, 64 };
 
     private:
@@ -109,6 +110,7 @@ private:
     juce::ReferenceCountedArray<SampledNote> playingNotes;
     juce::OwnedArray<SamplerSound> soundList;
     juce::BigInteger highlightedNotes;
+    bool hatChoke = false;      // [Max Studio] (2026-12-26, app3-26) state "maxHatChoke": a closed hat (42, 44) stops an open one (46)
 
     juce::ValueTree getSound (int index) const;
 

@@ -15,7 +15,7 @@ namespace maxdsp
     }
     void GateModel::reset()
     {
-        det = 0; gr = p.rangeDb; holdLeft = 0; envF = envS = 0;   // starts closed (silence before the first sound)
+        det = 0; gr = p.rangeDb; holdLeft = 0; envF = envS = 0; outGS = -1;   // starts closed (silence before the first sound)
         for (auto* f : { &hp, &lp, &hp2, &lp2 }) for (int c = 0; c < 2; ++c) { f->z1[c] = 0; f->z2[c] = 0; }
     }
     void GateModel::design()
@@ -57,9 +57,11 @@ namespace maxdsp
         const double tw = std::clamp (p.transWeight, 0.0, 1.0), fK = std::exp (-1.0 / (std::max (0.05, p.transFastMs) * 0.001 * sr)),
                      sK = std::exp (-1.0 / (std::max (0.5, p.transSlowMs) * 0.001 * sr));
         const bool four = p.scOrder >= 4;
-        const double lin = std::clamp (p.releaseLin, 0.0, 1.0), holdN = p.holdMs * 0.001 * sr, outG = std::pow (10.0, p.gainDb / 20.0);
+        const double lin = std::clamp (p.releaseLin, 0.0, 1.0), holdN = p.holdMs * 0.001 * sr, outTo = std::pow (10.0, p.gainDb / 20.0), gK = 1.0 - std::exp (-1.0 / (0.02 * sr));
+        double outG = glide && outGS >= 0 ? outGS : outTo;
         for (int i = 0; i < numSamples; ++i)
         {
+            if (outG != outTo) outG = std::abs (outTo - outG) <= 1.0e-7 * outTo ? outTo : outG + (outTo - outG) * gK;
             double pk = 0;
             for (int c = 0; c < nc; ++c)
             {
@@ -87,6 +89,6 @@ namespace maxdsp
             const double g = std::pow (10.0, -gr / 20.0) * outG;
             for (int c = 0; c < nc; ++c) ch[c][i] = (float) (ch[c][i] * g);
         }
-        grDb = (float) gr;
+        outGS = outG; grDb = (float) gr;
     }
 }

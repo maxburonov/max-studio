@@ -23,8 +23,12 @@ namespace maxdsp
         void reset();
         float process (float x, int ch);
         double responseDb (double hz) const;
-    private:
+        // (2026-12-26, plugins-25) the sections made on one side (wanted: allocates) are taken on the audio side (take: does not)
         struct Biq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {}; };
+        static constexpr int maxSections = 24;
+        const std::vector<Biq>& wanted() const { return next; }
+        void take (const Biq* s, int n) { next.assign (s, s + n); dirty = true; }
+    private:
         std::vector<const RackVariantData*> all; double sr = 48000.0;
         std::vector<std::pair<std::string, std::string>> words;     // control -> chosen word
         std::vector<std::pair<std::string, double>> amounts;        // amount control -> value

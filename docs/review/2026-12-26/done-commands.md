@@ -1,0 +1,43 @@
+# Fixed: "commands" (branch fix-commands)
+Checked by the Linux syntax check only; the app was not built or run. The settings migration (commands-4) was also run in a small program linked with JUCE.
+number | state | what was changed | test by hand
+
+- commands-1 | left (another fixer)
+- commands-2 | fixed | Panels.h: a click on a strip selects that track instead of the clips. Main.cpp `clipsOutOfSight`: Delete / Cut do nothing (status line) while the mixer or the step rack covers the arrange, or when the key comes from another window. Cmd+C in the mixer copies the strip's track, also with a marquee | select a clip, F3, click a strip, Delete: the clip is still there
+- commands-3 | fixed | Copy Time keeps the content itself (clip states with Melodyne edits, automation points; tracks and parameters by ID), Paste Time puts that in; Duplicate Time uses the same code. Cleared with the project. Clips keep their place in seconds, as before; a track or plug-in deleted since is left out; a fade at a cut side is dropped | Copy Time, move or delete the clips, Paste Time twice: twice the part as it was copied
+- commands-4 | fixed | New ActionIds.h: each action has a number for good (0.1.177's places are frozen, a new action's number comes from its name). Migration once (`actionIds` = 2): keyMappings (by the saved name, else by the place), contextKeys, toolbarItems; old values kept as "<key> before 0.1.178". Import understands old files, Export writes the new mark. A user's own key wins over a new standard key | own shortcut on an Action List action: it still runs that action after the update
+- commands-5 | fixed | FaderPort Prev / Next always step over the tracks | clip selected, Next: the bus below is selected
+- commands-6 | fixed | FaderPort fader, pan, mute, solo, bypass and lights work on folder buses (plain folder: VCA) and on the selected master | select a stem folder, move the fader
+- commands-7 | fixed | FaderPort and Komplete Kontrol let go of a port that disappeared and open it when it is back | pull the USB cable, plug it in: works within a second
+- commands-8 | fixed | `FinderSel::chosenTracks`: M, S, Delete and the header menu work on all selected tracks, one undo step; nothing while the master is selected | 5 headers selected, M
+- commands-9 | fixed | Every track; the status gives the count | Option+Shift+F
+- commands-10 | fixed | Record: R, number pad *, Shift+* | R
+- commands-11 | fixed | Snapshots hold folder buses and send levels; an empty slot says so. Old snapshots leave folders and sends alone. Storing is an undo step: Cmd+Z brings the old snapshot back | store, pull a folder down, recall; store again, Cmd+Z, recall
+- commands-12 | fixed | A drag changes one tempo point; nothing typed = nothing changed; Tap counts from the first tap | play with Tempo shown, drag the tempo: one point
+- commands-13 | fixed | h:m:s and bar.beat.sixteenth.tick | type 00:01:23.500
+- commands-14 | fixed | Menu reads, ticks and changes the signature at the playhead | in a 6/8 part choose 3/4
+- commands-15 | fixed | No pre-roll while the cycle is on; playhead goes back when recording does not start | cycle + pre-roll, record
+- commands-16 | fixed | Recall Layout and "Editors" close the editor that is open; no new MIDI clip | layout without editor, audio editor open, recall
+- commands-17 | fixed | Each macro keeps its own number (saved in it; older ones: their place); Delete asks and removes its shortcut | delete the first of three macros with keys
+- commands-18 | fixed | Reset asks first (there is no way back) | Reset defaults, Cancel
+- commands-19 | fixed | Bypass button = the strip's power button | one plug-in off, Bypass twice: still off
+- commands-20 | fixed | Bars by the tempo map | Forward in a 6/8 part
+- commands-21 | fixed | Ticks ask whether the global tracks are open | close global tracks, View menu
+- commands-22 | fixed | Back only for the same range with the view untouched | clip A Z, clip B Z: B fills the window
+- commands-23 | fixed | "&" added | Ctrl+Option+Shift+Cmd+7
+- commands-24 | fixed | One key matcher for the three searches; the sheet shows place-only shortcuts, follows changes and scrolls | search "cmd+shift+k", "alt+w"
+- commands-25 | fixed | Place-only keys are asked before the editors and in the mixer's window; Q quantizes only without modifiers | Ctrl+Q in the piano roll
+- commands-26 | fixed | The marquee's range is removed from the project | delete a marquee, open Render
+- commands-27 | fixed | The display uses the Cycle button's function | new project, click the locators
+- commands-28 | fixed | Undo step, tick, the display follows Undo | change the key, Cmd+Z
+- commands-29 | fixed | The key monitor lets every key through while a shortcut is caught (Action List and Key Shortcuts) | Add shortcut, Space
+- commands-30 | fixed | Status lines, "Close Plug-in Window", "View buttons (Inspector, Toolbar)", Auto FX once, five states; named undo steps for takes, Mono / Stereo, Remove Melodyne | Cmd+U without a marquee
+- commands-31 | fixed | Tempo, signature, recording are part of the comparison | stopped, change the tempo
+- commands-32 | fixed | A file without a mouse action changes nothing and says so | import any text file
+- commands-33 | fixed | Count-in goes back when nothing records | Count-in button with nothing armed
+- commands-34 | fixed | Cmd+W closes the plug-in / tool / dialog window in front (own shortcut on Cmd+W is respected) | open Settings, Cmd+W
+- commands-35 | fixed | Tab / Shift+Tab: next / previous track's name | double-click a name, type, Tab
+- commands-36 | fixed | Option+Cmd+N | press it
+- commands-37 | fixed | "Duplicate Tracks", Cmd+Shift+D, Track menu, Action List; the header's item takes the selection | two tracks, Cmd+Shift+D
+- commands-38 | fixed in part | MacKeys: Space is left to a native text field of a plug-in; fields a plug-in draws itself cannot be recognised | type a space in a native preset name field
+- commands-39 | fixed | Menus: Waveform Zoom, grid lines, Layouts, Spectrum, Quick Actions, Hear Only This Clip, clips up / down, stretch marker, Explode Overlapping, Reload Plug-ins, Max Guide, Track > Open Plug-in in Slot (1-10), Track > AI: Rebuild Song and Learn my sounds, Window > Editors, Edit > Region: Gain Staging of every clip | look in the menus

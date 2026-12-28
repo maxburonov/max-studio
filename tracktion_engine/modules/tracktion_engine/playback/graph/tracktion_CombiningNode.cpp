@@ -14,6 +14,65 @@
 
 namespace tracktion::inline engine {
 
+//==============================================================================
+bool MonoClipLaw::isMono (Clip& clip)
+{
+    if (auto ac = dynamic_cast<AudioClipBase*> (&clip))
+        return ac->getActiveChannels().size() <= 1;
+
+    return false;
+}
+
+std::unique_ptr<MonoClipLaw> MonoClipLaw::create (AudioTrack& track)
+{
+    auto law = std::make_unique<MonoClipLaw>();
+
+    for (auto v : track.pluginList.getPluginsOfType<VolumeAndPanPlugin>())
+        law->faders.push_back (v);
+
+    return law->faders.empty() ? nullptr : std::move (law);
+}
+
+void MonoClipLaw::nextBlock()
+{
+    from = to;
+    to = 1.0f;
+
+    for (auto& f : faders)
+        to *= f->getMonoClipCentreGain();
+
+    if (! std::exchange (started, true))
+        from = to;
+}
+
+void MonoClipLaw::add (choc::buffer::ChannelArrayView<float> dest, choc::buffer::ChannelArrayView<float> source, const MonoClipLaw* law)
+{
+    const auto numSource = source.getNumChannels(), numDest = dest.getNumChannels();
+    const auto numFrames = std::min (source.getNumFrames(), dest.getNumFrames());
+
+    if (numSource == 0 || numFrames == 0)
+        return;
+
+    for (choc::buffer::ChannelCount c = 0; c < numDest; ++c)
+    {
+        if (numSource > 1 && c >= numSource)
+            break;
+
+        auto s = source.getIterator (numSource > 1 ? c : 0);
+        auto d = dest.getIterator (c);
+        float gain = law != nullptr ? law->from : 1.0f;
+        const float step = law != nullptr ? (law->to - gain) / (float) numFrames : 0.0f;
+
+        for (choc::buffer::FrameCount i = 0; i < numFrames; ++i)
+        {
+            *d += *s * gain;
+            gain += step;
+            ++d;
+            ++s;
+        }
+    }
+}
+
 namespace combining_node_utils
 {
     // how much extra time to give a track before it gets cut off - to allow for plugins
@@ -45,6 +104,8 @@ struct CombiningNode::TimedNode
             assert (inputNodes.size() == 1);
             n = inputNodes.front();
         }
+
+        stretchedClip = findStretchedClip();
     }
 
     std::vector<Node*> getNodes() const
@@ -84,7 +145,7 @@ struct CombiningNode::TimedNode
        #endif
     }
 
-    void process (ProcessContext& pc)
+    void process (ProcessContext& pc, const MonoClipLaw* monoClipLaw)
     {
        #if JUCE_DEBUG
         jassert (hasPrefetched);
@@ -99,7 +160,11 @@ struct CombiningNode::TimedNode
         const auto numDestChannels = pc.buffers.audio.getNumChannels();
         const auto numChannelsToAdd = std::min (nodeOutput.audio.getNumChannels(), numDestChannels);
 
-        if (numChannelsToAdd > 0)
+        // Max Studio (2026-12-26, app-1-1): a mono clip goes to both sides here and not in a node of its own: the nodes of a clip
+        // share one buffer, and a remapping node added the clip to itself (+6 dB)
+        if ((takenForMono && monoClipLaw != nullptr) || (nodeOutput.audio.getNumChannels() == 1 && numDestChannels > 1))
+            MonoClipLaw::add (pc.buffers.audio, nodeOutput.audio, takenForMono ? monoClipLaw : nullptr);
+        else if (numChannelsToAdd > 0)
             add (pc.buffers.audio.getFirstChannels (numChannelsToAdd),
                  nodeOutput.audio.getFirstChannels (numChannelsToAdd));
 
@@ -121,6 +186,19 @@ struct CombiningNode::TimedNode
     }
 
     const BeatRange time;
+
+    // Max Studio (2026-12-26, sound-13): the clip's own node, when it plays through a stretcher
+    WaveNodeRealTime* findStretchedClip() const
+    {
+        for (auto n : nodesToProcess)
+            if (auto w = dynamic_cast<WaveNodeRealTime*> (n))
+                return w->usesStretcher() ? w : nullptr;
+
+        return nullptr;
+    }
+
+    WaveNodeRealTime* stretchedClip = nullptr;
+    bool takenForMono = false;      // Max Studio (app-1-1)
 
 private:
     const std::unique_ptr<Node> node;
@@ -147,6 +225,24 @@ void CombiningNode::addInput (std::unique_ptr<Node> input, TimeRange time)
 {
     jassert (time.getEnd() <= Edit::getMaximumEditEnd());
     addInput (std::move (input), toBeats (*getProcessState().getTempoSequence(), time));
+}
+
+void CombiningNode::addMonoInput (std::unique_ptr<Node> input, TimeRange time)
+{
+    lastAdded = nullptr;
+    addInput (std::move (input), time);
+
+    if (lastAdded != nullptr)
+        lastAdded->takenForMono = true;
+}
+
+void CombiningNode::setMonoClipLaw (std::unique_ptr<MonoClipLaw> law)
+{
+    monoClipLaw = std::move (law);
+
+    // (the fader behind it is a balance: it needs both sides)
+    if (monoClipLaw != nullptr && nodeProperties.hasAudio)
+        nodeProperties.numberOfChannels = std::max (nodeProperties.numberOfChannels, 2);
 }
 
 void CombiningNode::addInput (std::unique_ptr<Node> input, BeatRange beatRange)
@@ -180,6 +276,8 @@ void CombiningNode::addInput (std::unique_ptr<Node> input, BeatRange beatRange)
 
     beatRange = BeatRange (beatRange.getStart(), beatRange.getLength() + combining_node_utils::decayTimeAllowance);
     auto tan = inputs.insert (i, new TimedNode (std::move (input), beatRange));
+    lastAdded = tan;
+    anyStretchedClips = anyStretchedClips || tan->stretchedClip != nullptr;
 
     // add the node to any groups it's near to.
     const auto& ts = *getProcessState().getTempoSequence();
@@ -303,6 +401,9 @@ void CombiningNode::process (ProcessContext& pc)
     // Merge any note-offs from clips that have been deleted
     pc.buffers.midi.mergeFromAndClear (noteOffEventsToSend);
 
+    if (monoClipLaw != nullptr)
+        monoClipLaw->nextBlock();
+
     // Then process the list
     if (auto g = groups[combining_node_utils::timeToGroupIndex (getEditTimeRange().getStart())])
     {
@@ -318,13 +419,65 @@ void CombiningNode::process (ProcessContext& pc)
 
                 // Then process the buffer.
                 // This will use the local buffer for the Nodes in the TimedNode and put the result in pc.buffers
-                tan->process (pc);
+                tan->process (pc, monoClipLaw.get());
             }
         }
     }
 
     if (pc.buffers.midi.size() > initialEvents)
         pc.buffers.midi.sortByTimestamp();
+
+    if (anyStretchedClips)
+        prepareNextClips();
+}
+
+// Max Studio (2026-12-26, sound-13): the stretched clips that the playhead comes to in the next seconds, and at the start of the cycle, are told
+// (no lock, no memory; the filling itself is done on the StretchFiller threads)
+void CombiningNode::prepareNextClips()
+{
+    static_assert (WaveNodeRealTime::lookAheadSeconds <= combining_node_utils::secondsPerGroup / 2 + 2, "a clip is in the groups this much before it starts");
+    auto& playHead = getPlayHead();
+    const auto sampleRate = getSampleRate();
+    const auto position = playHead.getPosition();
+
+    if (playHead.isUserDragging())
+        return;
+
+    WaveNodeRealTime::LookAhead a;
+    a.now = TimePosition::fromSamples (position, sampleRate);
+    a.playing = playHead.isPlaying();
+    a.looping = playHead.isLooping();
+    a.loopStart = TimePosition::fromSamples (playHead.getLoopRange().getStart(), sampleRate);
+    a.loopEnd = TimePosition::fromSamples (playHead.getLoopRange().getEnd(), sampleRate);
+    a.tempo = getProcessState().getTempoSequence();
+
+    if (a.playing)
+    {
+        stoppedBlocks = 0;
+        a.now = getEditTimeRange().getEnd();        // (what sounds in this block is done)
+    }
+    else
+    {
+        // stopped: for the place where the playhead stands, once it stands still
+        stoppedBlocks = position == stoppedPosition ? std::min (stoppedBlocks + 1, 1000) : 0;
+        stoppedPosition = position;
+
+        if (stoppedBlocks < 8)
+            return;
+    }
+
+    auto tellGroup = [&] (TimePosition time)
+    {
+        if (auto g = groups[combining_node_utils::timeToGroupIndex (time)])
+            for (auto tan : *g)
+                if (tan->stretchedClip != nullptr)
+                    tan->stretchedClip->prepareNext (a);
+    };
+
+    tellGroup (a.now);
+
+    if (a.playing && a.looping && combining_node_utils::timeToGroupIndex (a.loopStart) != combining_node_utils::timeToGroupIndex (a.now))
+        tellGroup (a.loopStart);
 }
 
 size_t CombiningNode::getAllocatedBytes() const

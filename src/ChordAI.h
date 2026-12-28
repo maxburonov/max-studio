@@ -43,19 +43,44 @@ namespace ChordAI
             { "sus2", { 0, 2, 7 },     -0.10f } };
         return q;
     }
+    // (2026-12-26, midi-21) every chord that can be typed and played: the eight the detector knows, then the others. The detector
+    // keeps to its eight (qualities), so what it finds does not change
+    inline const std::vector<Quality>& allQualities()
+    {
+        static const std::vector<Quality> q = []
+        {
+            auto v = qualities();
+            for (auto& x : std::vector<Quality> { { "aug", { 0, 4, 8 }, 0 }, { "dim7", { 0, 3, 6, 9 }, 0 }, { "m7b5", { 0, 3, 6, 10 }, 0 }, { "6", { 0, 4, 7, 9 }, 0 }, { "m6", { 0, 3, 7, 9 }, 0 },
+                                                  { "add9", { 0, 4, 7, 14 }, 0 }, { "9", { 0, 4, 7, 10, 14 }, 0 }, { "m9", { 0, 3, 7, 10, 14 }, 0 }, { "7sus4", { 0, 5, 7, 10 }, 0 }, { "5", { 0, 7 }, 0 } }) v.push_back (x);
+            return v;
+        }();
+        return q;
+    }
 
     inline std::string chordName (int root, int quality, int bass = -1)
     {
         if (root < 0) return "N";
-        std::string s = std::string (pcNames[root]) + qualities()[(size_t) quality].suffix;
+        std::string s = std::string (pcNames[root]) + allQualities()[(size_t) quality].suffix;
         if (bass >= 0 && bass != root) s += std::string ("/") + pcNames[bass];
         return s;
     }
 
-    // "C#m7/G#" -> root 1, quality m7, bass 8. false if the name is not a chord. Also reads "Db", "Cmin", "C7sus4"
-    // style spellings close enough ("min" = m, "M7" = maj7, "°" no).
-    inline bool parseChord (const std::string& nameIn, int& root, int& quality, int& bass)
+    // (2026-12-26, ideas-B 8) the standard name of a chord that was typed, its sharps and flats as they were written (G#m became Abm)
+    inline std::string chordNameAs (const std::string& typed, int root, int quality, int bass)
     {
+        const auto note = [] (const std::string& s) { std::string n (1, (char) std::toupper ((unsigned char) s[0])); if (s.size() > 1 && (s[1] == '#' || s[1] == 'b')) n += s[1]; return n; };
+        if (root < 0 || typed.empty()) return chordName (root, quality, bass);
+        std::string s = note (typed) + allQualities()[(size_t) quality].suffix;
+        if (const auto sl = typed.find ('/'); bass >= 0 && bass != root && sl != std::string::npos && sl + 1 < typed.size()) s += "/" + note (typed.substr (sl + 1));
+        return s;
+    }
+
+    // "C#m7/G#" -> root 1, quality m7, bass 8. false if the name is not a chord. Also reads "Db", "Cmin", "C7sus4"
+    // style spellings close enough ("min" = m, "M7" = maj7, "°" no). known: false when the ending or the bass is not a chord's
+    // (the triad is given then; the window where a chord is typed says so instead of writing another chord)
+    inline bool parseChord (const std::string& nameIn, int& root, int& quality, int& bass, bool* known = nullptr)
+    {
+        if (known != nullptr) *known = true;
         auto pcOf = [] (const std::string& s, size_t& len) -> int
         {
             static const char* letters = "C D EF G A B";
@@ -74,6 +99,7 @@ namespace ChordAI
         {
             size_t l = 0;
             bass = pcOf (name.substr (sl + 1), l);
+            if (known != nullptr && (bass < 0 || l != name.size() - sl - 1)) *known = false;
             name = name.substr (0, sl);
         }
         size_t rl = 0;
@@ -85,9 +111,14 @@ namespace ChordAI
         if (q == "min7" || q == "-7") q = "m7";
         if (q == "M" || q == "maj") q = "";
         if (q == "sus") q = "sus4";
+        if (q == "+") q = "aug";
+        if (q == "min6" || q == "-6") q = "m6";
+        if (q == "min9" || q == "-9") q = "m9";
+        if (q == "min7b5" || q == "-7b5") q = "m7b5";
         quality = -1;
-        for (size_t i = 0; i < qualities().size(); ++i) if (q == qualities()[i].suffix) quality = (int) i;
-        if (quality < 0)   // unknown extension (9, 6, add9...): keep the triad underneath
+        for (size_t i = 0; i < allQualities().size(); ++i) if (q == allQualities()[i].suffix) quality = (int) i;
+        if (quality < 0 && known != nullptr) *known = false;
+        if (quality < 0)   // unknown extension (11, 13 ...): keep the triad underneath
             quality = (q.size() > 0 && q[0] == 'm' && q.rfind ("maj", 0) != 0) ? 1 : 0;
         if (bass == root) bass = -1;
         return true;

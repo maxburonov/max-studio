@@ -19,7 +19,8 @@ TEST_CASE ("Max Voice: the Intensity macro is the measured table", "[maxvoice]")
 
 TEST_CASE ("Max Voice: tone off is a pure delay of the same latency", "[maxvoice]")
 {
-    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
+    MaxVoice mv; mv.prepare (48000.0, 512); mv.setCardsAlone (false);   // (the sound of projects saved before 2026-12-26)
+    mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
     std::vector<float> L (4096, 0.0f), R (4096, 0.0f); L[10] = R[10] = 1.0f;
     float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
     CHECK (L[(size_t) (10 + mv.latency())] == Catch::Approx (1.0f).margin (1e-4));
@@ -124,6 +125,7 @@ TEST_CASE ("Max Voice stage 3: what a take teaches it, and every voice comes out
 TEST_CASE ("Max Voice stage 3: tone and dynamics off, unlearnt, pass the input unchanged", "[maxvoice]")
 {
     MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
+    mv.setCardsAlone (false);      // (the sound of projects saved before 2026-12-26: COLOR and SPACE rest with TONE and DYNAMICS)
     auto x = shapedNoise (900.0, 4096);
     std::vector<float> L (x), R (x); float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
     for (int i = 0; i < 4096; ++i) REQUIRE (L[(size_t) i] == Catch::Approx (x[(size_t) i]).margin (1e-6));
@@ -178,4 +180,74 @@ TEST_CASE ("Max Voice pages: the knobs act (dynamics mix 0 = no compression, del
     auto dl = run ([&] (MaxVoice& m) { m.setTameUser (nan, nan, 75, 12, 1, 0, 4500, false, true); });
     double ed = 0; for (size_t i = 0; i < x.size(); ++i) ed += (double) dl[i] * dl[i];
     CHECK (ed > 0.0);   // tame is off here, so delta does not apply: the input passes
+}
+
+TEST_CASE ("Max Voice: SPACE, the doubler and the listen line start clean when they are switched on again (dsp-26)", "[maxvoice]")
+{
+    for (int what = 0; what < 3; ++what)
+    {
+        MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setColorOn (false); mv.setTameOn (what == 2);
+        mv.setAirOn (what == 1); mv.setSpaceOn (what == 0);
+        if (what == 0) mv.setSpace (VoiceSpace::Note::eighth, true, 40, -6, VoiceSpace::Room::hall, 2.0, 24, -6, 0);
+        long t = 0; double pk = 0;
+        auto run = [&] (int blocks, double a) { pk = 0; for (int b = 0; b < blocks; ++b) { std::vector<float> l (512), r; for (auto& v : l) v = (float) (a * std::sin (0.05 * (double) t++)); r = l; float* ch[2] = { l.data(), r.data() }; mv.process (ch, 2, 512); for (int i = 0; i < 512; ++i) pk = std::max (pk, (double) std::max (std::abs (l[(size_t) i]), std::abs (r[(size_t) i]))); } };
+        auto on = [&] (bool x) { if (what == 0) mv.setSpaceOn (x); else if (what == 1) mv.setAirOn (x); else mv.setTameUser (std::nan (""), std::nan (""), 75, 12, 1, 0, 4500, false, x); };
+        on (true); run (20, 0.5); on (false); run (200, 0.0); on (true); run (100, 0.0);
+        INFO (what << ": " << pk); CHECK (pk < 1e-6);
+    }
+}
+
+TEST_CASE ("Max Voice: the learnt cuts are drawn by TAME's switch, the mud band by TONE's (dsp-27)", "[maxvoice]")
+{
+    MaxVoice mv; mv.prepare (48000.0, 512);
+    MaxVoice::Learnt l; l.valid = true; l.numCuts = 1; l.cuts[0].hz = 3000; l.cuts[0].db = -6; l.cuts[0].q = 4; l.mudNormDb = 100;
+    mv.setLearnt (l); mv.setTameMode (MaxVoice::TameMode::staticEq); mv.setIntensity (100);
+    mv.setTameOn (true); mv.setToneOn (false); const double tame = mv.tameCutDb (3000);
+    mv.setTameOn (false); mv.setToneOn (true); const double tone = mv.tameCutDb (3000);
+    INFO (tame << " " << tone); CHECK (tame < -1.0); CHECK (tone > -0.5);
+}
+
+// (2026-12-26, app6-2) the dry part of the plug-in's Mix goes through alignDry(): half and half is never quieter than the quieter end
+TEST_CASE ("MaxVoice: Mix at 50 % has no hole, alignDry is an all-pass")
+{
+    using namespace maxdsp;
+    const double sr = 48000; const int n = 48000;
+    for (double f : { 80.0, 114.0, 150.0, 300.0, 1000.0, 3000.0, 4500.0, 6000.0, 12000.0 })
+    {
+        std::vector<float> dry ((size_t) n), wet ((size_t) n);
+        for (int i = 0; i < n; ++i) dry[(size_t) i] = wet[(size_t) i] = (float) (0.05 * std::sin (2 * M_PI * f * i / sr));
+        MaxVoice v; v.prepare (sr, 512); v.setDynamicsOn (false); v.setColorOn (false); v.setAirOn (false); v.setSpaceOn (false);      // TONE and TAME: what turns the phase
+        for (int i = 0; i < n; i += 512) { const int m = std::min (512, n - i); float* d[1] = { dry.data() + i }; float* w[1] = { wet.data() + i }; v.alignDry (d, 1, m); v.process (w, 1, m); }
+        auto db = [&] (auto&& x) { double e = 0; for (int i = n / 2; i < n; ++i) e += std::pow ((double) x (i), 2); return 10 * std::log10 (e / (n / 2)); };
+        const double a = db ([&] (int i) { return dry[(size_t) i]; }), b = db ([&] (int i) { return wet[(size_t) i]; }), h = db ([&] (int i) { return 0.5 * (dry[(size_t) i] + wet[(size_t) i]); });
+        INFO (f << " Hz: dry " << a << " wet " << b << " half " << h);
+        CHECK (std::abs (a - 20 * std::log10 (0.05 / std::sqrt (2.0))) < 0.05);
+        CHECK (h > std::min (a, b) - 0.1); CHECK (h < std::max (a, b) + 0.1);
+    }
+}
+
+// (2026-12-26, app6-3) a card's switch does not click; without the crossfade it is as it was; a card that is on is not touched by it
+TEST_CASE ("MaxVoice: the cards' switches crossfade")
+{
+    using namespace maxdsp;
+    const double sr = 48000; const int n = 48128, at = 24064;
+    using Set = void (MaxVoice::*) (bool);
+    auto render = [&] (Set set, bool soft, bool to, bool flip)
+    {
+        std::vector<float> x ((size_t) n); for (int i = 0; i < n; ++i) x[(size_t) i] = (float) (0.1 * std::sin (2 * M_PI * 150 * i / sr));
+        MaxVoice v; v.setSoftSwitches (soft); v.prepare (sr, 512); (v.*set) (flip ? ! to : to);
+        for (int i = 0; i < n; i += 512) { if (i == at) (v.*set) (to); float* c[1] = { x.data() + i }; v.process (c, 1, 512); }
+        return x;
+    };
+    // the largest 4th difference around the switch against the one of the steady sound
+    auto jump = [&] (const std::vector<float>& x) { auto d = [&] (int a, int b) { double m = 1e-9; for (int i = a; i < b; ++i) { const auto* p = x.data() + i; m = std::max (m, std::abs ((double) p[0] - 4.0 * p[1] + 6.0 * p[2] - 4.0 * p[3] + p[4])); } return m; };
+                                                    return 20 * std::log10 (d (at - 8, at + 1200) / std::max (d (at - 4000, at - 1000), d (n - 4000, n - 8))); };
+    for (Set s : { &MaxVoice::setToneOn, &MaxVoice::setDynamicsOn, &MaxVoice::setTameOn, &MaxVoice::setAirOn, &MaxVoice::setColorOn })
+        for (bool to : { false, true })
+        {
+            CHECK (render (s, true, to, false) == render (s, false, to, false));
+            const double hard = jump (render (s, false, to, true)), soft = jump (render (s, true, to, true));
+            INFO ("to " << to << ": " << hard << " dB at once, " << soft << " dB crossfaded");
+            CHECK (soft < std::max (hard - 12.0, 12.0));
+        }
 }

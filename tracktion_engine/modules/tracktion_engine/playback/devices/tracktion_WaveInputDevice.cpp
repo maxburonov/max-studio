@@ -66,7 +66,9 @@ static const char* takePattern     = "%take%";
 static juce::String expandPatterns (Edit& ed, juce::String s, Track* track, int take)
 {
     {
-        auto editName = ed.getName();
+        // Max Studio (2026-12-26, session-20): only the inserted names are cleaned. The whole path was: a folder "Song #2"
+        // became a new folder "Song 2", and "Lead / Dbl" a subfolder
+        auto editName = juce::File::createLegalFileName (ed.getName());
 
         if (editName.isEmpty())
             s = s.replace (juce::String (editPattern) + "_", {}, true);
@@ -78,7 +80,7 @@ static juce::String expandPatterns (Edit& ed, juce::String s, Track* track, int 
         juce::String trackName;
 
         if (track != nullptr)
-            trackName = track->getName();
+            trackName = juce::File::createLegalFileName (track->getName()).trim();
 
         if (trackName.isEmpty())
             s = s.replace (juce::String (trackPattern) + "_", {}, true);
@@ -129,7 +131,7 @@ static juce::String expandPatterns (Edit& ed, juce::String s, Track* track, int 
 
     s = s.replace (takePattern, juce::String (take), true);
 
-    return juce::File::createLegalPathName (s.trim());
+    return s.trim();
 }
 
 
@@ -170,7 +172,7 @@ struct RetrospectiveRecordBuffer
     void syncToEdit (Edit& edit, EditPlaybackContext& context, double streamTime, int numSamplesIn)
     {
         const juce::SpinLock::ScopedLockType sl (editInfoLock);
-        auto& pei = editInfo[edit.getProjectItemRef()];
+        auto& pei = editInfo[&edit];
 
         if (context.isPlaying())
         {
@@ -186,7 +188,7 @@ struct RetrospectiveRecordBuffer
     bool wasRecentlyPlaying (Edit& edit)
     {
         const juce::SpinLock::ScopedLockType sl (editInfoLock);
-        auto& pei = editInfo[edit.getProjectItemRef()];
+        auto& pei = editInfo[&edit];
 
         return (pei.lastEditTime >= 0s && pei.pausedTime < 20s);
     }
@@ -194,7 +196,7 @@ struct RetrospectiveRecordBuffer
     void removeEditSync (Edit& edit)
     {
         const juce::SpinLock::ScopedLockType sl (editInfoLock);
-        auto itr = editInfo.find (edit.getProjectItemRef());
+        auto itr = editInfo.find (&edit);
 
         if (itr != editInfo.end())
             editInfo.erase (itr);
@@ -215,7 +217,8 @@ struct RetrospectiveRecordBuffer
         TimeDuration pausedTime;
     };
 
-    std::map<ProjectItemRef, PerEditInfo> editInfo;
+    // Max Studio (2026-12-26, app9-5): by the Edit itself. Its reference is two strings that Save As changes while the audio thread compares them
+    std::map<const Edit*, PerEditInfo> editInfo;
     juce::SpinLock editInfoLock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RetrospectiveRecordBuffer)
@@ -268,8 +271,7 @@ public:
 
     bool shouldTrackContentsBeMuted (const Track& t) override
     {
-        bool isTrackRecordingWithPunch = false, muteTrackNow = false,
-            muteTrackContentsWhilstRecording = false, isActivelyRecording = false;
+        bool isTrackRecordingWithPunch = false, muteTrackNow = false;
 
         {
             const std::shared_lock sl (contextLock);
@@ -277,17 +279,21 @@ public:
             if (recordingContexts.empty())
                 return false;
 
-            if (auto recContext = getContextForID (t.itemID))
+            // Max Studio (2026-12-26, ideas-A 1): not getContextForID: it takes the same lock once more, and with a writer waiting
+            // between the two the audio thread would stand (macOS)
+            for (auto& recContext : recordingContexts)
             {
+                if (recContext->targetID != t.itemID)
+                    continue;
+
                 isTrackRecordingWithPunch = recContext->recordingWithPunch;
                 muteTrackNow = recContext->muteTargetNow;
-                muteTrackContentsWhilstRecording = recContext->muteTrackContentsWhilstRecording;
-                isActivelyRecording = recContext->hasHitThreshold;
+
+                // Max Studio (2026-12-26, ideas-A 1): only where the new take runs (not in the count-in, the pre-roll, around a punch)
+                if (recContext->muteOldNow)
+                    return true;
             }
         }
-
-        if (muteTrackContentsWhilstRecording && isActivelyRecording)
-            return true;
 
         if (isTrackRecordingWithPunch
             && muteTrackNow
@@ -333,29 +339,38 @@ public:
     static tl::expected<juce::File, juce::String> getDestinationRecordingFile (Edit& ed, EditItemID targetID,
                                                                                const juce::AudioFormat& format, juce::String filenameMask)
     {
+        // Max Studio (2026-12-26, app-1-11): the project's folder went away (a drive was pulled): the take was written to the program's
+        // current folder, and its clip looked for it beside the project
+        if (getProjectForEdit (ed) == nullptr && ed.editFileRetriever)
+            if (const auto editFile = ed.editFileRetriever(); editFile != juce::File() && ! editFile.getParentDirectory().isDirectory()
+                 // (a project that was never saved lives in the temporary folder: that one is made again)
+                 && ! (editFile.isAChildOf (ed.engine.getTemporaryFileManager().getTempDirectory()) && editFile.getParentDirectory().createDirectory().wasOk()))
+                return tl::unexpected (TRANS("The project's folder is not there:") + "\n" + editFile.getParentDirectory().getFullPathName());
+
         auto targetFile = getDestinationRecordingFileToTry (ed, targetID, format, filenameMask);
 
         if (! targetFile.getParentDirectory().createDirectory())
         {
             TRACKTION_LOG_ERROR ("Record fail: can't create parent directory: " + targetFile.getFullPathName());
 
-            return TRANS("The directory\nXZZX\ndoesn't exist")
-                .replace ("XZZX", targetFile.getParentDirectory().getFullPathName());
+            // Max Studio (2026-12-26, c9-5): without "unexpected" the text became the file to record into
+            return tl::unexpected (TRANS("The directory\nXZZX\ndoesn't exist")
+                                     .replace ("XZZX", targetFile.getParentDirectory().getFullPathName()));
         }
 
         if (! targetFile.getParentDirectory().hasWriteAccess())
         {
             TRACKTION_LOG_ERROR ("Record fail: directory is read-only: " + targetFile.getFullPathName());
 
-            return TRANS("The directory\nXZZX\n doesn't have write-access")
-                .replace ("XZZX", targetFile.getParentDirectory().getFullPathName());
+            return tl::unexpected (TRANS("The directory\nXZZX\n doesn't have write-access")
+                                     .replace ("XZZX", targetFile.getParentDirectory().getFullPathName()));
         }
 
         if (! targetFile.deleteFile())
         {
             TRACKTION_LOG_ERROR ("Record fail: can't overwrite file: " + targetFile.getFullPathName());
 
-            return TRANS("Can't overwrite the existing file:") + "\n" + targetFile.getFullPathName();
+            return tl::unexpected (TRANS("Can't overwrite the existing file:") + "\n" + targetFile.getFullPathName());
         }
 
         return targetFile;
@@ -402,15 +417,18 @@ public:
             if (rc->fileWriter->isOpen())
             {
                 CRASH_TRACER
+                rc->fileWriter->setSamplesPerFlush (juce::roundToInt (rc->sampleRate * 0.5));      // Max Studio (2026-12-26, app-1-2)
                 rc->firstRecCallback = true;
 
                 const auto adjustSeconds = wi.getAdjustmentSeconds();
                 rc->adjustSamples = (int) tracktion::toSamples (adjustSeconds, rc->sampleRate);
 
                 if (! owner.isTrackDevice())
-                    rc->adjustSamples += context.getLatencySamples();
+                    rc->adjustSamples += rc->graphLatency = context.getLatencySamples();
 
                 rc->adjustDurationAtStart = TimeDuration::fromSamples (rc->adjustSamples, rc->sampleRate);
+
+                rc->keepFrom = context.transport.keepMidiFrom;
 
                 if (edit.recordingPunchInOut)
                 {
@@ -431,6 +449,22 @@ public:
 
                 rc->punchTimes = punchRange;
                 rc->recordingBlockRange = rc->punchTimes.withEnd (rc->punchTimes.getEnd() + adjustSeconds);
+
+                // Max Studio (2026-12-26, session-3): how the recording began. Cycle and Punch can be changed before it is stopped
+                rc->loopAtStart = context.transport.getLoopRange();
+                rc->looped = context.transport.looping && ! edit.recordingPunchInOut && rc->loopAtStart.getLength() > 0.5s;
+
+                // (session-10) begun while the cycle was already going round: the file begins with this pass, not with silence
+                // for all the passes before it
+                if (rc->looped && context.isPlaying())
+                {
+                    const auto loopLength = getLoopLengthPlayed (*rc);
+                    const auto passes = std::floor ((context.getUnloopedPosition() - rc->loopAtStart.getStart()) / loopLength);
+
+                    if (passes > 0.0)
+                        rc->recordingBlockRange = rc->recordingBlockRange.withStart (rc->recordingBlockRange.getStart()
+                                                                                       + loopLength * passes);
+                }
                 rc->hasHitThreshold = (wi.recordTriggerDb <= -50.0f);
 
                 if (edit.engine.getUIBehaviour().shouldGenerateLiveWaveformsWhenRecording())
@@ -486,6 +520,7 @@ public:
             if (auto midiContext = dynamic_cast<WaveRecordingContext*> (recContext.get()))
             {
                 const auto targetID = midiContext->targetID;
+                midiContext->started = true;
 
                 {
                     const std::unique_lock sl (contextLock);
@@ -596,8 +631,7 @@ public:
             context.transport.callRecordingAboutToStopListeners (*this, targetID);
             auto res = applyRecording (std::move (recContext),
                                        params.unloopedTimeToEndRecording,
-                                       params.isLooping, params.markedRange,
-                                       params.discardRecordings);
+                                       params.discardRecordings, params.keepDiscardedFiles);
             context.transport.callRecordingFinishedListeners (*this, targetID,
                                                               res.value_or (Clip::Array()));
 
@@ -685,6 +719,16 @@ public:
               editPlaybackContext (epc), file (f)
         {}
 
+        // Max Studio (2026-12-26, c9-6): prepared but never started (another input could not record): its empty file goes
+        ~WaveRecordingContext() override
+        {
+            if (! started && fileWriter != nullptr)
+            {
+                fileWriter.reset();
+                file.deleteFile();
+            }
+        }
+
         EditPlaybackContext& editPlaybackContext;
         Engine& engine { editPlaybackContext.edit.engine };
         juce::File file;
@@ -695,11 +739,18 @@ public:
                                              This might be different to the punch range as it accounts for device and graph latency. */
         TimePosition unloopedStopTime;  /**< When the reecording is stopped, this should be the end time. */
         TimeDuration adjustDurationAtStart;
+        TimeRange loopAtStart;          /**< Max Studio (2026-12-26, session-3): the cycle / punch range when the recording began. */
+        bool looped = false;            /**< ... and whether it began as a cycle recording. */
+        TimeDuration silenceAtStart;    /**< (session-10) the time from the start of the file to the first block. */
         std::atomic<bool> hasHitThreshold { false }, isWaitingToClose { false };
         bool firstRecCallback = false, recordingWithPunch = false;
         int adjustSamples = 0;
+        int graphLatency = 0;           /**< Max Studio (2026-12-26, app-1-6): the graph's delay that is in adjustSamples. */
+        bool started = false;           /**< (c9-6) handed to startRecording: from here on the file is a recording. */
         std::atomic<bool> muteTargetNow { false };
         const bool muteTrackContentsWhilstRecording = engine.getEngineBehaviour().muteTrackContentsWhilstRecording();
+        std::optional<TimePosition> keepFrom;       /**< Max Studio (2026-12-26, ideas-A 1): the end of a pre-roll: the take will start here. */
+        std::atomic<bool> muteOldNow { false };     /**< ... the new take runs in this block, what the track had is silent. */
 
         std::mutex fileWriterLock;
         std::unique_ptr<AudioFileWriter> fileWriter;
@@ -751,8 +802,7 @@ public:
 
     tl::expected<Clip::Array, juce::String> applyRecording (std::unique_ptr<WaveRecordingContext> rc,
                                                             TimePosition unloopedEndTime,
-                                                            bool isLooping, TimeRange loopRange,
-                                                            bool discardRecordings)
+                                                            bool discardRecordings, bool keepDiscardedFiles)
     {
         TRACKTION_ASSERT_MESSAGE_THREAD
         CRASH_TRACER
@@ -766,33 +816,44 @@ public:
 
         rc->closeFileWriter();
 
+        const AudioFile recordedFile (edit.engine, rc->file);
+
+        // Max Studio (2026-12-26, session-6): only a recording that was thrown away on purpose loses its file
+        if (discardRecordings)
+        {
+            edit.engine.getAudioFileManager().forceFileUpdate (recordedFile);
+
+            if (! keepDiscardedFiles || recordedFile.getLength() < 0.001)
+                recordedFile.deleteFile();
+
+            return {};
+        }
+
         // If we didn't get as far as adding any samples, delete the header of the file that will have been written
-        if (rc->punchTimes.getStart() >= context.getUnloopedPosition())
+        if (rc->punchTimes.getStart() >= std::max (unloopedEndTime, context.getUnloopedPosition()))
         {
             rc->file.deleteFile();
             return {};
         }
 
+        // Max Studio (2026-12-26, session-7): the drive is gone: it ended without a word
         if (! rc->file.existsAsFile() || rc->file.getSize() == 0)
-            return {};
+            return tl::unexpected (TRANS("The recorded file is not there:") + "\n" + rc->file.getFullPathName());
 
-        const AudioFile recordedFile (edit.engine, rc->file);
         auto clipOwner = findClipOwnerForID (edit, rc->targetID);
 
-        if (discardRecordings || ! clipOwner)
-        {
-            recordedFile.deleteFile();
-            return {};
-        }
+        if (! clipOwner)
+            return tl::unexpected (TRANS("The track of this recording is not there any more. The recording was kept:")
+                                     + "\n" + rc->file.getFullPathName());
 
         // Never loop or punch record to slots
         const bool isClipSlot = dynamic_cast<ClipSlot*> (clipOwner) != nullptr;
-        const bool wasPunchRecording = isClipSlot ? false : edit.recordingPunchInOut;
-        const bool wasLoopRecording = isClipSlot ? false : isLooping;
+        const bool wasPunchRecording = isClipSlot ? false : rc->recordingWithPunch;
+        const bool wasLoopRecording = isClipSlot ? false : rc->looped;
 
         return applyLastRecording (*rc, recordedFile, *clipOwner,
-                                   { rc->punchTimes.getStart(), unloopedEndTime },
-                                   wasLoopRecording, wasPunchRecording, loopRange.getEnd());
+                                   { rc->punchTimes.getStart(), std::max (unloopedEndTime, rc->punchTimes.getStart()) },
+                                   wasLoopRecording, wasPunchRecording, rc->loopAtStart.getEnd());
     }
 
     tl::expected<Clip::Array, juce::String> applyLastRecording (const WaveRecordingContext& rc,
@@ -829,7 +890,10 @@ public:
                 s = TRANS("The device \"XZZX\" \nrecorded a zero-length file which won't be added to the edit")
                       .replace ("XZZX", getWaveInput().getName());
 
-            recordedFile.deleteFile();
+            if (recordedFileLength <= 0.01s)     // Max Studio (2026-12-26, session-6): never a file with sound in it
+                recordedFile.deleteFile();
+            else
+                s << "\n" << recordedFile.getFile().getFullPathName();
 
             return tl::unexpected (s);
         }
@@ -867,18 +931,28 @@ public:
         juce::Array<juce::File> filesCreated;
         filesCreated.add (recordedFile.getFile());
 
-        if (isLooping)
-            if (! splitRecordingIntoMultipleTakes (context, recordedFile, projectItem, recordedFileLength, extraTakes, filesCreated))
-                return tl::unexpected (TRANS("Couldn't create audio files for multiple takes"));
+        // Max Studio (2026-12-26, session-3, session-10): cut by the cycle the recording began with. When the takes cannot be
+        // written (a full disk) the whole recording stays in one clip instead of no clip at all
+        const auto loopLength = getLoopLengthPlayed (rc);
+        const int firstPass = isLooping ? std::max (0, (int) std::floor (rc.silenceAtStart / loopLength)) : 0;
+        const bool cutIntoTakes = isLooping
+                                   && splitRecordingIntoMultipleTakes (edit, recordedFile, projectItem, recordedFileLength,
+                                                                       loopLength, firstPass, extraTakes, filesCreated);
+
+        if (isLooping && ! cutIntoTakes)
+            engine.getUIBehaviour().showWarningMessage (TRANS("The takes could not be written to the disk. The whole recording is in one clip."));
 
         auto endPos = rc.punchTimes.getStart() + newClipLen;
 
-        if (isPunching || isLooping)
-            endPos = juce::jlimit (rc.punchTimes.getStart() + 0.5s, loopEnd, endPos);
+        if (isPunching || cutIntoTakes)
+        {
+            const auto shortest = rc.punchTimes.getStart() + 0.5s;
+            endPos = juce::jlimit (shortest, std::max (shortest, loopEnd), endPos);
+        }
 
         Clip::Ptr newClip;
         bool replaceOldClips = getWaveInput().mergeMode == 1;
-        const auto loopRange = edit.getTransport().getLoopRange();
+        const auto loopRange = rc.loopAtStart;
 
         if (replaceOldClips && isPunching)
         {
@@ -946,6 +1020,15 @@ public:
             {
                 for (auto& f : filesCreated)
                     wc->addTake (f);
+
+                // Max Studio (2026-12-26, session-9): the last pass that was sung to its end is the one that plays
+                const int numTakes = filesCreated.size();
+                const auto lastLength = recordedFileLength - loopLength * (double) (firstPass + numTakes - 1);
+                const auto plays = wc->state.getChildWithName (IDs::TAKES)
+                                       .getChild (lastLength >= loopLength * 0.9 ? numTakes - 1 : numTakes - 2);
+
+                if (plays.isValid())
+                    wc->state.setProperty (IDs::source, plays[IDs::source], &edit.getUndoManager());
             }
         }
 
@@ -954,22 +1037,47 @@ public:
         return clips;
     }
 
-    static bool splitRecordingIntoMultipleTakes (EditPlaybackContext& epc,
+    // Max Studio (2026-12-26, app-1-14): the playhead goes round in whole samples: cut by the length in seconds the later takes drifted away
+    static TimeDuration getLoopLengthPlayed (const WaveRecordingContext& rc)
+    {
+        return TimeDuration::fromSamples (tracktion::toSamples (rc.loopAtStart, rc.sampleRate).getLength(), rc.sampleRate);
+    }
+
+    static bool splitRecordingIntoMultipleTakes (Edit& edit,
                                                  const AudioFile& recordedFile,
                                                  const ProjectItem::Ptr& projectItem,
                                                  TimeDuration recordedFileLength,
+                                                 TimeDuration loopLength, int firstPass,
                                                  juce::ReferenceCountedArray<ProjectItem>& extraTakes,
                                                  juce::Array<juce::File>& filesCreated)
     {
-        auto& edit = epc.edit;
         auto& afm = edit.engine.getAudioFileManager();
+
+        // Max Studio (2026-12-26, session-9): stopped within the first pass: one take, nothing to cut
+        if (firstPass == 0 && recordedFileLength < loopLength + 0.1s)
+            return true;
+
+        // (session-3) a piece counts only when all of it is on the disk: the original is cut down afterwards
+        auto copyPiece = [&edit, &recordedFile] (const juce::File& dest, TimeRange range)
+        {
+            const auto copied = AudioFileUtils::copySectionToNewFile (edit.engine, recordedFile.getFile(), dest, range);
+
+            {
+                std::unique_ptr<juce::AudioFormatReader> reader (AudioFileUtils::createReaderFor (edit.engine, dest));
+
+                if (copied > 0 && reader != nullptr && reader->lengthInSamples >= copied)
+                    return true;
+            }
+
+            dest.deleteFile();
+            return false;
+        };
 
         // break the wave into separate takes..
         if (projectItem != nullptr)
             extraTakes.add (projectItem);
 
-        int take = 1;
-        auto loopLength = epc.transport.getLoopRange().getLength();
+        int take = firstPass + 1;
 
         for (;;)
         {
@@ -989,8 +1097,15 @@ public:
 
             afm.releaseFile (recordedFile);
 
-            if (AudioFileUtils::copySectionToNewFile (edit.engine, recordedFile.getFile(), takeFile, takeRange) < 0)
+            if (! copyPiece (takeFile, takeRange))
+            {
+                // the pieces made so far go, the recording itself stays whole
+                while (filesCreated.size() > 1)
+                    filesCreated.removeAndReturn (filesCreated.size() - 1).deleteFile();
+
+                extraTakes.clear();
                 return false;
+            }
 
             if (projectItem != nullptr)
             {
@@ -1015,20 +1130,22 @@ public:
         // chop down the original wave file..
         auto tempFile = recordedFile.getFile().getNonexistentSibling (false);
 
-        if (AudioFileUtils::copySectionToNewFile (edit.engine, recordedFile.getFile(), tempFile, TimeRange (0.0s, loopLength)) > 0)
+        // Max Studio (2026-12-26, session-9): the original is take 1 already; it was added once more here. When it cannot be cut
+        // down it stays whole: the clip shows its first pass
+        if (copyPiece (tempFile, TimeRange (toPosition (loopLength * firstPass), toPosition (std::min (loopLength * (firstPass + 1), recordedFileLength)))))
         {
             afm.releaseFile (recordedFile);
-            tempFile.moveFileTo (recordedFile.getFile());
-            filesCreated.add (recordedFile.getFile());
+
+            if (! tempFile.replaceFileIn (recordedFile.getFile()))
+                tempFile.deleteFile();
+
             afm.forceFileUpdate (recordedFile);
 
             if (projectItem != nullptr)
                 projectItem->verifyLength();
-
-            return true;
         }
 
-        return false;
+        return true;
     }
 
     juce::Array<Clip*> applyRetrospectiveRecord (bool armedOnly) override
@@ -1117,7 +1234,8 @@ public:
                 }
                 else
                 {
-                    auto& pei = recordBuffer->editInfo[edit.getProjectItemRef()];
+                    const juce::SpinLock::ScopedLockType sl (recordBuffer->editInfoLock);
+                    auto& pei = recordBuffer->editInfo[&edit];
                     start = pei.lastEditTime + pei.pausedTime - recordedLength + adjust;
                     pei.lastEditTime = -1s;
                 }
@@ -1237,7 +1355,10 @@ public:
             return;
 
         {
-            const auto blockStart = context.globalStreamTimeToEditTimeUnlooped (streamTime);
+            // Max Studio (2026-12-26, c9-1): it was the block before: a take begun while playing, counted in or punched lay one buffer early
+            // (a track's output is recorded while its block is being played: that stream time is right)
+            const auto blockStart = owner.isTrackDevice() ? context.globalStreamTimeToEditTimeUnlooped (streamTime)
+                                                          : context.getUnloopedStartOfNextBlock();
             const std::shared_lock sl (contextLock);
 
             for (auto& recordingContext : recordingContexts)
@@ -1245,6 +1366,25 @@ public:
                 const TimeRange blockRange (blockStart, TimeDuration::fromSamples (numSamples, recordingContext->sampleRate));
 
                 recordingContext->muteTargetNow = recordingContext->muteTimes.overlaps (blockRange);
+
+                // Max Studio (2026-12-26, ideas-A 1): with a punch only its range (the recording goes on 0.8 s after it)
+                if (recordingContext->muteTrackContentsWhilstRecording)
+                {
+                    const auto from = std::max (recordingContext->punchTimes.getStart(),
+                                                recordingContext->keepFrom.value_or (recordingContext->punchTimes.getStart()));
+
+                    recordingContext->muteOldNow = recordingContext->hasHitThreshold && blockRange.getEnd() > from
+                                                    && (! recordingContext->recordingWithPunch || recordingContext->muteTargetNow);
+                }
+
+                // Max Studio (2026-12-26, app-1-6): a plug-in with a delay came or went during the take: the song is heard that much
+                // later (earlier) from here on, so the same number of samples is dropped (filled up)
+                if (! owner.isTrackDevice())
+                {
+                    const int latency = context.getLatencySamples();
+                    recordingContext->adjustSamples += latency - recordingContext->graphLatency;
+                    recordingContext->graphLatency = latency;
+                }
 
                 if (recordingContext->recordingBlockRange.overlaps (blockRange))
                 {
@@ -1267,6 +1407,7 @@ public:
                         recordingContext->firstRecCallback = false;
 
                         auto timeDiff = blockRange.getStart() - recordingContext->recordingBlockRange.getStart();
+                        recordingContext->silenceAtStart = timeDiff;
                         recordingContext->adjustSamples -= (int) tracktion::toSamples (timeDiff, recordingContext->sampleRate);
                     }
 
@@ -1280,6 +1421,10 @@ public:
 
                         recordingContext->addBlockToRecord (silence.buffer, 0, silence.buffer.getNumSamples());
                         recordingContext->adjustSamples = 0;
+
+                        // Max Studio (2026-12-26, c9-1): the silence ends where this block begins; the block was dropped, and
+                        // all of the take came one more buffer early (REC while a cycle goes round)
+                        recordingContext->addBlockToRecord (inputBuffer, 0, numSamples);
                     }
                     else if (adjustSamples > 0)
                     {
@@ -2066,6 +2211,9 @@ void WaveInputRecordingThread::timerCallback()
 {
     stopTimer();
     TransportControl::stopAllTransports (engine, false, false);
+
+    // Max Studio (2026-12-26, session-7)
+    engine.getUIBehaviour().showWarningMessage (TRANS("Recording stopped: the file could not be written. Check the drive."));
 }
 
 void WaveInputRecordingThread::prepareToStart()

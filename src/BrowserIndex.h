@@ -106,6 +106,7 @@ namespace BrowserIndex
         std::vector<Entry> snapshot() { const ScopedLock sl (lock); return entries; }
         bool ready() const { return built; }
         std::atomic<int> generation { 0 };
+        std::atomic<uint32> builtAt { 0 };    // Time::getMillisecondCounter() when it was last finished
         std::function<void()> onChanged;      // (message thread)
 
         static Entry makeEntry (const File& f, const File& root)
@@ -162,7 +163,7 @@ namespace BrowserIndex
                     const ScopedLock sl (lock);
                     entries = std::move (found);
                 }
-                built = true;
+                built = true; builtAt = Time::getMillisecondCounter();
                 ++generation;
                 MessageManager::callAsync ([] { if (auto& f = Index::get().onChanged) f(); });
             }
@@ -217,7 +218,7 @@ namespace BrowserIndex
         bool loaded = false; int unsaved = 0;
 
         static int64 stamp (const File& f) { return f.getSize() * 1000003 + f.getLastModificationTime().toMilliseconds(); }
-        static File file() { auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio"); d.createDirectory(); return d.getChildFile ("similar.cache"); }
+        static File file() { static const File f = AppFolder::kept ("similar.cache"); return f; }         // (2026-12-26, main-38)
         static constexpr int fields = 4 + Features::numBands + Features::numSlots;
 
         void load()
@@ -337,7 +338,7 @@ namespace SamplerTracks
         if (nt == nullptr) return nullptr;
         nt->setName (name);
         nt->state.setProperty ("maxKind", "instrument", nullptr);
-        nt->setColour (TrackPalette::forNewTrack (name, te::getAudioTracks (edit).size() - 1));
+        nt->setColour (TrackPalette::forNewInstrument (name, te::getAudioTracks (edit).size() - 1));
         return nt.get();
     }
 

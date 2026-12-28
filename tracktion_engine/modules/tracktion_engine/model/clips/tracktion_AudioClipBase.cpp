@@ -10,6 +10,12 @@
 
 namespace tracktion::inline engine {
 
+// Max Studio (2026-12-26, c2-1): the file's own beats are quarter notes, the sequence's are the time signature's note
+static double getSequenceBeatsPerQuarter (const AudioClipBase& c)
+{
+    return std::max (1, c.edit.tempoSequence.getTimeSigAt (c.getPosition().getStart()).denominator.get()) / 4.0;
+}
+
 //==============================================================================
 /**
     Performs a tempo detection task on a background thread.
@@ -476,7 +482,7 @@ TimeDuration AudioClipBase::getMaximumLength()
         return 100000.0_td;
 
     if (getAutoTempo())
-        return edit.tempoSequence.toTime (getStartBeat() + BeatDuration::fromBeats (loopInfo.getNumBeats()))
+        return edit.tempoSequence.toTime (getStartBeat() + BeatDuration::fromBeats (loopInfo.getNumBeats() * getSequenceBeatsPerQuarter (*this)))
                  - getPosition().getStart();
 
     return getSourceLength() / speedRatio;
@@ -692,7 +698,7 @@ void AudioClipBase::reverseLoopPoints()
 
     if (beatBased)
     {
-        auto bps = edit.tempoSequence.getBeatsPerSecondAt (getPosition().getStart());
+        auto bps = edit.tempoSequence.getBeatsPerSecondAt (getPosition().getStart(), false);      // (Max Studio: the file's tempo counts quarters)
         ratio = bps / std::max (1.0, loopInfo.getBeatsPerSecond (wi));
     }
 
@@ -1114,8 +1120,9 @@ void AudioClipBase::setLoopRange (TimeRange newRange)
 
 void AudioClipBase::setLoopRangeBeats (BeatRange newRangeBeats)
 {
-    auto newStartBeat  = juce::jlimit (0_bp, BeatPosition::fromBeats (loopInfo.getNumBeats()), newRangeBeats.getStart());
-    auto newLengthBeat = juce::jlimit (0_bd, BeatDuration::fromBeats (loopInfo.getNumBeats() * 2), newRangeBeats.getLength());
+    const double fileBeats = loopInfo.getNumBeats() * getSequenceBeatsPerQuarter (*this);
+    auto newStartBeat  = juce::jlimit (0_bp, BeatPosition::fromBeats (fileBeats), newRangeBeats.getStart());
+    auto newLengthBeat = juce::jlimit (0_bd, BeatDuration::fromBeats (fileBeats * 2), newRangeBeats.getLength());
 
     if (loopStartBeats != newStartBeat || loopLengthBeats != newLengthBeat)
     {
@@ -1496,12 +1503,12 @@ TimePosition AudioClipBase::clipTimeToSourceFileTime (TimePosition t)
                 b = b - getLoopLengthBeats();
 
             b = b + BeatDuration::fromBeats (getPosition().getOffset().inSeconds()) + toDuration (getLoopStartBeats());
-            return TimePosition::fromSeconds (b.inBeats() / loopInfo.getBeatsPerSecond (getAudioFile().getInfo()));
+            return TimePosition::fromSeconds (b.inBeats() / getSequenceBeatsPerQuarter (*this) / loopInfo.getBeatsPerSecond (getAudioFile().getInfo()));
         }
 
         auto b = getBeatOfRelativeTime (toDuration (t)) - getStartBeat() + getOffsetInBeats();
 
-        return TimePosition::fromSeconds (b.inBeats() / loopInfo.getBeatsPerSecond (getAudioFile().getInfo()));
+        return TimePosition::fromSeconds (b.inBeats() / getSequenceBeatsPerQuarter (*this) / loopInfo.getBeatsPerSecond (getAudioFile().getInfo()));
     }
 
     if (isLooping())
@@ -2432,6 +2439,16 @@ HashCode AudioClipBase::getProxyHash()
 
 void AudioClipBase::beginRenderingNewProxyIfNeeded()
 {
+    // Max Studio (2026-12-26, app5-1): a clip that renders its own source (reversed) needs it also where proxies are not used:
+    // when that file was gone from the Temporary folder it was never made again, the clip was silent and its render never ended
+    if (shouldAttemptRender() && ! getAudioFile().isValid())
+    {
+        if (! isTimerRunning())
+            startTimer (50);
+
+        return;
+    }
+
     if (! canUseProxy())
         return;
 

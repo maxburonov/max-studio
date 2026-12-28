@@ -28,6 +28,7 @@ namespace Rebuild
         std::function<void (const String& name)> beginUndo;
         std::function<void (const String&)> status;
         std::function<void()> refresh;                                                          // repaint the arrangement
+        std::function<void (std::function<void()> work, std::function<void()> done)> background;    // listening to the stems, off the window's thread
     };
 
     inline int defaultMode (const String& kind, const String& name)
@@ -64,18 +65,21 @@ namespace Rebuild
             addAndMakeVisible (styleBox); styleBox.addItemList ({ "any style", "Deep House", "House", "Techno", "Trap", "Hip-Hop", "Pop", "Pop 90s", "R&B", "Rock", "Reggaeton", "Afro" }, 1);
             styleBox.setSelectedItemIndex (0, dontSendNotification);
             styleBox.onChange = [this] { styleEdit.setText (styleBox.getSelectedItemIndex() > 0 ? styleBox.getText() : String(), dontSendNotification); };
-            addAndMakeVisible (styleEdit); styleEdit.setTextToShowWhenEmpty ("or your own words: 90s, lo-fi, latin ...", P().text3);
+            addAndMakeVisible (styleEdit); styleEdit.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("or your own words: 90s, lo-fi, latin\xe2\x80\xa6")), P().text3);
             addAndMakeVisible (instrumentalT); instrumentalT.setButtonText ("Instrumental version too: the vocal line is played by");
             addAndMakeVisible (leadBox); for (int i = 0; i < instruments.size(); ++i) leadBox.addItem (instruments[i], i + 1);
             { int sax = -1; for (int i = 0; i < instruments.size(); ++i) if (sax < 0 && (instruments[i].containsIgnoreCase ("sax") || instruments[i].containsIgnoreCase ("nexus") || instruments[i].containsIgnoreCase ("kontakt"))) sax = i;
               leadBox.setSelectedItemIndex (jmax (0, sax), dontSendNotification); }
             addAndMakeVisible (leadPreset); leadPreset.setTextToShowWhenEmpty ("preset words (sax, violin, pluck ...)", P().text3);
             addAndMakeVisible (listenT); listenT.setButtonText ("Then: Listen + Balance (first mix levels), say the LUFS"); listenT.setToggleState (true, dontSendNotification);
-            addAndMakeVisible (cancelB); cancelB.onClick = [this] { if (running) { stopAsked = true; return; } if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed(); };
+            goB.onColour = P().accent; addAndMakeVisible (cancelB); cancelB.onClick = [this] { if (running) { stopAsked = true; return; } if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed(); };
             addAndMakeVisible (goB); goB.setToggleState (true, dontSendNotification); goB.onClick = [this] { start(); };
+            addAndMakeVisible (view); view.setViewedComponent (&table, false); view.setScrollBarsShown (true, false); view.setScrollBarThickness (8);
             scan();
-            setSize (980, 200 + 66 * jmax (1, (int) rows.size()) + 186);
+            setSize (980, wantedHeight());
         }
+        // (2026-12-26, tools-34) seven rows at most, the rest by scrolling: forty stems made a window three screens tall
+        int wantedHeight() const { return 200 + 66 * jlimit (1, 7, (int) rows.size()) + 186; }
 
         void paint (Graphics& g) override
         {
@@ -112,15 +116,18 @@ namespace Rebuild
             g.setColour (P().bg2); g.fillRect (foot);
             g.setColour (P().line); g.fillRect (foot.removeFromTop (1));
             g.setColour (running ? P().accent : P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (statusText.isNotEmpty() ? statusText : "MIDI is a sketch: listen, fix wrong notes in the piano roll. Originals stay muted for A/B. One undo step.",
+            g.drawText (statusText.isNotEmpty() ? statusText : "MIDI is a sketch: listen, fix wrong notes in the piano roll. Originals stay muted for A/B. Undo goes back part by part.",
                         foot.withX (28).withWidth (getWidth() - 300), Justification::centredLeft, true);
         }
 
         void resized() override
         {
-            int y = 84;
-            for (auto& rw : rows) { rw->box->setBounds (28, y, getWidth() - 56, 58); y += 66; }
-            y += 22;
+            const int listH = jmax (66, jmin (66 * jmax (1, (int) rows.size()), getHeight() - 84 - 22 - 36 - 36 - 24 - 74));
+            view.setVisible (! rows.empty());
+            view.setBounds (28, 84, getWidth() - 56 + 12, listH);
+            table.setSize (getWidth() - 56, 66 * (int) rows.size());
+            int ry = 0; for (auto& rw : rows) { rw->box->setBounds (0, ry, getWidth() - 56, 58); ry += 66; }
+            int y = 84 + listH + 22;
             styleBox.setBounds (28, y - 1, 160, 26); styleEdit.setBounds (196, y - 1, 300, 26); y += 36;
             instrumentalT.setBounds (28, y, 420, 24); leadBox.setBounds (452, y - 1, 200, 26); leadPreset.setBounds (660, y - 1, 260, 26); y += 36;
             listenT.setBounds (28, y, 500, 24);
@@ -137,14 +144,14 @@ namespace Rebuild
             if (running || ! dropFiles) return;
             StringArray audio; for (auto& f : files) if (BrowserIndex::isAudio (File (f))) audio.add (f);
             dropFiles (audio);
-            Timer::callAfterDelay (400, [sp = Component::SafePointer<Window> (this)] { if (sp != nullptr) sp->rescan(); });
+            rescan();
         }
-        void rescan() { rows.clear(); scan(); setSize (980, 200 + 66 * jmax (1, (int) rows.size()) + 186); resized(); repaint(); }
+        void rescan() { rows.clear(); scan(); setSize (980, wantedHeight()); resized(); repaint(); }
 
     private:
         struct Row : public Component
         {
-            te::AudioTrack* track = nullptr; File file; String kind, label;
+            te::EditItemID trackID; File file; String kind, label; bool listening = false, touched = false;       // touched: the user chose its mode himself
             ComboBox mode, inst, orig; Slider human; TextEditor preset; Colour colour;
             Row() { for (auto* c : std::initializer_list<Component*> { &mode, &inst, &orig, &human, &preset }) addAndMakeVisible (c); human.setSliderStyle (Slider::LinearHorizontal); human.setTextBoxStyle (Slider::TextBoxRight, false, 30, 18); human.setRange (0, 100, 1); }
             void paint (Graphics& g) override
@@ -152,7 +159,7 @@ namespace Rebuild
                 g.setColour (P().bg2); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
                 g.setColour (colour); g.fillRoundedRectangle (14.0f, 16.0f, 26.0f, 26.0f, 7.0f);
                 g.setColour (P().text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold)); g.drawText (label, 52, 8, 230, 22, Justification::centredLeft, true);
-                g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f))); g.drawText (file.getFileName(), 52, 30, 230, 18, Justification::centredLeft, true);
+                g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f))); g.drawText (listening ? String ("listening...") : file.getFileName(), 52, 30, 230, 18, Justification::centredLeft, true);
             }
             void resized() override
             {
@@ -163,7 +170,9 @@ namespace Rebuild
         struct RowHolder { std::unique_ptr<Row> box; };
 
         Project& project; Host host; StringArray instruments;
+        Viewport view; Component table;
         std::vector<std::unique_ptr<RowHolder>> rows;
+        int scanSerial = 0;
         ToggleButton instrumentalT, listenT; ComboBox leadBox, styleBox; TextEditor leadPreset, styleEdit;
         String detectedKey, detectedFrom;      // the key read from a stem when the project has none
         UI::FlatButton cancelB { "Cancel" }, goB { "Rebuild" };
@@ -176,24 +185,47 @@ namespace Rebuild
             {
                 if (TrackHelpers::isInstrumentTrack (*at)) continue;
                 te::WaveAudioClip* wc = nullptr;
-                for (auto* c : at->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+                for (auto* c : at->getClips())                         // (the longest one that sounds: what the stem is is heard in it)
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted() && (wc == nullptr || w->getPosition().getLength() > wc->getPosition().getLength())) wc = w;
                 if (wc == nullptr) continue;
                 auto h = std::make_unique<RowHolder>(); h->box = std::make_unique<Row>();
                 auto& r = *h->box;
-                r.track = at; r.file = wc->getOriginalFile(); r.colour = TrackHelpers::colourOf (*at);
-                const auto res = AI::classify (e.engine, r.file);
-                r.kind = res.kind; r.label = at->getName();
+                r.trackID = at->itemID; r.file = wc->getOriginalFile(); r.colour = TrackHelpers::colourOf (*at);
+                r.label = at->getName(); r.listening = true;
                 r.mode.addItemList ({ "Keep as audio", "Drums -> MIDI", "Melody -> MIDI", "Chords -> MIDI", "Chords -> Pad" }, 1);
-                r.mode.setSelectedItemIndex (defaultMode (r.kind, r.label), dontSendNotification);
-                r.mode.onChange = [this, rp = &r] { fillInstruments (*rp); };
+                r.mode.onChange = [this, rp = &r] { rp->touched = true; fillInstruments (*rp); };
                 r.orig.addItemList ({ "Mute", "Keep", "Delete" }, 1); r.orig.setSelectedItemIndex (0, dontSendNotification);
-                r.human.setValue (r.kind == "bass" || r.kind == "bass808" ? 85 : defaultMode (r.kind, r.label) == 1 ? 70 : 60, dontSendNotification);
                 r.preset.setTextToShowWhenEmpty ("preset", P().text3);
-                fillInstruments (r);
-                addAndMakeVisible (r);
+                setKind (r, {});
+                table.addAndMakeVisible (r);
                 rows.push_back (std::move (h));
             }
             detectedKey = {}; detectedFrom = {};
+            // (2026-12-26, tools-34) what each stem is and the key are heard on a background thread (up to 40 s of audio each);
+            // both answers are kept by AI / Warp, so asking again here is quick
+            const int mine = ++scanSerial;
+            if (rows.empty()) { goB.setEnabled (true); return; }
+            goB.setEnabled (false);
+            Array<File> files; for (auto& h : rows) files.addIfNotAlreadyThere (h->box->file);
+            auto& engine = e.engine; const bool key = e.state.getProperty ("maxKey").toString().isEmpty();
+            auto work = [files, &engine, key] { for (auto& f : files) { AI::classify (engine, f); if (key) Warp::analyse (engine, f); } };
+            auto done = [sp = Component::SafePointer<Window> (this), mine] { if (sp != nullptr && sp->scanSerial == mine) sp->heard(); };
+            if (host.background) host.background (std::move (work), std::move (done)); else { work(); done(); }
+        }
+
+        void setKind (Row& r, const String& kind)
+        {
+            r.kind = kind;
+            if (! r.touched) r.mode.setSelectedItemIndex (defaultMode (kind, r.label), dontSendNotification);
+            if (! r.touched) r.human.setValue (kind == "bass" || kind == "bass808" ? 85 : defaultMode (kind, r.label) == 1 ? 70 : 60, dontSendNotification);
+            if (! r.touched) fillInstruments (r);
+        }
+        void heard()
+        {
+            auto& e = project.getEdit();
+            for (auto& h : rows) { h->box->listening = false; setKind (*h->box, AI::classify (e.engine, h->box->file).kind); h->box->repaint(); }
+            if (! running) goB.setEnabled (true);
+            repaint();
             if (e.state.getProperty ("maxKey").toString().isEmpty() && ! rows.empty())
             {
                 const Row* from = nullptr;
@@ -227,29 +259,31 @@ namespace Rebuild
         //======================================================================
         // the run: a list of jobs, one after the other; an async one (melody / chords conversion, listen) waits for its end
         struct Job { String label; var step; std::function<String()> own; bool skipRestOnFail = false; int group = -1;
-                     std::function<void (std::function<void (const String&)>)> ownAsync; };   // ownAsync: ends later, "" = fine
-        std::vector<Job> jobs; size_t at = 0; std::set<int> failedGroups; StringArray notes; int liveTracks = 0;
+                     std::function<void (std::function<void (const String&)>)> ownAsync; int part = 0; };   // ownAsync: ends later, "" = fine; part: 1 = converts a clip, 2 = mutes / deletes the original
+        std::vector<Job> jobs; size_t at = 0; std::set<int> failedGroups, partGroups; StringArray notes; int liveTracks = 0;
 
         void start()
         {
             if (running) return;
             if (rows.empty()) { statusText = "no stems on the arrangement"; repaint(); return; }
             if (project.getEdit().getTransport().isPlaying()) project.getEdit().getTransport().stop (false, false);
-            jobs.clear(); at = 0; failedGroups.clear(); notes.clear(); liveTracks = 0;
+            jobs.clear(); at = 0; failedGroups.clear(); partGroups.clear(); notes.clear(); liveTracks = 0;
             int group = 0;
+            std::vector<Job> after;
             for (auto& h : rows)
             {
                 auto& r = *h->box;
                 const int m = r.mode.getSelectedItemIndex();
                 if (m != 0) planRow (r, m, r.inst.getText(), r.preset.getText(), (int) r.human.getValue(), group++);
                 const int o = r.orig.getSelectedItemIndex();
-                if (m != 0 && o == 0) jobs.push_back ({ "Mute " + r.label, stepFor ("mute", r.label, { { "on", true } }) });
-                if (m != 0 && o == 2) jobs.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", r.label, {}) });
+                if (m != 0 && o == 0) after.push_back ({ "Mute " + r.label, stepFor ("mute", refOf (r), { { "on", true } }), nullptr, false, group - 1, nullptr, 2 });
+                if (m != 0 && o == 2) after.push_back ({ "Delete " + r.label, stepFor ("deleteTrack", refOf (r), {}), nullptr, false, group - 1, nullptr, 2 });
             }
             if (instrumentalT.getToggleState())
                 for (auto& h : rows)
                     if (h->box->kind == "vocal" && h->box->mode.getSelectedItemIndex() == 0)
                     { planRow (*h->box, 2, leadBox.getText(), leadPreset.getText(), 80, group++, " (lead instrument)"); break; }
+            for (auto& j : after) jobs.push_back (std::move (j));     // (2026-12-24) the originals go last: a later row may still read them, and a row that failed keeps its original
             if (listenT.getToggleState())
             {
                 jobs.push_back ({ "Balance", stepFor ("balance", {}, {}) });
@@ -264,6 +298,16 @@ namespace Rebuild
             next();
         }
 
+        // the row's clips now (by the track's id: a stem deleted by an earlier step is simply empty)
+        Array<te::Clip*> clipsOf (const Row& r)
+        {
+            Array<te::Clip*> out;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), r.trackID))) for (auto* c : at->getClips()) out.add (c);
+            return out;
+        }
+
+        // the row's track by its id (two stems may have one name, and a name like "2" is a number)
+        static String refOf (const Row& r) { return "id:" + r.trackID.toString(); }
         static var stepFor (const String& d, const String& track, std::initializer_list<std::pair<const char*, var>> more)
         {
             auto* o = new DynamicObject();
@@ -275,20 +319,20 @@ namespace Rebuild
 
         void planRow (Row& r, int m, const String& inst, const String& preset, int human, int group, const String& suffix = " (live)")
         {
-            const auto track = r.label;
+            const auto track = refOf (r);
             const auto newName = r.label + (m == 4 && suffix == " (live)" ? String (" (pad)") : suffix);
             if (m == 4)
             {
                 // the chords read from this stem (+ the bass stem, so the roots are sure), held chords on a new track
-                Job j; j.label = "Chords from audio: " + track; j.skipRestOnFail = true; j.group = group;
+                Job j; j.label = "Chords from audio: " + r.label; j.skipRestOnFail = true; j.group = group;
                 auto* row = &r;
                 j.ownAsync = [this, row, newName] (std::function<void (const String&)> finish)
                 {
                     auto& e = project.getEdit();
                     Array<te::WaveAudioClip*> clips;
-                    for (auto* c : row->track->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
+                    for (auto* c : clipsOf (*row)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
                     for (auto& h : rows) if (h->box.get() != row && (h->box->kind == "bass" || h->box->kind == "bass808" || h->box->label.containsIgnoreCase ("bass")))
-                        for (auto* c : h->box->track->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
+                        for (auto* c : clipsOf (*h->box)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
                     if (clips.isEmpty()) { finish ("no audio clip on " + row->label); return; }
                     auto job = std::make_shared<Chords::Job> (Chords::prepare (e, clips));
                     auto out = std::make_shared<ChordAI::Analysis>();
@@ -315,8 +359,19 @@ namespace Rebuild
                 jobs.push_back (std::move (j));
             }
             else
-            jobs.push_back ({ (m == 1 ? "Drums" : m == 2 ? "Melody" : "Chords") + String (" -> MIDI: ") + track,
-                              stepFor ("audioToMidi", track, { { "mode", m == 1 ? "drums" : m == 2 ? "melody" : "poly" } }), nullptr, true, group });
+            {
+                // (2026-12-26, tools-37) every clip of the stem, all onto the one new track: only the first was converted, and the whole
+                // stem muted after it. The longest first: it makes the track
+                Array<te::WaveAudioClip*> clips;
+                for (auto* c : clipsOf (r)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted()) clips.add (w);
+                std::stable_sort (clips.begin(), clips.end(), [] (auto* a, auto* b) { return a->getPosition().getLength() > b->getPosition().getLength(); });
+                const String what = m == 1 ? "Drums" : m == 2 ? "Melody" : "Chords", mode = m == 1 ? "drums" : m == 2 ? "melody" : "poly";
+                if (clips.isEmpty()) jobs.push_back ({ what + " -> MIDI: " + r.label, {}, [] { return String ("no audio clip"); }, true, group });
+                for (int i = 0; i < clips.size(); ++i)
+                    jobs.push_back ({ what + " -> MIDI: " + r.label + (clips.size() > 1 ? " (clip " + String (i + 1) + " of " + String (clips.size()) + ")" : String()),
+                                      i == 0 ? stepFor ("audioToMidi", track, { { "mode", mode }, { "clipID", clips[i]->itemID.toString() } })
+                                             : stepFor ("audioToMidi", track, { { "mode", mode }, { "clipID", clips[i]->itemID.toString() }, { "onto", "new" } }), nullptr, i == 0, group, nullptr, 1 });
+            }
             jobs.push_back ({ "Name " + newName, stepFor ("rename", "new", { { "name", newName } }), nullptr, false, group });
             const auto col = r.colour.toDisplayString (true);
             jobs.push_back ({ "Colour", stepFor ("colour", "new", { { "colour", "#" + col.substring (2) } }), nullptr, false, group });
@@ -325,7 +380,7 @@ namespace Rebuild
                 // by ear (DrumKit.h): the hits cut out of the stem -> the nearest library one-shots; the built-in kit when the
                 // library has none (or the user chose it) - the window on the new track swaps them
                 const bool lib = inst.contains ("library");
-                Job j; j.label = "Drum Kit on " + newName + (lib ? " (listening to the library)" : String()); j.group = group;
+                Job j; j.label = "Drum Kit on " + newName + (lib ? " (listening to the library)" : String()); j.group = group; j.skipRestOnFail = true;       // (tools-36: no instrument, no muting of the original)
                 auto* row = &r;
                 j.ownAsync = [this, lib, row] (std::function<void (const String&)> finish)
                 {
@@ -340,11 +395,11 @@ namespace Rebuild
                     }
                     // the stem's hits for the portraits (what Audio to MIDI found, found again here: cheap)
                     te::WaveAudioClip* wc = nullptr;
-                    for (auto* c : row->track->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+                    for (auto* c : clipsOf (*row)) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && (wc == nullptr || w->getPosition().getLength() > wc->getPosition().getLength())) wc = w;
                     auto audio = std::make_shared<std::vector<float>>(); double rate = 0;
                     if (wc == nullptr || ! AudioToMidi::readUsed (*wc, *audio, rate)) { finish ("could not read " + row->label); return; }
-                    te::Track::Ptr keep (t);
-                    Thread::launch ([sounds, audio, rate, style, keep, sp = Component::SafePointer<Window> (this)]
+                    // (2026-12-26, main-1) the track by its id: held here, it could outlive its project (a crash)
+                    Thread::launch ([sounds, audio, rate, style, id = t->itemID, serial = project.editSerial, sp = Component::SafePointer<Window> (this)]
                     {
                         const auto hits = AudioToMidi::drumsByBands (*audio, rate);
                         AudioFormatManager fm; fm.registerBasicFormats();
@@ -353,11 +408,13 @@ namespace Rebuild
                             so.portrait = DrumKit::portrait (*audio, rate, hits, so.key);
                             so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10, [sp] { return true; });
                         }
-                        MessageManager::callAsync ([sounds, style, keep, sp]
+                        MessageManager::callAsync ([sounds, style, id, serial, sp]
                         {
-                            if (sp == nullptr) return;
+                            if (sp == nullptr || sp->project.editSerial != serial) return;
                             auto& e = sp->project.getEdit();
-                            if (! DrumKit::build (e, *keep, *sounds, style)) { sp->pendingFinish ("the kit could not be made"); return; }
+                            auto* tr = te::findTrackForID (e, id);
+                            if (tr == nullptr) { sp->pendingFinish ("the new track is gone"); return; }
+                            if (! DrumKit::build (e, *tr, *sounds, style)) { sp->pendingFinish ("the kit could not be made"); return; }
                             String what;
                             for (auto& so : *sounds) what << (what.isEmpty() ? "" : " / ") << (so.cands.empty() ? String ("built-in") : so.cands[0].file.getFileNameWithoutExtension() + " " + String (DrumKit::matchPercent (so.cands[0].dist)) + " %");
                             sp->notes.add ("kit: " + what);
@@ -369,10 +426,10 @@ namespace Rebuild
                 jobs.push_back (std::move (j));
             }
             else if (inst.startsWith ("Max Sampler"))
-                jobs.push_back ({ "808 on " + newName, {}, [this] { auto* t = host.newTrack(); return t != nullptr && add808 (project.getEdit(), *t) ? String() : String ("the 808 could not be made"); }, false, group });
+                jobs.push_back ({ "808 on " + newName, {}, [this] { auto* t = host.newTrack(); return t != nullptr && add808 (project.getEdit(), *t) ? String() : String ("the 808 could not be made"); }, true, group });
             else
             {
-                jobs.push_back ({ inst + " on " + newName, stepFor ("addPlugin", "new", { { "plugin", inst } }), nullptr, false, group });
+                jobs.push_back ({ inst + " on " + newName, stepFor ("addPlugin", "new", { { "plugin", inst } }), nullptr, true, group });
                 const auto pw = preset.trim().isNotEmpty() ? preset.trim() : m == 4 ? String ("pad") : m == 2 && (r.kind == "bass" || r.kind == "bass808" || r.label.containsIgnoreCase ("bass")) ? String ("bass") : String();
                 if (pw.isNotEmpty()) jobs.push_back ({ "Preset " + pw, stepFor ("preset", "new", { { "plugin", inst }, { "name", pw } }), nullptr, false, group });
             }
@@ -382,7 +439,12 @@ namespace Rebuild
 
         void next()
         {
-            while (at < jobs.size() && jobs[at].group >= 0 && failedGroups.count (jobs[at].group)) ++at;
+            // (2026-12-26, main-7) a stem of which one clip was not converted keeps its original
+            while (at < jobs.size() && jobs[at].group >= 0 && (failedGroups.count (jobs[at].group) || (jobs[at].part == 2 && partGroups.count (jobs[at].group))))
+            {
+                if (jobs[at].part == 2 && ! failedGroups.count (jobs[at].group)) notes.add ("not done: " + jobs[at].label + " (a clip of it was not converted)");
+                ++at;
+            }
             if (stopAsked || at >= jobs.size()) { finish(); return; }
             auto& j = jobs[at];
             if (j.label.isNotEmpty()) { statusText = "Step " + String ((int) at + 1) + "/" + String ((int) jobs.size()) + ": " + j.label; repaint(); }
@@ -433,6 +495,7 @@ namespace Rebuild
         {
             notes.add ((j.label.isNotEmpty() ? j.label : String ("step")) + ": " + why);
             if (j.skipRestOnFail && j.group >= 0) failedGroups.insert (j.group);
+            if (j.part == 1 && j.group >= 0) partGroups.insert (j.group);
         }
 
         void finish()

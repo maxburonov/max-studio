@@ -102,6 +102,14 @@ public:
             dirtyRegions.add (convertToRectFloat (layer.bounds));
         }
 
+        // Max Studio (2026-12-23): the last picture could not be put on the screen (the window was hidden, on another desktop ...):
+        // everything is drawn again
+        if (presentFailed.exchange (false))
+        {
+            dirtyRegions.clear();
+            dirtyRegions.add (convertToRectFloat (layer.bounds));
+        }
+
         auto gpuTexture = resources->getGpuTexture();
 
         if (gpuTexture == nullptr)
@@ -152,6 +160,13 @@ public:
                 id<MTLCommandBuffer> commandBuffer = [commandQueue.get() commandBuffer];
 
                 id<CAMetalDrawable> drawable = [layer nextDrawable];
+
+                if (drawable == nil)        // Max Studio: (with the time limit it can be nil)
+                {
+                    presentFailed = true;
+                    return dirtyRegions;
+                }
+
                 encodeBlit (commandBuffer, sharedTexture, drawable.texture);
 
                 [commandBuffer commit];
@@ -180,6 +195,12 @@ public:
                 @autoreleasepool
                 {
                     id<CAMetalDrawable> drawable = [layer nextDrawable];
+
+                    if (drawable == nil)    // Max Studio: given up after a second instead of waiting for ever (drawing stopped for good)
+                    {
+                        presentFailed = true;
+                        return;
+                    }
 
                     id<MTLCommandBuffer> presentationCommandBuffer = [commandQueue.get() commandBuffer];
 
@@ -374,6 +395,12 @@ private:
     ObjCObjectHandle<id<MTLCommandBuffer>> memoryBlitCommandBuffer;
 
     std::atomic<bool> stopGpuCommandSubmission { false };
+    std::atomic<bool> presentFailed { false };      // Max Studio
+
+public:
+    bool lastPictureNotShown() const noexcept { return presentFailed.load(); }        // Max Studio
+
+private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CoreGraphicsMetalLayerRenderer)
     JUCE_DECLARE_NON_MOVEABLE (CoreGraphicsMetalLayerRenderer)

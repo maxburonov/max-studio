@@ -1243,6 +1243,153 @@
 - 2026-12-14 05:45 (user, screenshot: 0.1.143 careful rebuild ran 5 rounds - key Dm, 89-note drum part bars 9-17, Drum Kit by ear (kick 42 %, snare 56 %, hat 0 %), compare 0 % likeness: sub +34 dB, bass +15, everything above 250 Hz 8-16 dB short, "sounds like only kicks"; the brain stopped saying "no rounds left"; Nexus: "keeps its presets for itself (113 library files)") -> 0.1.144: Drum Kit sounds normalised to their usual level (kick -12 / snare -14 / hat -20 dB RMS from the FeatureCache, in build and when swapped), the prompt says rounds and listens left, knowledge: Nexus / Kontakt presets by name only (say it, go on), a 20 dB band gap = a missing or drowning sound. OPEN: Nexus presets cannot be loaded from outside (reFX limit) - the user picks in the Nexus window; bass alternative = Max Sampler + his bass samples.
 - 2026-12-14 05:52 (user, screenshot: BD.wav dropped in an empty project shows "+4 st" - sounds unlike the Browser preview): the drop auto-fit followed the project key (D#m) on a kick - a one-shot's single pitch "fits" a key profile. 0.1.145 (Warp.h autoFit): a one-shot follows the key only when its name says a pitched sound (bass, 808, key, pad, synth, pluck, lead, chord, stab, vocal ...); drum names (kick, bd, snare, hat, clap, perc, crash, tom, rim, drum ...) and unnamed one-shots never; loops as before; "Follow Project Key" by hand still works.
 - 2026-12-14 05:53 (user): "bu holatda ham farq bor" (transpose off, still unlike the Browser) -> two more causes in 0.1.145: the auto 5 ms fade in on every new clip softened the kick's attack (Project.h AutoFades: no fade in on clips under 1.5 s; fade out stays), and the time-stretch mode the key-follow had switched on (gone with the key-follow fix for drum names). Re-drop the sample after the build.
+- [ ] Auto FX marks + recipes (user 2026-12-22): mockup v2 design/autofx_marks_mock.png APPROVED 01:14 ("Yaxshi"). Next: code (maxdsp AutoFx: marks + recipes, Mixed mode; AutoFxDialog UI), then build + short check list.
+- [ ] Auto FX: "Bounce to one track" button on the AUTO FX folder (user 2026-12-22 01:09 "Bo'ladi"): all FX tracks printed to one audio track, the originals kept (hidden, not deleted). FX stay on separate tracks while working (user agreed).
+- [ ] DAW behaviour checks (user 2026-12-22 01:23): 4 layers - (1) headless model tests: create/delete/move/split/copy items, tracks, MIDI notes; undo = exact previous XML, redo, save/load round trip, one action = one undo; (2) monkey test (random actions, ASan/UBSan build); (3) every window opened/shot/closed: clipped text, off-screen, Esc/Cmd+W, Enter, focus back to main (Space bug), menu shortcut conflicts, macOS standards, screenshot diff vs last build; (4) Mac-only short list / computer use; auval + pluginval (GPL-3, external tool) for our plug-ins. After Auto FX marks.
+- [ ] Grid / items drawn late after zoom (user 2026-12-22 01:24): measure first (paint ms per frame during scripted zoom; shot at 0 and 100 ms), then draw grid + a coarse waveform at once, fine one on top. Plus code checks: -Wall -Wextra clean-up, clang-tidy, ASan/UBSan/TSan builds, audio-thread rule review (no alloc / locks / file IO), a written DAW-conventions list -> tests (part of the 4-layer checks).
+- [ ] (user 2026-12-22 01:27) After Auto FX: test the DAW to the maximum myself (the 4-layer checks + zoom drawing + code checks), fix what I find; then the user checks with his real projects and sends what is left (at once or as a list).
+- [ ] Monkey crashes (2026-12-22): SIGSEGV in a Timer::callAfterDelay lambda (seeds 2-5) - find with the ASan build, fix, re-run seeds 1-10 x 3000 steps until clean.
+- [ ] Zoom drawing: Ruler repaints from a 30 Hz poll (Arrange.h Ruler::timerCallback) while lanes repaint at once in layoutTracks - measure on the Mac (paint ms) before changing.
+- [ ] From the user's own Mac reports (T9 "Crash reports", read 2026-12-22): (a) CRASH x3 (0.1.138/139/143) in ~MidiClip while an AudioTrack is destroyed - on quit (MainComponent dtor), New Project, Rebuild Song (ClipOwner::ClipList dtor -> MidiClip deleting dtor thunk): a MIDI clip deleted twice / still referenced; (b) FREEZES 2-26 s on the command "Inspector" (0.1.137-0.1.145, 8 times), also Zoom Out 7.7 s, Mute Item 4.8 s, Undo 4.5 s, New Project 5.4 s, and 11-57 s with no action. Reproduce in the monkey / ASan runs and fix.
+- [ ] (user 2026-12-22 04:23) dragging several items at once has a bug - ask what he sees; check the multi-clip drag (Arrange.h ~5478).
+- [ ] Monkey 0.1.146: seeds 2-5, 3, 6-10 x 3000 steps: no crash, no hang. Found: an audio clip's LOOPINFO bpm becomes NaN (seeds 6, 7, 10) - find the command, fix.
+- [ ] (user 2026-12-22 04:50) "the overall logic / much of the inner structure must be reviewed and fixed" - a structural review of the DAW's core (arrange drag / selection / undo, window lifetime, clip teardown), one area at a time, each with a monkey + model test; start from his own crash / freeze reports.
+- [ ] Crash in ~MidiClip (his 3 reports), analysis 2026-12-22: ~AudioTrack -> ClipList -> ~MidiClip -> notifyListenersOfDeletion, the track freed by a Track::Ptr holder of ours after / outside its project. Already released in onEditAboutToChange: strips, piano, audio editor, dialogs, Auto FX; added aiNewTrack (not built yet). Still to go through: ChordPad::playing, ViewPanels track, TrackManager listed / renaming, KompleteKontrol lastSelected, Comping / Automation track, Inspector clips, the Rebuild Song callback (showRebuildSong) and the quit order (MainComponent members vs the project). Needs the Mac to confirm (rebuild with symbols).
+- [ ] Code review (user 2026-12-22 06:08 "Boshla"): part 1 written - docs/review/REVIEW_1.md (A1 fixed 0.1.148: aiNewTrack = the 3 crash reports; A2-A5, B3-B6 open). Next: part 2 windows / Inspector freezes.
+- [x] (0.1.150) (user 2026-12-22 06:56) phase (polarity) invert on the track header and the mixer strip.
+- [ ] (user 2026-12-22 06:55) selection was slow - measured with MAXSTUDIO_SHOT=seltest; fix what it shows.
+- [ ] (user 2026-12-22 07:07) use Logic Pro 13 on his Mac, study it well, say which changes we need; also its track / MIDI colours. (07:15) then keep fixing the errors.
+- [ ] (user 2026-12-22 07:42) "our design is a little behind - do it inspired by Logic": PNG mockup of the main window first (design/), then code. (07:43) look at Logic's Settings and Edit too.
+- [ ] (user 2026-12-22 08:04) MIDI colours and the MIDI editor as in Logic too (with the new design): velocity colours, dark key rows, side panel (quantize, scale, velocity).
+- [x] MIDI clips on the timeline coloured as in Logic (user 2026-12-22 13:11)
+- [x] Mixer opens full, not as a bottom half (user 2026-12-22 13:11; code already so, mockup corrected)
+- [ ] New design into code (approved 2026-12-22 08:15, design/main_window_v2_mix.png / _midi.png): done in 0.1.151 - Dark default, header groups, 24 x 4 palette, MIDI editor (side panel, velocity colours, ruler), clip name strip. Left: top bar flat (pills, Quick FX glow), mixer row names, arrange menu row, level inside the volume pill, inspector cards, Settings window.
+- [ ] Piano roll: a grid / quantize choice was in the toolbar, now in the side panel (wide windows) - check on the Mac.
+- [~] Settings window built again, inspired by Logic (user 2026-12-22 13:29): faults list, mockup, then code
+- [x] Global tracks closer to Logic + find and fix the places that look cheap next to it (user 2026-12-22 14:13)
+- [x] Settings v2 into code (mockup approved 2026-12-22 14:13)
+240. [x] (2026-12-22 17:24) Qolib ketganlari, 0.1.154: tanlangan item'larni birga qirqish, vaqt bo'yicha sudrashda ustma-ust qoidasi, Cmd vositasi, Auto FX bitta trekda. Mac'da tekshirilmagan.
+241. [ ] Auto FX: "Together" retsepti darajasi va duck sozlamasi; Render oynasi ko'rinishi.
+242. [~] (2026-12-22 19:22; 0.1.155 da birinchi katta qismi) Dizayn mayda elementlarigacha; Settings kambag'al - boyitish.
+243. [x] (2026-12-22 19:25) Yangi plaginlar o'zi topilsin va shunga o'xshash mayda qulayliklar - 0.1.155, Mac'da tekshirilmagan.
+244. [~] (2026-12-22 19:39) Logic'ning ishlash mantig'i: tanlash, qirqish, surish, bounce - 0.1.155. Qolgani: yozish (takelar), avtomatsiya, piano roll buyruqlari, loyiha bounce oynasi.
+
+## 2026-12-22 22:58 - close the findings from before the design work
+- [x] REVIEW_1: A2, A3, A4, A5, B5, B6; recovery copies only after a change (0.1.160)
+- [ ] review part 2 (windows and dialogs), part 5 (Main.cpp split into files)
+- [ ] his check on the Mac (0.1.154 - 0.1.160)
+- [ ] (23:28) design: what sets us apart from the reference - proposals given, his choice, then a PNG mockup first
+- [x] (23:30, 23:31) mockups vocal first / sections / mixer filled: REJECTED by the user (23:34), not to be coded; the empty height in the mixer is still open
+- [ ] (23:39) small animations as in the reference: needs a 10-15 s screen recording from him, then ours
+- [x] 0.1.161: (23:38) full palette + empty plug-in slots in the mixer; (23:35) drag selection leaves clips unmarked (cause found, 0.1.161), richer red
+- [ ] (00:39) selection: draw only the name strip + edge line of a changed clip, not its waveform; measure first with several hundred clips
+- [x] (00:43) screen check before every build: tools/screencheck
+- [x] (00:56) a MIDI clip with its start trimmed shows its notes as before the trim (sound right); see his project "Samarqand"
+- [x] (00:55) drawing engines on GitHub compared with JUCE - answer
+- [ ] screencheck: more actions (automation, comping, audio editor, fades, warp, browser drag); windows after Settings in the long run
+- [ ] (Mac log 22 Dec 23:40) 944 ms stop when the playback graph is built with stretched clips (the stretchers fill up on the screen's thread)
+- (02:43, for the 944 ms item) his song SAMARKAND BPM 124: 77 stretched one-shots; each stretcher is filled when the graph is made from nothing (about 12 ms each, on the screen's
+  thread; seen when audio settings change and on opening). Not to be moved to the audio thread (a buffer is 10.7 ms): fill them in parallel, before the graph is swapped.
+- [ ] (03:08) the DAW does not feel free / fluid: measure the answer times (first change, last change), then fix what lags
+- [x] (04:06) plug-ins from a project template "!" on every slot: fixed in 0.1.165 (his check on the Mac is pending)
+- [x] (04:44) time stretch (warp) breaks S / SH in vocals: fixed in 0.1.166 (his listening check is pending)
+- [x] (05:52) the reference DAW studied and compared (docs/daw_study/reaper_vs_ours.md), panels follow in one frame (0.1.167)
+- [ ] after his FEEL log lines: mixer opening, select all, native plug-ins at open (Key Detector 15 s), tracks computed ahead (needs his yes)
+- [x] (09:11) his project: stems are on the grid; bass MIDI 10 ms early, old and new drums together (answered)
+- [ ] lost buffers while playing (4.5 a minute in 0.1.168): read the new drop lines after his next session
+- [x] (2026-12-24 12:41) the whole code of the DAW through a logic tester: 9 reports in docs/review/2026-12-24; the 27 HIGH fixed in 0.1.170 (his check on the Mac is pending)
+- [x] (2026-12-24 17:26) the MEDIUM and LOW findings of docs/review/2026-12-24: fixed in 0.1.171 (his check on the Mac is pending). Left on purpose:
+  engine-7 (a guess in the report: files read on the audio threads - the lost-buffers line now shows the file time, the cycle, the place; decide after his next session);
+  jobs-21, second half (closing the Match window while a take renders still waits for the render); plugins-10, the last part (small memory requests per knob move of the rack, 65 us at most)
+- [ ] small steps of an earlier open point (jobs-5): stretched / looped clips in Strip Silence, Audio Quantize, Audio to MIDI
+- [ ] left of jobs-5: warped / looped clips in Strip Silence, Audio Quantize, Audio to MIDI; a tempo change inside a following clip
+- [x] (2026-12-24 21:13) stops of 1.4-2.4 s when the playback graph is made: the stretchers are made and filled on their own threads (0.1.174; his check is pending)
+- [x] (2026-12-24 20:10) input on another device than the output: asked once, "Input off" / "Keep both" (0.1.174; not seen on a Mac yet)
+- [x] (2026-12-24 20:14) clips that touch drawn without gaps, clips and waveforms on whole pixels, on the grid (0.1.172; his look on the Mac is pending)
+- [x] (2026-12-24 20:39) the whole track palette (24 x 4 + 6 greys) in the track menu (0.1.173; his look on the Mac is pending)
+- [x] (2026-12-24 21:13) text starts on a whole pixel, ruler times free of the ticks and brighter (0.1.174)
+- [ ] (2026-12-25 00:51) Rebuild Song: options given (dettato / Beat This! / Nexus preset by ear / check window); waiting for his choice and one Suno song with its stems
+- [ ] (2026-12-25 00:54) Rebuild Song, new way proposed: grid -> sections -> chord loop -> parts written again -> snapped to the stem -> hook melody -> kit -> levels. First by hand on ONE Suno song outside the app (he listens), then the program
+- [ ] (2026-12-25 00:57) Test song: re-arranged by the direction he writes (vocal kept; key, chords, hook kept unless he says otherwise); outside the app, he listens first. Waiting for files
+- [ ] (2026-12-25) Rebuild test "Pourquoi tu mens": waiting for his ear; if he likes it -> plan the way of tools/rebuild into Rebuild Song
+- [ ] (2026-12-25 01:22) Rebuild test v2: intro 1-8, hook 41-48 (and 107-114), breakdown 81-90 read note by note, layers + echoes + percussion; then he listens
+- [ ] (2026-12-25 01:25) Rebuild test: instruments cut from the stems (hook lead, bell, stabs, guitar) as samples for the sampler
+- [ ] (2026-12-25 01:42) Rebuild test v2 sent (clean / filled): waiting for his ear. Lesson for the program: two readers must agree, straight patterns never invented, sounds by likeness from his library, tuning of each sample measured
+- [ ] (2026-12-25 01:46) Style test: the same chorus in deep house and afro (vocal, key and hook kept; groove, bass, chord rhythm, answers new)
+- [ ] (2026-12-25 01:48) Rebuild Song v2 plan: 1) two more songs by the same scripts, no hand-written parts; 2) the reader into maxdsp; 3) mockup of the window (text line, parts list, A/B, versions); 4) code. Waiting for his OK
+- [ ] (2026-12-25 01:51) Learn my sounds for Nexus by MIDI CC 97 + saved state (check on the Mac: does CC 97 step through the filtered folder, does the state bring the sound back)
+- [ ] (2026-12-25 01:52) Automatic rebuild without hand-written parts: Miss You Tonight (85), MAXBRO GONE (122)
+- [ ] (2026-12-25 01:59) Rebuild Song: a reference song drives the arrangement (style card: groove, bass rhythm, chord rhythm, layers per section, sounds)
+- [ ] (2026-12-25 02:20) Automatic rebuild: waiting for his ear on two songs; then a third song untouched, form + hook + dynamics judged by Claude, then the plan for the DAW
+- [ ] (2026-12-25 02:35) Rebuild: general rules only - a set of 8-10 songs, half to build on, half never looked at; score on all, not on one
+- [ ] (2026-12-25 02:45) Max AI bridge: A) small fixes (read while waiting, longer time with progress, --json-schema, one session); B) our steps as local MCP tools, for Rebuild Song and the Claude desktop app. Waiting for his choice (CLAUDE.md said no new MCP server, 2026-12-12)
+- [ ] (2026-12-25 02:46) User: "mcp ni ham qo'sh unda birdaniga. Hozir ishdan chiqib biror track qilamiz" = YES to both: bridge fixes + MCP tools in one build
+- [x] (0.1.175, 2026-12-25 03:05) Max AI live bridge: src/MaxAIBridge.h (local MCP server, 11 tools, one Claude Code session, stop button); 64 KB stall, 3-minute and 12-round limits gone
+- [ ] Max AI live bridge: how much of the Max plan's limit one song takes (measure on the first real track, then show it in the panel)
+- [ ] Max AI live bridge from the Claude desktop app (.mcpb extension) - later, after the panel's way is proven on a real track
+- [ ] (2026-12-25 03:51) Max AI: show the real reason next to "Claude is not signed in" (the text match "authenticat" is too wide). First real run on the Mac: 03:48 said not signed in, 03:51 user: "ishladi menimcha"
+- [ ] (2026-12-25 03:57) User: "detect from chord bizda yaxshi ishlamas edi lekin" -> a better chord reading for Max AI: take over the method of tools/rebuild/auto/read.py (bass note + harmony stems, 8-bar repeats, key) as a live tool "read_chords" that writes nothing to the project; compare with Detect Chords from Audio on songs with known chords first
+- [ ] (2026-12-25 04:15-04:18) User on the first track made by Max AI (0.1.175, retro pop): "sen qilgan tracklarni 1%i ham yo'q", "bd va sd larni o'zgartirdim, bungacha umuman eshitib bo'lmas axvolda edi", "eng katta zarar kick va snareda emas, hammasida", "yo'q, max ai ni ishlash prinsipini yaxshila" -> the reading (notes, chords, grid), the sound choice (by ear against the stem) and the layered kick of tools/rebuild go into the DAW as Max AI's tools; the way of working (read -> write -> hear -> correct, part by part) into its rules
+- [x] (0.1.176, 2026-12-25 06:00) Max AI's way of working: readSong / alignStems / readPart / writePart / checkPart / pickSound + layered kick (maxdsp/SongRead, src/MaxAISong.h); BUG fixed: "new" wrote every part over the last new track; sample folders on other drives are searched
+- [ ] After his verdict on 0.1.176: read_song from a reference (style side only), a bigger choice of sounds (instrument plug-ins by ear), live progress of tokens used
+- [ ] (2026-12-25 07:42) Max AI after "multik": BUG the loop is only sought at 4 / 8 / 16 bars (this song repeats every 6): add 3, 6, 12 and give the chords for the whole section, not one loop; a raw thick part must never be offered as a tune; instruments made by synthesis (our bass, chords, pad, arp) instead of one-shots stretched over octaves; one good stem (a live guitar) may stay and lead. First his verdict on the arrangement made by hand: tools/rebuild/ring (slap house, G#m, 127)
+- [ ] (2026-12-25 07:59) DIRECTION: rebuild work on Max AI stopped (the "after multik" list above is on hold). Songs: stems on T9 -> Claude arranges in the chat -> stems + MIDI back on T9. Proposed, waiting for his OK: a set of his own favourite sounds and 3-5 finished songs as taste references
+- [ ] (2026-12-25 08:02) A direct link chat -> Max Studio (commands through a folder on T9, a switch "Claude link" in the app) so that songs are put in and changed without the mouse; not built, his OK asked
+- [x] (0.1.178) (2026-12-26 00:42) The whole DAW checked by a team of independent testers (logic, design, every fault), faults fixed
+- [x] (0.1.178) (2026-12-26 01:21) User: ALL found faults are to be fixed completely, not only the heaviest ("Hozir topilgan barcha xatolarni tuzatish kerak, faqat eng og'irlarini emas, butunlay tuzatish kerak"). Rest of commands: 3 (copy the content itself), 11 (undo of a stored mix snapshot), 39 (menu entries)
+- [ ] (2026-12-26 01:23) User: no hurry, but everything must be fixed. AFTER that a second test: ten more independent testers, stronger, everything again from the start; and idea testers who check our own ideas and propose new ones. Brief ready: docs/review/2026-12-26-round2/BRIEF.md. Start only when round one is merged, built and tested
+- [x] (0.1.178) (2026-12-26 01:28) User: two more testers: one studies the whole code again from zero, one finds and fixes every fault of handling (control)
+- [ ] (2026-12-26 01:30) User: then one more tester checks the app against all standards; what does not keep them is to be told to him
+- [ ] (2026-12-26 02:07) User: after all this, the CODE too to 10 testers, studied from the start, faults fixed: "Mukammal ishlashi, mukammal boshqaruv, mukammal dizayn kerak. Xatolarga to'la dastur emas."
+- [x] (0.1.178) (2026-12-26 03:36) User's answers on handling: 1) wheel over plug-in knobs the same way as everywhere; 2) send: one click = type the value, double-click = 0 dB, everywhere; 3) ruler click on the grid with Snap on; 4) Scroll in Play waits when he scrolls away; 5) Shift in the chord lane as everywhere (off the grid)
+- [x] (2026-12-26 03:52) Main buttons of dialogs and tick boxes: blue (his answer: it does not matter, blue is fine); Create / Apply / Add / Save macro made blue too
+- [ ] (2026-12-26 03:53) User: "Tuzatishni davom et. Tez orada proyektlarni boshlashim kerak." -> a stable build first, the second round of testers after it
+- [ ] After 0.1.178 is built on the Mac: read his perf.log at the places of the drop-outs (46 s ...), then the second round (docs/review/2026-12-26-round2: 10 code testers, 10 testers in the running app, standards, 3 idea testers)
+- [ ] Mixer: more height for the faders (design-40): a picture first
+- [ ] Several automation lanes per track (arrange-38): a picture first
+- [ ] Freeze and the side-chain key: check in the app (render-settings-1 added a hook, the sound fixer measured without it)
+- [x] (2026-12-26 06:09) User: "ozgina play qildim, tekshir" -> 0.1.178 on his Mac: built; "Pourquoi tu mens" (287 clips that follow the tempo, 67 plug-ins) played 177 s, 1 buffer dropped (0.1.171: 30 a minute, 0.1.168: 2.6 a minute, 0.1.173: 0.3); playback graph rebuilt in 14.7 ms on average, longest 108 (0.1.173: 294 / 1500)
+- [ ] The one drop left (05:57:47, playhead 195.6 s, block 24.8 ms): right after an edit while playing, when the new graph took over (window held 157 + 315 ms; readers of clip files opened in WaveNode::prepareToPlay). Next: a changed stretched clip under the playhead is filled before the new graph is used
+- [ ] Self-test on the Mac: "Word Stretch: one marker per word" needs words.wav that a later test writes (fails with an empty HOME): make the file first
+- [ ] (2026-12-26 06:11) User: "hamma xatolarni tuzat, keyinroq proyekt qilamiz" = go on: the known rest + the second round (10 code testers now, then the running app, standards, ideas)
+- [ ] Rack: some single measured settings are fitted badly (FG-Stress up to 69 dB, U73b 21, FG-116 13; Gate Drums 7 dB) - found by c8, in the fit tables: fit again from the renders on T9, null test
+- [x] New Step Rack pattern / chord player made in a 6/8 song counts an eighth as its quarter (left by c2)
+- [ ] Grid to Audio (a clip dropped on the Tempo lane) still reads the file on the window's thread
+- [x] 0.1.180 on T9 (2026-12-26 09:25): all of the code reading's findings (round two) fixed
+- [ ] Round two in the running app: testers in groups of three - first 1 (recording), 5 (delivery), 10 (what the fixes broke); then 2, 3, 4, 6, 7, 8, 9, 13 (standards), ideas A-C
+- [x] app10-1..4 (what the fixes broke): fixed on branch fix-app, for 0.1.181: hole after Undo of a cut, clips moved between 4/4 and 6/8 parts keep their speed (TempoEdit::moveTo), instrument level in old projects, ramps in copied tempo maps
+- [x] Bus folders have an automation line (user 2026-12-26 10:54): A button, volume, pan, the folder's effects, Read / Touch / Latch / Write (0.1.181)
+- [x] App testers 1, 2, 5, 10: fixed in 0.1.181
+- [ ] Left by app-2: a loop that does not start at 0 of its file plays from the wrong place at another speed (engine, WaveNodeRealTime; changes old projects' sound - with a version mark); new fades also for "Hear Only This Clip", deleted sections and stretched edges; Tab to Transient, Warp to grid, Chop, Audio to MIDI and Tempo Detect read a loop as if it ran on; a cut inside a long fade jumps in level (only said now)
+- [ ] The window stands 0.4 - 1.2 s after an edit while stopped (perf.log 2026-12-26 11:35, 11:56): the stretcher at the playhead is filled on the window's thread (WaveNode fillNow) - fill it in the background, Play waits for it
+- [ ] First start after a build: 18 s in an onnx model on the window's thread (perf.log 09:36:23) - what is it, into the background
+- [ ] App testers 3, 4, 6 on 0.1.181 (started 2026-12-26 13:10), then 7, 8, 9, 13, ideas A-C
+- [x] App testers 3 and 4: fixed in 0.1.182
+- [x] Tester 6 (plug-ins) and 13 (standards): done, in 0.1.183
+- [ ] Next testers on 0.1.183: 7 (long project), 8 (hand and keyboard), 9 (sanitizers), then ideas A-C
+- [ ] His decision: plain folder's fader in dB (new projects only?); a strip for plain folders in the mixer (picture first)
+- [x] Standards (app-13): previous version on a full drive, awake while working behind another app, mono loudness, install note, licences, file maker's name, sampler's allocation: fixed for 0.1.183
+- [ ] Standards, left: contrast of red / blue words in Studio Grey and of names on bright clips (a picture first); Cmd+M / Cmd+F as on the Mac (his keys: ask); tags in AIFF / FLAC; momentary maximum up to 0.45 LU low; MIDI clock / MMC switch; MPE import; VoiceOver names
+- [x] App testers 7 and 9 (first two): crash when a song with a third-party plug-in is replaced, freeze at a tempo change while Max Sampler / Verb / Voice / Remix play, plug-ins reading freed memory, the renamed folder, a second copy beside the first: fixed in 0.1.184
+- [ ] Left from app-7: 5 (backups of a renamed song), 6 (a template's audio), 7 (each save rebuilds the views: 0.28 s in a big song)
+- [ ] app-8 LOWs left: 8 (rack without a pattern), 9 (silent commands), 10 (toolbar at 1280 px), 11 (cut-off texts), 12 (4/4 menu place), 13, 14, 15, 16 (wording) - for 0.1.185
+- [ ] app-9 left: 3 (first automation point of a knob: a list built on two threads), 4-7 LOW - for 0.1.185
+- [ ] Idea testers A-C (only propose; he chooses)
+
+## Ideas offered to the user, 2026-12-26 (docs/review/2026-12-26-round2/ideas-A.md, -B.md, -C.md) - user 20:32: start them all (first 1 2 3 7 10)
+1 new take cuts the old one under it | 2 R records on the selected audio track | 3 Match to Reference takes a vocal of several clips | 4 Next Double | 5 a send onto all selected tracks | 6 mix + instrumental + a cappella in one render
+7 a song folder from the chat dropped onto the arrange | 8 Repeat to Fill | 9 layered kick | 10 duck under the kick | 11 the whole progression in one line | 12 bounce a bus folder to one track
+Take out / simplify: Formant chip (does nothing), Rebuild Song + Learn my sounds out of the menu, AI generators in one submenu
+- [x] (0.1.186) (user 22:04-22:05) Render window: new design, handy and modern (PNG first): presets, recent folders, the files listed before they are made, a second format, instrumental / a cappella, sources and ranges in one place
+- [ ] (user 22:04) Piano roll is a little awkward to work in: find what (asked), PNG first where the look changes
+- [x] (user 23:14, approved 00:39: design/piano_roll_v3.png, 0.1.187) Piano roll: +1 / -1 / +12 / -12 for the selected notes (the shortcut moved the whole clip); drawing made easy; PNG of a new way of working first, then code
+- [x] (user 27.12 00:49) Two selected tracks dragged to the end of the project: one of them is zoomed instead (0.1.187)
+- [x] (user 27.12 00:50) Mixer: only 2 send slots, too few and ugly (0.1.187)
+- [x] (user 27.12 06:30, approved 06:36: design/quickfx_v2.png, 0.1.188) Quick FX: chain on top, replace with A / B, my chains, smart search, compact window
+- [ ] (user 27.12 21:37) Insert and send slots of the mixer and the track panel: a new look, PNG options first
+- [x] 0.1.189 (2026-12-28): plug-in and send slots redrawn, one look in the mixer and the inspector (slots_v5). Waiting: T9 delivery, Mac build, his look.
+- [x] 0.1.190 (2026-12-28): universal inspector + second strip + drag-copy of plug-ins and sends. Open: Q-Swing, Master as the second strip. On T9 (2026-12-28 05:05). Waiting: Mac build. Todo: logic review of 0.1.185-0.1.190.
+- [x] 0.1.191 (2026-12-28): logic review of 0.1.185-0.1.190 done, 4 faults fixed. Waiting: Mac build.
 - [ ] 372 (user 2026-12-28 01:29 UTC: "inspectordagi shu joy umuman mantiqqa to'g'ri kelmaydi ... kerak emas. Plugin va send slotlar ko'paytirilishi kerak"; "avval png"): the inspector's Track / More / What is in it rows go, the strip under it gets more plug-in and send slots. Mockup design/inspector_slots_v1.png (A: only those rows go, 14 + 6 slots; B: the whole upper inspector goes, 20 + 8) - waiting for the user's pick, then code.
 - 2026-12-28 01:32 UTC (user, 372): variant A picked; the slots are NOT painted green (the green in the mockup only marked the new ones).
 - [ ] 373 (user 2026-12-28 01:32 UTC): several selected tracks cannot be added to a folder at once ("Move to folder" moves only the clicked track, src/Arrange.h ~1455) - to fix: the whole track selection moves when the clicked track is in it.

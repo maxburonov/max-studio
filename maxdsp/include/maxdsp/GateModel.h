@@ -32,8 +32,10 @@ namespace maxdsp
         void process (float* const* ch, int numChannels, int numSamples);
         static double staticGr (const Params& p, double levelDb);   // dB of reduction (>= 0)
         std::atomic<float> grDb { 0.0f };
+        void setGlide (bool on) { glide = on; }              // (2026-12-26, app6-7) the gain moves in 20 ms, not per block
 
     private:
+        bool glide = false; double outGS = -1;                 // (< 0: starts at the target)
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         Params p;

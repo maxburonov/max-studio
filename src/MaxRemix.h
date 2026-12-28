@@ -1,6 +1,7 @@
 #pragma once
 // included from Plugins.h
 #include "MaxLook.h"
+#include "maxdsp/Finite.h"
 
 //==============================================================================
 // Max Remix FX: the performance effects of a DJ / groovebox in one window, all in time with the song.
@@ -41,6 +42,7 @@ namespace RemixFX
             sr = sampleRate;
             ringLen = (int) (sr * 8.0);
             for (auto& r : ring) r.assign ((size_t) ringLen, 0.0f);
+            for (auto& k : kept) k.assign ((size_t) ringLen, 0.0f);
             wobbleLen = (int) (sr * 0.05) + 4;
             for (auto& w : wob) w.assign ((size_t) wobbleLen, 0.0f);
             reset();
@@ -78,7 +80,7 @@ namespace RemixFX
             if (want != source && want >= 0)          // (let go: the old one fades out first, below)
             {
                 source = want; srcPhase = 0; anchor = write; speed = 1.0;
-                readPos = (double) write;
+                readPos = (double) (write - (source == tapeStop ? 2 : 0));      // (tape stop moves before it reads: not past what is written)
                 sliceLen = jmax (64, (int) (spb * (source == repeat ? 0.5 : syncBeats)));
             }
 
@@ -111,7 +113,10 @@ namespace RemixFX
                     else if (source == repeat)
                     {
                         const int k = srcPhase % sliceLen;
-                        readAt (anchor - sliceLen + k, sl, sr2);
+                        // (2026-12-24) the slice is kept in its own buffer as it is played the first time: the ring comes
+                        // round after 8 s and the pad changed to other audio
+                        if (srcPhase < sliceLen && k < ringLen) { readAt (anchor - sliceLen + k, sl, sr2); kept[0][(size_t) k] = sl; kept[1][(size_t) k] = sr2; }
+                        else { sl = kept[0][(size_t) (k % ringLen)]; sr2 = kept[1][(size_t) (k % ringLen)]; }
                         const float edge = jmin (1.0f, jmin ((float) k, (float) (sliceLen - k)) / (float) (0.002 * sr));
                         sl *= edge; sr2 *= edge;
                     }
@@ -121,7 +126,16 @@ namespace RemixFX
                         const double t = srcPhase / (double) sliceLen;
                         const double v = std::sin (MathConstants<double>::twoPi * t * 2.0) * 1.6;
                         readPos = jlimit ((double) (anchor - ringLen + 4), (double) anchor, readPos + v);
-                        readFrac (readPos, sl, sr2);
+                        // (2026-12-26, c6-6) the piece under the hand is kept (kept[k] = k samples before the press) while the ring still has it: after
+                        // 8 s the ring had come round and the pad changed to other audio. The hand goes back a quarter of the slice at most
+                        if (srcPhase < jmin (sliceLen, ringLen)) { readAt (anchor - srcPhase, kept[0][(size_t) srcPhase], kept[1][(size_t) srcPhase]); readFrac (readPos, sl, sr2); }
+                        else
+                        {
+                            const double d = jlimit (0.0, (double) (jmin (sliceLen, ringLen) - 2), (double) anchor - readPos);
+                            const int k = (int) d; const float f = (float) (d - k);
+                            sl = kept[0][(size_t) k] + (kept[0][(size_t) k + 1] - kept[0][(size_t) k]) * f;
+                            sr2 = kept[1][(size_t) k] + (kept[1][(size_t) k + 1] - kept[1][(size_t) k]) * f;
+                        }
                     }
                     else if (source == tapeStop)
                     {
@@ -228,7 +242,7 @@ namespace RemixFX
         struct Svf { float ic1 = 0, ic2 = 0; };
         double sr = 48000.0, freeBeat = 0, readPos = 0, speed = 1.0;
         Settings st;
-        std::array<std::vector<float>, 2> ring, wob;
+        std::array<std::vector<float>, 2> ring, wob, kept;
         int ringLen = 0, write = 0, wobbleLen = 0, wobWrite = 0;
         int wantSrc = -1, source = -1, srcPhase = 0, anchor = 0, sliceLen = 1, holdCount = 0;
         float heldL = 0, heldR = 0, filterAmt = 0, gateAmt = 0, gateLevel = 1.0f, gC = 0.1f, kC = 1.0f;
@@ -247,23 +261,26 @@ public:
     MaxRemixPlugin (te::PluginCreationInfo info) : Plugin (info)
     {
         auto um = getUndoManager();
-        auto num = [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
+        // (2026-12-26, dsp-5) a typed value is read as it is shown
+        auto toCut = [] (const String& s) { return std::log (jlimit (20.0f, 20000.0f, MaxType::hertz (s)) / 20.0f) / std::log (1000.0f); };
+        auto toRes = [] (const String& s) { return std::sqrt (jlimit (0.0f, 1.0f, (MaxType::number (s) - 0.6f) / 11.4f)); };
+        auto toSwitch = [] (const String& s) { return s.trim().equalsIgnoreCase ("on") || MaxType::number (s) >= 0.5f ? 1.0f : 0.0f; };
         auto onOff = [] (float v) { return v >= 0.5f ? String ("On") : String ("Off"); };
         auto add = [&] (te::AutomatableParameter::Ptr& p, CachedValue<float>& v, const char* id, const char* name, NormalisableRange<float> r, float def,
-                        std::function<String (float)> toS)
+                        std::function<String (float)> toS, std::function<float (const String&)> num)
         {
             v.referTo (state, id, um, def);
             p = addParam (id, name, r, toS, num);
             p->attachToCurrentValue (v);
         };
-        add (xP, xV, "x", "Cutoff", { 0.0f, 1.0f }, 0.75f, [] (float v) { auto f = RemixFX::cutoffOf (v); return f >= 1000 ? String (f / 1000.0f, 1) + " kHz" : String (roundToInt (f)) + " Hz"; });
-        add (yP, yV, "y", "Resonance", { 0.0f, 1.0f }, 0.25f, [] (float v) { return String (RemixFX::qOf (v), 1); });
-        add (mixP, mixV, "mix", "Mix", { 0.0f, 1.0f }, 1.0f, [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; });
-        add (filterP, filterV, "filterOn", "Filter", { 0.0f, 1.0f, 1.0f }, 0.0f, onOff);
-        add (gateP, gateV, "gateOn", "Gate", { 0.0f, 1.0f, 1.0f }, 0.0f, onOff);
+        add (xP, xV, "x", "Cutoff", { 0.0f, 1.0f }, 0.75f, [] (float v) { auto f = RemixFX::cutoffOf (v); return f >= 1000 ? String (f / 1000.0f, 1) + " kHz" : String (roundToInt (f)) + " Hz"; }, toCut);
+        add (yP, yV, "y", "Resonance", { 0.0f, 1.0f }, 0.25f, [] (float v) { return String (RemixFX::qOf (v), 1); }, toRes);
+        add (mixP, mixV, "mix", "Mix", { 0.0f, 1.0f }, 1.0f, [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; }, MaxType::percent);
+        add (filterP, filterV, "filterOn", "Filter", { 0.0f, 1.0f, 1.0f }, 0.0f, onOff, toSwitch);
+        add (gateP, gateV, "gateOn", "Gate", { 0.0f, 1.0f, 1.0f }, 0.0f, onOff, toSwitch);
         static const char* ids[] = { "reverse", "scratch", "tapeStop", "repeat", "downsample", "wobble" };
         for (int i = 0; i < RemixFX::numPads; ++i)
-            add (padP[(size_t) i], padV[(size_t) i], ids[i], RemixFX::padName (i), { 0.0f, 1.0f, 1.0f }, 0.0f, onOff);
+            add (padP[(size_t) i], padV[(size_t) i], ids[i], RemixFX::padName (i), { 0.0f, 1.0f, 1.0f }, 0.0f, onOff, toSwitch);
         filterModeV.referTo (state, "filterMode", um, 0);
         gateStepsV.referTo (state, "gateSteps", um, 0xB59B);
         gateRateV.referTo (state, "gateRate", um, 1);
@@ -322,11 +339,20 @@ public:
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
         double bpm = 120.0, beat = -1.0;
         const auto t0 = rc.editTime.getStart();
-        bpm = edit.tempoSequence.getBpmAt (t0);
-        if (rc.isPlaying) beat = edit.tempoSequence.toBeats (t0).inBeats();
+        bpm = edit.tempoSequence.getInternalSequence().getBpmAt (t0);        // (app9-1: the finished sequence only, no waiting on the audio thread)
+        if (rc.isPlaying) beat = beatAt (t0);
+        maxdsp::silenceBadSamples (ch, nch, rc.bufferNumSamples);            // (2026-12-26, app6-1)
         core.process (ch, nch, rc.bufferNumSamples, bpm, beat);
+        if (! maxdsp::goodOrSilent (ch, nch, rc.bufferNumSamples)) core.reset();
     }
 
+    // (2026-12-26, dsp-4) in quarters, as the tempo counts: the engine's beat is an eighth in 6/8, so Gate and Wobble ran at the wrong
+    // rate and jumped at every block. An instance of a project saved before keeps what it had
+    double beatAt (te::TimePosition t) const
+    {
+        auto& ts = edit.tempoSequence.getInternalSequence(); const double b = ts.toBeats (t).inBeats();
+        return quarters.load() ? b * 4.0 / jmax (1, ts.getTimeSignatureAt (t).denominator) : b;
+    }
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
         te::copyPropertiesToCachedValues (v, xV, yV, mixV, filterV, gateV);
@@ -370,13 +396,15 @@ public:
         const auto& ps = presets();
         if (i < 0 || i >= (int) ps.size()) return;
         const auto& p = ps[(size_t) i];
-        edit.getUndoManager().beginNewTransaction (String ("Max Remix FX Preset: ") + p.name);
+        MaxUndo::begin (*this, String ("Max Remix FX Preset: ") + p.name);
+        holdV = p.filter; mixP->setParameter (1.0f, sendNotification);      // (dsp-19: a preset is the whole sound)
         filterModeV = p.filterMode; gateStepsV = p.steps; gateRateV = p.gateRate; syncV = p.sync;
         xP->setParameter (p.x, sendNotification); yP->setParameter (p.y, sendNotification);
         filterP->setParameter (p.filter ? 1.0f : 0.0f, sendNotification);
         gateP->setParameter (p.gate ? 1.0f : 0.0f, sendNotification);
         for (int k = 0; k < RemixFX::numPads; ++k) padP[(size_t) k]->setParameter (p.pads[(size_t) k] ? 1.0f : 0.0f, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
+        MaxPresets::mark (*this);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -390,10 +418,11 @@ public:
     // held in the window right now (pads, then Gate, then the XY pad): not saved, not automation
     std::array<std::atomic<bool>, RemixFX::numPads + 2> livePress {};
     std::atomic<int> midiHeld { 0 };
-    std::atomic<int> aFilterMode { 0 }, aGateSteps { 0xB59B }, aGateRate { 1 }, aSync { 1 };     // (what the audio thread reads)
+    std::atomic<int> aFilterMode { 0 }, aGateSteps { 0xB59B }, aGateRate { 1 }, aSync { 1 }; std::atomic<bool> quarters { true };     // (what the audio thread reads)
     void refreshInts()
     {
         aFilterMode = (int) state.getProperty ("filterMode", 0); aGateSteps = (int) state.getProperty ("gateSteps", 0xB59B);
+        quarters = MaxState::fixed (state);
         aGateRate = (int) state.getProperty ("gateRate", 1); aSync = (int) state.getProperty ("sync", 1);
     }
     void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
@@ -420,7 +449,7 @@ public:
         constrainer.setMinimumSize (880, 560);
         startTimerHz (30);
     }
-    ~MaxRemixEditor() override { for (auto& l : plugin.livePress) l = false; }
+    ~MaxRemixEditor() override { endPress(); for (auto& l : plugin.livePress) l = false; }
     bool allowWindowResizing() override                         { return true; }
     ComponentBoundsConstrainer* getBoundsConstrainer() override { return &constrainer; }
     static Colour accent() { return Colour (0xffff4fa3); }
@@ -435,7 +464,8 @@ public:
         nextB = t.removeFromLeft (28.0f);
         powerB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
         redoB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
-        undoB = t.removeFromRight (28.0f);
+        undoB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
+        abB = t.removeFromRight (54.0f);
         auto body = r.reduced (18.0f);
         auto bottom = body.removeFromBottom (54.0f); body.removeFromBottom (14.0f);
         auto left = body.removeFromLeft (body.getWidth() * 0.47f); body.removeFromLeft (18.0f);
@@ -470,11 +500,11 @@ public:
         iconButton (g, nextB, Icon::next, false, ac, 0.0f);
         cardFill (g, presetB, 8.0f, card2);
         g.setColour (text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
-        g.drawText (plugin.state.getProperty ("presetName", "Clean").toString(), presetB.reduced (12.0f, 0.0f), Justification::centredLeft, true);
+        g.drawText (MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Clean").toString()), presetB.reduced (12.0f, 0.0f), Justification::centredLeft, true);
         g.setColour (text); g.setFont (caps (14.0f, 0.12f));
         g.drawText ("MAX REMIX FX", top, Justification::centred);
-        iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
-        iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
+        MaxUndo::buttons (g, plugin, undoB, redoB, ac);
+        MaxAB::key (g, plugin, abB);
         iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
         const auto s = plugin.settings();
 
@@ -511,8 +541,9 @@ public:
         cardFill (g, modeB, 14.0f, card2);
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
         g.drawText (String (modes[s.filterMode]) + String (CharPointer_UTF8 (" \xe2\x96\xbe")), modeB, Justification::centred);
-        cardFill (g, holdB, 14.0f, plugin.holdV.get() ? ac.withAlpha (0.35f) : card2);
-        g.setColour (plugin.holdV.get() ? Colours::white : dim);
+        const bool hold = plugin.filterP->getCurrentValue() >= 0.5f;          // (2026-12-26, tools-58: the filter that stays on - a preset's too)
+        cardFill (g, holdB, 14.0f, hold ? ac.withAlpha (0.35f) : card2);
+        g.setColour (hold ? Colours::white : dim);
         g.drawText ("Hold", holdB, Justification::centred);
 
         // gate
@@ -555,9 +586,9 @@ public:
         auto bar = mixBar.withTrimmedTop (20.0f).withSizeKeepingCentre (mixBar.getWidth(), 8.0f);
         g.setColour (card2); g.fillRoundedRectangle (bar, 4.0f);
         g.setColour (ac); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * s.mix), 4.0f);
-        g.setColour (faint); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawFittedText ("Hold a pad: it plays while pressed (mouse, touch or MIDI C1-G1). Shift-click: it stays on. "
-                          "Everything is automatable.", hint.reduced (4.0f, 0.0f).toNearestInt(), Justification::centredLeft, 2);
+        g.setColour (dim); g.setFont (FontOptions (UI::fs (11.5f)));       // (2026-12-26, design-29) short enough not to be squeezed, readable grey
+        g.drawFittedText ("Hold a pad to play it (mouse, touch or MIDI C1-G1). Shift-click: it stays on.\n"
+                          "With automation writing on, what you play is recorded.", hint.reduced (4.0f, 0.0f).toNearestInt(), Justification::centredLeft, 2);
     }
 
     static void drawPadIcon (Graphics& g, int i, Point<float> c, float u)
@@ -591,10 +622,18 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto p = e.position;
-        auto& um = plugin.edit.getUndoManager();
-        if (undoB.contains (p)) { um.undo(); repaint(); return; }
-        if (redoB.contains (p)) { um.redo(); repaint(); return; }
+        if (undoB.contains (p)) { MaxUndo::run (plugin, false); repaint(); return; }
+        if (redoB.contains (p)) { MaxUndo::run (plugin, true); repaint(); return; }
         if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (abB.contains (p)) { MaxAB::flip (plugin); repaint(); return; }
+        // (2026-12-26, dsp-19) Cmd-click: type the value (the left edge of the pad: the resonance)
+        if (e.mods.isCommandDown() && ! e.mods.isPopupMenu())
+        {
+            if (mixBar.contains (p)) { MaxType::open (*this, plugin, plugin.mixP, p, "Max Remix FX: mix"); return; }
+            if (xy.contains (p) && ! modeB.contains (p) && ! holdB.contains (p))
+            { const bool res = p.x < xy.getX() + 44.0f; MaxType::open (*this, plugin, res ? plugin.yP : plugin.xP, p, res ? "Max Remix FX: resonance" : "Max Remix FX: cutoff"); return; }
+        }
+        MaxUndo::begin (plugin, "Max Remix FX");        // (2026-12-26, plugins-12: its moves were part of whatever was done before)
         if (prevB.contains (p) || nextB.contains (p))
         {
             const int n = (int) MaxRemixPlugin::presets().size();
@@ -605,7 +644,9 @@ public:
         {
             PopupMenu m;
             for (int i = 0; i < (int) MaxRemixPlugin::presets().size(); ++i)
-                m.addItem (MaxRemixPlugin::presets()[(size_t) i].name, [this, i] { plugin.loadPreset (i); repaint(); });
+                m.addItem (MaxRemixPlugin::presets()[(size_t) i].name, true, plugin.state.getProperty ("presetUser").toString().isEmpty() && plugin.state.getProperty ("presetName", "Clean").toString() == MaxRemixPlugin::presets()[(size_t) i].name,
+                           [this, i] { plugin.loadPreset (i); repaint(); });
+            MaxPresets::addTo (m, plugin, *this);
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (presetB.toNearestInt())));
             return;
         }
@@ -618,8 +659,9 @@ public:
         }
         if (holdB.contains (p))
         {
-            plugin.holdV = ! plugin.holdV.get();
-            plugin.filterP->setParameter (plugin.holdV.get() ? 1.0f : 0.0f, sendNotification);
+            const bool on = plugin.filterP->getCurrentValue() < 0.5f;
+            plugin.holdV = on;
+            stepTo (*plugin.filterP, on);
             repaint(); return;
         }
         if (xy.contains (p))
@@ -627,12 +669,13 @@ public:
             dragXY = true;
             plugin.xP->parameterChangeGestureBegin(); plugin.yP->parameterChangeGestureBegin();
             plugin.livePress[RemixFX::numPads + 1] = true;
+            if (plugin.filterP->getCurrentValue() < 0.5f) recordPress (plugin.filterP);
             mouseDrag (e); return;
         }
         if (gateTitle.contains (p))
         {
-            if (e.mods.isShiftDown()) plugin.gateP->setParameter (plugin.gateP->getCurrentValue() >= 0.5f ? 0.0f : 1.0f, sendNotification);
-            else { plugin.livePress[RemixFX::numPads] = true; held = 100; }
+            if (e.mods.isShiftDown()) { plugin.gateP->parameterChangeGestureBegin(); stepTo (*plugin.gateP, plugin.gateP->getCurrentValue() < 0.5f); plugin.gateP->parameterChangeGestureEnd(); }
+            else { plugin.livePress[RemixFX::numPads] = true; held = 100; if (plugin.gateP->getCurrentValue() < 0.5f) recordPress (plugin.gateP); }
             repaint(); return;
         }
         if (rateB.contains (p)) { plugin.gateRateV = (plugin.gateRateV.get() + 1) % 3; repaint(); return; }
@@ -641,12 +684,23 @@ public:
         for (int i = 0; i < RemixFX::numPads; ++i)
             if (padR[(size_t) i].contains (p))
             {
-                if (e.mods.isShiftDown()) plugin.padP[(size_t) i]->setParameter (plugin.padP[(size_t) i]->getCurrentValue() >= 0.5f ? 0.0f : 1.0f, sendNotification);
-                else { plugin.livePress[(size_t) i] = true; held = i; }
+                auto& pp = plugin.padP[(size_t) i];
+                if (e.mods.isShiftDown()) { pp->parameterChangeGestureBegin(); stepTo (*pp, pp->getCurrentValue() < 0.5f); pp->parameterChangeGestureEnd(); }
+                else { plugin.livePress[(size_t) i] = true; held = i; if (pp->getCurrentValue() < 0.5f) recordPress (pp); }
                 repaint(); return;
             }
         if (syncB.contains (p)) { plugin.syncV = (plugin.syncV.get() + 1) % 3; repaint(); return; }
-        if (mixBar.contains (p)) { dragMix = true; mouseDrag (e); }
+        if (mixBar.contains (p)) { dragMix = true; plugin.mixP->parameterChangeGestureBegin(); mouseDrag (e); }
+    }
+    // (2026-12-26, dsp-19) the wheel: over the pad the cutoff (Option: the resonance), over MIX the mix; Shift = fine
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        if (w.isInertial) return;                                    // (2026-12-26, c7-6: the same way round as everywhere, not by momentum)
+        const float d = Wheel::turn (w) * (e.mods.isShiftDown() ? 0.02f : 0.12f);
+        auto prm = mixBar.contains (e.position) ? plugin.mixP : ! xy.contains (e.position) ? nullptr : e.mods.isAltDown() ? plugin.yP : plugin.xP;
+        if (prm == nullptr || d == 0.0f) return;
+        MaxWheel::step (plugin, prm.get(), "Max Remix FX: " + prm->getParameterName().toLowerCase());
+        prm->setParameter (jlimit (0.0f, 1.0f, prm->getCurrentValue() + d), sendNotification); repaint();
     }
     void mouseDrag (const MouseEvent& e) override
     {
@@ -659,9 +713,29 @@ public:
         }
         if (dragMix) { plugin.mixP->setParameter (jlimit (0.0f, 1.0f, (p.x - mixBar.getX()) / mixBar.getWidth()), sendNotification); repaint(); }
     }
+    // (2026-12-26, tools-69) an on / off value as a step: the recorded points are joined by lines, so the old value is written again just
+    // before the new one (else a pad let go would have ended half way back)
+    static void stepTo (te::AutomatableParameter& p, bool on)
+    {
+        p.setParameter (on ? 0.01f : 0.99f, sendNotification);
+        p.setParameter (on ? 1.0f : 0.0f, sendNotification);
+    }
+    // a held pad goes into the automation while it is being written and the song runs; else it is only heard
+    void recordPress (te::AutomatableParameter::Ptr p)
+    {
+        if (! plugin.edit.getTransport().isPlaying() || ! plugin.edit.getAutomationRecordManager().isWritingAutomation()) return;
+        recorded = p;
+        p->parameterChangeGestureBegin(); stepTo (*p, true);
+    }
+    void endPress()
+    {
+        if (auto p = std::exchange (recorded, nullptr)) { stepTo (*p, false); p->parameterChangeGestureEnd(); }
+    }
     void mouseUp (const MouseEvent&) override
     {
+        endPress();
         if (dragXY) { plugin.xP->parameterChangeGestureEnd(); plugin.yP->parameterChangeGestureEnd(); plugin.livePress[RemixFX::numPads + 1] = false; }
+        if (dragMix) plugin.mixP->parameterChangeGestureEnd();
         dragXY = dragMix = false;
         if (held == 100) plugin.livePress[RemixFX::numPads] = false;
         else if (held >= 0) plugin.livePress[(size_t) held] = false;
@@ -672,17 +746,26 @@ public:
     {
         // the gate's running step
         auto& tr = plugin.edit.getTransport();
-        const double beat = plugin.edit.tempoSequence.toBeats (tr.getPosition()).inBeats();
+        const double beat = plugin.beatAt (tr.getPosition());
         const double gb = plugin.gateRateV.get() == 0 ? 0.5 : plugin.gateRateV.get() == 2 ? 0.125 : 0.25;
         const int st = tr.isPlaying() ? ((int) std::floor (beat / gb) & 15) : -1;
         if (st != playStep) { playStep = st; repaint (gate.toNearestInt()); }
-        if (plugin.settings().pads[RemixFX::tapeStop]) repaint();
+        // (2026-12-26, tools-45) what changed from outside: automation, Undo, MIDI, a preset
+        const auto s = plugin.settings();
+        const auto nm = MaxPresets::shown (plugin, plugin.state.getProperty ("presetName", "Clean").toString()) + plugin.state.getProperty ("abSlot", 0).toString() + (plugin.isEnabled() ? "" : "-");
+        const bool same = s.filterOn == seen.filterOn && s.gateOn == seen.gateOn && s.pads == seen.pads && s.x == seen.x && s.y == seen.y && s.mix == seen.mix
+                       && s.filterMode == seen.filterMode && s.gateSteps == seen.gateSteps && s.gateRate == seen.gateRate && s.sync == seen.sync && nm == seenName;
+        if (! same) { seen = s; seenName = nm; }
+        if (! same || s.pads[RemixFX::tapeStop]) repaint();
     }
+    MaxUndo::Watch undoWatch;
 
 private:
+    RemixFX::Settings seen; String seenName;
+    te::AutomatableParameter::Ptr recorded;          // the held pad that is being written
     MaxRemixPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
-    Rectangle<float> top, prevB, nextB, presetB, undoB, redoB, powerB, xy, modeB, holdB, gate, gateTitle, rateB, syncB, mixBar, hint;
+    Rectangle<float> top, prevB, nextB, presetB, abB, undoB, redoB, powerB, xy, modeB, holdB, gate, gateTitle, rateB, syncB, mixBar, hint;
     std::array<Rectangle<float>, 16> stepR;
     std::array<Rectangle<float>, RemixFX::numPads> padR;
     bool dragXY = false, dragMix = false;

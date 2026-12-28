@@ -11,6 +11,9 @@ namespace BridgeSupport
 {
     // a key pressed in an Intel plugin's window that belongs to Max Studio (Space = play / stop)
     inline std::function<void (int macKeyCode, double pressedAt)> onHostKey;
+    // (2026-12-26, plugins-26) an Intel plug-in's helper stopped: the main window says so (message thread)
+    inline std::function<void (const String& pluginName)> onPluginStopped;
+    inline std::function<void()> onParamText;                // texts of values came in: what shows them draws again
 
     // ---- log (like render.log): one line per step that matters
     inline File logFile() { return Settings::appDataDir().getChildFile ("bridge.log"); }
@@ -281,6 +284,19 @@ public:
                 auto when = in.getNumBytesRemaining() >= 8 ? in.readDouble() : 0.0;     // when it was pressed (seconds since boot)
                 MessageManager::callAsync ([key, when] { if (BridgeSupport::onHostKey) BridgeSupport::onHostKey (key, when); });
             }
+            else if (type == MaxBridge::paramText)
+            {
+                const auto index = in.readInt(); const auto v = in.readFloat(); const auto text = in.readString();
+                MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), index, v, text]
+                {
+                    if (sp == nullptr || ! isPositiveAndBelow (index, sp->params.size())) return;
+                    auto* prm = sp->params[index]; const int key = roundToInt (v * 1000.0f);
+                    // (2026-12-26, c7-10) VST2 tells the text of the value it has now: if that has moved on meanwhile, it is asked again
+                    if (sp->kind == MaxBridge::vst2 && std::abs (prm->value.load() - v) > 0.0011f) { prm->texts.erase (key); return; }
+                    prm->texts[key] = text;
+                    if (BridgeSupport::onParamText) BridgeSupport::onParamText();
+                });
+            }
             else if (type == MaxBridge::editorSize)
             {
                 auto w = in.readInt(), h = in.readInt();
@@ -295,7 +311,8 @@ public:
         [this]
         {
             crashed = true;
-            BridgeSupport::log ("CRASH " + desc.name + " (" + MaxBridge::formatName (kind) + ") - the bridge process stopped; the plugin is bypassed");
+            tellStopped();
+            BridgeSupport::log ("CRASH " + desc.name + " (" + MaxBridge::formatName (kind) + ") - the bridge process stopped; the plug-in is bypassed");
         });
     }
 
@@ -305,6 +322,14 @@ public:
         connection.stopWatching();
         if (auto* shm = channel.get()) { shm->quit = 1; channel.postWork(); }
         masterReference.clear();
+    }
+
+    static int formatKindFor (const PluginDescription& d)
+    {
+        if (d.fileOrIdentifier.startsWith ("test:")) return MaxBridge::test;
+        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::au)) return MaxBridge::au;
+        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::vst2)) return MaxBridge::vst2;
+        return MaxBridge::vst3;
     }
 
     bool load (double sr, int block, String& error)
@@ -324,7 +349,7 @@ public:
         auto ok = in.readBool();
         error = in.readString();
         auto version = in.readInt();
-        if (! ok) return step ("load", error.isNotEmpty() ? error : String ("the plugin could not be loaded in Max Bridge"));
+        if (! ok) return step ("load", error.isNotEmpty() ? error : String ("the plug-in could not be loaded in Max Bridge"));
         if (version != MaxBridge::protocolVersion) return step ("version", "Max Bridge version mismatch");
         name = in.readString();
         auto ins = in.readInt(), outs = in.readInt();
@@ -369,6 +394,18 @@ public:
             // the bridge is gone: the plugin is bypassed (the audio passes through untouched)
             midi.clear();
             for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
+            // (2026-12-26, plugins-26) but as late as the latency still reported says, so the track stays in time with the others
+            const int L = getLatencySamples(), size = deadLine.getNumSamples(), chans = jmin (buffer.getNumChannels(), deadLine.getNumChannels());
+            if (L > 0 && L < size)
+                for (int i = 0; i < n; ++i)
+                {
+                    for (int c = 0; c < chans; ++c)
+                    {
+                        deadLine.setSample (c, deadPos, buffer.getSample (c, i));
+                        buffer.setSample (c, i, deadLine.getSample (c, (deadPos - L + size) % size));
+                    }
+                    deadPos = (deadPos + 1) % size;
+                }
             return;
         }
         // (2026-11-14, review H2) the channel counts come from our side, clamped: the helper writes the shared block, and a
@@ -415,7 +452,8 @@ public:
         // offline render: wait for this block (exact); real time: never wait, take what is there
         if (isNonRealtime())
         {
-            for (int tries = 0; tries < 200 && shm->outAvail() < n && connection.isAlive(); ++tries)
+            const auto t0 = Time::getMillisecondCounter();     // (2026-12-24) by the clock: signals left over from earlier blocks used up the 200 tries at once
+            while (shm->outAvail() < n && connection.isAlive() && Time::getMillisecondCounter() - t0 < 4000)
                 channel.waitDone (20);
             // (2026-11-14, review H3) 4 s without one block: the helper hangs - bypassed from here on (it waited 4 s per block)
             if (shm->outAvail() < n && connection.isAlive()) markHung ("render block");
@@ -449,9 +487,29 @@ public:
             midi.addEvent (it.data, jlimit (1, 3, it.size), (int) jlimit ((int64_t) 0, (int64_t) n - 1, it.pos + pipeline - readPos));
         }
         // knob moves in the plugin's window
+        if (! windowReadsMoves.load()) readMoves();
+    }
+
+    // knob moves (and where a move begins and ends, for Undo) from the helper. (2026-12-26, session-23) while the plug-in's
+    // window is open the window reads them all, 60 times a second: a begin / end taken on the audio thread was lost, so
+    // there was no Undo step while the song played. With no window the audio thread reads the values
+    std::atomic<bool> windowReadsMoves { false };
+    SpinLock movesLock;
+    void readMoves()
+    {
+        const SpinLock::ScopedTryLockType sl (movesLock);
+        auto* shm = channel.get();
+        if (! sl.isLocked() || shm == nullptr) return;
         MaxBridge::ParamItem pi;
         while (shm->paramsToHost.pop (pi))
-            if (auto* p = params[pi.index]) p->fromBridge (pi.value);
+        {
+            const int index = pi.index & MaxBridge::indexMask;
+            auto* p = params[index];
+            if (p == nullptr) continue;
+            if ((pi.index & MaxBridge::gestureBegin) != 0)    p->beginChangeGesture();
+            else if ((pi.index & MaxBridge::gestureEnd) != 0) p->endChangeGesture();
+            else p->fromBridge (pi.value);
+        }
     }
 
     double getTailLengthSeconds() const override { return tail; }
@@ -502,8 +560,15 @@ public:
     void markHung (const char* where)
     {
         if (crashed.exchange (true)) return;
-        BridgeSupport::log ("HUNG " + desc.name + " (" + MaxBridge::formatName (kind) + ") at " + where + " - the bridge stopped answering; the plugin is bypassed");
+        BridgeSupport::log ("HUNG " + desc.name + " (" + MaxBridge::formatName (kind) + ") at " + where + " - the bridge stopped answering; the plug-in is bypassed");
         if (connection.slavePid > 0) ::kill (connection.slavePid, SIGKILL);
+        tellStopped();
+    }
+    std::atomic<bool> told { false };
+    void tellStopped()               // (any thread) once
+    {
+        if (told.exchange (true)) return;
+        MessageManager::callAsync ([n = getName()] { if (BridgeSupport::onPluginStopped) BridgeSupport::onPluginStopped (n); });
     }
     int getDropouts() const { return dropouts.load(); }
     int getPipelineLatency() const { return pipeline; }
@@ -543,8 +608,33 @@ private:
         String getLabel() const override { return label; }
         int getNumSteps() const override { return steps > 0 ? steps : AudioProcessor::getDefaultNumParameterSteps(); }
         bool isAutomatable() const override { return automatable; }
-        String getText (float v, int) const override { return String (v, 3); }
-        float getValueForText (const String& t) const override { return t.getFloatValue(); }
+        // (2026-12-26, plugins-43) the plug-in's own text of a value ("-6.0 dB"): asked for once, the number until it is here
+        String getText (float v, int) const override
+        {
+            if (MessageManager::existsAndIsCurrentThread())
+            {
+                const int key = roundToInt (v * 1000.0f);
+                if (auto it = texts.find (key); it != texts.end()) { if (it->second.isNotEmpty()) return it->second; }
+                else if (owner.isRunning() && (owner.kind != MaxBridge::vst2 || std::abs (v - value.load()) < 0.0005f))       // (2026-12-26, c7-10)
+                {
+                    if (texts.size() > 4000) texts.clear();
+                    texts[key] = {};
+                    owner.connection.post (MaxBridge::paramText, [i = index, k = (float) key / 1000.0f] (MemoryOutputStream& o) { o.writeInt (i); o.writeFloat (k); });
+                }
+            }
+            return String (v, 3);
+        }
+        float getValueForText (const String& t) const override
+        {
+            if (MessageManager::existsAndIsCurrentThread() && owner.isRunning())
+                if (auto r = owner.connection.request (MaxBridge::paramFromText, [&] (MemoryOutputStream& o) { o.writeInt (index); o.writeString (t); }, 1000))
+                { MemoryInputStream in (*r, false); if (const float v = in.readFloat(); v >= 0.0f && v <= 1.0f) return v; }
+            // (2026-12-26, c7-10) the plug-in does not understand it: a plain number 0..1 is taken, anything else changes nothing ("-6 dB" went to 0)
+            const auto s = t.trim().replaceCharacter (',', '.');
+            if (s.containsAnyOf ("0123456789") && s.containsOnly ("0123456789.")) if (const float v = s.getFloatValue(); v <= 1.0f) return v;
+            return getValue();
+        }
+        mutable std::map<int, String> texts;             // (message thread) by thousandths of the value; empty: asked for
         String getParameterID() const override { return String (index); }
         BridgedPlugin& owner;
         int index;
@@ -566,11 +656,14 @@ private:
             plugin.openEditor = this;
             setSize (plugin.editorW > 0 ? plugin.editorW : 480, plugin.editorH > 0 ? plugin.editorH : 300);
             plugin.showWindow (true);
-            startTimerHz (60);      // the plugin's window follows Max Studio's window while it is dragged (macOS reports the move late)
+            plugin.windowReadsMoves = true;
+            startTimerHz (60);     // the plugin's window follows Max Studio's window while it is dragged (macOS reports the move late)
         }
         ~Editor() override
         {
             stopTimer();
+            plugin.readMoves();                  // (the end of a move that was going on)
+            plugin.windowReadsMoves = false;
             plugin.showWindow (false);
             // the processor must forget this editor, or it never makes a new one: the window would not open again
             processor.editorBeingDeleted (this);
@@ -582,13 +675,13 @@ private:
             if (plugin.hasCrashed())
             {
                 g.setColour (Colour (0xffff6b6b));
-                g.drawFittedText (plugin.getName() + " stopped working (its Intel process crashed), so it is bypassed.\nRemove it and add it again to reload it.",
+                g.drawFittedText (plugin.getName() + " stopped working (its Intel process crashed), so it is bypassed.\nUse ... > Reload plug-in (the settings are kept).",
                                   getLocalBounds().reduced (16), Justification::centred, 3);
             }
             else
             {
                 g.setColour (Colours::white.withAlpha (0.5f));
-                g.drawText (String (juce::CharPointer_UTF8 ("Opening the plugin window\xe2\x80\xa6")), getLocalBounds(), Justification::centred);
+                g.drawText (String (juce::CharPointer_UTF8 ("Opening the plug-in window\xe2\x80\xa6")), getLocalBounds(), Justification::centred);
             }
         }
         void componentMovedOrResized (bool, bool) override { sendPlace (true); }
@@ -600,6 +693,7 @@ private:
             // (the helper hides the window unless it is itself in front)
             const bool bg = ! Process::isForegroundProcess();
             sendPlace (bg && ++ticks % 15 == 0);
+            plugin.readMoves();
             if (plugin.hasCrashed() && ticks % 15 == 0) repaint();
         }
         int ticks = 0;
@@ -641,25 +735,21 @@ private:
         std::tuple<int, int, bool, bool, int64, int> last;
     };
 
-    static int formatKindFor (const PluginDescription& d)
-    {
-        if (d.fileOrIdentifier.startsWith ("test:")) return MaxBridge::test;
-        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::au)) return MaxBridge::au;
-        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::vst2)) return MaxBridge::vst2;
-        return MaxBridge::vst3;
-    }
-
     // (message thread, audio stopped) the slave re-prepares and both sides start from empty rings
     void prepare (double sr, int block)
     {
         pipeline = jlimit (32, 8192, jmax (pipeline, block));
+        if (auto* shm = channel.get()) shm->nonRealtime = isNonRealtime() ? 1 : 0;       // (a render: the helper tells the plug-in)
         if (auto r = connection.request (MaxBridge::prepare, [&] (MemoryOutputStream& o) { o.writeDouble (sr); o.writeInt (pipeline); o.writeInt (pipeline); }, 10000))
         {
             MemoryInputStream in (*r, false);
             auto lat = in.readInt();
             setLatencySamples (pipeline + lat);
         }
+        // room for the reported delay after a crash (@see processBlock); a plug-in that raises its latency later has some to spare
+        deadLine.setSize (jmax (1, jmin (MaxBridge::maxChannels, getTotalNumInputChannels())), jmax (0, getLatencySamples()) + 65536); deadLine.clear(); deadPos = 0;
     }
+    AudioBuffer<float> deadLine; int deadPos = 0;
 
     PluginDescription desc;
     int kind = 0;
@@ -678,6 +768,92 @@ private:
     MemoryBlock lastState;
     JUCE_DECLARE_WEAK_REFERENCEABLE (BridgedPlugin)
 };
+
+//==============================================================================
+// (2026-12-23) A project's Intel plug-ins are loaded side by side while the other ones load on the window's thread: each lives in
+// its own helper process anyway, and waiting for one after another made the longest part of an open (his MIX.maxs: 22 of 53 s for
+// two of them). Up to four at a time, in the project's order; createPluginInstance() takes the finished one (or waits for the rest
+// of its load). What was not taken is let go at the end.
+namespace BridgeSupport
+{
+    struct Preload
+    {
+        struct Item
+        {
+            PluginDescription desc; int kind = 0;
+            std::unique_ptr<BridgedPlugin> plugin; String error;
+            WaitableEvent done { true };
+            bool taken = false;
+        };
+        struct Batch { std::vector<std::shared_ptr<Item>> items; std::atomic<size_t> next { 0 }; std::atomic<bool> stop { false }; double sr = 0; int block = 0; };
+
+        static int& handedOut() { static int n = 0; return n; }          // (tests, the log)
+        static std::shared_ptr<Batch>& current() { static std::shared_ptr<Batch> b; return b; }        // (message thread)
+
+        static void begin (const std::vector<PluginDescription>& descs, double sr, int block)
+        {
+            end();
+            if (descs.empty() || sr <= 0 || block <= 0) return;
+            auto b = std::make_shared<Batch>();
+            b->sr = sr; b->block = block;
+            for (auto& d : descs)
+            {
+                auto i = std::make_shared<Item>(); i->desc = d;
+                i->kind = BridgedPlugin::formatKindFor (d);
+                b->items.push_back (std::move (i));
+            }
+            current() = b;
+            for (size_t w = 0; w < jmin ((size_t) 4, b->items.size()); ++w)
+                Thread::launch ([b]
+                {
+                    for (;;)
+                    {
+                        const auto k = b->next++;
+                        if (k >= b->items.size()) return;
+                        auto item = b->items[k];
+                        if (! b->stop)
+                        {
+                            auto p = std::make_unique<BridgedPlugin> (item->desc, item->kind);
+                            if (p->load (b->sr, b->block, item->error)) item->plugin = std::move (p);
+                        }
+                        item->done.signal();
+                        if (b->stop) letGo (item);
+                    }
+                });
+        }
+
+        // the one made ahead for this description, or nothing (then it is loaded the usual way)
+        static std::unique_ptr<BridgedPlugin> take (const PluginDescription& d, double sr, int block)
+        {
+            auto b = current();
+            if (b == nullptr || ! MessageManager::existsAndIsCurrentThread() || b->sr != sr || b->block != block) return {};
+            for (auto& i : b->items)
+                if (! i->taken && i->desc.isDuplicateOf (d) && i->desc.pluginFormatName == d.pluginFormatName)
+                {
+                    i->taken = true;
+                    if (! i->done.wait (90000)) return {};
+                    if (i->plugin != nullptr) ++handedOut();
+                    return std::move (i->plugin);
+                }
+            return {};
+        }
+
+        static void end()
+        {
+            if (auto b = std::exchange (current(), nullptr))
+            {
+                b->stop = true;
+                for (auto& i : b->items) if (! i->taken && i->done.wait (0)) letGo (i);         // (one still loading is let go by its own thread)
+            }
+        }
+
+    private:
+        static void letGo (std::shared_ptr<Item> i)      // plug-ins go on the message thread
+        {
+            MessageManager::callAsync ([i] { i->plugin.reset(); });
+        }
+    };
+}
 
 //==============================================================================
 // "VST3 (Intel)", "AU (Intel)", "VST (Intel)": plugin bundles with only Intel code (or that failed natively)
@@ -703,7 +879,7 @@ public:
         }, 60000);
         if (! r)
         {
-            BridgeSupport::addToBlacklist (path, c.isAlive() ? "the scan took longer than 60 s" : "the plugin crashed while being scanned");
+            BridgeSupport::addToBlacklist (path, c.isAlive() ? "the scan took longer than 60 s" : "the plug-in crashed while being scanned");
             return;
         }
         MemoryInputStream in (*r, false);
@@ -723,7 +899,7 @@ public:
                     ++count;
                 }
             }
-            BridgeSupport::log ("SCANNED " + path + " (" + getName() + "): " + String (count) + " plugin(s)");
+            BridgeSupport::log ("SCANNED " + path + " (" + getName() + "): " + String (count) + " plug-in(s)");
         }
     }
 
@@ -763,6 +939,7 @@ public:
 
     void createPluginInstance (const PluginDescription& d, double sr, int block, PluginCreationCallback callback) override
     {
+        if (auto ready = BridgeSupport::Preload::take (d, sr, block)) { callback (std::move (ready), {}); return; }
         auto p = std::make_unique<BridgedPlugin> (d, kind, BridgeSupport::SparePool::get().take());
         String error;
         if (p->load (sr, block, error)) callback (std::move (p), {});
@@ -824,7 +1001,7 @@ namespace BridgeSupport
                     out << d.fmt << "  " << path << "\n"
                         << "    arch: " << MaxBridge::archText (f) << "   signature: " << sig
                         << "   route: " << (bridged ? "Max Bridge (x86-64)" : "native") << "\n"
-                        << "    in the plugin list: " << (entries.isEmpty() ? String ("no") : entries.joinIntoString (", "))
+                        << "    in the plug-in list: " << (entries.isEmpty() ? String ("no") : entries.joinIntoString (", "))
                         << (blacklistNow.contains (path) ? "   BLACKLISTED (crashed or hung while scanning)" : "") << "\n";
                 }
         auto tail = logFile().loadFileAsString();

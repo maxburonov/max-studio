@@ -2,209 +2,23 @@
 // included from Main.cpp (after Arrange.h: uses Warp, Tools, Chords)
 
 //==============================================================================
-// Region inspector on top of the left track panel: the selected clip(s) at a glance.
-// Values are changed by dragging up/down, double-click types a number, choices open a
-// menu. With several clips selected every change goes to all of them.
+// The rows of the inspector: the selected clip(s), or the selected track when no clip is selected. A change goes to all the
+// selected clips. They are drawn by the Smart Inspector (SmartInspector.h); (2026-12-26, ui-34) their own panel is gone
 //   Region: Mute · Loop · Quantize · Q-Strength · Transpose · Fine Tune · Follow · Gain
 //   More  : Delay · Fade In + curve · Fade Out + curve · Reverse · Channels · Velocity · info
-class RegionInspector : public Component, private Timer
+class RegionInspector
 {
 public:
-    static constexpr int headerH = 22, rowH = 19, minWidth = 176;
+    RegionInspector (Project& p) : project (p) {}
 
-    RegionInspector (Project& p) : project (p) { startTimerHz (6); setRepaintsOnMouseActivity (true); }
-
-    std::function<void()> onLayoutChanged;
-
-    void releaseEdit() { clips.clear(); lastKey.clear(); dragRow = -1; }
-
-    bool isOpen() const       { return true; }      // always open: region, or the selected track when no clip is selected
-    bool isMoreOpen() const   { return Settings::get().getBoolValue ("regionInspectorMore", false); }
-
-    int idealHeight() const
-    {
-        if (clips.empty())
-            return headerH + (int) trackRows().size() * rowH + 6;
-        return headerH + rowsFor (false).size() * rowH + rowH + (isMoreOpen() ? rowsFor (true).size() * rowH : 0) + 6;
-    }
-
-    //==============================================================================
-    void paint (Graphics& g) override
-    {
-        auto& c = P();
-        g.fillAll (c.bg1);
-        auto r = getLocalBounds();
-        auto head = r.removeFromTop (headerH);
-        // section header (Logic's inspector): a chevron, "Track:" / "Clip:" in grey, the name in white,
-        // the track's colour as a small glass tile with its icon
-        g.setGradientFill (ColourGradient (c.bg2.brighter (0.05f), 0, (float) head.getY(), c.bg2, 0, (float) head.getBottom(), false));
-        g.fillRect (head);
-        g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (head.removeFromBottom (1));
-        auto* tr = project.selectedTrack.get();
-        if (tr == nullptr && clips.empty() && ! project.masterSelected) return;   // an empty project: nothing to show
-        auto hr = head.reduced (8, 0);
-        {
-            Path chev; auto cx = (float) hr.getX() + 4.0f, cy = (float) hr.getCentreY();
-            chev.startNewSubPath (cx - 3.5f, cy - 1.8f); chev.lineTo (cx, cy + 1.8f); chev.lineTo (cx + 3.5f, cy - 1.8f);
-            g.setColour (c.text2); g.strokePath (chev, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
-            hr.removeFromLeft (14);
-        }
-        if (tr != nullptr && clips.empty() && ! project.masterSelected)
-        {
-            TrackIcons::drawTile (g, TrackIcons::keyFor (*tr), hr.removeFromRight (16).withSizeKeepingCentre (16, 16).toFloat(), TrackHelpers::colourOf (*tr));
-            hr.removeFromRight (6);
-        }
-        String kind = ! clips.empty() ? "Clip:" : "Track:";
-        String name = ! clips.empty() ? (clips.size() == 1 ? clips[0]->getName() : String ((int) clips.size()) + " selected")
-                                      : project.masterSelected ? String ("Master") : tr != nullptr ? tr->getName() : String ("-");
-        g.setFont (FontOptions (UI::fs (11.5f)));
-        g.setColour (c.text2);
-        auto kw = (int) std::ceil (GlyphArrangement::getStringWidth (g.getCurrentFont(), kind)) + 5;
-        g.drawText (kind, hr.removeFromLeft (kw), Justification::centredLeft);
-        g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-        g.drawText (name, hr, Justification::centredLeft, true);
-        auto drawRows = [&] (const std::vector<Row>& rows)
-        {
-            for (auto& row : rows)
-            {
-                auto rr = r.removeFromTop (rowH);
-                bool hot = rr.contains (getMouseXYRelative()) && isMouseOver() && row.enabled;
-                if (hot) { g.setColour (c.bg2.brighter (0.06f)); g.fillRect (rr); }
-                auto split = labelWidth();
-                g.setColour (row.enabled ? c.text2.withAlpha (0.85f) : c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-                g.drawText (row.label + ":", rr.withWidth (split - 6), Justification::centredRight, true);
-                auto vr = rr.withTrimmedLeft (split).withTrimmedRight (6);
-                if (row.kind == Kind::toggle)
-                {
-                    // a macOS checkbox: dark inset box, blue with a white tick when on
-                    auto box = vr.removeFromLeft (14).withSizeKeepingCentre (12, 12).toFloat();
-                    const bool on = row.get() > 0.5;
-                    g.setColour (on ? c.accent : Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (box, 3.0f);
-                    g.setColour (on ? Colours::white.withAlpha (0.25f) : Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (box.reduced (0.5f), 3.0f, 0.8f);
-                    if (on)
-                    {
-                        Path tick; tick.startNewSubPath (box.getX() + 2.8f, box.getCentreY()); tick.lineTo (box.getX() + 5.2f, box.getBottom() - 3.0f); tick.lineTo (box.getRight() - 2.6f, box.getY() + 3.0f);
-                        g.setColour (Colours::white); g.strokePath (tick, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
-                    }
-                }
-                else
-                {
-                    g.setColour (row.enabled ? c.text : c.text3);
-                    g.setFont (FontOptions (UI::fs (11.0f)));
-                    g.drawText (row.text(), vr, Justification::centredLeft, true);
-                    if (row.kind == Kind::choice && row.enabled)
-                    {
-                        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
-                        g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x87\x95")), vr, Justification::centredRight);
-                    }
-                }
-            }
-        };
-        if (clips.empty()) { drawRows (trackRows()); return; }
-        drawRows (rowsFor (false));
-        auto more = r.removeFromTop (rowH);
-        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-        g.drawText (String (juce::CharPointer_UTF8 (isMoreOpen() ? "\xe2\x96\xbc More" : "\xe2\x96\xb6 More")), more.withTrimmedLeft (8), Justification::centredLeft);
-        if (isMoreOpen()) drawRows (rowsFor (true));
-    }
-
-    void mouseDown (const MouseEvent& e) override
-    {
-        dragRow = -1;
-        if (e.y < headerH) return;
-        if (clips.empty())
-        {
-            auto rows = trackRows();
-            auto i = (e.y - headerH) / rowH;
-            if (! isPositiveAndBelow (i, (int) rows.size())) return;
-            auto& rw = rows[(size_t) i];
-            if (! rw.enabled) return;
-            if (rw.kind == Kind::toggle) { begin (rw.label); rw.set (rw.get() > 0.5 ? 0.0 : 1.0); repaint(); return; }
-            if (rw.kind == Kind::choice) { showChoices (rw); return; }
-            if (e.mods.isCommandDown()) { startTyping (i, false, true); return; }
-            dragRow = i; dragMore = false; dragTrack = true; dragStartValue = rw.get();
-            begin (rw.label);
-            return;
-        }
-        dragTrack = false;
-        auto [row, more] = rowAt (e.y);
-        if (row == -2) { Settings::get().setValue ("regionInspectorMore", ! isMoreOpen()); relayout(); return; }
-        if (row < 0) return;
-        auto rows = rowsFor (more);
-        auto& rw = rows[(size_t) row];
-        if (! rw.enabled) return;
-        if (rw.kind == Kind::toggle) { begin (rw.label); rw.set (rw.get() > 0.5 ? 0.0 : 1.0); repaint(); return; }
-        if (rw.kind == Kind::choice) { showChoices (rw); return; }
-        if (e.mods.isCommandDown()) { startTyping (row, more, false); return; }
-        dragRow = row; dragMore = more; dragStartValue = rw.get(); lastDragY = e.y;
-        begin (rw.label);
-    }
-
-    void mouseDrag (const MouseEvent& e) override
-    {
-        if (dragRow < 0) return;
-        auto rows = dragTrack ? trackRows() : rowsFor (dragMore);
-        if (! isPositiveAndBelow (dragRow, (int) rows.size())) return;
-        auto& rw = rows[(size_t) dragRow];
-        auto steps = std::round ((e.getMouseDownY() - e.y) / (e.mods.isShiftDown() ? 12.0 : 4.0));
-        auto v = jlimit (rw.min, rw.max, dragStartValue + steps * rw.step);
-        if (v != rw.get()) { rw.set (v); repaint(); }
-    }
-
-    void mouseUp (const MouseEvent&) override { dragRow = -1; }
-
-    // double-click = back to the default value (everywhere in Max Studio); ⌘-click = type a value
-    void mouseDoubleClick (const MouseEvent& e) override
-    {
-        if (e.y < headerH) return;
-        int row = -1; bool more = false;
-        std::vector<Row> rows;
-        if (clips.empty()) { rows = trackRows(); row = (e.y - headerH) / rowH; }
-        else { auto rm = rowAt (e.y); row = rm.first; more = rm.second; rows = rowsFor (more); }
-        if (! isPositiveAndBelow (row, (int) rows.size())) return;
-        auto& rw = rows[(size_t) row];
-        if (! rw.enabled || rw.kind == Kind::toggle) return;
-        begin (rw.label);
-        rw.set (defaultFor (rw.label, rw.min, rw.max));
-        dragRow = -1;
-        repaint();
-    }
+    void releaseEdit() { clips.clear(); fallback = nullptr; }
+    te::Clip::Ptr fallback;      // (user 2026-12-28) shown when no clip is selected: the track's clip under the playhead
 
     static double defaultFor (const String& label, double mn, double mx)
     {
         if (label == "Q-Strength") return 100.0;
         return jlimit (mn, mx, 0.0);
     }
-
-    void startTyping (int row, bool more, bool track)
-    {
-        auto rows = track ? trackRows() : rowsFor (more);
-        if (! isPositiveAndBelow (row, (int) rows.size())) return;
-        auto rw = rows[(size_t) row];
-        if (rw.kind != Kind::number || ! rw.enabled) return;
-        auto* ed = new TextEditor();
-        addAndMakeVisible (ed);
-        auto y = track ? headerH + row * rowH : rowY (row, more);
-        ed->setBounds (labelWidth(), y, getWidth() - labelWidth() - 6, rowH);
-        ed->setText (String (rw.get(), rw.step < 1.0 ? 1 : 0));
-        ed->selectAll(); ed->grabKeyboardFocus();
-        auto label = rw.label;
-        auto commit = [this, ed, label, more, row, track]
-        {
-            auto rs = track ? trackRows() : rowsFor (more);
-            if (isPositiveAndBelow (row, (int) rs.size()) && rs[(size_t) row].label == label)
-            {
-                begin (label);
-                rs[(size_t) row].set (jlimit (rs[(size_t) row].min, rs[(size_t) row].max, ed->getText().getDoubleValue()));
-            }
-            MessageManager::callAsync ([ed] { delete ed; });
-            repaint();
-        };
-        ed->onReturnKey = commit; ed->onFocusLost = commit;
-        ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
-    }
-
-    void mouseMove (const MouseEvent&) override { repaint(); }
 
 public:
     enum class Kind { toggle, number, choice };
@@ -220,7 +34,6 @@ public:
         bool enabled = true;
     };
 
-    // (the Smart Inspector shows these rows in its own design, 2026-11-09: the old inspector is not shown any more)
     std::vector<Row> clipRowsNow (bool more) { syncSelection(); return rowsFor (more); }
     std::vector<Row> trackRowsNow() const { return trackRows(); }
     bool hasClips() { syncSelection(); return ! clips.empty(); }
@@ -230,57 +43,15 @@ public:
         std::vector<te::Clip::Ptr> now;
         if (project.getEditPtr() != nullptr)
             for (auto c : project.getSelection().getItemsOfType<te::Clip>()) now.push_back (c);
+        if (now.empty() && fallback != nullptr && fallback->getTrack() != nullptr) now.push_back (fallback);
         clips = now;
     }
 
 private:
     Project& project;
     std::vector<te::Clip::Ptr> clips;
-    int dragRow = -1; bool dragMore = false, dragTrack = false; double dragStartValue = 0; int lastDragY = 0;
-    String lastKey;
 
-    int labelWidth() const { return jlimit (60, 100, (int) (getWidth() * 0.46f)); }
-
-    void relayout() { repaint(); if (onLayoutChanged) onLayoutChanged(); }
-
-    void begin (const String& what) { project.getEdit().getUndoManager().beginNewTransaction ("Clip: " + what); }
-
-    int rowY (int row, bool more) const
-    {
-        auto y = headerH + row * rowH;
-        if (more) y = headerH + (int) rowsFor (false).size() * rowH + rowH + row * rowH;
-        return y;
-    }
-
-    // {-2 = "More" toggle, -1 = none, else row index}, more-section flag
-    std::pair<int, bool> rowAt (int y) const
-    {
-        auto main = (int) rowsFor (false).size();
-        auto i = (y - headerH) / rowH;
-        if (y < headerH) return { -1, false };
-        if (i < main) return { i, false };
-        if (i == main) return { -2, false };
-        if (! isMoreOpen()) return { -1, false };
-        auto j = i - main - 1;
-        return j < (int) rowsFor (true).size() ? std::pair<int, bool> { j, true } : std::pair<int, bool> { -1, false };
-    }
-
-    void showChoices (const Row& rw)
-    {
-        PopupMenu m;
-        auto cur = (int) std::round (rw.get());
-        for (int i = 0; i < rw.choices.size(); ++i)
-            m.addItem (i + 1, rw.choices[i], true, i == cur);
-        auto label = rw.label;
-        auto set = rw.set;
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, set, label] (int r)
-        {
-            if (r <= 0) return;
-            begin (label);
-            set ((double) (r - 1));
-            repaint();
-        });
-    }
+    void begin (const String& what) { project.getEdit().getUndoManager().beginNewTransaction (clips.empty() ? what : "Clip: " + what); }      // (2026-12-26, c4-18: a track's rows are not a clip's)
 
     //==============================================================================
     template <typename T> std::vector<T*> all() const
@@ -298,10 +69,9 @@ private:
         return (v > 0 ? "+" : "") + String (v, decimals) + unit;
     }
 
-    // musical quantize values -> engine names (quarter note = 1 beat)
-    static const StringArray& qNames()  { static StringArray s { "Off", "1/4", "1/8", "1/16", "1/32", "1/8 T", "1/16 T", "1/32 T" }; return s; }
-    static const StringArray& qEngine() { static StringArray s { "(none)", "1 beat", "1/2 beat", "1/4 beat", "1/8 beat", "1/3 beat", "1/6 beat", "1/12 beat" }; return s; }
-    static double qBeats (int i)        { const double b[] = { 0, 1, 0.5, 0.25, 0.125, 1.0 / 3, 1.0 / 6, 1.0 / 12 }; return b[jlimit (0, 7, i)]; }
+    // musical quantize values (2026-12-26, midi-7: a 1/8 is an eighth note in 6/8 too, whatever the engine's beat is)
+    static const StringArray& qNames()  { return Tools::clipQuantNames(); }
+    static double qPer (te::Clip& c)    { return Tools::beatsPerQuarter (c.edit.tempoSequence, c.getPosition().getStart()); }
 
     std::vector<Row> rowsFor (bool more) const
     {
@@ -324,7 +94,16 @@ private:
                                   for (auto& c : self->clips)
                                   {
                                       if (v > 0.5 && ! c->isLooping())
-                                          c->setLoopRangeBeats ({ te::BeatPosition(), te::BeatDuration::fromBeats (c->getLengthInBeats().inBeats()) });
+                                      {
+                                          // (2026-12-24) the loop is the part you see: from the clip's own start in its content, which becomes offset 0
+                                          const auto pos = c->getPosition();
+                                          auto* ac = dynamic_cast<te::AudioClipBase*> (c.get());
+                                          if (ac != nullptr && ! ac->getAutoTempo())
+                                              ac->setLoopRange ({ te::TimePosition::fromSeconds (jmax (0.0, pos.getOffset().inSeconds())), pos.getLength() });
+                                          else
+                                              c->setLoopRangeBeats ({ te::BeatPosition::fromBeats (jmax (0.0, c->getOffsetInBeats().inBeats())), te::BeatDuration::fromBeats (c->getLengthInBeats().inBeats()) });
+                                          if (c->isLooping()) c->setOffset ({});
+                                      }
                                       else if (v <= 0.5) c->disableLooping();
                                   }
                               }, {} });
@@ -333,22 +112,22 @@ private:
                 q.choices = qNames();
                 q.get = [self, fm, fa]
                 {
-                    if (fm != nullptr) return (double) jmax (0, qEngine().indexOf (fm->getQuantisation().getType (false)));
+                    if (fm != nullptr) return (double) jmax (0, Tools::clipQuantIndex (*fm));
                     if (fa != nullptr) return (double) (int) fa->state.getProperty ("maxAudioQ", 0);
                     return 0.0;
                 };
                 q.set = [self] (double v)
                 {
                     auto i = (int) v;
-                    for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setType (qEngine()[i]);
+                    for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setType (Tools::clipQuantType (i, qPer (*m)));
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
-                        a->state.setProperty ("maxAudioQ", i, nullptr);
+                        a->state.setProperty ("maxAudioQ", i, &a->edit.getUndoManager());
                         if (i == 0) { a->getWarpTimeManager().removeAllMarkers(); a->setWarpTime (false); }
-                        else Warp::warpToGrid (*a, qBeats (i), (float) (double) a->state.getProperty ("maxAudioQStrength", 1.0));
+                        else Warp::warpToGrid (*a, Tools::clipQuantBeats (i, 1.0), (float) (double) a->state.getProperty ("maxAudioQStrength", 1.0));
                     }
                 };
-                q.text = [q] { return qNames()[(int) q.get()]; };
+                q.text = [q, fm] { return fm != nullptr && Tools::clipQuantIndex (*fm) < 0 ? fm->getQuantisation().getType (false) : qNames()[(int) q.get()]; };
                 rows.push_back (q);
             }
             {
@@ -364,8 +143,8 @@ private:
                     for (auto m : self->all<te::MidiClip>()) m->getQuantisation().setProportion ((float) (v / 100.0));
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
-                        a->state.setProperty ("maxAudioQStrength", v / 100.0, nullptr);
-                        if (int qi = a->state.getProperty ("maxAudioQ", 0); qi > 0) Warp::warpToGrid (*a, qBeats (qi), (float) (v / 100.0));
+                        a->state.setProperty ("maxAudioQStrength", v / 100.0, &a->edit.getUndoManager());
+                        if (int qi = a->state.getProperty ("maxAudioQ", 0); qi > 0) Warp::warpToGrid (*a, Tools::clipQuantBeats (qi, 1.0), (float) (v / 100.0));
                     }
                 };
                 s.text = [s] { return String ((int) s.get()) + " %"; };
@@ -375,7 +154,7 @@ private:
                 Row t { "Transpose", Kind::number, -48, 48, 1, {}, {}, {} };
                 t.get = [self, fa]
                 {
-                    if (fa != nullptr) return (double) std::trunc (fa->getPitchChange());
+                    if (fa != nullptr) return (double) std::round (fa->getPitchChange());
                     return (double) (int) self->first().state.getProperty ("maxTranspose", 0);
                 };
                 t.set = [self, &um] (double v)
@@ -383,31 +162,36 @@ private:
                     for (auto a : self->all<te::AudioClipBase>())
                     {
                         if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (StretchModes::preferredFor (*a));
-                        auto fine = a->getPitchChange() - std::trunc (a->getPitchChange());
+                        auto fine = a->getPitchChange() - std::round (a->getPitchChange());
                         a->setPitchChange ((float) (v + fine));
                     }
                     for (auto m : self->all<te::MidiClip>())
                     {
-                        int cur = m->state.getProperty ("maxTranspose", 0);
+                        // (2026-12-26, c4-1) the clip moves as one, as far as its highest / lowest note can (as Clip Pitch): a chord at the end was squashed for good
+                        int cur = m->state.getProperty ("maxTranspose", 0), lowest = 127, highest = 0;
                         auto mv = (int) v - cur;
+                        for (auto n : m->getSequence().getNotes()) { lowest = jmin (lowest, n->getNoteNumber()); highest = jmax (highest, n->getNoteNumber()); }
+                        if (lowest <= highest) mv = jlimit (-lowest, 127 - highest, mv);
+                        if (mv != 0) PatternModel::detach (*m);          // (2026-12-26, app3-2)
                         if (mv != 0)
-                            for (auto n : m->getSequence().getNotes()) n->setNoteNumber (jlimit (0, 127, n->getNoteNumber() + mv), &um);
-                        m->state.setProperty ("maxTranspose", (int) v, &um);
+                            for (auto n : m->getSequence().getNotes()) n->setNoteNumber (n->getNoteNumber() + mv, &um);
+                        m->state.setProperty ("maxTranspose", cur + mv, &um);
                     }
                 };
                 t.text = [t] { return signedText (t.get(), 0, ""); };
                 rows.push_back (t);
             }
             {
-                Row f { "Fine Tune", Kind::number, -50, 50, 1, {}, {}, {} };
+                // (2026-12-26, ui-1) up to 49: at 50 the whole part was rounded up, and every move of a held drag added a semitone
+                Row f { "Fine Tune", Kind::number, -49, 49, 1, {}, {}, {} };
                 f.enabled = fa != nullptr;
-                f.get = [fa] { return fa != nullptr ? std::round ((fa->getPitchChange() - std::trunc (fa->getPitchChange())) * 100.0) : 0.0; };
+                f.get = [fa] { return fa != nullptr ? std::round ((fa->getPitchChange() - std::round (fa->getPitchChange())) * 100.0) : 0.0; };
                 f.set = [self] (double v)
                 {
                     for (auto a : self->all<te::AudioClipBase>())
                     {
                         if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (StretchModes::preferredFor (*a));
-                        a->setPitchChange ((float) (std::trunc (a->getPitchChange()) + v / 100.0));
+                        a->setPitchChange ((float) (std::round (a->getPitchChange()) + v / 100.0));
                     }
                 };
                 f.text = [f] { return signedText (f.get(), 0, " ct"); };
@@ -426,21 +210,29 @@ private:
                 };
                 fl.set = [self] (double v)
                 {
+                    // (2026-12-26, ui-9) a lower choice takes off what it does not have (only Off did); (ui-10) the file is read in the
+                    // background, and only for a choice that needs to know it
+                    Array<te::WaveAudioClip*> toRead;
                     for (auto a : self->all<te::WaveAudioClip>())
                     {
-                        auto info = Warp::analyse (a->edit.engine, a->getOriginalFile());
+                        auto* undo = &a->edit.getUndoManager();
+                        if (v > 1.5 || (v > 0.5 && ! a->getAutoTempo())) { toRead.add (a); continue; }
                         if (v < 0.5)
                         {
                             a->setAutoTempo (false);
-                            a->state.removeProperty ("maxSampleBpm", nullptr);
-                            if (a->state.hasProperty ("maxSampleKey")) { a->setPitchChange (0.0f); a->state.removeProperty ("maxSampleKey", nullptr); }
-                            a->state.removeProperty ("maxFollowChords", nullptr);
-                            continue;
+                            a->state.removeProperty ("maxSampleBpm", undo);
                         }
-                        if (! a->getAutoTempo()) Warp::followTempo (*a, info);
-                        if (v > 1.5 && v < 2.5) Warp::followKey (*a, info);
-                        if (v > 2.5) Warp::followChords (*a, info);
+                        Warp::dropKey (*a);
                     }
+                    if (toRead.isEmpty()) return;
+                    Warp::withInfo (self->project.getEdit(), toRead, "Clip: Follow", [v] (te::WaveAudioClip& a, const Warp::Info& info)
+                    {
+                        if (v < 1.5) Warp::dropKey (a);
+                        else if (v < 2.5) a.state.removeProperty ("maxFollowChords", &a.edit.getUndoManager());
+                        if (! a.getAutoTempo()) Warp::followTempo (a, info);
+                        if (v > 1.5 && v < 2.5) Warp::followKey (a, info);
+                        if (v > 2.5) Warp::followChords (a, info);
+                    });
                 };
                 fl.text = [fl] { return fl.choices[(int) fl.get()]; };
                 rows.push_back (fl);
@@ -475,8 +267,8 @@ private:
                     auto old = (double) c->state.getProperty ("maxDelayMs", 0.0);
                     auto start = c->getPosition().getStart().inSeconds() + (v - old) / 1000.0;
                     if (start < 0) continue;
-                    c->setStart (te::TimePosition::fromSeconds (start), false, true);
-                    c->state.setProperty ("maxDelayMs", v, nullptr);
+                    TempoEdit::moveTo (*c, te::TimePosition::fromSeconds (start));
+                    c->state.setProperty ("maxDelayMs", v, &c->edit.getUndoManager());
                 }
             };
             d.text = [d] { return signedText (d.get(), 0, " ms"); };
@@ -552,25 +344,21 @@ private:
             {
                 for (auto m : self->all<te::MidiClip>())
                 {
-                    int cur = m->state.getProperty ("maxVelOffset", 0);
+                    // (c4-1) all by the same step, as far as the softest / loudest note can
+                    int cur = m->state.getProperty ("maxVelOffset", 0), softest = 127, loudest = 0;
                     auto d = (int) v - cur;
+                    for (auto n : m->getSequence().getNotes()) { softest = jmin (softest, n->getVelocity()); loudest = jmax (loudest, n->getVelocity()); }
+                    if (softest <= loudest) d = jlimit (jmin (0, 1 - softest), jmax (0, 127 - loudest), d);
+                    if (d != 0) PatternModel::detach (*m);               // (2026-12-26, app3-2)
                     if (d != 0)
                         for (auto n : m->getSequence().getNotes()) n->setVelocity (jlimit (1, 127, n->getVelocity() + d), &um);
-                    m->state.setProperty ("maxVelOffset", (int) v, &um);
+                    m->state.setProperty ("maxVelOffset", cur + d, &um);
                 }
             };
             ve.text = [ve] { return signedText (ve.get(), 0, ""); };
             rows.push_back (ve);
         }
-        if (fa != nullptr)
-        {
-            auto info = Warp::analyse (fa->edit.engine, fa->getOriginalFile());
-            Row inf { "Source", Kind::number, 0, 0, 1, [] { return 0.0; }, [] (double) {}, {} };
-            inf.enabled = false;
-            auto txt = Warp::describe (info);
-            inf.text = [txt] { return txt.isNotEmpty() ? txt : String ("-"); };
-            rows.push_back (inf);
-        }
+        // (2026-12-24: a "Source" row nobody saw read and analysed the file here, on the window's thread, 15 times a second)
         return rows;
     }
 
@@ -586,14 +374,15 @@ private:
 
         if (t != nullptr)
         {
-            rows.push_back ({ "Mute", Kind::toggle, 0, 1, 1, [t] { return t->isMuted (false) ? 1.0 : 0.0; }, [t] (double v) { t->setMute (v > 0.5); }, {} });
-            rows.push_back ({ "Solo", Kind::toggle, 0, 1, 1, [t] { return t->isSolo (false) ? 1.0 : 0.0; }, [t] (double v) { t->setSolo (v > 0.5); }, {} });
+            rows.push_back ({ "Mute", Kind::toggle, 0, 1, 1, [t] { return t->isMuted (false) ? 1.0 : 0.0; }, [t, &p = project] (double v) { if (t->isMuted (false) != (v > 0.5)) p.toggleMute (*t); }, {} });
+            rows.push_back ({ "Solo", Kind::toggle, 0, 1, 1, [t] { return t->isSolo (false) ? 1.0 : 0.0; }, [t, &p = project] (double v) { if (t->isSolo (false) != (v > 0.5)) p.toggleSolo (*t); }, {} });      // (mixer-26: every selected track)
         }
         if (vp != nullptr)
         {
-            Row vol { "Volume", Kind::number, -60, 12, 0.5, {}, {}, {} };
-            vol.get = [vp] { return (double) vp->getVolumeDb(); };
-            vol.set = [vp] (double v) { vp->setVolumeDb ((float) v); };
+            // (2026-12-26, mixer-2: up to +6, as the fader; mixer-31: the lower end, "-inf", is really off)
+            Row vol { "Volume", Kind::number, -60, 6, 0.5, {}, {}, {} };
+            vol.get = [vp] { return jmax (-60.0, (double) vp->getVolumeDb()); };
+            vol.set = [vp] (double v) { vp->setVolumeDb (v <= -60.0 ? -100.0f : (float) v); TrackHelpers::forgetMuteLevel (*vp); };
             vol.text = [vol] { return vol.get() <= -59.9 ? String ("-inf dB") : signedText (vol.get(), 1, " dB"); };
             rows.push_back (vol);
             Row pn { "Pan", Kind::number, -100, 100, 2, {}, {}, {} };
@@ -632,33 +421,11 @@ private:
                 rows.push_back (r);
             };
             info ("Instrument", inst);
-            info ("Plugins", String (fx));
+            info ("Plug-ins", String (fx));
             info ("Sends", String (sends));
             info ("Clips", String (t->getClips().size()));
-            auto out = t->getOutput().getOutputName();
-            if (auto dest = t->getOutput().getDestinationTrack()) out = dest->getName();
-            info ("Output", out.isEmpty() || out.containsIgnoreCase ("default") ? String ("Master") : out);
+            info ("Output", outputTargetName (*t));         // (2026-12-26, code-24)
         }
         return rows;
-    }
-
-    void timerCallback() override
-    {
-        // (291) not on screen - the main window's old one is hidden, the Smart Inspector's model is never shown - :
-        // nothing to follow (the model syncs when asked: clipRowsNow / hasClips). Hidden, it still laid the whole
-        // main window out again on every selection change (onLayoutChanged) and repainted 6 times a second.
-        if (! isShowing()) return;
-        std::vector<te::Clip::Ptr> now;
-        if (project.getEditPtr() != nullptr)
-            for (auto c : project.getSelection().getItemsOfType<te::Clip>()) now.push_back (c);
-        String key;
-        for (auto& c : now) key << c->itemID.toString() << ",";
-        if (now.empty() && project.getEditPtr() != nullptr)
-            key << "T" << (project.masterSelected ? String ("master") : project.selectedTrack != nullptr ? project.selectedTrack->itemID.toString() : String());
-        auto heightBefore = idealHeight();
-        bool changed = key != lastKey;
-        if (changed) { clips = now; lastKey = key; }
-        if ((changed || idealHeight() != heightBefore) && onLayoutChanged) onLayoutChanged();
-        if (dragRow < 0) repaint();
     }
 };

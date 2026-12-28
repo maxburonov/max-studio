@@ -87,6 +87,8 @@ namespace maxdsp::autofx
         int onlyPhrase = -1;                // >= 0: only this phrase (one place made again)
         uint32_t seed = 42;
         double minGapBeats = 0.5;           // a phrase end needs this much silence after it
+        double minBeforeBeats = 1.0;        // a reverse swell needs this much silence before its phrase (a recipe: 0 -
+                                            // it is cut to the silence there, 0.25 s at the least)
     };
     // the tempo choices of a kind, as shown (and their length in beats)
     std::vector<std::pair<std::string, double>> choices (Kind k, int beatsPerBar = 4);
@@ -133,4 +135,35 @@ namespace maxdsp::autofx
     // sectionDensity: how many FX the song's part at a time gets against the rest (the chorus more, a verse fewer -
     // sectionWeight gives it from a section's name)
     double sectionWeight (const std::string& sectionName);
+
+    // ---- marks and recipes (user, 2026-12-22: "my chosen effects at my chosen places, several at one place";
+    // design/autofx_marks_mock.png). A mark is a phrase picked by hand; a recipe is a stack of effects, each with its
+    // tempo choice and level. Where each one sits comes from its kind: before the phrase (reverse swell), over its
+    // words (the under-voice kinds, the pump), after it (the throws, the wash, the fill).
+    enum class Place { before, over, after };
+    inline Place placeOf (Kind k) { const int s = slotOf (k); return s == 2 ? Place::before : (s == 1 || s == 5) ? Place::over : Place::after; }
+    struct RecipeItem
+    {
+        Kind kind = delayThrow;
+        int choice = 0;                     // index into choices (kind)
+        double levelDb = -7.0;              // against the voice
+    };
+    struct Recipe
+    {
+        std::string name;
+        std::vector<RecipeItem> items;
+    };
+    struct RecipeResult
+    {
+        std::vector<Event> events;          // one per item that fits (all at `phrase`)
+        std::vector<std::string> notes;     // the items that do not fit there, and why (shown to the user)
+    };
+    // the recipe's effects at one phrase - the same sound as the automatic ones (the same makers), but every item
+    // placed for sure when there is room; `base` gives the key, the duck and the seed. atEnd: the mark is the phrase's
+    // end, so a "before" effect (the reverse swell) leads into the NEXT phrase (out of the mark's gap); a mark on the
+    // phrase's start: into this one
+    RecipeResult applyRecipe (const float* mono, size_t n, double sampleRate, const std::vector<Phrase>& phrases,
+                              const TempoMap& tempo, int phrase, const Recipe& recipe, const Settings& base = {}, bool atEnd = false);
+    // the built-in recipes (the four of the design)
+    std::vector<Recipe> defaultRecipes();
 }

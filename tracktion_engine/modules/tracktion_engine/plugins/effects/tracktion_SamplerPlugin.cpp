@@ -20,7 +20,7 @@ struct SamplerPlugin::SampledNote   : public ReferenceCountedObject
 public:
     SampledNote (int midiNote, int keyNote,
                  float velocity,
-                 const AudioFile& file,
+                 double fileSampleRate,
                  double sampleRate,
                  int sampleDelayFromBufferStart,
                  const juce::AudioBuffer<float>& data,
@@ -41,7 +41,7 @@ public:
 
         const double hz = juce::MidiMessage::getMidiNoteInHertz (midiNote);
         playbackRatio = hz / juce::MidiMessage::getMidiNoteInHertz (keyNote);
-        playbackRatio *= file.getSampleRate() / sampleRate;
+        playbackRatio *= fileSampleRate / sampleRate;       // Max Studio (2026-12-26, app-13: asking the file here allocated on the audio thread)
         samplesLeftToPlay = playbackRatio > 0 ? (1 + (int) (lengthInSamples / playbackRatio)) : 0;
     }
 
@@ -206,6 +206,7 @@ void SamplerPlugin::handleAsyncUpdate()
                 && s->length == newSound->length)
             {
                 newSound->audioFile = s->audioFile;
+                newSound->fileSampleRate = s->fileSampleRate;
                 newSound->fileStartSample = s->fileStartSample;
                 newSound->fileLengthSamples = s->fileLengthSamples;
                 newSound->audioData = s->audioData;
@@ -217,6 +218,7 @@ void SamplerPlugin::handleAsyncUpdate()
         const juce::ScopedLock sl (lock);
         allNotesOff();
         soundList.swapWith (newSounds);
+        hatChoke = state["maxHatChoke"];        // [Max Studio] (app3-26)
 
         sourceMediaChanged();
     }
@@ -264,7 +266,7 @@ void SamplerPlugin::playNotes (const juce::BigInteger& keysDown)
                         playingNotes.add (new SampledNote (note,
                                                            ss->keyNote,
                                                            0.75f,
-                                                           ss->audioFile,
+                                                           ss->fileSampleRate,
                                                            sampleRate,
                                                            0,
                                                            ss->audioData,
@@ -322,6 +324,12 @@ void SamplerPlugin::applyToBuffer (const PluginRenderContext& fc)
                                                                                  noteTimeSample));
                             highlightedNotes.clearBit (note);
                         }
+
+                        // [Max Studio] (2026-12-26, app3-26)
+                        if (hatChoke && (note == 42 || note == 44) && playingNote->note == 46)
+                            playingNote->samplesLeftToPlay = std::min (playingNote->samplesLeftToPlay,
+                                                                       std::max (minimumSamplesToPlayWhenStopping,
+                                                                                 noteTimeSample));
                     }
 
                     for (auto ss : soundList)
@@ -336,7 +344,7 @@ void SamplerPlugin::applyToBuffer (const PluginRenderContext& fc)
                             playingNotes.add (new SampledNote (note,
                                                                ss->keyNote,
                                                                m.getVelocity() / 127.0f,
-                                                               ss->audioFile,
+                                                               ss->fileSampleRate,
                                                                sampleRate,
                                                                noteTimeSample,
                                                                ss->audioData,
@@ -655,6 +663,7 @@ void SamplerPlugin::SamplerSound::setExcerpt (double startTime_, double length_)
 
     if (audioFile.isValid())
     {
+        fileSampleRate = audioFile.getSampleRate();
         const double minLength = 32.0 / audioFile.getSampleRate();
 
         startTime = juce::jlimit (0.0, audioFile.getLength() - minLength, startTime_);
@@ -710,6 +719,13 @@ void SamplerPlugin::SamplerSound::setExcerpt (double startTime_, double length_)
 
         if (fadeLen > 0)
             AudioFadeCurve::applyCrossfadeSection (audioData, 0, fadeLen, AudioFadeCurve::concave, 0.0f, 1.0f);
+
+        // [Max Studio] (2026-12-26, app3-1) a slice that rings to its end (Chop to Step Rack) ends in the middle of the sound: 3 ms out, not a click
+        if (openEnded && fileStartSample + fileLengthSamples < audioFile.getLengthInSamples() - 1)
+        {
+            const int out = std::min (fileLengthSamples / 4, juce::roundToInt (audioFile.getSampleRate() * 0.003));
+            AudioFadeCurve::applyCrossfadeSection (audioData, fileLengthSamples - out, out, AudioFadeCurve::linear, 1.0f, 0.0f);
+        }
     }
     else
     {

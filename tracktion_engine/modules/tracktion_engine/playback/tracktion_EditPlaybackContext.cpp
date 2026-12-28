@@ -194,6 +194,8 @@ struct EditPlaybackContext::NodePlaybackContext
     void setNumThreads (size_t numThreads)
     {
         CRASH_TRACER
+        // [Max Studio] the device may have changed since this was made: its workgroup now
+        player.setAudioWorkgroup (EditPlaybackContextInternal::getAudioWorkgroupIfEnabled (editPlaybackContext.edit.engine));
         player.setNumThreads (std::min (numThreads, maxNumThreads));
     }
 
@@ -271,6 +273,24 @@ struct EditPlaybackContext::NodePlaybackContext
             return {};
 
         return TimePosition::fromSeconds (pendingPosition.load (std::memory_order_relaxed));
+    }
+
+    /** Max Studio (2026-12-26, c9-1): where the next block will start: what updateReferenceSampleRange() and process() will do.
+        A jump that waits for its moment (pendingPositionJumpTime) is not counted. Audio thread. */
+    int64_t getUnloopedStartOfNextBlock() const
+    {
+        if (positionUpdatePending.load (std::memory_order_acquire) && ! pendingPositionJumpTimeValid.load (std::memory_order_acquire))
+        {
+            const auto position = timeToSample (pendingPosition.load (std::memory_order_acquire), getSampleRate());
+            const auto loop = playHead.getLoopRange();
+
+            if (pendingRollInToLoop.load (std::memory_order_acquire) || (playHead.isLooping() && playHead.isRollingIntoLoop()))
+                return std::min (position, loop.getEnd());
+
+            return playHead.isLooping() ? loop.clipValue (position) : position;
+        }
+
+        return playHead.referenceSamplePositionToTimelinePositionUnlooped (getReferenceSampleRange().getEnd());
     }
 
     void postRollInToLoop (double newPosition)
@@ -643,6 +663,7 @@ void EditPlaybackContext::clearNodes()
     {
         InputDeviceInstance::StopRecordingParameters params;
         params.discardRecordings = true;
+        params.keepDiscardedFiles = true;       // Max Studio (2026-12-26, session-6): nobody asked to throw the take away here
 
         for (auto mi : midiInputs)
             mi->prepareToStopRecording (params.targetsToStop);
@@ -699,9 +720,18 @@ void EditPlaybackContext::createNode()
     // still be processing them if that would re-run their initialise()
     nodePlaybackContext->clearNodeIfFormatChanged (cnp.sampleRate, cnp.blockSize);
 
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
     auto editNode = createNodeForEdit (*this, audiblePlaybackTime, cnp);
+    const auto t1 = juce::Time::getMillisecondCounterHiRes();
 
     nodePlaybackContext->setNode (std::move (editNode), cnp.sampleRate, cnp.blockSize);
+    const auto t2 = juce::Time::getMillisecondCounterHiRes();
+
+    auto& times = buildTimes();
+    ++times.count;
+    times.nodesMs += t1 - t0;
+    times.prepareMs += t2 - t1;
+    times.longestMs = std::max (times.longestMs, t2 - t0);
     updateNumCPUs();
 }
 
@@ -830,10 +860,10 @@ void EditPlaybackContext::prepareForPlaying (TimePosition startTime)
     createPlayAudioNodesIfNeeded (startTime);
 }
 
-void EditPlaybackContext::prepareForRecording (TimePosition startTime, TimePosition punchIn)
+juce::Result EditPlaybackContext::prepareForRecording (TimePosition startTime, TimePosition punchIn)
 {
     createPlayAudioNodesIfNeeded (startTime);
-    startRecording (startTime, punchIn);
+    return startRecording (startTime, punchIn);     // Max Studio (2026-12-26, session-2): the reason was thrown away
 }
 
 static SelectionManager* findAppropriateSelectionManager (Edit& ed)
@@ -1238,8 +1268,26 @@ void EditPlaybackContext::resyncToGlobalStreamTime (juce::Range<double> globalSt
     if (! nodePlaybackContext)
         return;
 
+    playHeadLead = globalStreamTime.getLength();    // the next block starts at the END of this range
     const auto globalSampleRange = tracktion::graph::timeToSample (globalStreamTime, sampleRate);
     nodePlaybackContext->resyncToReferenceSampleRange (globalSampleRange);
+}
+
+TimePosition EditPlaybackContext::getUnloopedStartOfNextBlock() const
+{
+    if (! nodePlaybackContext)
+        return {};
+
+    return TimePosition::fromSamples (nodePlaybackContext->getUnloopedStartOfNextBlock(), getSampleRate());
+}
+
+TimePosition EditPlaybackContext::getTimeHeardAtMidiTime (double messageTime, bool unlooped) const
+{
+    // the message time has the output latency added, but what is heard lies that much BEHIND what is being played
+    const auto streamTime = messageTime - 2.0 * edit.engine.getDeviceManager().getOutputLatencySeconds() + playHeadLead.load();
+
+    return unlooped ? globalStreamTimeToEditTimeUnlooped (streamTime)
+                    : globalStreamTimeToEditTime (streamTime);
 }
 
 void EditPlaybackContext::setThreadPoolStrategy (int type)

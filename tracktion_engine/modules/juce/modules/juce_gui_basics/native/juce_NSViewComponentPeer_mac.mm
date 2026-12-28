@@ -215,7 +215,9 @@ public:
        #if JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS
         if (@available (macOS 10.14, *))
         {
-            metalRenderer = CoreGraphicsMetalLayerRenderer::create();
+            // Max Studio (2026-12-23): only for the window that asks for it (the main one); plug-in windows and the glass ones stay as they were
+            if (component.getProperties().contains ("maxFastDraw"))
+                metalRenderer = CoreGraphicsMetalLayerRenderer::create();
             layerDelegate.reset (JuceCALayerDelegate::construct (this));
         }
        #endif
@@ -1097,7 +1099,48 @@ public:
     void onVBlank (double timestampSec)
     {
         callVBlankListeners (timestampSec);
+       #if JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS
+        // Max Studio (2026-12-24): a picture that could not be put on the screen is drawn again by itself (twice a second at most,
+        // only while the window can be seen): it stayed old until something else changed
+        if (metalRenderer != nullptr && metalRenderer->lastPictureNotShown())
+        {
+            const auto nowMs = Time::getMillisecondCounter();
+
+            if (nowMs - lastPresentRetry > 500 && [view window] != nil
+                 && ([[view window] occlusionState] & NSWindowOcclusionStateVisible) != 0)
+            {
+                lastPresentRetry = nowMs;
+                deferredRepaints.add (Rectangle<float> ((float) view.frame.size.width, (float) view.frame.size.height));
+            }
+        }
+       #endif
         setNeedsDisplayRectangles();
+    }
+
+    // rectangles that share a row become one; when there are still many, one for all
+    static void joinIntoRows (RectangleList<float>& list)
+    {
+        std::vector<Rectangle<float>> r (list.begin(), list.end());
+        std::sort (r.begin(), r.end(), [] (const auto& a, const auto& b) { return a.getY() < b.getY(); });
+
+        std::vector<Rectangle<float>> rows;
+
+        for (const auto& i : r)
+        {
+            if (! rows.empty() && i.getY() <= rows.back().getBottom() + 2.0f)
+                rows.back() = rows.back().getUnion (i);
+            else
+                rows.push_back (i);
+        }
+
+        const auto all = list.getBounds();
+        list.clear();
+
+        if (rows.size() > 48)
+            list.add (all);
+        else
+            for (const auto& i : rows)
+                list.add (i);
     }
 
     void setNeedsDisplayRectangles()
@@ -1119,6 +1162,11 @@ public:
 
         const auto frameSize = view.frame.size;
         const Rectangle currentBounds { (float) frameSize.width, (float) frameSize.height };
+
+        // Max Studio (2026-12-23): every place is painted by a walk through the whole window; hundreds of small places at
+        // once (a selection of 280 clips) cost 150 - 250 ms (his log: 207000 paint calls). Many of them are joined first.
+        if (deferredRepaints.getNumRectangles() > 48)
+            joinIntoRows (deferredRepaints);
 
         for (auto& i : deferredRepaints)
             [view setNeedsDisplayInRect: makeCGRect (i)];
@@ -1757,6 +1805,7 @@ public:
 
     Rectangle<float> lastSizeBeforeZoom;
     RectangleList<float> deferredRepaints;
+    uint32 lastPresentRetry = 0;      // Max Studio
     uint32 lastRepaintTime;
 
     std::optional<KeyEventAttributes> lastSeenKeyEvent;
@@ -2239,13 +2288,19 @@ struct JuceNSViewClass final : public NSViewComponentPeerWrapper<ObjCClass<NSVie
                     layer.device = MTLCreateSystemDefaultDevice();
                     layer.framebufferOnly = NO;
                     layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+
+                    // Max Studio: the same colours as the other windows (without it the screen's own, stronger colours were used as they are)
+                    CGColorSpaceRef sRGB = CGColorSpaceCreateWithName (kCGColorSpaceSRGB);
+                    layer.colorspace = sRGB;
+                    CGColorSpaceRelease (sRGB);
+
                     layer.opaque = getOwner (self)->getComponent().isOpaque();
                     layer.needsDisplayOnBoundsChange = YES;
                     layer.drawsAsynchronously = YES;
                     layer.delegate = owner->layerDelegate.get();
 
                     if (@available (macOS 10.13, *))
-                        layer.allowsNextDrawableTimeout = NO;
+                        layer.allowsNextDrawableTimeout = YES;      // Max Studio: (was NO; see juce_CGMetalLayerRenderer_mac.h)
 
                     return layer;
                 }

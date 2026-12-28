@@ -88,7 +88,8 @@ namespace MouseActions
                 { "menu",      "Open the track menu",                              ctrl,  plain },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "ruler", "Arrange", "Ruler - click / drag",
-              { { "locate",    "Move the playhead (drag: scrub)",                  none,  plain },
+              { { "locate",    "Move the playhead (on the grid with Snap on)",       none,  plain },
+                { "free",      "Move the playhead off the grid",                   cmd,   plain },
                 { "menu",      "Open the ruler menu",                              ctrl,  plain },
                 { "play",      "Play from here",                                   -1,    playFromHere },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
@@ -96,20 +97,20 @@ namespace MouseActions
               { { "point",     "Add / move a point (on the grid)",                 none,  plain },
                 { "valueOnly", "Move the value only",                              shift, plain },
                 { "free",      "Off the grid",                                     cmd,   plain },
-                { "remove",    "Remove the point",                                 alt,   plain },
-                { "menu",      "Open the line menu (shapes)",                      ctrl,  plain },
+                { "remove",    "Remove the point; a drag beside it: a time range", alt,   plain },
+                { "menu",      "Open the line menu (shapes)",                     ctrl,  plain },
                 { "timeOnly",  "Move in time only (value stays)",                  -1,    timeOnly },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "fader", "Mixer", "Fader - click / drag",
               { { "move",      "Move the fader",                                   none,  plain },
                 { "reset",     "Back to 0 dB",                                     alt,   plain },
-                { "fine",      "Fine: a slow drag",                                -1,    fineDrag },
+                { "fine",      "Fine: a slow drag",                                shift, fineDrag },
                 { "zero",      "Back to 0 dB (any key)",                           -1,    resetValue },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "pan", "Mixer", "Pan knob - click / drag",
               { { "move",      "Turn the knob",                                    none,  plain },
                 { "reset",     "Back to the centre",                               alt,   plain },
-                { "fine",      "Fine: a slow drag",                                -1,    fineDrag },
+                { "fine",      "Fine: a slow drag",                                shift, fineDrag },
                 { "zero",      "Back to the centre (any key)",                     -1,    resetValue },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "note", "Piano Roll", "Note - click / drag",
@@ -122,9 +123,9 @@ namespace MouseActions
                 { "pitchOnly", "Move in pitch only (same time)",                   -1,    pitchOnly },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "grid", "Piano Roll", "Empty grid - click / drag",
-              { { "add",       "Add a note",                                       none,  plain },
-                { "lasso",     "Lasso select",                                     cmd,   plain },
-                { "lassoAdd",  "Lasso, add to the selection",                      shiftCmd, plain },
+              { { "add",       "The chosen tool (arrow: select, pencil: draw)",                                       none,  plain },
+                { "lasso",     "The other tool while the key is held",                                     cmd,   plain },
+                { "lassoAdd",  "Select, added to what is chosen",                      shiftCmd, plain },
                 { "erase",     "Erase notes (drag over them)",                     ctrl,  plain },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "marker", "Audio Editor", "Stretch marker - click / drag",
@@ -238,12 +239,27 @@ namespace MouseActions
                 this->setVelocityModeParameters (0.15, 1, 0.0, false);
                 fine = true;
             }
+            else this->setVelocityModeParameters (1.0, 1, 0.0, false);       // (Cmd was fine by JUCE's own way, which jumps when the key is let go: mouseDrag does it now)
+            // (2026-12-26, control-14) a fader is moved from where it stands: it jumped to the mouse, so taking the cap at its edge, or a click beside
+            // it, changed the level (of every selected track). Double-click = 0 dB, Option + click, the number to type in: as before
+            if (this->isHorizontal() || this->isVertical())
+            {
+                this->setSliderSnapsToMousePosition (false);
+                this->setMouseDragSensitivity (jmax (40, roundToInt (std::abs (this->getPositionOfValue (this->getMaximum()) - this->getPositionOfValue (this->getMinimum())))));
+            }
             Base::mouseDown (withMods (e0, r.mods));
         }
         void mouseDrag (const MouseEvent& e0) override
         {
             if (special == nothing || special == resetValue) return;
-            Base::mouseDrag (withMods (e0, resolve (mousePlace, e0.mods).mods));
+            const auto r = resolve (mousePlace, e0.mods);
+            if (fine) { Base::mouseDrag (withMods (e0, r.mods)); return; }
+            // Shift held = a fifth of the way, at any moment of the drag (as the knobs of our plug-ins)
+            const auto f = withMods (e0, e0.mods.isShiftDown() || e0.mods.isCommandDown() ? e0.mods.withFlags (ModifierKeys::shiftModifier) : e0.mods);
+            const Point<float> at (e0.mouseDownPosition.x + FineDrag::right (f), e0.mouseDownPosition.y - FineDrag::up (f));
+            const auto m = withMods (e0, r.mods.withoutFlags (ModifierKeys::shiftModifier));
+            Base::mouseDrag (MouseEvent (m.source, at, m.mods, m.pressure, m.orientation, m.rotation, m.tiltX, m.tiltY, m.eventComponent, m.originalComponent,
+                                         m.eventTime, m.mouseDownPosition, m.mouseDownTime, m.getNumberOfClicks(), m.mouseWasDraggedSinceMouseDown()));
         }
         void mouseUp (const MouseEvent& e0) override
         {
@@ -252,7 +268,7 @@ namespace MouseActions
             {
                 fine = false;
                 this->setVelocityBasedMode (false);
-                this->setVelocityModeParameters (1.0, 1, 0.0, true, ModifierKeys::ctrlAltCommandModifiers);
+                this->setVelocityModeParameters (1.0, 1, 0.0, false);
             }
             if (sp == nothing || sp == resetValue) return;
             Base::mouseUp (withMods (e0, resolve (mousePlace, e0.mods).mods));
@@ -264,7 +280,20 @@ namespace MouseActions
     };
 
     inline String exportText() { return Settings::get().getValue ("mouseActions"); }
-    inline void importText (const String& s) { Settings::get().setValue ("mouseActions", s); load(); }
+    // (2026-12-26, commands-32) false: no line of it is a mouse action - the present table stays
+    inline bool importText (const String& s)
+    {
+        int good = 0;
+        for (auto& l : StringArray::fromLines (s))
+        {
+            auto t = StringArray::fromTokens (l, "\t", {});
+            if (t.size() < 3 || ! isPositiveAndBelow (t[1].getIntValue(), (int) numCombos)) continue;
+            if (auto* p = place (t[0])) for (auto& a : p->actions) if (t[2] == a.key) { ++good; break; }
+        }
+        if (good == 0) return false;
+        Settings::get().setValue ("mouseActions", s); load();
+        return true;
+    }
 
     //==========================================================================
     // the window: places on the left, one row per modifier on the right (design/307_mouse_actions.png)
@@ -312,7 +341,7 @@ namespace MouseActions
             for (auto* b : { &resetPlaceBtn, &resetAllBtn, &exportBtn, &importBtn })
             { const int w = b == &resetPlaceBtn ? 150 : 100; b->setBounds (x, foot.getY(), w, 34); x += w + 10; }
             r.removeFromBottom (12);
-            list.setBounds (r.removeFromLeft (290));
+            list.setBounds (r.removeFromLeft (310));       // (2026-12-26, app-8-11)
             r.removeFromLeft (24);
             heading.setBounds (r.removeFromTop (30));
             r.removeFromTop (8);
@@ -339,7 +368,7 @@ namespace MouseActions
                 auto* b = boxes[c];
                 b->clear (dontSendNotification);
                 auto* st = standardFor (p, c);
-                if (st == nullptr) b->addItem ("As standard", 1);
+                if (st == nullptr) b->addItem ("Nothing Special", 1);
                 int id = 2;
                 for (auto& a : p.actions) b->addItem (a.name, id++);
                 auto* a = actionFor (p, c);
@@ -348,7 +377,7 @@ namespace MouseActions
                 b->setSelectedId (sel, dontSendNotification);
                 const bool changed = chosen().count (p.key) != 0 && chosen()[p.key].count (c) != 0;
                 standards[c]->setText ((changed ? String (CharPointer_UTF8 ("\xe2\x97\x8f  ")) : String())
-                                       + "Standard: " + (st != nullptr ? String (st->name) : String ("as before")), dontSendNotification);
+                                       + "Standard: " + (st != nullptr ? String (st->name) : String ("nothing special")), dontSendNotification);
                 standards[c]->setColour (Label::textColourId, changed ? P().accent : P().text3);
             }
             list.repaintRow (current);
@@ -373,7 +402,7 @@ namespace MouseActions
             if (selected) { g.setColour (P().accent.withAlpha (0.22f)); g.fillRoundedRectangle (0, 0, (float) w, (float) h, 5.0f);
                             g.setColour (P().accent); g.fillRect (0, 0, 3, h); }
             g.setColour (P().text3); g.setFont (FontOptions (11.0f, Font::bold));
-            g.drawText (String (p.group).toUpperCase(), 12, 0, 90, h, Justification::centredLeft);
+            g.drawText (String (p.group), 12, 0, 90, h, Justification::centredLeft);
             g.setColour (selected ? P().text : P().text2); g.setFont (FontOptions (14.0f));
             g.drawText (p.name, 100, 0, w - 140, h, Justification::centredLeft);
             if (auto n = changedCount (p.key))
@@ -403,7 +432,7 @@ namespace MouseActions
         {
             chooser = std::make_unique<FileChooser> ("Import mouse actions", File::getSpecialLocation (File::userDocumentsDirectory), "*.txt");
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                                  [this] (const FileChooser& fc) { auto f = fc.getResult(); if (f.existsAsFile()) { importText (f.loadFileAsString()); show (current); } });
+                                  [this] (const FileChooser& fc) { auto f = fc.getResult(); if (f.existsAsFile()) { sub.setText (importText (f.loadFileAsString()) ? "Mouse actions imported: " + f.getFileName() : "Not a mouse actions file: " + f.getFileName() + " - nothing was changed", dontSendNotification); show (current); } });
         }
     };
 }

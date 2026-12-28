@@ -41,8 +41,7 @@ namespace AI::Gen
             if (b - a >= 1.0) return { std::round (a), std::round (b) };
         }
         auto bpb = (double) ts.getTimeSigAt (tr.getPosition()).numerator.get();
-        auto now = ts.toBeats (tr.getPosition()).inBeats();
-        auto start = std::floor (now / bpb) * bpb;
+        const auto start = Tools::barAt (ts, tr.getPosition()).start;      // (2026-12-26, c1-2: also after a change of time signature)
         return { start, start + defaultBars * bpb };
     }
 
@@ -211,19 +210,22 @@ namespace AI::Gen
     inline String drumBeat (PatternModel& pm, int styleIndex, Random& rnd)
     {
         auto& st = styles()[(size_t) jlimit (0, (int) styles().size() - 1, styleIndex)];
+        // (2026-12-26, tools-11) every change is in the undo step; nothing is touched when there is no channel to write to
+        auto* um = &pm.edit.getUndoManager();
+        bool any = false; for (auto t : pm.getChannelTracks()) any |= drumRole (*t).isNotEmpty();
+        if (! any) return "AI beat: no Kick / Snare / Hat channels in the Step Rack (name them, or add samples)";
         auto pat = pm.getSelected();
-        if (! pat.isValid()) pat = pm.addPattern ("Beat A", 32);
+        if (! pat.isValid()) pat = pm.addPattern ("Beat A", 32, um);
         auto id = pat[IDs::patternId].toString();
         // keep the old beat
         {
-            auto copy = pm.clonePattern (pat);
-            copy.setProperty (IDs::name, pat[IDs::name].toString() + " (before AI)", nullptr);
+            auto copy = pm.clonePattern (pat, um);
+            copy.setProperty (IDs::name, pat[IDs::name].toString() + " (before AI)", um);
             pm.select (id);
         }
         int len = jmax (32, (int) pat[IDs::lengthSteps]);
-        pat.setProperty (IDs::lengthSteps, len, nullptr);
-        pat.setProperty (IDs::swing, st.bpm < 100 ? 0.12 : 0.0, nullptr);      // a little swing for the slow grooves
-        int used = 0;
+        if (len != (int) pat[IDs::lengthSteps]) pm.setLength (pat, len, um);      // (2026-12-26, app3-9: with its clips)
+        pat.setProperty (IDs::swing, st.bpm < 100 ? 0.12 : 0.0, um);      // a little swing for the slow grooves
         StringArray missing { "kick", "snare / clap", "hat" };
         for (auto t : pm.getChannelTracks())
         {
@@ -234,7 +236,6 @@ namespace AI::Gen
             if (role == "kick") missing.removeString ("kick");
             if (role == "snare" || role == "clap") missing.removeString ("snare / clap");
             if (role == "hat") missing.removeString ("hat");
-            ++used;
             for (int s = 0; s < len; ++s)
             {
                 auto bar = (s / 16) % 2;
@@ -250,11 +251,10 @@ namespace AI::Gen
                 }
                 // the last bar of a 4-bar pattern gets a small fill on the snare
                 if (role == "snare" && len >= 64 && s >= len - 4 && rnd.nextFloat() < 0.6f) v = 70 + (s - (len - 4)) * 12;
-                pm.setStepNoRegen (pat, t->itemID, s, jlimit (0, 127, v));
+                pm.setStepNoRegen (pat, t->itemID, s, jlimit (0, 127, v), um);
             }
         }
         pm.regenerate (pat);
-        if (used == 0) return "AI beat: no Kick / Snare / Hat channels in the Step Rack (name them, or add samples)";
         String msg = "AI beat: " + String (st.name) + " (" + String (st.bpm) + " BPM feel) into " + pat[IDs::name].toString()
                    + ", the old one is kept as \"" + pat[IDs::name].toString() + " (before AI)\"";
         if (! missing.isEmpty()) msg << ". No channel for: " << missing.joinIntoString (", ");
@@ -287,9 +287,9 @@ namespace AI::Gen
                 if (drumRole (*ct) == "kick" && pat.isValid())
                 {
                     int len = (int) pat[IDs::lengthSteps];
-                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats())
+                    for (double bar = fromBeat; bar < toBeat; bar += len * PatternModel::stepBeats (pat))
                         for (int s = 0; s < len; ++s)
-                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats());
+                            if (PatternModel::getStep (pat, ct->itemID, s) > 0) hits.push_back (bar + s * PatternModel::stepBeats (pat));
                     break;
                 }
             if (hits.empty())
@@ -446,10 +446,9 @@ namespace AI::Song
                 auto s = ts.toBeats (c->getPosition().getStart()).inBeats(), e = ts.toBeats (c->getPosition().getEnd()).inBeats();
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))
                 {
-                    auto content = mc->getContentStartBeat().inBeats();
-                    for (auto n : mc->getSequence().getNotes())
+                    for (auto& n : TrackHelpers::heardNotes (*mc))            // (2026-12-26, main-15: with the passes of a loop)
                     {
-                        auto nb = content + n->getStartBeat().inBeats();
+                        auto nb = n.beat;
                         if (nb < s - 1.0e-6 || nb >= e) continue;
                         auto bar = (int) std::floor (nb / bpb);
                         if (bar >= 0 && bar < bars) on[(size_t) bar][(size_t) ti] = true;
@@ -486,7 +485,7 @@ namespace AI::Song
         { juce::Array<te::Track*> all; for (auto t : tracks) all.add (t); p.tracksToDo = te::toBitSet (all); }
         p.usePlugins = true;
         p.useMasterPlugins = false;
-        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) { tmp.deleteFile(); return out; }
+        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) { tmp.deleteFile(); return {}; }       // (tools-43: stopped - nothing was heard)
 
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (tmp));
@@ -662,18 +661,22 @@ namespace AI::Song
             for (auto c : t->getClips()) if (! c->isMuted()) endBeat = jmax (endBeat, ts.toBeats (c->getPosition().getEnd()).inBeats());
         const int bars = (int) std::ceil (endBeat / bpb - 1.0e-6);
         if (bars < 8) return "Song structure: the song is too short (needs at least 8 bars of music)";
-        auto secs = analyse (listen (edit, tracks, bars));
+        // (2026-12-26, tools-43) Cancel in the render wrote "Break" over the song's parts
+        const auto heard = listen (edit, tracks, bars);
+        if (heard.empty()) return "Song structure: stopped - nothing was changed";
+        auto secs = analyse (heard);
         if (secs.size() < 2) return "Song structure: the song sounds the same all the way through - no parts to mark";
 
         auto& um = edit.getUndoManager();
-        if (auto l = Arranger::list (edit, false); l.isValid()) l.removeAllChildren (&um);
+        int old = 0;
+        if (auto l = Arranger::list (edit, false); l.isValid()) { old = l.getNumChildren(); l.removeAllChildren (&um); }
         StringArray summary;
         for (auto& s : secs)
         {
             Arranger::add (edit, s.start * bpb, s.len * bpb, s.name);
             summary.add (s.name + " " + String (s.len));
         }
-        return "Song structure (bars): " + summary.joinIntoString (", ");
+        return "Song structure (bars): " + summary.joinIntoString (", ") + (old > 0 ? " - in place of the " + String (old) + " parts there were (Undo brings them back)" : String());
     }
 }
 
@@ -745,8 +748,9 @@ namespace AI::Mix
             {
                 if (auto c = AI::mainClipOf (*t))
                 {
-                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * c->getSpeedRatio(),
-                                           c->getPosition().getLength().inSeconds() * c->getSpeedRatio()) + c->getGainDB();
+                    const double rate = Tools::fileRate (*c);           // (2026-12-26, c10-21)
+                    measured = loudnessDb (edit.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * rate,
+                                           c->getPosition().getLength().inSeconds() * rate) + c->getGainDB();
                     kind = t->state.getProperty (IDs::trackIcon).toString();
                     if (kind.isEmpty()) kind = AI::classify (edit.engine, c->getOriginalFile()).kind;
                 }

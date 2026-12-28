@@ -7,7 +7,7 @@
 // The shown parameter is stored on the track (survives save / reopen).
 namespace Automation
 {
-    inline const Identifier shownID ("maxAutoShown"), paramID ("maxAutoParam");
+    inline const Identifier shownID ("maxAutoShown"), paramID ("maxAutoParam"), placeID ("maxAutoPlace");
     constexpr int laneH = 74;
 
     inline bool isShown (const te::Track& t) { return (bool) t.state.getProperty (shownID, false); }
@@ -27,7 +27,10 @@ namespace Automation
         {
             auto* plug = p->getPlugin();
             if (dynamic_cast<te::LevelMeterPlugin*> (plug) != nullptr) continue;
-            if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr) out.add (p);
+            // (2026-12-26, app4-11) a folder that became a bus: its fader is the bus's; the VCA behind it stays at 0 dB ("Volume" was there twice)
+            if (dynamic_cast<te::VCAPlugin*> (plug) != nullptr && ! p->hasAutomationPoints())
+                if (auto* f = dynamic_cast<te::FolderTrack*> (&t); f != nullptr && f->getVolumePlugin() != nullptr) continue;
+            if (dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr || dynamic_cast<te::VCAPlugin*> (plug) != nullptr) out.add (p);
             else rest.add (p);
         }
         out.addArray (rest);
@@ -39,13 +42,30 @@ namespace Automation
         auto all = paramsFor (t);
         auto key = t.state.getProperty (paramID).toString();
         for (auto p : all) if (keyFor (*p) == key) return p;
+        // (2026-12-26, app4-15) the copy of a track or folder: its plug-ins have new IDs. The same parameter of the plug-in at the same place
+        // (a line chosen in an older version has no place: the fader's Volume / Pan only)
+        const auto id = key.fromFirstOccurrenceOf ("/", false, false);
+        const auto from = t.state.getProperty (placeID).toString();
+        const bool copied = from.isNotEmpty() && ! from.startsWith (t.itemID.toString() + ":");       // (else the plug-in was removed: Volume)
+        const int place = from.fromLastOccurrenceOf (":", false, false).getIntValue();
+        for (auto p : all)
+            if (auto* plug = p->getPlugin(); plug != nullptr && p->paramID == id
+                && (copied ? t.pluginList.indexOf (plug) == place : from.isEmpty() && dynamic_cast<te::VolumeAndPanPlugin*> (plug) != nullptr)) return p;
         return all.isEmpty() ? nullptr : all.getFirst();     // default: volume
+    }
+
+    // the parameter whose line the track shows
+    inline void choose (te::Track& t, te::AutomatableParameter& p)
+    {
+        t.state.setProperty (paramID, keyFor (p), nullptr);
+        t.state.setProperty (placeID, t.itemID.toString() + ":" + String (p.getPlugin() != nullptr ? t.pluginList.indexOf (p.getPlugin()) : -1), nullptr);
     }
 
     inline String displayName (te::AutomatableParameter& p)
     {
         if (dynamic_cast<te::VolumeAndPanPlugin*> (p.getPlugin()) != nullptr)
             return p.getParameterName();                        // "Volume", "Pan"
+        if (dynamic_cast<te::VCAPlugin*> (p.getPlugin()) != nullptr) return "Volume";      // (a plain folder's fader)
         return p.getPluginAndParamName();
     }
 
@@ -53,6 +73,118 @@ namespace Automation
     {
         for (auto p : paramsFor (t)) if (p->hasAutomationPoints()) return true;
         return false;
+    }
+}
+
+//==============================================================================
+// (2026-12-26, arrange-38) a time range of an automation line: its points moved, deleted, copied and pasted together, the line outside it untouched
+// (two points close to each other at both ends hold it)
+namespace AutoRange
+{
+    inline constexpr double gap = 0.0005;       // s
+    inline const Identifier rootID ("MAXCLIP"), kindID ("kind"), lenID ("len"), pointID ("P"), tID ("t"), vID ("v"), cID ("c");
+
+    inline float valueAt (te::AutomatableParameter& p, double t) { return p.getCurve().getValueAt (te::TimePosition::fromSeconds (jmax (0.0, t)), p.getCurrentBaseValue()); }
+
+    // (2026-12-26, c4-19) a bent segment that is cut by a range is first drawn with straight pieces that follow the bend (a point put on
+    // it changed the bend on one side and lost it on the other)
+    inline void straighten (te::AutomatableParameter& p, const double* cuts, int numCuts, UndoManager* um)
+    {
+        auto& c = p.getCurve();
+        std::vector<std::pair<double, float>> add;
+        std::vector<int> bent;
+        for (int i = 0; i + 1 < c.getNumPoints(); ++i)
+        {
+            const double a = c.getPointTime (i).inSeconds(), b = c.getPointTime (i + 1).inSeconds();
+            const float va = c.getPointValue (i), vb = c.getPointValue (i + 1);
+            if (std::abs (c.getPointCurve (i)) < 1.0e-6f || std::abs (vb - va) < 1.0e-9f) continue;
+            bool cut = false;                       // (one right before the segment's end leaves the bend as good as it is)
+            for (int k = 0; k < numCuts; ++k) cut = cut || (cuts[k] > a + 1.0e-5 && cuts[k] < b - 1.5 * gap);
+            if (! cut) continue;
+            bent.push_back (i);
+            const float tolerance = 0.004f * std::abs (vb - va);
+            std::function<void (double, float, double, float, int)> split = [&] (double s, float vs, double e, float ve, int depth)
+            {
+                bool straight = depth > 1;
+                for (double f : { 0.25, 0.5, 0.75 }) straight = straight && std::abs (valueAt (p, s + (e - s) * f) - (vs + (ve - vs) * (float) f)) <= tolerance;
+                if (straight || depth >= 12 || e - s < 0.004) return;
+                const double m = 0.5 * (s + e);
+                const float vm = valueAt (p, m);
+                split (s, vs, m, vm, depth + 1);
+                add.push_back ({ m, vm });
+                split (m, vm, e, ve, depth + 1);
+            };
+            split (a, va, b, vb, 0);
+        }
+        for (int i : bent) c.setCurveValue (i, 0.0f, um);
+        for (auto& [t, v] : add) c.addPoint (te::TimePosition::fromSeconds (t), v, 0.0f, um);
+    }
+
+    // points at both ends, inside and just outside, with the values the line has there now
+    inline void pin (te::AutomatableParameter& p, double s, double e, UndoManager* um)
+    {
+        auto& c = p.getCurve();
+        const double at[] = { s - gap, s, e, e + gap };
+        float v[4];
+        for (int i = 0; i < 4; ++i) v[i] = valueAt (p, at[i]);
+        straighten (p, at, 4, um);
+        for (int i = 0; i < 4; ++i)
+        {
+            if (at[i] < 0.0) continue;
+            bool there = false;
+            for (int k = 0; k < c.getNumPoints(); ++k) there = there || std::abs (c.getPointTime (k).inSeconds() - at[i]) < 1.0e-5;
+            if (! there) c.addPoint (te::TimePosition::fromSeconds (at[i]), v[i], 0.0f, um);
+        }
+    }
+    inline std::vector<int> inside (te::AutomatableParameter& p, double s, double e)
+    {
+        std::vector<int> out;
+        auto& c = p.getCurve();
+        for (int i = 0; i < c.getNumPoints(); ++i)
+            if (const double t = c.getPointTime (i).inSeconds(); t > s - 2.0e-5 && t < e + 2.0e-5) out.push_back (i);
+        return out;
+    }
+    // the points between the ends go (the line runs straight from end to end); returns how many
+    inline int remove (te::AutomatableParameter& p, double s, double e, UndoManager* um)
+    {
+        if (p.getCurve().getNumPoints() == 0) return 0;
+        pin (p, s, e, um);
+        const auto in = inside (p, s, e);
+        if (in.size() < 2) return 0;
+        for (int i = in.back() - 1; i > in.front(); --i) p.getCurve().removePoint (i, um);
+        p.getCurve().setCurveValue (in.front(), 0.0f, um);
+        return (int) in.size() - 2;
+    }
+    // values as 0 .. 1 of the parameter's range, so they can go to another parameter
+    inline ValueTree copy (te::AutomatableParameter& p, double s, double e)
+    {
+        ValueTree root (rootID);
+        root.setProperty (kindID, "automation", nullptr);
+        root.setProperty (lenID, e - s, nullptr);
+        auto& c = p.getCurve();
+        auto put = [&] (double t, float v, float k)
+        {
+            ValueTree x (pointID);
+            x.setProperty (tID, t, nullptr); x.setProperty (vID, p.valueRange.convertTo0to1 (p.getValueRange().clipValue (v)), nullptr); x.setProperty (cID, k, nullptr);
+            root.appendChild (x, nullptr);
+        };
+        put (0.0, valueAt (p, s), 0.0f);
+        for (int i = 0; i < c.getNumPoints(); ++i)
+            if (const double t = c.getPointTime (i).inSeconds(); t > s + 2.0e-5 && t < e - 2.0e-5) put (t - s, c.getPointValue (i), c.getPointCurve (i));
+        put (e - s, valueAt (p, e), 0.0f);
+        return root;
+    }
+    inline void paste (te::AutomatableParameter& p, const ValueTree& root, double at, UndoManager* um)
+    {
+        const double len = root[lenID];
+        if (len < 0.001 || root.getNumChildren() < 2) return;
+        auto& c = p.getCurve();
+        if (c.getNumPoints() == 0) c.addPoint (te::TimePosition(), p.getCurrentValue(), 0.0f, um);
+        pin (p, at, at + len, um);
+        const auto in = inside (p, at, at + len);
+        for (auto i = in.rbegin(); i != in.rend(); ++i) c.removePoint (*i, um);
+        for (auto x : root)
+            c.addPoint (te::TimePosition::fromSeconds (at + (double) x[tID]), p.valueRange.convertFrom0to1 (jlimit (0.0f, 1.0f, (float) x[vID])), (float) x[cID], um);
     }
 }
 
@@ -123,10 +255,12 @@ private:
 //==============================================================================
 // The lane itself (drawn under the clips of a track)
 //  click empty   = add point          drag point = move (time + value)
-//  ⌥-click/double-click a point = delete   right-click = lane menu
+//  ⌥-click/double-click a point = delete   right-click = lane menu (on a point: value, delete)
+//  ⌥ + drag beside the points = a time range: a drag of the line in it moves its points, Delete / Cmd+X / C / V work on them
 class AutomationLane : public Component, private Timer
 {
 public:
+    UiPulse::Follower pulseFollower { *this };
     AutomationLane (Project& p, ArrangeView& v, te::Track& t) : project (p), view (v), track (&t)
     {
         startTimerHz (15);
@@ -232,6 +366,13 @@ public:
         autoSpecial = r.special;
         if (autoSpecial == MouseActions::nothing) { dragIndex = -1; return; }
         mouseDownStd (MouseActions::withMods (e0, r.mods));
+        if (dragIndex >= 0 || rangeMode != RangeMode::none)
+            HeldDrag::begin (*this, [this]              // (2026-12-26, control-11) Esc: the line as it was at the press
+            {
+                if (rangeMode == RangeMode::draw) dropMarquee (project.getEdit(), view);
+                else if (dragIndex >= 0 || ! rangeIndex.empty()) project.getEdit().getUndoManager().undoCurrentTransactionOnly();
+                rangeMode = RangeMode::none; rangeIndex.clear(); rangeValue.clear(); rangeParam = nullptr; dragIndex = -1; repaint();
+            });
     }
 
     void mouseDownStd (const MouseEvent& e)
@@ -246,7 +387,7 @@ public:
         auto hit = pointAt (*param, e.position);
         if (e.mods.isPopupMenu())
         {
-            if (hit >= 0) { curve.removePoint (hit, &um); repaint(); return; }
+            if (hit >= 0) { showPointMenu (*param, hit); return; }       // (2026-12-26, arrange-38: it deleted the point at once)
             // on a line between two points: its shape is in the menu
             int seg = -1;
             const double sec = view.xToSec (e.x);
@@ -257,26 +398,74 @@ public:
         }
         if (hit >= 0 && e.mods.isAltDown()) { curve.removePoint (hit, &um); repaint(); return; }
 
-        if (hit < 0)
+        // (2026-12-26, arrange-38) Option + drag beside the points: a time range on this line; a drag of the line inside a range moves all its points up / down
+        rangeMode = RangeMode::none; rangeIndex.clear(); rangeValue.clear();
+        view.press (e.position.x);
+        if (hit < 0 && e.mods.isAltDown()) { rangeMode = RangeMode::draw; dropMarquee (project.getEdit(), view); dragIndex = -1; return; }
+        if (hit < 0 && view.hasMarquee() && view.marqueeTracks.count (track->itemID) != 0)
         {
-            auto t = timeAt (e.x);
-            auto v = yToValue (*param, e.position.y);
-            if (curve.getNumPoints() == 0)
-                curve.addPoint (te::TimePosition(), param->getCurrentValue(), 0.0f, &um);   // hold the current value up to here
-            hit = curve.addPoint (t, v, 0.0f, &um);
+            const double sec = view.xToSec (e.x);
+            if (sec >= view.marqueeStart && sec <= view.marqueeEnd) { rangeMode = RangeMode::move; rangeParam = param; dragIndex = -1; return; }     // (without a drag: a point, on the release)
         }
-        dragIndex = hit;
+        if (view.marqueeAuto) dropMarquee (project.getEdit(), view);
+        dragIndex = hit < 0 ? addPointAt (*param, e.x, e.position.y) : hit;
+        grab = hit < 0 ? Point<float>() : pointPos (*param, hit) - e.position;
+        timeToo = false;
+        repaint();
+    }
+    bool timeToo = false;
+    Point<float> grab;          // (2026-12-26, control-13) a point is moved from where it is; it jumped to the mouse, also with a click alone
+
+    int addPointAt (te::AutomatableParameter& param, int x, float y)
+    {
+        auto& um = project.getEdit().getUndoManager();
+        auto& curve = param.getCurve();
+        if (curve.getNumPoints() == 0)
+            curve.addPoint (te::TimePosition(), param.getCurrentValue(), 0.0f, &um);   // hold the current value up to here
+        return curve.addPoint (timeAt (x), yToValue (param, y), 0.0f, &um);
+    }
+
+    void rangeDrag (const MouseEvent& e0)
+    {
+        const auto e = view.edgeScrolled (e0, *this, rangeMode == RangeMode::draw, false);
+        if (e.getDistanceFromDragStart() < 3 && rangeIndex.empty()) return;
+        auto* param = Automation::current (*track);
+        if (param == nullptr) return;
+        if (rangeMode == RangeMode::draw)
+        {
+            const double a = timeAt (roundToInt (view.pressX())).inSeconds(), b = timeAt (e.x).inSeconds();
+            view.marqueeStart = jmin (a, b); view.marqueeEnd = jmax (a, b);
+            view.marqueeTracks = { track->itemID };
+            view.marqueeAuto = true;
+            if (auto* lane = getParentComponent()) lane->repaint();
+            return;
+        }
+        if (param != rangeParam) return;
+        auto& um = project.getEdit().getUndoManager();
+        auto& curve = param->getCurve();
+        if (rangeIndex.empty())
+        {
+            if (curve.getNumPoints() == 0) curve.addPoint (te::TimePosition(), param->getCurrentValue(), 0.0f, &um);
+            AutoRange::pin (*param, view.marqueeStart, view.marqueeEnd, &um);
+            rangeIndex = AutoRange::inside (*param, view.marqueeStart, view.marqueeEnd);
+            for (int i : rangeIndex) rangeValue.push_back (param->valueRange.convertTo0to1 (param->getValueRange().clipValue (curve.getPointValue (i))));
+        }
+        const float d = (e.mouseDownPosition.y - e.position.y) / (float) jmax (1, area().getHeight());
+        for (size_t i = 0; i < rangeIndex.size(); ++i)
+            if (rangeIndex[i] < curve.getNumPoints()) curve.setPointValue (rangeIndex[i], param->valueRange.convertFrom0to1 (jlimit (0.0f, 1.0f, rangeValue[i] + d)), &um);
         repaint();
     }
 
     void mouseDrag (const MouseEvent& e) override
     {
-        if (dragIndex < 0) return;
+        if (rangeMode != RangeMode::none) { rangeDrag (e); return; }
+        if (dragIndex < 0 || ! reallyDragged (e)) return;
         auto* param = Automation::current (*track);
         if (param == nullptr) return;
         auto& curve = param->getCurve();
-        auto t = timeAt (e.x);
-        auto v = yToValue (*param, e.position.y);
+        timeToo = timeToo || std::abs (e.getDistanceFromDragStartX()) >= 4;       // (straight up or down: the value only, the time does not go onto the grid)
+        auto t = timeToo ? timeAt (roundToInt (e.position.x + grab.x)) : curve.getPointTime (dragIndex);
+        auto v = yToValue (*param, e.position.y + grab.y);
         if (MouseActions::resolve ("automation", e.mods).mods.isShiftDown())     // shift = value only
             t = curve.getPointTime (dragIndex);
         if (autoSpecial == MouseActions::timeOnly)        // (307) time only: the value stays
@@ -285,7 +474,14 @@ public:
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragIndex = -1; repaint(); }
+    void mouseUp (const MouseEvent& e) override
+    {
+        HeldDrag::end();
+        if (rangeMode == RangeMode::move && rangeIndex.empty())
+            if (auto* param = Automation::current (*track); param != nullptr && param == rangeParam) addPointAt (*param, e.getMouseDownX(), e.mouseDownPosition.y);
+        rangeMode = RangeMode::none; rangeIndex.clear(); rangeValue.clear(); rangeParam = nullptr;
+        dragIndex = -1; repaint();
+    }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -313,7 +509,13 @@ private:
     ArrangeView& view;
     te::Track::Ptr track;
     int dragIndex = -1, hoverIndex = -1;
+    // (arrange-38) what a drag beside the points does; the points of the range and their values (0 .. 1) when the drag began
+    enum class RangeMode { none, draw, move } rangeMode = RangeMode::none;
+    te::AutomatableParameter* rangeParam = nullptr;       // (compared only, never used through)
+    std::vector<int> rangeIndex;
+    std::vector<float> rangeValue;
     int lastPoints = -1;
+    int64 lastHash = 0;
     te::AutomatableParameter* lastParam = nullptr;
     float lastValue = 0;
 
@@ -341,7 +543,7 @@ private:
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (s)).inBeats();
             auto g = jmax (0.0625, view.gridBeats * 0.25);       // automation snaps 4x finer than the grid
-            s = ts.toTime (te::BeatPosition::fromBeats (std::round (b / g) * g)).inSeconds();
+            s = ts.toTime (te::BeatPosition::fromBeats (ArrangeView::nearestLine (ts, b, g))).inSeconds();       // (2026-12-26, arrange-11)
         }
         return te::TimePosition::fromSeconds (s);
     }
@@ -390,6 +592,45 @@ public:
         }
     }
 private:
+    // (2026-12-26, arrange-38) a point's own menu: its value typed in, or away with it
+    void showPointMenu (te::AutomatableParameter& param, int index)
+    {
+        te::AutomatableParameter::Ptr p (&param);
+        const auto time = param.getCurve().getPointTime (index);
+        Component::SafePointer<AutomationLane> safe (this);
+        // (the point is found again by its time: the curve can have changed while the menu or the window was open)
+        auto find = [safe, p, time] { if (safe != nullptr && Automation::current (*safe->track) == p.get()) for (int i = 0; i < p->getCurve().getNumPoints(); ++i) if (p->getCurve().getPointTime (i) == time) return i; return -1; };
+        PopupMenu m;
+        m.addSectionHeader (Automation::displayName (param) + ": " + param.valueToString (param.getCurve().getPointValue (index)).trim());
+        m.addItem (String (CharPointer_UTF8 ("Value\xe2\x80\xa6")), [safe, p, find]
+        {
+            const int i = find();
+            if (i < 0) return;
+            auto* w = new AlertWindow (Automation::displayName (*p), "The value of this point", MessageBoxIconType::NoIcon);
+            w->addTextEditor ("value", p->valueToString (p->getCurve().getPointValue (i)).trim());
+            w->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+            w->enterModalState (true, ModalCallbackFunction::create ([safe, p, find, w] (int r)
+            {
+                const int k = find();
+                const auto text = w->getTextEditorContents ("value").trim();
+                if (r != 1 || k < 0 || text.isEmpty()) return;
+                auto& um = safe->project.getEdit().getUndoManager();
+                um.beginNewTransaction ("Automation value");
+                p->getCurve().setPointValue (k, p->getValueRange().clipValue (p->stringToValue (text)), &um);
+                safe->repaint();
+            }), true);
+        });
+        m.addItem ("Delete", [safe, p, find]
+        {
+            const int i = find();
+            if (i < 0) return;
+            auto& um = safe->project.getEdit().getUndoManager();
+            um.beginNewTransaction ("Delete automation point");
+            p->getCurve().removePoint (i, &um);
+            safe->repaint();
+        });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
     void showMenu (te::AutomatableParameter& param, int segment = -1)
     {
         PopupMenu m;
@@ -453,8 +694,10 @@ private:
         {
             auto n = param->getCurve().getNumPoints();
             auto v = param->getCurrentValue();
-            if (param != lastParam || n != lastPoints || (n == 0 && v != lastValue))
-            { lastParam = param; lastPoints = n; lastValue = v; repaint(); }
+            // (2026-12-26, arrange-44) the points themselves too: an Undo of a moved point left the old line on the screen
+            const auto hash = UI::treeHash (param->getCurve().state);
+            if (param != lastParam || n != lastPoints || hash != lastHash || (n == 0 && v != lastValue))
+            { lastParam = param; lastPoints = n; lastHash = hash; lastValue = v; repaint(); }
         }
     }
 };
@@ -523,6 +766,14 @@ namespace Take
             if (m->getDestID().paramID == param->paramID && owner != nullptr && m->getDestID().automatableEditItemID == owner->itemID)
                 return m;
         return create ? list->addCurve (*param) : nullptr;
+    }
+
+    // (2026-12-26, app-2-2) the line a clip has ("Take Volume"), or nothing: Glue and Merge to stereo would lose it
+    inline String lineOf (te::Clip& c)
+    {
+        for (auto k : { Kind::vol, Kind::pan, Kind::pitch })
+            if (auto m = modifierFor (c, k, false); m != nullptr && m->getCurve (typeOf (k)).curve.getNumPoints() > 0) return nameOf (k);
+        return {};
     }
 
     // default (no points) value, normalised 0..1 for drawing

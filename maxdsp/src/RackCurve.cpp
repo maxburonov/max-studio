@@ -1,5 +1,7 @@
 #include "maxdsp/RackCurve.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace maxdsp
@@ -34,10 +36,34 @@ namespace maxdsp
             for (int i = 0; i < s.firLength; ++i) h[(size_t) i] = (float) (s.fir[i] * s.firScale);
             return h;
         }
+        int peakOf (const RackCurveSetting& s)
+        {
+            int k = 0; for (int i = 1; i < s.firLength; ++i) if (std::abs ((int) s.fir[i]) > std::abs ((int) s.fir[k])) k = i;
+            return k;
+        }
+        static bool padded (const RackCurveSetting& s, double sampleRate, bool whole) { return whole && std::abs (sampleRate - 48000.0) > 1e-6 && peakOf (s) < 16; }
+        int firDelay (const RackCurveSetting& s, double sampleRate, bool whole)
+        {
+            return peakOf (s) >= 16 || padded (s, sampleRate, whole) ? (int) std::lround (32.0 * sampleRate / 48000.0) : 0;
+        }
+        std::vector<float> firAt (const RackCurveSetting& s, double sampleRate, bool whole)
+        {
+            auto h = fir (s);
+            if (padded (s, sampleRate, whole)) h.insert (h.begin(), 32, 0.0f);
+            return FirConvolver::resample48k (h, sampleRate, 32);
+        }
+        double tableX (int i) { const double t = 2.0 * i / tableSize - 1.0; return 8.0 * t * std::abs (t); }
+        float look (const std::vector<float>& table, double x)
+        {
+            const double t = std::sqrt (std::min (1.0, std::abs (x) / 8.0)), p = (x < 0 ? 1.0 - t : 1.0 + t) * (tableSize / 2);
+            const int i = std::min (tableSize - 1, (int) p);
+            const double x0 = tableX (i), x1 = tableX (i + 1), w = std::clamp ((x - x0) / (x1 - x0), 0.0, 1.0);   // (even between the points in x)
+            return (float) (table[(size_t) i] + w * (table[(size_t) i + 1] - table[(size_t) i]));
+        }
     }
-    void RackCurveChain::prepare (const RackCurveSetting& s, double sampleRate, int block)
+    void RackCurveChain::prepare (const RackCurveSetting& s, double sampleRate, int block, bool whole)
     {
-        std::memcpy (c, s.curve, sizeof c);
-        conv.prepare (FirConvolver::resample48k (rackcurve::fir (s), sampleRate, 32), block);
+        std::memcpy (c, s.curve, sizeof c); table.clear();
+        conv.prepare (rackcurve::firAt (s, sampleRate, whole), block);
     }
 }

@@ -128,6 +128,9 @@ private:
     juce::ReadWriteLock fileListLock;
 
     CachedFile* getOrCreateCachedFile (const AudioFile&);
+    CachedFile* findCachedFile (const AudioFile&) const;                // [Max Studio] these three
+    CachedFile* useFile (int index) const;
+    Reader::Ptr createCachedReader (const AudioFile&);
     bool serviceNextReader();
     void touchReaders();
 

@@ -17,10 +17,10 @@ namespace ChainClipboard
 
     // (2026-11-14, review W9) which open project a copy came from: track IDs are only matched inside the same one
     // (IDs are numbered 1, 2, 3 ... in every project, so another project's ID pointed at an unrelated track)
-    inline String projectToken (te::Edit& edit)
+    inline String projectToken (te::Edit&)       // (always the open one; 2026-12-26, c5-4: its serial, the address can come back)
     {
         static const String session = String::toHexString (Random::getSystemRandom().nextInt64());
-        return session + ":" + String::toHexString ((pointer_sized_int) &edit);
+        return session + ":" + String (LiveEdit::serial);
     }
 
     // a copied plug-in's state made ready for this project: no automation (it belonged to the other track's
@@ -45,7 +45,9 @@ namespace ChainClipboard
     {
         auto* list = TrackHelpers::pluginListFor (edit, track);
         if (list == nullptr) return 0;
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26: a copy emptied Redo)
         ValueTree v ("MAXCHAIN");
+        v.setProperty ("project", projectToken (edit), nullptr);
         if (track != nullptr)
             if (auto inst = TrackHelpers::findInstrument (track))
             { inst->flushPluginStateToValueTree(); auto s = inst->state.createCopy(); s.removeProperty (te::IDs::id, nullptr); s.setProperty ("maxChainInstrument", true, nullptr); v.appendChild (s, nullptr); }
@@ -87,6 +89,7 @@ namespace ChainClipboard
             {
                 auto s = c.createCopy(); s.removeProperty (te::IDs::id, nullptr);
                 const bool inst = (bool) s.getProperty ("maxChainInstrument", false); s.removeProperty ("maxChainInstrument", nullptr);
+                if (v.hasProperty ("project") && v["project"].toString() != projectToken (edit)) s.removeProperty (te::IDs::sidechainSourceID, nullptr);   // (2026-12-24) another project's track number means another track here
                 prepareForPaste (edit, s);
                 if (inst && ! canHoldInstrument) continue;
                 if (inst && ! replace && TrackHelpers::findInstrument (track) != nullptr) continue;   // add: the target keeps its own instrument
@@ -102,27 +105,31 @@ namespace ChainClipboard
     }
 
     // ---- routing ----
-    // a send's tap, and the index for a tap (as the channel strip places them)
-    inline int sendTapOf (te::AudioTrack& t, te::Plugin& send)
+    // a send's tap, and the index for a tap: as the channel strip places them (TrackHelpers)
+    inline int sendTapOf (te::AudioTrack& t, te::Plugin& send)   { return TrackHelpers::sendTapOf (t, send); }
+    inline int indexForTap (te::AudioTrack& t, int tap)          { return TrackHelpers::indexForTap (t, tap); }
+
+    // (2026-12-26, code-6) bus numbers are a project's own: a bus is told by its name (its track's, as the strip shows it, else its own),
+    // and found by it here
+    inline String busName (te::Edit& edit, int bus)
     {
-        auto& list = t.pluginList;
-        const int me = list.indexOf (&send), vol = list.indexOf (t.getVolumePlugin());
-        if (vol < 0 || me > vol) return 0;
-        for (int i = 0; i < me; ++i)
-            if (dynamic_cast<te::AuxReturnPlugin*> (list[i]) == nullptr && ! isSend (*list[i]) && list[i]->isEnabled()) return 1;
-        return 2;
+        for (auto* p : te::getAllPlugins (edit, false))
+            if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && r->busNumber.get() == bus)
+                if (auto* t = r->getOwnerTrack()) return t->getName().substring (0, 20);
+        return edit.getAuxBusName (bus);
     }
-    inline int indexForTap (te::AudioTrack& t, int tap)
+    inline int busNamed (te::Edit& edit, const String& name)      // -1: none. One that plays into a track first
     {
-        auto& list = t.pluginList;
-        const int vol = list.indexOf (t.getVolumePlugin());
-        if (tap == 1) return vol;
-        if (tap == 2) { int i = 0; while (i < list.size() && dynamic_cast<te::AuxReturnPlugin*> (list[i]) != nullptr) ++i; return i; }
-        return vol < 0 ? -1 : vol + 1;
+        if (name.isEmpty()) return -1;
+        for (auto* p : te::getAllPlugins (edit, false))
+            if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (p)) if (busName (edit, r->busNumber.get()).equalsIgnoreCase (name)) return r->busNumber.get();
+        for (int k = 0; k < 32; ++k) if (edit.getAuxBusName (k).equalsIgnoreCase (name)) return k;
+        return -1;
     }
 
     inline void copyRouting (te::AudioTrack& t)
     {
+        const ScopedValueSetter<bool> noUndo (te::ExternalPlugin::flushWithoutUndo, true);      // (2026-12-26, session-26)
         ValueTree v ("MAXROUTING");
         v.setProperty ("project", projectToken (t.edit), nullptr);
         auto& o = t.getOutput();
@@ -136,6 +143,7 @@ namespace ChainClipboard
                 p->flushPluginStateToValueTree(); auto s = p->state.createCopy(); s.removeProperty (te::IDs::id, nullptr);
                 // where it taps the channel (0 after the fader, 1 before it, 2 before the inserts): kept on paste
                 s.setProperty ("maxTap", sendTapOf (t, *p), nullptr);
+                s.setProperty ("maxBusName", busName (t.edit, dynamic_cast<te::AuxSendPlugin*> (p)->getBusNumber()), nullptr);
                 v.appendChild (s, nullptr);
             }
         routing() = v;
@@ -151,9 +159,23 @@ namespace ChainClipboard
     inline bool hasRouting() { return routingToPaste().isValid(); }
 
     // the output and the sends of the copy replace the target's; a target that would feed itself keeps its output
-    inline int pasteRouting (te::Edit& edit, const Array<te::AudioTrack*>& targets)
+    // leftOut: what had no place in this project (a copy from another one), for the status line
+    inline int pasteRouting (te::Edit& edit, const Array<te::AudioTrack*>& targets, String* leftOut = nullptr)
     {
         auto v = routingToPaste(); if (! v.isValid()) return 0;
+        v = v.createCopy();
+        const bool foreign = v["project"].toString() != projectToken (edit);
+        // (2026-12-26, code-6) from another project: each send to the bus of the same name here, or not at all
+        StringArray gone;
+        if (foreign)
+            for (int i = v.getNumChildren(); --i >= 0;)
+            {
+                auto s = v.getChild (i);
+                const auto name = s["maxBusName"].toString();
+                if (const int b = busNamed (edit, name); b >= 0) { s.setProperty (te::IDs::busNum, b, nullptr); continue; }
+                gone.add (name.isNotEmpty() ? "the send to " + name : String ("a send"));
+                v.removeChild (i, nullptr);
+            }
         edit.getUndoManager().beginNewTransaction ("Paste routing");
         int n = 0;
         for (auto* t : targets)
@@ -165,22 +187,30 @@ namespace ChainClipboard
             else if (out == "track")
             {
                 te::AudioTrack* dst = nullptr;
-                if (v["project"].toString() == projectToken (edit))
+                if (! foreign)
                     for (auto at : te::getAudioTracks (edit)) if (at->itemID.toString() == v["dest"].toString()) dst = at;
                 if (dst == nullptr) for (auto at : te::getAudioTracks (edit)) if (at->getName() == v["destName"].toString()) dst = at;   // another project: by name
                 if (dst != nullptr && dst != t && ! dst->getOutput().feedsInto (t)) o.setOutputToTrack (dst);
+                else if (dst == nullptr) gone.addIfNotAlreadyThere ("the output to " + v["destName"].toString());
             }
             for (auto p : t->pluginList.getPlugins()) if (isSend (*p)) p->deleteFromParent();
-            for (auto c : v)
+            // (2026-12-26, mixer-37) after the fader and dry: each goes in at the same place, so the last one first; before the
+            // fader each goes after the one before it. The order stays the copy's
+            std::vector<ValueTree> order;
+            for (auto c : v) if ((int) c.getProperty ("maxTap", 0) == 1) order.push_back (c);
+            for (int i = v.getNumChildren(); --i >= 0;) if ((int) v.getChild (i).getProperty ("maxTap", 0) != 1) order.push_back (v.getChild (i));
+            for (auto& c : order)
             {
                 auto s = c.createCopy(); s.removeProperty (te::IDs::id, nullptr);
-                const int tap = (int) s.getProperty ("maxTap", 0); s.removeProperty ("maxTap", nullptr);
+                s.removeProperty ("maxBusName", nullptr);
+                const int tap = (int) s.getProperty ("maxTap", 0);        // (kept on the send: mixer-19)
                 prepareForPaste (edit, s);
                 if (auto p = edit.getPluginCache().createNewPlugin (s))
                     t->pluginList.insertPlugin (p, indexForTap (*t, tap), nullptr);
             }
             ++n;
         }
+        if (leftOut != nullptr) *leftOut = gone.joinIntoString (", ");
         return n;
     }
 }

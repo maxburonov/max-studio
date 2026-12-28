@@ -34,6 +34,7 @@ namespace maxdsp
             // (299) input-stage saturation: x -> tanh (k x) / k after the input gain (heavy Input on the FET / Monster / U73b
             // modules distorts far more than the reduction-driven colour). 0 = off; k = inSat (1 = clips around 0 dBFS)
             double inSat = 0.0, inSatAsym = 0.0;
+            double rmsShare = 1.0;                                // (2026-12-26, c8-1) between the peak (0) and that rms (1): a rack knob between a peak and an rms setting
         };
 
         // fitted by a null test to Plugin Lab renders of each reference at its default (vocal, 1 kHz level steps,
@@ -66,8 +67,10 @@ namespace maxdsp
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         std::atomic<float> grDb { 0.0f };
+        void setGlide (bool on) { glide = on; }              // (2026-12-26, app6-7) input and output gain move in 20 ms, not per block
 
     private:
+        bool glide = false; double inGS = -1, outGS = -1;      // (< 0: starts at the target)
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         Params p;

@@ -32,10 +32,10 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff161618));
+        g.fillAll (Colour (0xff161616));
         auto& e = project.getEdit();
         auto& tr = e.getTransport();
-        const auto dim = Colour (0xff828891);
+        const auto dim = Colour (0xff878787);
         const auto green = UI::vivid (Colour (0xff00c853)), red = UI::vivid (Colour (0xffff3d2e));
         const bool rec = tr.isRecording(), play = tr.isPlaying();
         const auto stCol = rec ? red : play ? green : dim;
@@ -52,7 +52,7 @@ public:
         g.setFont (FontOptions (size, Font::bold));
         if (GlyphArrangement::getStringWidth (FontOptions (size, Font::bold), big) > w - 40) size *= (w - 40) / jmax (1.0f, GlyphArrangement::getStringWidth (FontOptions (size, Font::bold), big));
         g.setFont (FontOptions (size, Font::bold));
-        g.setColour (Colour (0xfff0f2f5));
+        g.setColour (Colour (0xfff2f2f2));
         const float cy = md == 0 ? h * 0.47f : h * 0.55f;
         g.drawText (big, Rectangle<float> (0, cy - size * 0.6f, w, size * 1.2f), Justification::centred);
         if (md == 0)
@@ -79,7 +79,12 @@ private:
     String last;
     void timerCallback() override
     {
-        auto now = barsText() + timeText() + String ((int) project.getEdit().getTransport().isPlaying());
+        // (2026-12-26, commands-31) everything that is drawn: tempo, signature and recording too
+        auto& e = project.getEdit();
+        auto& tr = e.getTransport();
+        const auto& sig = e.tempoSequence.getTimeSigAt (tr.getPosition());
+        auto now = barsText() + timeText() + String ((int) tr.isPlaying()) + String ((int) tr.isRecording()) + "|" + String (e.tempoSequence.getTempoAt (tr.getPosition()).getBpm(), 2)
+                   + "|" + String (sig.numerator.get()) + "/" + String (sig.denominator.get());
         if (now != last) { last = now; repaint(); }
     }
 };

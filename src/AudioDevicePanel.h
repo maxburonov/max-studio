@@ -37,7 +37,7 @@ public:
         {
             g.setColour (UI::vivid (c.red).withAlpha (0.13f)); g.fillRoundedRectangle (b, 8.0f);
             g.setColour (UI::vivid (c.red).withAlpha (0.55f)); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
-            g.setColour (UI::vivid (c.red)); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+            g.setColour (c.redText); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));          // (2026-12-26, design-28)
             g.drawText (String (CharPointer_UTF8 ("\xe2\x9a\xa0  No output device: nothing will be heard. Choose one below.")),
                         b.reduced (12, 0), Justification::centredLeft);
         }
@@ -53,11 +53,12 @@ public:
             if (! rowShown (i)) continue;
             auto r = rowR (i);
             if (i != firstShownRow()) { g.setColour (c.bg0.withAlpha (0.6f)); g.fillRect (r.withHeight (1.0f).reduced (1, 0)); }
-            auto l = r.reduced (14, 0).withWidth (360.0f);
+            auto l = r.reduced (14, 0).withRight (controlArea (i).getX() - 10.0f);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
             g.drawText (labels[i], l.withTrimmedBottom (r.getHeight() * 0.45f), Justification::bottomLeft);
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (helps[i], l.withTrimmedTop (r.getHeight() * 0.55f), Justification::topLeft, true);
+            g.drawFittedText (helps[i], l.withTrimmedTop (r.getHeight() * 0.55f).toNearestInt(), Justification::topLeft, 2, 0.9f);      // (2026-12-26, design-27: a long one breaks into two lines)
+            if (d == nullptr && (i == rowRate || i == rowBuf)) g.drawText ("-", controlArea (i), Justification::centredLeft);
         }
         // Output: running state
         {
@@ -77,8 +78,8 @@ public:
         g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         for (auto& ch : chips)
         {
-            g.setColour (ch.on ? UI::vivid (c.accent) : c.bg3); g.fillRoundedRectangle (ch.r, ch.r.getHeight() * 0.5f);
-            g.setColour (ch.on ? Colours::white : c.text2); g.drawText (ch.label, ch.r, Justification::centred);
+            g.setColour (ch.on ? c.neutralOn : c.bg3); g.fillRoundedRectangle (ch.r, ch.r.getHeight() * 0.5f);      // (design-16)
+            g.setColour (ch.on ? c.onNeutral() : c.text2); g.drawText (ch.label, ch.r, Justification::centred);
         }
         if (d != nullptr)
         {
@@ -86,7 +87,7 @@ public:
             const int buf = d->getCurrentBufferSizeSamples();
             const double ms = 1000.0 * buf / sr, total = 1000.0 * (d->getInputLatencyInSamples() + d->getOutputLatencyInSamples() + 2 * buf) / sr;
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-            g.drawText (String (ms, 1) + " ms  (in + out " + String (total, 1) + " ms)", bufTextR(), Justification::centredRight);
+            g.drawText (String (ms, 1) + " ms  (in + out " + String (total, 1) + " ms)", bufTextR(), Justification::centredLeft);
         }
     }
 
@@ -132,7 +133,7 @@ private:
     Rectangle<float> controlArea (int i) const { auto r = rowR (i); return r.withTrimmedLeft (jmin (380.0f, r.getWidth() * 0.42f)).reduced (14, 13); }
     Rectangle<float> stateR() const { auto a = controlArea (rowOut); return a.removeFromRight (98).withTrimmedLeft (8); }
     Rectangle<float> meterR() const { auto a = controlArea (rowIn); return a.removeFromRight (180).withSizeKeepingCentre (180, 8); }
-    Rectangle<float> bufTextR() const { auto a = controlArea (rowBuf); return a.removeFromRight (200); }
+    Rectangle<float> bufTextR() const { auto r = rowR (rowBuf); return controlArea (rowBuf).withY (r.getY() + 35).withHeight (16); }      // (2026-12-26, render-settings-16: under the chips, beside them 1024 and 2048 had no room)
 
     void layout()
     {
@@ -156,13 +157,17 @@ private:
         if (d == nullptr) return;
         auto addRow = [this] (Rectangle<float> a, std::vector<Chip> list)
         {
+            // (render-settings-16) none is left out: too many for the row = all a little narrower
+            auto wide = [] (const Chip& ch) { return GlyphArrangement::getStringWidth (Font (FontOptions (UI::fs (11.5f), Font::bold)), ch.label) + 22.0f; };
+            float total = -8.0f; for (auto& ch : list) total += wide (ch) + 8.0f;
+            const float k = total > a.getWidth() ? a.getWidth() / total : 1.0f;
             float x = a.getX();
             for (auto& ch : list)
             {
-                const float w = GlyphArrangement::getStringWidth (Font (FontOptions (UI::fs (11.5f), Font::bold)), ch.label) + 22.0f;
+                const float w = wide (ch) * k;
                 ch.r = { x, a.getCentreY() - 12, w, 24 };
-                x += w + 8;
-                if (ch.r.getRight() <= a.getRight()) chips.push_back (ch);
+                x += w + 8.0f * k;
+                chips.push_back (ch);
             }
         };
         std::vector<Chip> rates;
@@ -177,8 +182,7 @@ private:
                 bufs.push_back ({ {}, String (b), 0, b, b == d->getCurrentBufferSizeSamples() });
         if (bufs.empty())    // a device that lists odd sizes: show them all
             for (auto b : d->getAvailableBufferSizes()) bufs.push_back ({ {}, String (b), 0, b, b == d->getCurrentBufferSizeSamples() });
-        auto ba = controlArea (rowBuf); ba.removeFromRight (210);
-        addRow (ba, bufs);
+        addRow (controlArea (rowBuf).withY (rowR (rowBuf).getY() + 7).withHeight (24), bufs);
     }
 
     void refresh()
@@ -200,6 +204,7 @@ private:
         const auto setup = dm.getAudioDeviceSetup();
         outBox.setText (setup.outputDeviceName.isNotEmpty() ? setup.outputDeviceName : String(), dontSendNotification);
         if (setup.outputDeviceName.isEmpty()) outBox.setTextWhenNothingSelected ("Choose an output");
+        inBox.setTextWhenNothingSelected ("Choose an input");
         if (setup.inputDeviceName.isEmpty()) inBox.setSelectedId (1000, dontSendNotification);
         else inBox.setText (setup.inputDeviceName, dontSendNotification);
         auto* d = dm.getCurrentAudioDevice();
@@ -215,9 +220,33 @@ private:
         auto setup = dm.getAudioDeviceSetup();
         if (output) setup.outputDeviceName = outBox.getText();
         else setup.inputDeviceName = inBox.getSelectedId() == 1000 ? String() : inBox.getText();
-        setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+        (output ? setup.useDefaultOutputChannels : setup.useDefaultInputChannels) = true;      // (2026-12-26, render-settings-44: the other side keeps its channels)
         apply (setup);
     }
+
+    // (2026-12-26, render-settings-44) a channel in the menu: a click ticks it and the menu stays open; index -1 = all, -2 = none
+    struct ChannelItem : public PopupMenu::CustomComponent
+    {
+        ChannelItem (const String& n, std::shared_ptr<BigInteger> b, int i, int num) : PopupMenu::CustomComponent (false), name (n), bits (std::move (b)), index (i), count (num) {}
+        String name; std::shared_ptr<BigInteger> bits; int index, count;
+        void getIdealSize (int& w, int& h) override { w = GlyphArrangement::getStringWidthInt (Font (FontOptions (UI::fs (13.0f))), name) + 60; h = 22; }
+        void paint (Graphics& g) override
+        {
+            auto r = getLocalBounds();
+            if (isItemHighlighted()) { g.setColour (P().text.withAlpha (0.10f)); g.fillRect (r); }
+            g.setColour (P().text);
+            if (index >= 0 && (*bits)[index]) { const auto tick = getLookAndFeel().getTickShape (1.0f); g.fillPath (tick, tick.getTransformToScaleToFit (r.removeFromLeft (26).toFloat().reduced (8, 6), true)); }
+            g.setFont (FontOptions (UI::fs (13.0f)));
+            g.drawText (name, getLocalBounds().withTrimmedLeft (28), Justification::centredLeft, true);
+        }
+        void mouseUp (const MouseEvent& e) override
+        {
+            if (! getLocalBounds().contains (e.getPosition())) return;
+            if (index >= 0) bits->setBit (index, ! (*bits)[index]);
+            else { bits->clear(); if (index == -1) bits->setRange (0, count, true); }
+            if (auto* p = getParentComponent()) p->repaint();
+        }
+    };
 
     void apply (const AudioDeviceManager::AudioDeviceSetup& setup)
     {
@@ -235,16 +264,23 @@ private:
         const auto active = inputs ? d->getActiveInputChannels() : d->getActiveOutputChannels();
         PopupMenu m;
         m.addSectionHeader (inputs ? "Inputs Max Studio uses" : "Outputs Max Studio uses");
+        // (2026-12-26, render-settings-44) tick as many as needed: the device starts again once, when the menu closes
+        auto bits = std::make_shared<BigInteger> (active);
+        const auto device = d->getName();
+        m.addCustomItem (names.size() + 1, std::make_unique<ChannelItem> ("All", bits, -1, names.size()), nullptr, "All");
+        m.addCustomItem (names.size() + 2, std::make_unique<ChannelItem> ("None", bits, -2, names.size()), nullptr, "None");
+        m.addSeparator();
         for (int i = 0; i < names.size(); ++i)
-            m.addItem (names[i], true, active[i], [this, inputs, i]
-            {
-                auto setup = dm.getAudioDeviceSetup();
-                auto& bits = inputs ? setup.inputChannels : setup.outputChannels;
-                bits.setBit (i, ! bits[i]);
-                (inputs ? setup.useDefaultInputChannels : setup.useDefaultOutputChannels) = false;
-                apply (setup);
-            });
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (inputs ? &inChB : &outChB));
+            m.addCustomItem (i + 1, std::make_unique<ChannelItem> (names[i], bits, i, names.size()), nullptr, names[i]);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (inputs ? &inChB : &outChB), [sp = SafePointer<AudioDevicePanel> (this), inputs, bits, active, device] (int)
+        {
+            if (sp == nullptr || *bits == active) return;
+            if (auto* now = sp->dm.getCurrentAudioDevice(); now == nullptr || now->getName() != device) return;      // (another device meanwhile)
+            auto setup = sp->dm.getAudioDeviceSetup();
+            (inputs ? setup.inputChannels : setup.outputChannels) = *bits;
+            (inputs ? setup.useDefaultInputChannels : setup.useDefaultOutputChannels) = false;
+            sp->apply (setup);
+        });
     }
 
     void changeListenerCallback (ChangeBroadcaster*) override { refresh(); }

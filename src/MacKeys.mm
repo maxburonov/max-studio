@@ -24,7 +24,8 @@ void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler)
                         (f & NSEventModifierFlagShift) != 0,
                         (f & NSEventModifierFlagControl) != 0,
                         (f & NSEventModifierFlagNumericPad) != 0,
-                        (bool) [e isARepeat], (double) [e timestamp], (__bridge void*) e };
+                        (bool) [e isARepeat], (double) [e timestamp], (__bridge void*) e,
+                        (bool) [[[e window] firstResponder] isKindOfClass: [NSText class]] };
         return gKeyHandler (k) ? nil : e;
     }];
 }
@@ -101,6 +102,12 @@ void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<v
     }).detach();
 }
 
+void maxJobDone()
+{
+    [[NSSound soundNamed: @"Glass"] play];
+    [NSApp requestUserAttention: NSInformationalRequest];
+}
+
 bool maxFrontIsUs()
 {
     NSRunningApplication* front = [[NSWorkspace sharedWorkspace] frontmostApplication];
@@ -147,6 +154,7 @@ void maxSetGlass (void* nativeView, bool darkAppearance)
     fx.state = NSVisualEffectStateActive;
     fx.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [frame addSubview: fx positioned: NSWindowBelow relativeTo: content];
+    [fx release];                                 // (c10-19: the window's frame view holds it)
 }
 
 void maxSetGlassPane (void* nativeView, float inset, float radius)
@@ -172,6 +180,7 @@ void maxSetGlassPane (void* nativeView, float inset, float radius)
     fx.layer.cornerRadius = radius;
     fx.layer.masksToBounds = YES;
     [frame addSubview: fx positioned: NSWindowBelow relativeTo: content];
+    [fx release];
 }
 
 // CGWindowListCreateImage is looked up at run time: newer SDKs mark it obsolete (ScreenCaptureKit replaces it), but it
@@ -188,16 +197,36 @@ bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const 
     {
         // kCGWindowListOptionIncludingWindow = 1 << 3, kCGWindowImageBoundsIgnoreFraming = 1 << 0
         CGImageRef img = fn (CGRectMake (x, y, w, h), 1u << 3, (uint32_t) [win windowNumber], 1u << 0);
-        if (img != nullptr) { rep = [[NSBitmapImageRep alloc] initWithCGImage: img]; CGImageRelease (img); }
+        if (img != nullptr) { rep = [[[NSBitmapImageRep alloc] initWithCGImage: img] autorelease]; CGImageRelease (img); }      // (2026-12-26, c10-19: it was never released)
     }
     if (rep == nil)
     {
         NSView* content = [win contentView];
-        if (content == nil) return false;
-        rep = [content bitmapImageRepForCachingDisplayInRect: [content bounds]];
+        if (content == nil || [[NSScreen screens] count] == 0) return false;
+        // (c10-19) only the rectangle asked for: x, y count down from the top of the main screen, AppKit up from its bottom
+        const CGFloat screenH = NSHeight ([[[NSScreen screens] objectAtIndex: 0] frame]);
+        const NSRect inWindow = [win convertRectFromScreen: NSMakeRect (x, screenH - y - h, w, h)];
+        const NSRect part = NSIntersectionRect ([content convertRect: inWindow fromView: nil], [content bounds]);
+        if (NSIsEmptyRect (part)) return false;
+        rep = [content bitmapImageRepForCachingDisplayInRect: part];
         if (rep == nil) return false;
-        [content cacheDisplayInRect: [content bounds] toBitmapImageRep: rep];
+        [content cacheDisplayInRect: part toBitmapImageRep: rep];
     }
     NSData* png = [rep representationUsingType: NSBitmapImageFileTypePNG properties: @{}];
     return png != nil && [png writeToFile: [NSString stringWithUTF8String: pngPath] atomically: YES];
+}
+
+// Main thread. (The screen may go dark; only the sleep of the machine, and App Nap, are held off.)
+void maxKeepAwake (bool on)
+{
+    static id<NSObject> token = nil;
+    if (on == (token != nil)) return;
+    if (on)
+        token = [[[NSProcessInfo processInfo] beginActivityWithOptions: NSActivityUserInitiated reason: @"Playing, recording or rendering"] retain];
+    else
+    {
+        [[NSProcessInfo processInfo] endActivity: token];
+        [token release];
+        token = nil;
+    }
 }

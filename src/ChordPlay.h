@@ -23,17 +23,18 @@ namespace ChordPlay
     // the chord's own interval for a degree of the C major pattern (pc relative to C)
     inline int intervalFor (int patternPc, int quality)
     {
-        const auto& iv = ChordAI::qualities()[(size_t) quality].iv;
+        const auto& iv = ChordAI::allQualities()[(size_t) quality].iv;
         auto has = [&] (int i) { return std::find (iv.begin(), iv.end(), i) != iv.end(); };
-        const int third = has (4) ? 4 : has (3) ? 3 : has (5) ? 5 : 2;   // sus chords: their 4th / 2nd stands in
-        const int fifth = has (7) ? 7 : has (6) ? 6 : 7;
+        const int third = has (4) ? 4 : has (3) ? 3 : has (5) ? 5 : has (2) ? 2 : 7;   // sus chords: their 4th / 2nd stands in; a power chord: its fifth
+        const int fifth = has (7) ? 7 : has (6) ? 6 : has (8) ? 8 : 7;
+        const bool sixth = has (9) && ! has (10) && ! has (11);         // (2026-12-26, midi-21) 6, m6, dim7: the sixth where the pattern has a seventh
         const bool minorish = has (3);
         switch (((patternPc % 12) + 12) % 12)
         {
             case 0:  return 0;
             case 3: case 4: return third;
             case 7:  return fifth;
-            case 10: case 11: return has (10) ? 10 : has (11) ? 11 : (minorish ? 10 : (patternPc % 12 == 11 ? 11 : 10));
+            case 10: case 11: return sixth ? 9 : has (10) ? 10 : has (11) ? 11 : (minorish ? 10 : (patternPc % 12 == 11 ? 11 : 10));
             case 2:  return 2;                       // ninth
             case 5:  return has (5) ? 5 : 5;         // fourth (passing)
             case 9:  return fifth == 6 ? 9 : 9;      // sixth
@@ -131,9 +132,10 @@ namespace ChordPlay
     inline std::vector<int> voiceChord (const Span& c, const std::vector<int>& previous, int low, int high, int count)
     {
         std::vector<int> pcs;
-        for (auto i : ChordAI::qualities()[(size_t) c.quality].iv) pcs.push_back ((c.root + i) % 12);
+        for (auto i : ChordAI::allQualities()[(size_t) c.quality].iv) pcs.push_back ((c.root + i) % 12);
         while ((int) pcs.size() < count) pcs.push_back (pcs[0]);                   // doubling the root
         if ((int) pcs.size() > count) pcs.erase (pcs.begin() + 2);                 // 4-note chord in 3 voices: drop the fifth
+        while ((int) pcs.size() > count && count > 0) pcs.pop_back();              // (a ninth chord has five notes: root, third and seventh stay)
         const int centre = previous.empty() ? (low + high) / 2 : std::accumulate (previous.begin(), previous.end(), 0) / (int) previous.size();
         std::vector<int> best; int bestCost = 1 << 30;
         // every inversion, every octave placement of the bottom note
@@ -184,7 +186,8 @@ namespace ChordPlay
     }
 
     // notes for [from, to) (beats, song time) — the result is in song beats
-    inline std::vector<Note> play (const Style& st, const std::vector<Span>& chords, double from, double to, const Options& o = {})
+    // bars: the bar lines from .. to, for a time signature where the pattern does not fit a whole number of times into the bar (2026-12-26, app3-10)
+    inline std::vector<Note> play (const Style& st, const std::vector<Span>& chords, double from, double to, const Options& o = {}, const std::vector<double>& bars = {})
     {
         std::vector<Note> out;
         if (chords.empty() || to <= from) return out;
@@ -237,10 +240,33 @@ namespace ChordPlay
             for (auto& n : st.pattern) groups[(long) std::llround (n.beat * 960.0)].push_back (n);
             std::vector<int> prevVoicing;
             std::vector<std::pair<double, double>> parts;
-            for (double loop = from; loop < to - 1.0e-6; loop += st.lengthBeats)
+            // where the pattern is laid: end to end from the first chord, or (3/4, 5/4 ...: app3-10) anew on every bar line, cut at the next one. A two-bar
+            // pattern gives its second half to every second bar; a longer bar goes on from the start of that half
+            struct Pass { double at, end, skip, len; };
+            std::vector<Pass> passes;
+            auto fits = [] (double a, double b) { const double k = a / b; return k > 0.5 && std::abs (k - std::round (k)) < 1.0e-4; };
+            bool whole = true;
+            for (size_t i = 0; i + 1 < bars.size(); ++i)
+            {
+                const double w = bars[i + 1] - bars[i];
+                if (w > 1.0e-6) whole = whole && std::abs (w - (bars[1] - bars[0])) < 1.0e-4 && (fits (st.lengthBeats, w) || fits (w, st.lengthBeats));
+            }
+            if (whole)
+                for (double loop = from; loop < to - 1.0e-6; loop += st.lengthBeats) passes.push_back ({ loop, to, 0.0, 1.0e12 });
+            else
+            {
+                const int parts = std::max (1, (int) std::lround (st.lengthBeats / 4.0));
+                const double part = st.lengthBeats / parts;
+                for (size_t i = 0; i + 1 < bars.size(); ++i)
+                    for (double at = std::max (from, bars[i]); at < std::min (to, bars[i + 1]) - 1.0e-6; at += part)
+                        passes.push_back ({ at, std::min (to, bars[i + 1]), (double) ((int) i % parts) * part, part });
+            }
+            for (auto& pass : passes)
                 for (auto& [tick, notes] : groups)
                 {
-                    const double b = loop + (double) tick / 960.0;
+                    const double in = (double) tick / 960.0 - pass.skip;
+                    if (in < -1.0e-6 || in >= pass.len - 1.0e-6) continue;
+                    const double b = pass.at + in, to = pass.end;               // (its notes end with the bar)
                     if (b >= to - 1.0e-6) continue;
                     // a note just before the chord change (a push, up to an 8th early) plays the coming chord
                     const Span* c = chordAt (chords, b);

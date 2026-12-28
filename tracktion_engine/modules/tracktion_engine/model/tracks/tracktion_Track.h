@@ -54,6 +54,14 @@ public:
     /** Returns the name of the Track. */
     juce::String getName() const override                       { return trackName; }
 
+    /** [Max Studio] (2026-12-26, render-settings-1) While a render of other tracks needs this one only for its sends or
+        as a side-chain key: it runs, but its own sound stays out of the file. Never saved; message thread only. */
+    bool feedOnlyInRender = false;
+
+    /** [Max Studio] (2026-12-26) While an instrumental or an a cappella is rendered: this track is silent, its sends too.
+        Never saved; message thread only, set before the render's graph is built. */
+    bool muteInRender = false;
+
     /** Sets the name of the Track. */
     void setName (const juce::String&);
 
@@ -289,13 +297,18 @@ public:
     /** Tests whether this track should be audible in the playback graph i.e.
         explicitly or implicitly soloed or not muted.
     */
-    bool shouldBePlayed() const noexcept                                { return isAudible; }
+    bool shouldBePlayed() const noexcept                                { return isAudible && ! muteInRender; }
 
     /** Updates the audibility state of the Track.
         N.B. You shouldn't need to call this directly. It will get called by the Edit
         when a track's solo/mute status changes.
     */
     void updateAudibility (bool areAnyTracksSolo);
+
+    // Max Studio (2026-12-26, mixer-23): set by the app while a return bus is soloed, on the tracks that this solo
+    // silences but that feed the bus. 1 = keeps running, only its sends are heard; 2 = also plays into its folder /
+    // destination track, which is silent itself and has the send. 0 = nothing special
+    std::atomic<int> soloFeed { 0 };
 
     //==============================================================================
     /** Returns all the parameters for this track's Plugin[s] and Modifier[s]. */

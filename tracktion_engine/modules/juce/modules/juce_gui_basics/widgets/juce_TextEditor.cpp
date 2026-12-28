@@ -1916,7 +1916,9 @@ bool TextEditor::keyPressed (const KeyPress& key)
             newTransaction();
             moveCaretTo (getCaretPosition(), false);
             escapePressed();
-            return consumeEscAndReturnKeys;
+            // Max Studio (2026-12-23): Esc stays in the box only when somebody listens for it - a search field with the focus kept the
+            // key to itself and its window did not close
+            return consumeEscAndReturnKeys && (onEscapeKey != nullptr || ! listeners.isEmpty());
         }
         else if (key.getTextCharacter() >= ' '
                   || (tabKeyUsed && (key.getTextCharacter() == '\t')))

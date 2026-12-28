@@ -262,6 +262,17 @@ namespace
         return map;
     }
 
+    // Max Studio (2026-12-26, sound-1): stretch markers are on, but none of them was moved
+    bool isWithoutWarp (const std::optional<WarpMap>& map)
+    {
+        if (map)
+            for (auto& p : *map)
+                if (std::abs ((p.warpTime - p.sourceTime).inSeconds()) > 1.0e-7)
+                    return false;
+
+        return true;
+    }
+
     /**
         Returns a tempo::Sequence with the key changes required for a clip to sync to the chord track.
     */
@@ -327,7 +338,7 @@ namespace
 
             {
                 for (auto ts : clip.edit.tempoSequence.getTempos())
-                    tempoChanges.push_back ({ ts->startBeatNumber.get(), ts->bpm.get(), ts->curve.get() });
+                    tempoChanges.push_back ({ ts->startBeatNumber.get(), ts->bpm.get(), ts->curve.get(), (double) ts->state.getProperty ("maxRampSteps", 0.0) });      // Max Studio (c2-1)
 
                 for (auto ts : clip.edit.tempoSequence.getTimeSigs())
                     timeSigChanges.push_back ({ ts->startBeatNumber.get(), ts->numerator.get(), ts->denominator.get(), ts->triplets.get() });
@@ -442,7 +453,27 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
 
     // Max Studio: a clip with stretch markers (warp / Flex Time) is always played through the warp reader -
     // the proxy file has no warp in it, so playback ignored the markers (only an offline render heard them)
-    if (clip.canUseProxy() && ! clip.getWarpTime())
+    // Max Studio (2026-12-24): WaveNode always converts the rate with juce's Lagrange interpolator, block by block, whatever
+    // the clip's resampling quality says. A plain clip whose file has another rate than the session goes through the
+    // real-time reader instead, with its own quality and no stretcher
+    const bool rateDiffers = clip.canUseProxy() && ! clip.getWarpTime() && ! clip.usesTimeStretchedProxy()
+                              && role != ClipRole::launcher && ! clipTimeRangeToUse.isBeats()
+                              && std::abs (clip.getSpeedRatio() - 1.0) < 1.0e-6 && ! clip.isLooping()
+                              && clip.getFadeInBehaviour() != AudioClipBase::speedRamp && clip.getFadeOutBehaviour() != AudioClipBase::speedRamp
+                              && playFile.getSampleRate() > 0 && std::abs (playFile.getSampleRate() - params.sampleRate) > 0.5;
+
+    // Max Studio (2026-12-26, sound-1 / 12): a clip that nothing changes in time or pitch needs no stretcher. The project is opened without
+    // proxies, so canUseProxy() is false and every clip went to the real-time reader with its own stretch mode: the stretcher was filled
+    // from nothing inside one audio block at every cut and every pass of the cycle. Such a clip is read as it is (WaveNode: the samples of
+    // the file, bit for bit) when its file has the session's rate, and goes only through the rate converter when it has another one
+    const bool plain = role != ClipRole::launcher && ! clipTimeRangeToUse.isBeats()
+                        && (! clip.getWarpTime() || isWithoutWarp (getWarpMap (clip)))
+                        && ! clip.getAutoTempo() && ! clip.getAutoPitch()
+                        && clip.getPitchChange() == 0.0f && std::abs (clip.getSpeedRatio() - 1.0) < 1.0e-6
+                        && clip.getFadeInBehaviour() != AudioClipBase::speedRamp && clip.getFadeOutBehaviour() != AudioClipBase::speedRamp;
+    const bool asItIs = plain && std::abs (playFile.getSampleRate() - params.sampleRate) < 0.001;
+
+    if (asItIs || (clip.canUseProxy() && ! clip.getWarpTime() && ! rateDiffers))
     {
         assert (role != ClipRole::launcher);
         assert (! clipTimeRangeToUse.isBeats());
@@ -450,14 +481,14 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
         double speed = 1.0;
         TimeRange loopRange;
 
-        if (! clip.usesTimeStretchedProxy())
+        if (asItIs || ! clip.usesTimeStretchedProxy())
         {
             nodeOffset = clip.getPosition().getOffset();
             loopRange = clip.getLoopRange();
             speed = clip.getSpeedRatio();
         }
 
-        const auto channelConfig = clip.getOutputChannelConfiguration();
+        const auto channelConfig = asItIs ? clip.getActiveChannelConfiguration() : clip.getOutputChannelConfiguration();
 
         if ((clip.getFadeInBehaviour() == AudioClipBase::speedRamp && clip.getFadeIn() != 0_td)
             || (clip.getFadeOutBehaviour() == AudioClipBase::speedRamp && clip.getFadeOut() != 0_td))
@@ -522,7 +553,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
                                                                 : WaveNodeRealTime::ReadAhead::no;
 
         const auto speedFadeDesc = getSpeedFadeDescription (clip);
-        auto warpMap = getWarpMap (clip);
+        auto warpMap = plain ? std::optional<WarpMap>() : getWarpMap (clip);
         std::optional<tempo::Sequence::Position> editTempoPosition (speedFadeDesc.isEmpty() ? std::optional<tempo::Sequence::Position>() : createPosition (clip.edit.tempoSequence));
 
         if (clip.getAutoTempo() || clip.getAutoPitch() || role == ClipRole::launcher)
@@ -622,6 +653,8 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
             auto modeToUse = timeStretcherMode;
             if (warpMap && modeToUse == TimeStretcher::Mode::disabled)
                 modeToUse = TimeStretcher::defaultMode;
+            if (rateDiffers || plain)
+                modeToUse = TimeStretcher::Mode::disabled;
             node = makeNode<WaveNodeRealTime> (playFile,
                                                toTime (clipTimeRangeToUse, clip.edit.tempoSequence),
                                                clip.getPosition().getOffset(),
@@ -927,6 +960,26 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
         return false;
     }();
 
+    // Max Studio (2026-12-26, app-1-1): mono clips on a track that is played as stereo
+    const bool needsMonoClipLaw = params.includePlugins && [&]
+    {
+        bool anyMono = false, anyOther = false;
+
+        for (auto clip : clips)
+            (MonoClipLaw::isMono (*clip) ? anyMono : anyOther) = true;
+
+        return anyMono && anyOther;
+    }();
+
+    auto createMonoClipLaw = [&]() -> std::unique_ptr<MonoClipLaw>
+    {
+        if (needsMonoClipLaw)
+            if (auto at = dynamic_cast<AudioTrack*> (clips.getFirst()->getTrack()))
+                return MonoClipLaw::create (*at);
+
+        return {};
+    };
+
     // Upmix any clip nodes with fewer channels than the max so they sum correctly
     auto matchChannelCounts = [] (std::vector<std::unique_ptr<Node>>& nodes)
     {
@@ -953,7 +1006,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
         for (auto clip : clips)
             if (params.allowedClips == nullptr || params.allowedClips->contains (clip))
                 if (auto clipNode = createNodeForClip (*clip, trackMuteState, params, ClipRole::arranger))
+                {
+                    if (MonoClipLaw::isMono (*clip))
+                        if (auto law = createMonoClipLaw())
+                            clipNode = makeNode<MonoToStereoNode> (std::move (clipNode), std::move (law));
+
                     clipNodes.push_back (std::move (clipNode));
+                }
 
         matchChannelCounts (clipNodes);
 
@@ -985,13 +1044,8 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
         }
     }
 
-    struct ClipNodeEntry
-    {
-        std::unique_ptr<Node> node;
-        TimeRange timeRange;
-    };
-
-    std::vector<ClipNodeEntry> clipEntries;
+    // Max Studio (app-1-1): the combiner itself plays a mono clip on all its channels (matchChannelCounts is for the summing node above only)
+    auto combiner = std::make_unique<CombiningNode> (trackID, params.processState);
 
     for (auto clip : clips)
         if (params.allowedClips == nullptr || params.allowedClips->contains (clip))
@@ -1000,23 +1054,14 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
                 auto timeRange = clip->getPosition().time;
                 timeRange = timeRange.withStart (timeRange.getStart() - clip->getHead())
                                      .withEnd (timeRange.getEnd() + clip->getTail());
-                clipEntries.push_back ({ std::move (clipNode), timeRange });
+
+                if (MonoClipLaw::isMono (*clip))
+                    combiner->addMonoInput (std::move (clipNode), timeRange);
+                else
+                    combiner->addInput (std::move (clipNode), timeRange);
             }
 
-    // Extract nodes, match channels, then put back
-    std::vector<std::unique_ptr<Node>> nodeVec;
-    for (auto& e : clipEntries)
-        nodeVec.push_back (std::move (e.node));
-
-    matchChannelCounts (nodeVec);
-
-    for (size_t i = 0; i < clipEntries.size(); ++i)
-        clipEntries[i].node = std::move (nodeVec[i]);
-
-    auto combiner = std::make_unique<CombiningNode> (trackID, params.processState);
-
-    for (auto& e : clipEntries)
-        combiner->addInput (std::move (e.node), e.timeRange);
+    combiner->setMonoClipLaw (createMonoClipLaw());
 
     return combiner;
 }
@@ -1094,8 +1139,11 @@ std::unique_ptr<tracktion::graph::Node> createNodeForFrozenAudioTrack (AudioTrac
 
     const bool processMidiWhenMuted = track.state.getProperty (IDs::processMidiWhenMuted, false);
     auto trackMuteState = std::make_unique<TrackMuteState> (track, false, processMidiWhenMuted);
-    auto node = tracktion::graph::makeNode<WaveNode> (AudioFile (track.edit.engine, TemporaryFileManager::getFreezeFileForTrack (track)),
-                                                     TimeRange (TimePosition(), track.getLengthIncludingInputTracks()),
+    // Max Studio (2026-12-26, app5-5): all of the file: the reverb and the release after the last clip are in it
+    const AudioFile frozenFile (track.edit.engine, TemporaryFileManager::getFreezeFileForTrack (track));
+    const auto frozenEnd = std::max (TimePosition() + track.getLengthIncludingInputTracks(), TimePosition::fromSeconds (frozenFile.getLength()));
+    auto node = tracktion::graph::makeNode<WaveNode> (frozenFile,
+                                                     TimeRange (TimePosition(), frozenEnd),
                                                      TimeDuration(), TimeRange(), LiveClipLevel(),
                                                      1.0, track.getChannelConfiguration(), track.getChannelConfiguration(),
                                                      params.processState,
@@ -1237,9 +1285,13 @@ std::unique_ptr<tracktion::graph::Node> createLiveInputsNode (AudioTrack& track,
     if (! params.forRendering)
         if (auto context = track.edit.getCurrentPlaybackContext())
             for (auto in : context->getAllInputs())
+            {
+                in->setLivePlayInGraph (track.itemID, in->isLivePlayEnabled (track));       // Max Studio (app-1-4)
+
                 if ((in->isLivePlayEnabled (track) || in->getInputDevice().isTrackDevice()) && in->getTargets().contains (track.itemID))
                     if (auto node = createLiveInputNodeForDevice (*in, playHeadState, params, track.itemID))
                         nodes.push_back (std::move (node));
+            }
 
     if (nodes.empty())
         return {};
@@ -1314,7 +1366,9 @@ std::unique_ptr<tracktion::graph::Node> createNodeForPlugin (Plugin& plugin, con
         if (ep->isInitialisingAsync())
             return node;
 
-    if (! plugin.isEnabled() && ! params.includeBypassedPlugins)
+    // [Max Studio] (2026-12-26, sound-8) switched off by Low Latency: it leaves the graph, its delay with it (a plug-in that is only
+    // bypassed stays there and keeps its delay)
+    if (! plugin.isEnabled() && (! params.includeBypassedPlugins || (bool) plugin.state.getProperty ("maxLLBypassed", false)))
         return node;
 
     // Query the incoming channel count from the input node
@@ -1451,9 +1505,16 @@ std::unique_ptr<tracktion::graph::Node> createNodeForRackInstance (RackInstance&
 std::unique_ptr<tracktion::graph::Node> createPluginNodeForList (PluginList& list, const TrackMuteState* trackMuteState, std::unique_ptr<Node> node,
                                                                  tracktion::graph::PlayHeadState& playHeadState, const CreateNodeParams& params)
 {
+    // Max Studio (2026-12-26, mixer-4): the monitor plugin (loudness, spectrum, the phone stream, mono / dim) is
+    // left out of the master list here and comes after the master fader (createMasterPluginsNode)
+    const bool isMaster = &list == &list.getEdit().getMasterPluginList();
+
     for (auto p : list)
     {
         if (! params.forRendering && p->isFrozen())
+            continue;
+
+        if (isMaster && p->getPluginType() == "MaxMonitor")
             continue;
 
         if (auto meterPlugin = dynamic_cast<LevelMeterPlugin*> (p))
@@ -1651,10 +1712,34 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at,
             return {};
     }
 
+    // Max Studio (2026-12-26, app-1-1): a mono side of a sum goes to both channels, not to the left one only
+    auto widenIfMono = [] (std::unique_ptr<Node>& n, std::unique_ptr<MonoClipLaw> law)
+    {
+        if (n->getNodeProperties().numberOfChannels == 1)
+            n = makeNode<MonoToStereoNode> (std::move (n), std::move (law));
+    };
+
     if (liveInputNode)
     {
         if (node)
         {
+            const int nodeChannels = node->getNodeProperties().numberOfChannels, liveChannels = liveInputNode->getNodeProperties().numberOfChannels;
+
+            if (nodeChannels > 1 && liveChannels == 1)
+            {
+                // (the fader is a balance when one clip is not mono, and the law else)
+                bool anyOther = false;
+
+                for (auto clip : at.getClips())
+                    anyOther = anyOther || ! MonoClipLaw::isMono (*clip);
+
+                widenIfMono (liveInputNode, anyOther && params.includePlugins ? MonoClipLaw::create (at) : nullptr);
+            }
+            else if (nodeChannels == 1 && liveChannels > 1)
+            {
+                widenIfMono (node, nullptr);
+            }
+
             auto sumNode = std::make_unique<SummingNode>();
             sumNode->addInput (std::move (node));
             sumNode->addInput (std::move (liveInputNode));
@@ -1671,7 +1756,10 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at,
         auto sumNode = std::make_unique<SummingNode>();
 
         if (node)
+        {
+            widenIfMono (node, nullptr);
             sumNode->addInput (std::move (node));
+        }
 
         for (auto inputTrack : inputTracks)
             if (auto n = createNodeForTrack (*inputTrack, params))
@@ -1723,6 +1811,19 @@ std::unique_ptr<tracktion::graph::Node> createNodeForSubmixTrack (FolderTrack& s
     auto sumNode = std::make_unique<tracktion::graph::SummingNode>();
     sumNode->setDoubleProcessingPrecision (submixTrack.edit.engine.getPropertyStorage().getProperty (SettingID::use64Bit, false));
 
+    // [Max Studio] (2026-12-26, render-settings-1) a track that only feeds (sends, side-chain key) runs but is not heard in the folder
+    bool feedOnly = false;
+    auto addToSum = [&] (Track& t, std::unique_ptr<Node> n)
+    {
+        if (params.forRendering && t.feedOnlyInRender)
+        {
+            n = makeNode<SinkNode> (std::move (n));
+            feedOnly = true;
+        }
+
+        sumNode->addInput (std::move (n));
+    };
+
     // Create nodes for any submix tracks
     for (auto ft : subFolderTracks)
     {
@@ -1735,14 +1836,14 @@ std::unique_ptr<tracktion::graph::Node> createNodeForSubmixTrack (FolderTrack& s
         if (ft->isSubmixFolder())
         {
             if (auto node = createNodeForSubmixTrack (*ft, params))
-                sumNode->addInput (std::move (node));
+                addToSum (*ft, std::move (node));
         }
         else
         {
             for (auto at : ft->getAllAudioSubTracks (false))
                 if (params.allowedTracks == nullptr || params.allowedTracks->contains (at))
                     if (auto node = createNodeForAudioTrack (*at, params))
-                        sumNode->addInput (std::move (node));
+                        addToSum (*at, std::move (node));
         }
     }
 
@@ -1751,10 +1852,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForSubmixTrack (FolderTrack& s
         if (params.allowedTracks == nullptr || params.allowedTracks->contains (at))
             if (at->isProcessing (true))
                 if (auto node = createNodeForAudioTrack (*at, params))
-                    sumNode->addInput (std::move (node));
+                    addToSum (*at, std::move (node));
 
     if (sumNode->getDirectInputNodes().empty())
         return {};
+
+    if (feedOnly)
+        sumNode->addInput (makeNode<SilentNode> (2));       // [Max Studio] (the folder's own effects get their channels)
 
     // Finally the effects
     std::unique_ptr<Node> node = std::move (sumNode);
@@ -1966,6 +2070,16 @@ std::unique_ptr<tracktion::graph::Node> createMasterPluginsNode (Edit& edit,
 
     if (auto masterVolPlugin = edit.getMasterVolumePlugin())
         node = createNodeForPlugin (*masterVolPlugin, nullptr, std::move (node), params);
+
+    // Max Studio (2026-12-26, mixer-4): what is measured and streamed is what is delivered, the master fader included
+    for (auto p : edit.getMasterPluginList())
+    {
+        if (p->getPluginType() == "MaxMonitor")
+        {
+            node = createNodeForPlugin (*p, nullptr, std::move (node), params);
+            break;
+        }
+    }
 
     return node;
 }
@@ -2226,7 +2340,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForEdit (Edit& edit, const Cre
         if (auto node = createNodeForTrack (*t, params))
         {
             // [Max Studio] a track whose output is switched off still runs (its sends feed buses) but is not heard
-            if (auto output = getTrackOutput (*t); output != nullptr && output->outputsToNone())
+            if (auto output = getTrackOutput (*t); t->feedOnlyInRender || (output != nullptr && output->outputsToNone()))
                 node = makeNode<SinkNode> (std::move (node));
 
             trackNodes.push_back (std::move (node));

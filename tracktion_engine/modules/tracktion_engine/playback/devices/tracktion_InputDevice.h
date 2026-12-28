@@ -111,6 +111,9 @@ public:
     /** Whether the track should monitor the input or not. */
     virtual bool isLivePlayEnabled (const Track&) const;
 
+    /** [Max Studio] @internal (2026-12-26, app-1-4) Told by the graph builder: whether the track plays this input in the graph now. */
+    void setLivePlayInGraph (EditItemID trackID, bool isInGraph);
+
     /** Returns true if recording is enabled and the input is connected to any target. */
     virtual bool isRecordingActive() const;
 
@@ -191,6 +194,7 @@ public:
         bool isLooping = false;                     /**< Whether to treat the stopped recordings as looped or not. */
         TimeRange markedRange;                      /**< The marked range used for either loop or punch times. */
         bool discardRecordings = false;             /**< Whether to discard recordings or keep them. */
+        bool keepDiscardedFiles = false;            /**< Max Studio (2026-12-26, session-6): no clip is made, but the audio file stays on the disk. */
     };
 
     /** Stops a recording from receiving any more input.
@@ -382,7 +386,8 @@ protected:
 
 private:
     mutable AsyncCaller trackDeviceEnabler, recordStatusUpdater;
-    bool wasLivePlayActive = false, destinationsChanged = false;
+    bool destinationsChanged = false;
+    juce::Array<EditItemID> livePlayTracks;     // Max Studio (app-1-4)
     std::vector<EditItemID> changedTargetTrackIDs;
     void updateRecordingStatus();
     void handleDestinationChange (EditItemID, bool);

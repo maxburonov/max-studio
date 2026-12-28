@@ -131,7 +131,7 @@ void AlertWindow::addButton (const String& name,
     buttons.add (b);
 
     b->setWantsKeyboardFocus (true);
-    b->setExplicitFocusOrder (1);
+    b->setExplicitFocusOrder (100);     // Max Studio (2026-12-26, app-8-2): text fields come first
     b->setMouseClickGrabsKeyboardFocus (false);
     b->setCommandToTrigger (nullptr, returnValue, false);
     b->addShortcut (shortcutKey1);
@@ -195,6 +195,7 @@ void AlertWindow::addTextEditor (const String& name,
     ed->setEscapeAndReturnKeysConsumed (false);
     textBoxes.add (ed);
     allComps.add (ed);
+    ed->setExplicitFocusOrder (textBoxes.size());       // Max Studio (2026-12-26, app-8-2): what is typed goes into the field
 
     ed->setColour (TextEditor::outlineColourId, findColour (ComboBox::outlineColourId));
     ed->setFont (getLookAndFeel().getAlertWindowMessageFont());

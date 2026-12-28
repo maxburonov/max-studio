@@ -1678,7 +1678,10 @@ public:
             const auto key = juce::String (playbackRegionProperties.startInModificationTime, 9) + "|" + juce::String (playbackRegionProperties.durationInModificationTime, 9)
                            + "|" + juce::String (playbackRegionProperties.startInPlaybackTime, 9) + "|" + juce::String (playbackRegionProperties.durationInPlaybackTime, 9)
                            + "|" + juce::String ((juce::pointer_sized_int) playbackRegionProperties.regionSequenceRef) + "|" + juce::String ((int) playbackRegionProperties.transformationFlags)
-                           + "|" + juce::String ((juce::pointer_sized_int) playbackRegionProperties.musicalContextRef);
+                           + "|" + juce::String ((juce::pointer_sized_int) playbackRegionProperties.musicalContextRef)
+                           + "|" + juce::String (juce::CharPointer_UTF8 (playbackRegionProperties.name != nullptr ? playbackRegionProperties.name : ""))      // (2026-12-24: a rename, a colour)
+                           + "|" + (playbackRegionProperties.color != nullptr ? juce::String (playbackRegionProperties.color->r, 4) + "," + juce::String (playbackRegionProperties.color->g, 4)
+                                                                                 + "," + juce::String (playbackRegionProperties.color->b, 4) : juce::String());
             if (key == lastSentProperties)
                 return;
 

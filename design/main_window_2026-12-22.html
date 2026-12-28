@@ -1,0 +1,82 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+/* Main window, flat graphite (user 2026-12-22 07:42: "our design is a little behind - do it inspired by Logic"). Our own layout,
+   icons and names; surfaces neutral, colour only from the tracks and one blue accent; no purple / yellow accents. */
+*{box-sizing:border-box;margin:0}
+:root{--bg:#131314;--lane:#151516;--laneSel:#1c1c1e;--panel:#222224;--card:#19191b;--chip:#323235;--line:#2c2c2f;--t:#ececee;--t2:#a9a9ae;--t3:#717177;--acc:#2f7de1}
+body{width:1720px;height:1040px;background:var(--bg);color:var(--t);font:500 12px Inter,sans-serif;overflow:hidden}
+.r{display:flex;align-items:center}.chip{background:var(--chip);border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:600;color:#d2d2d6}
+.pair{display:inline-flex;background:var(--chip);border-radius:6px;overflow:hidden}.pair span{width:23px;height:20px;display:flex;align-items:center;justify-content:center;font:600 11px Inter;color:#cfcfd3;border-left:1px solid #242427}.pair span:first-child{border:0}
+.tb{width:34px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#cfcfd3}.tb.on{background:var(--acc);color:#fff}
+.grp{display:flex;background:#2b2b2e;border-radius:9px;padding:2px;gap:2px}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cap{font:600 11px Inter;color:var(--t2)}.k{color:var(--t2)}
+.slot{height:20px;border-radius:5px;background:#18181a;margin-bottom:3px;display:flex;align-items:center;justify-content:center;font:600 11px Inter;color:#5c5c62}
+</style></head><body>
+<div class="r" style="height:54px;background:#232325;border-bottom:1px solid #0c0c0d;padding:0 14px;gap:12px">
+ <div class="grp" id="g1"></div><div style="flex:1"></div>
+ <div class="grp" id="tr"></div>
+ <div class="r" style="height:42px;background:#0e0e10;border:1px solid #29292c;border-radius:9px;padding:0 6px">
+  <div style="padding:0 16px;line-height:1.15"><div style="font:500 20px 'DejaVu Sans Mono'">5<span style="color:#3a3a3e"> . </span>2<span style="color:#3a3a3e"> . </span>1<span style="color:#3a3a3e"> . </span><span style="color:#8b8b90">1</span></div><div style="font:500 10px 'DejaVu Sans Mono';color:var(--t2)"><span style="color:#3a3a3e">00:0</span>7.285</div></div>
+  <div style="border-left:1px solid #242427;padding:0 16px;text-align:center"><b style="font-size:17px">140</b><div class="k" style="font-size:9.5px">BPM</div></div>
+  <div style="border-left:1px solid #242427;padding:0 16px;text-align:center"><b style="font-size:17px">4/4</b><div class="k" style="font-size:9.5px">Grid 1/4</div></div>
+  <div style="border-left:1px solid #242427;padding:0 16px;text-align:center"><b style="font-size:17px">Cm</b><div class="k" style="font-size:9.5px">Key</div></div>
+  <div style="border-left:1px solid #242427;padding:0 14px;width:120px"><div class="r" style="gap:6px;margin-bottom:5px"><span class="k" style="font-size:9.5px;width:26px">CPU</span><i style="flex:1;height:4px;border-radius:2px;background:#29292c;position:relative"><i style="position:absolute;inset:0 66% 0 0;background:#30c060;border-radius:2px"></i></i></div><div class="r" style="gap:6px"><span class="k" style="font-size:9.5px;width:26px">Disk</span><i style="flex:1;height:4px;border-radius:2px;background:#29292c;position:relative"><i style="position:absolute;inset:0 88% 0 0;background:#30c060;border-radius:2px"></i></i></div></div>
+ </div>
+ <div class="grp" id="g2"></div><div style="flex:1"></div>
+ <span class="chip" style="height:30px;padding:0 13px;border-radius:8px">Max AI</span><span class="chip" style="height:30px;padding:0 14px;border-radius:8px;background:var(--acc);color:#fff">Quick FX</span>
+</div>
+<div style="display:flex;height:986px">
+ <!-- inspector -->
+ <div style="width:232px;background:var(--panel);border-right:1px solid #0c0c0d;padding:12px 10px;display:flex;flex-direction:column;gap:10px">
+  <div class="r" style="gap:8px"><b style="font-size:13.5px">Clip</b><span class="k">Vocals</span></div>
+  <div style="background:var(--card);border-radius:9px;padding:3px 10px" id="i1"></div>
+  <div class="r" style="gap:8px"><b style="font-size:13.5px">Track</b><span class="k">Vocals</span></div>
+  <div style="background:var(--card);border-radius:9px;padding:3px 10px" id="i2"></div>
+  <div style="flex:1;display:flex;gap:8px;margin-top:2px" id="istrips"></div>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column">
+  <div class="r" style="height:36px;background:#1e1e20;border-bottom:1px solid #0c0c0d;padding:0 10px;gap:10px"><span class="cap">Edit&nbsp;&nbsp;▾</span><span class="cap">Functions&nbsp;&nbsp;▾</span><span class="cap">View&nbsp;&nbsp;▾</span><span class="chip" style="height:22px;padding:0 10px">Automation</span><span class="chip" style="height:22px;padding:0 10px">Stretch</span><span style="flex:1"></span><span class="k">Snap</span><span class="chip" style="height:22px;padding:0 10px">Smart&nbsp;&nbsp;▾</span><span class="k">Drag</span><span class="chip" style="height:22px;padding:0 10px">No overlap&nbsp;&nbsp;▾</span></div>
+  <div id="arr" style="position:relative;flex:1;overflow:hidden"></div>
+  <div id="mix" style="height:372px;background:#1f1f21;border-top:1px solid #0c0c0d;display:flex;padding-left:70px;position:relative"></div>
+ </div>
+</div>
+<script>
+const ic={lib:'<path d="M3 3h4v12H3zM9 3h6v5H9zM9 11h6v4H9z"/>',ins:'<circle cx="9" cy="9" r="6.5"/><path d="M9 8.5v4M9 5.6v.1"/>',mix:'<path d="M4 3v12M9 3v12M14 3v12M2.5 6h3M7.5 11h3M12.500 7h3"/>',ed:'<path d="M3 15l1-3.500 8-8 2.500 2.500-8 8z"/>',
+start:'<path d="M4 4v10M14 4l-7 5 7 5z"/>',stop:'<rect x="4.500" y="4.500" width="9" height="9" rx="1" fill="currentColor"/>',play:'<path d="M5 3.500l9 5.500-9 5.500z" fill="currentColor"/>',rec:'<circle cx="9" cy="9" r="5" fill="#f0443a" stroke="none"/>',cyc:'<path d="M3 9a4 4 0 014-4h7M12 2.500L14.500 5 12 7.500M15 9a4 4 0 01-4 4H4M6 10.500L3.500 13 6 15.500"/>',
+met:'<path d="M6 3h6l3 12H3zM9 11l4-7"/>',cnt:'<text x="0" y="12" font-size="7.2" font-weight="700" fill="currentColor" stroke="none">1234</text>',tun:'<path d="M9 9v6M5 3v3a4 4 0 008 0V3"/>'};
+const b=(k,on)=>`<div class="tb${on?' on':''}"><svg width="18" height="18">${ic[k]}</svg></div>`;
+g1.innerHTML=b('lib')+b('ins',1)+b('mix',1)+b('ed');tr.innerHTML=b('start')+b('stop')+b('play')+b('rec')+b('cyc',1);g2.innerHTML=b('met')+b('cnt')+b('tun');
+const row=(a,v,c)=>`<div class="r" style="height:25px;border-bottom:1px solid #232326"><span>${a}</span><span style="flex:1"></span>${c?`<i style="width:46px;height:14px;border-radius:4px;background:${c}"></i>`:`<span class="k">${v}</span>`}</div>`;
+i1.innerHTML=row('Mute','Off')+row('Gain','+1.5 dB')+row('Transpose','0 st')+row('Follow tempo','On');
+i2.innerHTML=row('Colour','','#c8358a')+row('Input','Input 1')+row('Output','Master')+row('Delay','0.0 ms');
+const T=[['Drums','#c0392f','fold'],['Kick','#c0392f'],['Clap','#c0392f'],['Hats','#18a08a'],['808','#d9541e'],['Synth','#2478b8'],['Vocals','#c8358a','aud',1],['Ad-libs','#c8358a','aud']];
+const icon={fold:'<path d="M2 5h5l2 2h9v9H2z"/>',Kick:'<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="2.500"/>',Clap:'<path d="M3 13l5-9M8 15l5-10M13 16l4-8"/>',Hats:'<path d="M2 7h16M4 10h12M10 3v14"/>','808':'<path d="M3 15c5 0 4-10 8-10s3 6 6 6"/>',Synth:'<rect x="2" y="5" width="16" height="10" rx="1.500"/><path d="M6 10v5M10 10v5M14 10v5"/>',aud:'<rect x="7.500" y="2.500" width="5" height="9" rx="2.500"/><path d="M4.500 9.500a5.500 5.500 0 0011 0M10 15v3"/>'};
+const W=arr.clientWidth,H=arr.clientHeight,HW=286,R=30,TH=Math.floor((H-R)/T.length),bw=(W-HW)/12;let s=`<div style="position:absolute;left:0;right:0;top:0;height:${R}px;background:#1b1b1d;border-bottom:1px solid #0c0c0d"></div><div class="r" style="position:absolute;left:10px;top:5px;gap:6px"><span class="chip" style="width:26px;height:20px">+</span><span class="chip" style="width:26px;height:20px">⧉</span></div>
+<div style="position:absolute;left:${HW}px;width:${bw*4}px;top:0;height:9px;background:var(--acc);border-radius:3px"></div>`;
+for(let i=0;i<12;i++){s+=`<span style="position:absolute;left:${HW+i*bw+5}px;top:12px;font:600 10.500px Inter;color:#b9b9be">${i+1}</span>`;for(let q=0;q<4;q++)s+=`<i style="position:absolute;left:${HW+(i+q/4)*bw}px;top:${q?24:12}px;bottom:0;width:1px;background:${q?'rgba(255,255,255,.028)':'rgba(255,255,255,.075)'}"></i>`}
+const mixc=(c,k)=>{const n=parseInt(c.slice(1),16),f=v=>Math.round(v*(1-k)+255*k);return `rgb(${f(n>>16)},${f(n>>8&255)},${f(n&255)})`};
+T.forEach(([n,c,k,sel],i)=>{const y=R+i*TH;s+=`<div style="position:absolute;left:0;right:0;top:${y}px;height:${TH}px;border-bottom:1px solid #0e0e0f;background:${sel?'rgba(255,255,255,.035)':'none'}"></div>
+<div style="position:absolute;left:0;top:${y}px;width:${HW}px;height:${TH-1}px;background:${sel?'#38383b':'#222224'};border-right:1px solid #0c0c0d;display:flex;align-items:center"><i style="width:5px;align-self:stretch;background:${c}"></i><span style="width:26px;text-align:center;font:600 11px Inter;color:${sel?'#fff':'#8b8b90'}">${i||''}</span><svg width="24" height="24" viewBox="0 0 20 20" style="color:${mixc(c,.22)};margin-left:${i&&i<4?10:2}px">${icon[k]||icon[n]}</svg>
+<div style="margin-left:10px;flex:1"><div style="font:600 12.500px Inter;margin-bottom:5px">${n}</div><div class="r" style="gap:7px"><div class="pair"><span>M</span><span>S</span><span${sel?' style="background:var(--acc);color:#fff"':''}>Ø</span></div>${k=='fold'?'':`<div class="pair"><span style="${sel?'color:#ff6156':''}">R</span><span>I</span></div>`}
+<div style="flex:1;height:16px;border-radius:8px;background:#151517;position:relative;min-width:44px"><i style="position:absolute;left:0;top:0;bottom:0;width:${50+i*3}%;border-radius:8px;background:rgba(48,192,96,${i%3?.0:.28})"></i><i style="position:absolute;left:${52+(i*7)%18}%;top:1px;width:14px;height:14px;border-radius:7px;background:#9a9a9f"></i></div>
+<svg width="20" height="20" style="margin-right:9px"><circle cx="10" cy="10" r="7.500" stroke="#3d3d41" stroke-width="2"/><path d="M10 10V4" stroke="#dcdce0"/></svg></div></div></div>`;});
+const clip=(t,a,l,name,kind,sel)=>{const [n,c]=T[t],y=R+t*TH+2,h=TH-5,x=HW+a*bw+1,w=l*bw-2;let g='',ink=mixc(c,.72);const bh=h-17;
+ if(kind=='wav'){let p='';for(let q=0;q<w;q+=1.500){const e=Math.max(.04,Math.abs(Math.sin(q*.021+a)*Math.sin(q*.0063+t))*(.75+.25*Math.sin(q*2.300)));p+=`M${q} ${bh/2-e*bh*.46}V${bh/2+e*bh*.46}`}g=`<svg width="${w}" height="${bh}" style="stroke:${ink};stroke-width:1.500;stroke-linecap:butt"><path d="${p}"/></svg>`}
+ else{let p='';for(let q=0;q<l*4;q++){const hits=kind=='hat'?4:kind=='chord'?1:2;for(let j=0;j<hits;j++){const X=(q+j/hits)*bw/4+3;if(kind=='chord'){if(q%2==0)[.2,.45,.7].forEach((v,z)=>p+=`<rect x="${X}" y="${bh*(v+((q>>1)%3)*.06)}" width="${bw/2-6}" height="3.500" rx="1" fill="${ink}" stroke="none"/>`)}else if(kind=='bass'){if(j==0||q%3==0)p+=`<rect x="${X}" y="${bh*(.3+((q*5+j)%4)*.14)}" width="${bw/8-3}" height="3.500" rx="1" fill="${ink}" stroke="none"/>`}else if((q+j+t)%(kind=='hat'?1:2)==0)p+=`<rect x="${X}" y="${bh*(kind=='hat'?.35+.25*(j%2):.45)}" width="4" height="4" rx="1" fill="${ink}" stroke="none"/>`}}g=`<svg width="${w}" height="${bh}">${p}</svg>`}
+ s+=`<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:5px;overflow:hidden;background:${sel?mixc(c,.1):c};${sel?'box-shadow:0 0 0 1.500px #fff':''}"><div style="height:16px;padding:1px 6px;font:600 10.500px Inter;color:${sel?'#1a1a1c':'#fff'};background:${sel?mixc(c,.8):'rgba(0,0,0,.14)'}">${name}</div>${g}</div>`};
+s+=`<div style="position:absolute;left:${HW+1}px;top:${R+3}px;width:${bw*8-2}px;height:${TH-7}px;border-radius:5px;background:#c0392f55;border:1px solid #c0392f"></div>`;
+[0,4].forEach(a=>{clip(1,a,4,'Beat A','hit');clip(2,a,4,'Beat A','hit');clip(3,a,4,'Beat A','hat');clip(4,a,4,'808 line','bass')});clip(5,0,8,'Chords','chord');clip(6,2,3.500,'Lead take 3','wav',1);clip(6,6,4,'Lead take 1','wav');clip(7,5.250,1.500,'Ad-lib','wav');clip(7,8.250,2,'Ad-lib 2','wav');
+s+=`<i style="position:absolute;left:${HW+4.300*bw}px;top:12px;bottom:0;width:1.500px;background:#fff"></i><i style="position:absolute;left:${HW+4.300*bw-5}px;top:12px;border:6px solid transparent;border-top:9px solid #fff"></i>`;
+arr.innerHTML=s;
+const strip=(n,c,inst,i,sel,w=92,fx)=>`<div style="width:${w}px;${w==92?'border-right:1px solid #2b2b2e;':''}background:${sel?'#303033':'none'};padding:8px 7px 0;display:flex;flex-direction:column;position:relative">
+ <div class="slot" style="${inst?'background:#1f6f45;color:#fff':''}">${inst||''}</div><div class="slot" style="${fx?'background:#2459a6;color:#fff':''}">${fx||''}</div><div class="slot"></div>
+ <div class="slot" style="background:var(--chip);color:#d6d6da;margin-top:5px">Master</div><div class="slot" style="background:none;color:#3cc46c">Read</div>
+ <div style="display:flex;justify-content:center;margin:3px 0 5px"><svg width="34" height="34"><circle cx="17" cy="17" r="13" stroke="#3a3a3e" stroke-width="3"/><circle cx="17" cy="17" r="9.500" fill="#5a5a5f" stroke="none"/><path d="M17 16V9" stroke="#fff" stroke-width="2"/></svg></div>
+ <div class="r" style="gap:4px"><div class="slot" style="flex:1;color:#dcdce0;margin:0">0.0</div><div class="slot" style="flex:1;color:#8b8b90;margin:0">−${6+i*2%9}.1</div></div>
+ <div style="flex:1;position:relative;margin:7px 0"><i style="position:absolute;left:24%;top:0;bottom:0;width:4px;border-radius:2px;background:#0b0b0c"></i><i style="position:absolute;left:calc(24% - 8px);top:${22+(i*13)%26}%;width:20px;height:32px;border-radius:4px;background:linear-gradient(#8b8b90,#67676c 48%,#fff 48%,#fff 52%,#67676c 52%,#7c7c81)"></i>
+ <i style="position:absolute;right:16px;top:0;bottom:0;width:10px;border-radius:2px;background:#0b0b0c;overflow:hidden"><i style="position:absolute;left:0;right:0;bottom:0;height:${40+(i*17)%38}%;background:linear-gradient(#58d07f,#259a4c)"></i></i></div>
+ <div style="display:flex;justify-content:center;margin-bottom:6px"><div class="pair"><span>M</span><span>S</span><span>Ø</span></div></div>
+ <div style="margin:0 -7px;height:22px;background:${c};font:600 11px Inter;display:flex;align-items:center;justify-content:center">${n}</div></div>`;
+mix.innerHTML=`<div style="position:absolute;left:0;top:10px;width:64px;text-align:right;color:var(--t3);font:500 10.500px/23px Inter">Input<br>Audio FX<br><br><span style="position:relative;top:5px">Output</span><br><span style="position:relative;top:5px">Automation</span><br><span style="position:relative;top:18px">Pan</span><br><span style="position:relative;top:34px">dB</span></div>`+T.map(([n,c,k,sel],i)=>strip(n,c,k=='fold'?'':k=='aud'?'':i<4?'Sampler':i==4?'Sampler':'4OSC',i,sel,92,k=='aud'?'Max EQ':'')).join('')+strip('Reverb','#4d5b75','',5,0,92,'Max Verb')+strip('Delay','#4d5b75','',2,0,92,'Delay')+strip('Master','#3c3c40','',3,0,92,'Max G-Bus');
+istrips.innerHTML=strip('Vocals','#c8358a','',6,0,102,'Max EQ')+strip('Master','#3c3c40','',3,0,102,'Max G-Bus');
+</script></body></html>

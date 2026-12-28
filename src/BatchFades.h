@@ -49,24 +49,34 @@ namespace BatchFades
     }
     inline StringArray shapeNames() { return { "Linear", "Fast start", "Slow start", "S-curve" }; }
 
+    // (2026-12-26, app-2-6) where the cut is while a crossfade lies before or after it (kept on the right clip, in seconds of its content, so that
+    // trimming and moving do not change it)
+    inline const Identifier cutID { "maxXfadeCut" };
+
     // a crossfade of `length` s at the joint of two touching / overlapping clips, placed before / on / after the cut;
     // each side only runs on as far as it has audio (what one side lacks, the other gives)
     inline void crossfade (te::AudioClipBase& left, te::AudioClipBase& right, double length, int place, bool equalPower)
     {
         const auto lp = left.getPosition(), rp = right.getPosition();
-        const double half0 = jmax (0.0, (lp.getEnd().inSeconds() - rp.getStart().inSeconds()) * 0.5);   // an overlap goes back to the cut
-        const double cut = rp.getStart().inSeconds() + half0;
-        const double leftLen = lp.getLength().inSeconds() - half0, rightLen = rp.getLength().inSeconds() - half0;
+        // an overlap goes back to the cut: the one kept from the last time while it lies in the overlap, else its middle
+        const double lap = jmax (0.0, lp.getEnd().inSeconds() - rp.getStart().inSeconds()), content = rp.getStart().inSeconds() - rp.getOffset().inSeconds();
+        double inRight = lap * 0.5;
+        if (lap > 0.0 && right.state.hasProperty (cutID))
+            if (const double k = content + (double) right.state.getProperty (cutID) - rp.getStart().inSeconds(); k > -1.0e-4 && k < lap + 1.0e-4) inRight = jlimit (0.0, lap, k);
+        const double cut = rp.getStart().inSeconds() + inRight;
+        const double leftLen = lp.getLength().inSeconds() - (lap - inRight), rightLen = rp.getLength().inSeconds() - inRight;
+        if (leftLen <= 0.0 || rightLen <= 0.0 || rp.getEnd() <= lp.getEnd()) return;      // (2026-12-24) one clip wholly under the other: no joint
         const double want = jmin (length, jmin (leftLen, rightLen) * 0.9);
-        const double speedL = jmax (0.001, left.getSpeedRatio());
+        const double speedL = Tools::fileRate (left);
         const double leftRoom  = jmax (0.0, left.getSourceLength().inSeconds() / speedL - lp.getOffset().inSeconds() - leftLen);   // audio after the left clip's end
-        const double rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);                                                   // audio before the right clip's start
+        const double rightRoom = jmax (0.0, rp.getOffset().inSeconds() + inRight);                                                 // audio before the right clip's start
         double a = place == 0 ? 0.0 : place == 2 ? want : want * 0.5;     // the left clip runs on past the cut by a
         double b = want - a;                                                // the right clip starts b before the cut
         a = jmin (a, leftRoom); b = jmin (b, rightRoom);
         if (a + b < want) { const double more = want - a - b; a = jmin (leftRoom, a + more); b = jmin (rightRoom, want - a); }
         left.setLength (te::TimeDuration::fromSeconds (leftLen + a), true);
         right.setStart (te::TimePosition::fromSeconds (cut - b), true, false);
+        right.state.setProperty (cutID, cut - content, &right.edit.getUndoManager());
         const double fade = a + b > 0.002 ? a + b : jmin (want * 0.5, 0.02);
         left.setFadeOut (te::TimeDuration::fromSeconds (fade));
         right.setFadeIn (te::TimeDuration::fromSeconds (fade));
@@ -130,7 +140,6 @@ namespace BatchFades
             {
                 auto* b = placeB.add (new TextButton (names[i]));
                 b->setRadioGroupId (303); b->setClickingTogglesState (true);
-                b->setColour (TextButton::buttonOnColourId, UI::vivid (Colour (0xff1f6bff)));
                 b->setToggleState (i == st.place, dontSendNotification);
                 addAndMakeVisible (b);
             }
@@ -153,7 +162,7 @@ namespace BatchFades
                 addAndMakeVisible (b);
             }
             cancelB.onClick = [this] { close(); };
-            applyB.setColour (TextButton::buttonColourId, UI::vivid (Colour (0xff1f6bff)));
+            applyB.setColour (TextButton::buttonColourId, P().accent); applyB.setColour (TextButton::textColourOffId, Colours::white);      // (2026-12-26, design-17: one blue)
             applyB.onClick = [this]
             {
                 auto s = current();
@@ -202,7 +211,7 @@ namespace BatchFades
                 }
                 g.setColour (col); g.strokePath (p, PathStrokeType (2.0f));
             };
-            const auto acc = UI::vivid (Colour (0xff1f6bff)), grn = UI::vivid (Colour (0xff00c878));
+            const auto acc = P().accent2, grn = UI::vivid (Colour (0xff00c878));
             for (int row = 0; row < 3; ++row)
             {
                 auto r = Rectangle<float> (404.0f, 60.0f + row * 40.0f, 96.0f, 28.0f);
@@ -234,8 +243,8 @@ namespace BatchFades
             presetL.setBounds (20, 284, 60, 26);
             for (int i = 0; i < presetB.size(); ++i) presetB[i]->setBounds (80 + i * 40, 284, 34, 26);
             hintL.setBounds (205, 284, getWidth() - 215, 26);
-            cancelB.setBounds (getWidth() - 200, getHeight() - 46, 84, 30);
-            applyB.setBounds (getWidth() - 106, getHeight() - 46, 86, 30);
+            cancelB.setBounds (getWidth() - 220, getHeight() - 46, 96, 30);
+            applyB.setBounds (getWidth() - 116, getHeight() - 46, 96, 30);
         }
 
     private:
@@ -251,16 +260,18 @@ namespace BatchFades
         void setupRow (Label& l, TextEditor& e, ComboBox& c, const String& name, double ms, const StringArray& items, int sel)
         {
             l.setText (name, dontSendNotification); addAndMakeVisible (l);
-            e.setText (String (ms, 0) + " ms", false); e.setInputRestrictions (8, "0123456789. ms");
+            UI::styleField (e);
+            e.setText (msText (ms), false); e.setInputRestrictions (8, "0123456789. ms");
             e.onTextChange = [this] { repaint(); };
             addAndMakeVisible (e);
             c.addItemList (items, 1); c.setSelectedItemIndex (sel, dontSendNotification);
             c.onChange = [this] { repaint(); };
             addAndMakeVisible (c);
         }
+        static String msText (double ms) { return UI::tempoText (ms) + " ms"; }      // (design-9: "10 ms", a typed 2.5 stays 2.5)
         void show (const Settings& s)
         {
-            inMs.setText (String (s.inMs, 0) + " ms", false); xMs.setText (String (s.crossMs, 0) + " ms", false); outMs.setText (String (s.outMs, 0) + " ms", false);
+            inMs.setText (msText (s.inMs), false); xMs.setText (msText (s.crossMs), false); outMs.setText (msText (s.outMs), false);
             inShape.setSelectedItemIndex (s.inShape, dontSendNotification); outShape.setSelectedItemIndex (s.outShape, dontSendNotification);
             xSlope.setSelectedItemIndex (s.equalPower ? 0 : 1, dontSendNotification);
             for (int i = 0; i < placeB.size(); ++i) placeB[i]->setToggleState (i == s.place, dontSendNotification);

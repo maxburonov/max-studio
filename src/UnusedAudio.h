@@ -4,6 +4,7 @@
 //   - an audio file in the project's folder counts as USED when its name appears anywhere in this project's state
 //     (clips, takes, comp lanes, Match files, sampler / rack samples, plug-in states we can read) or in ANY project
 //     file in the folder: other versions, Backups, the recovery copy, templates - folders are shared;
+//   - the project's Renders folder is never touched (2026-12-26);
 //   - files changed in the last 24 hours are always kept (a take recorded and undone today, a recording in progress);
 //   - nothing is deleted: the files go to the Trash, and a list of them is written next to the project;
 //   - the list is shown first, nothing moves until "Move to Trash" is pressed.
@@ -36,6 +37,35 @@ namespace UnusedAudio
         for (const auto& c : v) collectStrings (c, out);
     }
 
+    inline String composed (const String& s)
+    {
+       #if JUCE_MAC
+        return s.convertToPrecomposedUnicode();
+       #else
+        return s;
+       #endif
+    }
+    // a file's name as a project file may hold it: plain, and as XML writes it ("&" = "&amp;", a letter outside ASCII =
+    // "&#1042;"); small and capital letters have different numbers there. All in lower case, as the text searched.
+    inline StringArray writtenForms (const String& fileName)
+    {
+        StringArray out;
+        for (auto n : { fileName, composed (fileName), fileName.toLowerCase(), fileName.toUpperCase() })
+        {
+            out.addIfNotAlreadyThere (n.toLowerCase());
+            XmlElement x ("a"); x.setAttribute ("n", n);
+            const auto s = x.toString (XmlElement::TextFormat().singleLine().withoutHeader());
+            out.addIfNotAlreadyThere (s.fromFirstOccurrenceOf ("n=\"", false, false).upToLastOccurrenceOf ("\"", false, false).toLowerCase());
+        }
+        return out;
+    }
+
+    inline bool namedIn (const String& refs, const File& f)
+    {
+        const auto name = f.getFileName().toLowerCase();
+        return refs.contains (name) || refs.contains (composed (name));
+    }
+
     struct Result
     {
         Array<File> unused;
@@ -49,17 +79,17 @@ namespace UnusedAudio
     {
         Result r;
         Array<File> candidates;
+        const auto renders = folder.getChildFile ("Renders");       // (2026-12-26, render-settings-3) finished masters and stems: no project refers to them
         for (auto& f : folder.findChildFiles (File::findFiles, true))
         {
-            if (f.getFullPathName().contains ("/_to_delete") || f.getFileName().startsWithChar ('.')) continue;
+            if (f.isAChildOf (renders) ||f.getFullPathName().contains ("/_to_delete") || f.getFileName().startsWithChar ('.')) continue;
             if (isAudio (f)) candidates.add (f);
         }
         const auto dayAgo = Time::getCurrentTime() - RelativeTime::days (1.0);
         Array<File> open;
         for (auto& f : candidates)
         {
-            const auto name = f.getFileName().toLowerCase();
-            if (projectRefs.contains (name)) { ++r.used; continue; }
+            if (namedIn (projectRefs, f)) { ++r.used; continue; }
             if (f.getLastModificationTime() > dayAgo || f.getCreationTime() > dayAgo) { ++r.keptRecent; continue; }
             open.add (f);
         }
@@ -72,7 +102,8 @@ namespace UnusedAudio
             const auto text = p.loadFileAsString().toLowerCase();
             ++r.projectFilesRead;
             for (int i = open.size(); --i >= 0;)
-                if (text.contains (open[i].getFileName().toLowerCase())) { ++r.used; open.remove (i); }
+                for (auto& form : writtenForms (open[i].getFileName()))
+                    if (text.contains (form)) { ++r.used; open.remove (i); break; }
         }
         r.unused = open;
         for (auto& f : r.unused) r.unusedBytes += f.getSize();

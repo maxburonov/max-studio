@@ -10,6 +10,14 @@
 
 namespace tracktion::inline engine {
 
+/** [Max Studio] For the tests: the longest time one block took in a warped clip's reader, and the old way
+    (one stretcher, filled inside the block at every marker) to compare with. */
+struct WarpReaderWatch
+{
+    inline static bool on = false, oneStretcher = false, fillAtOnce = false;
+    inline static std::atomic<double> longestMs { 0.0 };
+};
+
 /**
     Handles time/pitch stretching using various supported libraries.
 

@@ -424,7 +424,7 @@ bool AudioFileUtils::reverse (Engine& engine,
 
 void AudioFileUtils::addBWAVStartToMetadata (juce::StringPairArray& metadata, SampleCount time)
 {
-    metadata.addArray (juce::WavAudioFormat::createBWAVMetadata ({}, "tracktion",
+    metadata.addArray (juce::WavAudioFormat::createBWAVMetadata ({}, "Max Studio",
                                                                  {}, juce::Time::getCurrentTime(),
                                                                  time, {}));
 }

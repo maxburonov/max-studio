@@ -82,6 +82,7 @@ namespace DrumKit
             int sc = BrowserIndex::score (en, words);
             if (sc <= 0 || en.hay.contains ("loop") || en.hay.contains ("fill")) continue;
             if (drum == "hat" && en.hay.contains ("open")) continue;
+            if (drum != "kick" && en.hay.contains ("kick")) continue;          // ("Kick_Clap": a kick, not a clap)
             if (drum == "snare" && (en.hay.contains ("clap") || en.hay.contains ("rim"))) sc -= 10;
             for (auto& w : styleWords) if (w.isNotEmpty() && en.hay.contains (w.toLowerCase())) sc += 15;
             named.push_back ({ sc, en });
@@ -137,7 +138,8 @@ namespace DrumKit
     }
     inline void save (te::SamplerPlugin& s, const std::vector<Sound>& sounds, const String& style)
     {
-        s.state.setProperty ("maxKit", JSON::toString (toVar (sounds, style), true), nullptr);
+        // (2026-12-26, midi-30) in the undo step of the sound itself: Undo gave the sound back, the window kept the other name
+        s.state.setProperty ("maxKit", JSON::toString (toVar (sounds, style), true), s.getUndoManager());
     }
     inline std::vector<Sound> load (te::SamplerPlugin& s, String* style = nullptr)
     {
@@ -197,6 +199,14 @@ namespace DrumKit
         return jlimit (-18.0f, 12.0f, target - ft.rmsDb);
     }
 
+    // (2026-12-26, app3-26) another sound on a key that has one: how much louder or softer than usual he has set it stays
+    inline float keptGain (te::SamplerPlugin& s, int key, const File& f)
+    {
+        const int i = soundOnKey (s, key);
+        const auto was = i < 0 ? File() : te::SourceFileReference::findFileFromString (s.edit, s.state.getChildWithProperty (te::IDs::keyNote, key)[te::IDs::source].toString());
+        return levelGain (key, f) + (was.existsAsFile() ? s.getSoundGainDb (i) - levelGain (key, was) : 0.0f);
+    }
+
     // the kit from the picks: the first candidate of each sound (a sound with no candidate keeps the built-in one), each at its level
     inline bool build (te::Edit& e, te::Track& t, std::vector<Sound>& sounds, const String& style)
     {
@@ -215,11 +225,12 @@ namespace DrumKit
             put (*s, so.key, f, levelGain (so.key, f));
         }
         save (*s, sounds, style);
+        s->state.setProperty ("maxHatChoke", true, nullptr);         // (2026-12-26, app3-26) the closed hat stops the open one; kits made before stay as they were
         return s->getNumSounds() > 0;
     }
 
     //==========================================================================
-    class Editor : public te::Plugin::EditorComponent, public FileDragAndDropTarget, public DragAndDropTarget, private Timer
+    class Editor : public te::Plugin::EditorComponent, public FileDragAndDropTarget, public DragAndDropTarget, private Timer, private ValueTree::Listener, private AsyncUpdater
     {
     public:
         explicit Editor (te::SamplerPlugin& p) : plugin (p)
@@ -230,8 +241,9 @@ namespace DrumKit
             addAndMakeVisible (again); again.onClick = [this] { pickAgain(); };
             rebuildRows();
             setSize (760, 128 + 72 * jmax (1, (int) sounds.size()) + 62);
+            kitState = plugin.state; kitState.addListener (this);
         }
-        ~Editor() override { plugin.allNotesOff(); }
+        ~Editor() override { ++*generation; cancelPendingUpdate(); kitState.removeListener (this); plugin.allNotesOff(); }      // (midi-37: the worker stops too)
 
         bool allowWindowResizing() override { return false; }
         ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
@@ -242,7 +254,7 @@ namespace DrumKit
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText ("CHOSEN BY EAR", 28, 14, 120, 20, Justification::centredLeft);
             g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (busy ? "listening to the library..." : "each sound is the library sample closest to the hit in the stem" + (style.isNotEmpty() ? "  -  style: " + style : String()),
+            g.drawText (busy ? String (CharPointer_UTF8 ("listening to the library\xe2\x80\xa6")) : "each sound is the library sample closest to the hit in the stem" + (style.isNotEmpty() ? "  -  style: " + style : String()),
                         150, 14, getWidth() - 180, 20, Justification::centredLeft, true);
             g.setColour (P().line); g.fillRect (28, 40, getWidth() - 56, 1);
             if (dropHover) { g.setColour (P().accent.withAlpha (0.25f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (6.0f), 10.0f); }
@@ -303,7 +315,7 @@ namespace DrumKit
                 const Colour col = s.key == 36 ? Colour (0xff2f7de1) : s.key == 38 ? Colour (0xffff3d7f) : s.key == 42 ? Colour (0xff00c2a8) : Colour (0xffff7a1a);
                 g.setColour (col); g.fillRoundedRectangle (14.0f, 19.0f, 26.0f, 26.0f, 7.0f);
                 g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
-                g.drawText (MidiMessage::getMidiNoteName (s.key, true, true, 4), 14, 19, 26, 26, Justification::centred);
+                g.drawText (MidiMessage::getMidiNoteName (s.key, true, true, Prefs::middleC()), 14, 19, 26, 26, Justification::centred);
             }
             void resized() override
             {
@@ -320,9 +332,23 @@ namespace DrumKit
         OwnedArray<Row> rows;
         UI::FlatButton again { "Pick all again" };
         bool dropHover = false, busy = false;
-        std::atomic<int> generation { 0 };
+        std::shared_ptr<std::atomic<int>> generation = std::make_shared<std::atomic<int>> (0);      // (shared with the worker: the window may be closed before it ends)
 
-        File fileOf (int i) const { const int idx = soundOnKey (plugin, sounds[(size_t) i].key); return idx < 0 ? File() : File (plugin.getSoundMedia (idx)); }
+        // (2026-12-26, midi-30) Undo / Redo, or a change made elsewhere: the rows are read again
+        ValueTree kitState;
+        void valueTreePropertyChanged (ValueTree&, const Identifier&) override { triggerAsyncUpdate(); }
+        void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
+        void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
+        void handleAsyncUpdate() override
+        {
+            plugin.flushPendingUpdates();             // (the sampler takes its new files first)
+            auto now = load (plugin, &style);
+            if (now.empty() || now.size() != sounds.size()) { refreshRows(); return; }
+            sounds = std::move (now);
+            refreshRows();
+        }
+
+        File fileOf (int i) const { const int idx = soundOnKey (plugin, sounds[(size_t) i].key); return idx < 0 ? File() : te::SourceFileReference::findFileFromString (plugin.edit, plugin.getSoundMedia (idx)); }
 
         void rebuildRows()
         {
@@ -340,7 +366,7 @@ namespace DrumKit
                 const auto f = fileOf (i);
                 r.file.setText (f.existsAsFile() ? f.getFileNameWithoutExtension() + "  [" + f.getParentDirectory().getFileName() + "]" : String ("- no sound"), dontSendNotification);
                 r.posL.setText (s.cands.empty() ? String ("-") : String (s.pos + 1) + " / " + String ((int) s.cands.size()), dontSendNotification);
-                r.match.setText (s.cands.empty() || s.pos >= (int) s.cands.size() || ! s.portrait.ok ? String() : "match " + String (matchPercent (s.cands[(size_t) s.pos].dist)) + " %", dontSendNotification);
+                r.match.setText (s.cands.empty() || s.pos >= (int) s.cands.size() || ! s.portrait.ok || s.cands[(size_t) s.pos].dist > 90.0f ? String() : "match " + String (matchPercent (s.cands[(size_t) s.pos].dist)) + " %", dontSendNotification);
                 r.prev.setEnabled (! s.cands.empty()); r.next.setEnabled (! s.cands.empty());
                 r.gain.setValue (idx < 0 ? 0.0 : plugin.getSoundGainDb (idx), dontSendNotification);
             }
@@ -349,6 +375,7 @@ namespace DrumKit
 
         void audition (int i)
         {
+            plugin.flushPendingUpdates();           // (app3-26: a sound put there just now is the one that is heard; it was silenced as it was loaded)
             plugin.allNotesOff();
             BigInteger keys; keys.setBit (sounds[(size_t) i].key);
             plugin.playNotes (keys);
@@ -362,12 +389,26 @@ namespace DrumKit
             if (idx >= 0) plugin.setSoundGains (idx, db, plugin.getSoundPan (idx));
         }
 
+        // (midi-37) a sound he brings himself: how close it is, heard like the others (99 = not known: no number is shown; it said 100 %)
+        float distanceOf (int i, const File& f)
+        {
+            const auto& por = sounds[(size_t) i].portrait;
+            if (! por.ok) return 99.0f;
+            Features ft;
+            if (! BrowserIndex::FeatureCache::get().find (f, ft))
+            {
+                AudioFormatManager fm; fm.registerBasicFormats();
+                ft = BrowserIndex::featuresOf (f, fm);
+                if (ft.ok) BrowserIndex::FeatureCache::get().put (f, ft);
+            }
+            return ft.ok ? distance (por, ft) : 99.0f;
+        }
+
         void use (int i, const File& f)
         {
             auto& s = sounds[(size_t) i];
-            const int idx = soundOnKey (plugin, s.key);
             plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: " + String (keyName (s.key)));
-            put (plugin, s.key, f, levelGain (s.key, f));
+            put (plugin, s.key, f, keptGain (plugin, s.key, f));
             save (plugin, sounds, style);
             refreshRows();
             audition (i);
@@ -386,7 +427,7 @@ namespace DrumKit
             {
                 if (sp == nullptr || c.getResult() == File()) return;
                 auto& s = sounds[(size_t) i];
-                s.cands.insert (s.cands.begin(), { c.getResult(), 0.0f }); s.pos = 0;
+                s.cands.insert (s.cands.begin(), { c.getResult(), distanceOf (i, c.getResult()) }); s.pos = 0;
                 use (i, c.getResult());
             });
         }
@@ -396,7 +437,7 @@ namespace DrumKit
                 if (rows[i]->getBounds().expanded (0, 4).contains (rows[i]->getX() + 1, y))
                 {
                     auto& s = sounds[(size_t) i];
-                    s.cands.insert (s.cands.begin(), { f, 0.0f }); s.pos = 0;
+                    s.cands.insert (s.cands.begin(), { f, distanceOf (i, f) }); s.pos = 0;
                     use (i, f);
                     return;
                 }
@@ -409,18 +450,21 @@ namespace DrumKit
         {
             if (busy) return;
             busy = true; status = {}; repaint();
-            const int gen = ++generation;
+            const int gen = ++*generation;
             auto snapshot = std::make_shared<std::vector<Sound>> (sounds);
             const auto st = style;
-            Thread::launch ([snapshot, st, gen, sp = Component::SafePointer<Editor> (this), this]
+            Thread::launch ([snapshot, st, gen, sp = Component::SafePointer<Editor> (this), now = generation]
             {
                 AudioFormatManager fm; fm.registerBasicFormats();
-                for (auto& s : *snapshot) { s.cands = candidates (s.drum, st, s.portrait, fm, 10, [&] { return generation.load() == gen; }); s.pos = 0; }
+                for (auto& s : *snapshot) { s.cands = candidates (s.drum, st, s.portrait, fm, 10, [&] { return now->load() == gen; }); s.pos = 0; }
                 MessageManager::callAsync ([snapshot, gen, sp]
                 {
-                    if (sp == nullptr || sp->generation.load() != gen) return;
+                    if (sp == nullptr || sp->generation->load() != gen) return;
                     sp->sounds = *snapshot; sp->busy = false;
-                    for (int i = 0; i < (int) sp->sounds.size(); ++i) if (! sp->sounds[(size_t) i].cands.empty()) sp->use (i, sp->sounds[(size_t) i].cands[0].file);
+                    // (2026-12-26, midi-37) one undo step for all of them, and none is played by itself
+                    sp->plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: pick all again");
+                    for (auto& s : sp->sounds) if (! s.cands.empty()) put (sp->plugin, s.key, s.cands[0].file, keptGain (sp->plugin, s.key, s.cands[0].file));
+                    save (sp->plugin, sp->sounds, sp->style);
                     sp->refreshRows();
                 });
             });

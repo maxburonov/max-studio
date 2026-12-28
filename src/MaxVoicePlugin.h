@@ -1,4 +1,5 @@
 #pragma once
+#include "ClipRate.h"
 // Max Voice (324): our vocal chain plug-in (design/324_*: deep black body, deep blue detail panel, approved 2026-11-13).
 // DSP: maxdsp::MaxVoice stage 3 (2026-11-16, docs/maxvoice/better.md: better than the reference on measured criteria,
 // no latency). "Learn whole song" learns the level, the low cut, the tone match, the resonances, the de-esser and the
@@ -9,6 +10,7 @@
 #include "Common.h"
 #include "MaxHardware.h"
 #include "maxdsp/MaxVoice.h"
+#include "maxdsp/Finite.h"
 #include "MaxVoiceHeard.h"
 
 class MaxVoicePlugin : public te::Plugin, private AsyncUpdater
@@ -17,8 +19,72 @@ public:
     static const char* getPluginName() { return "Max Voice"; }
     static const char* xmlTypeName;
 
-    MaxVoicePlugin (te::PluginCreationInfo info) : Plugin (info) { applyState(); }   // the Tame mode (and its latency) from the start
-    ~MaxVoicePlugin() override { notifyListenersOfDeletion(); cancelPendingUpdate(); }
+    // (2026-12-26, plugins-42) what can be automated: the bar's knobs and the cards' switches (not TUNE: its switch changes the latency)
+    struct KeyParam : public te::AutomatableParameter
+    {
+        enum Kind { intensity, input, output, mix, sw };
+        KeyParam (MaxVoicePlugin& v, Kind k, const char* key, const char* name, float lo, float hi, float d)
+            : AutomatableParameter (key, name, v, k == sw ? NormalisableRange<float> (0.0f, 1.0f, 1.0f) : NormalisableRange<float> (lo, hi)), voice (v), kind (k), def (d) {}
+        ~KeyParam() override { notifyListenersOfDeletion(); }
+        bool isDiscrete() const override { return kind == sw; }
+        int getNumberOfStates() const override { return kind == sw ? 2 : 0; }
+        float getValueForState (int i) const override { return (float) i; }
+        int getStateForValue (float v) const override { return v > 0.5f ? 1 : 0; }
+        float snapToState (float v) const override { return kind == sw ? (v > 0.5f ? 1.0f : 0.0f) : v; }
+        std::optional<float> getDefaultValue() const override { return def; }
+        String valueToString (float v) override { return kind == sw ? String (v > 0.5f ? "On" : "Off") : kind == input || kind == output ? String (v, 1) + " dB" : String (roundToInt (v)) + " %"; }
+        float stringToValue (const String& s) override { return kind == sw ? (s.trim().equalsIgnoreCase ("on") || s.getFloatValue() > 0.5f ? 1.0f : 0.0f) : MaxType::number (s); }
+        float stated() const { const auto v = voice.state.getProperty (Identifier (paramID), kind == sw ? var (def > 0.5f) : var (def)); return kind == sw ? ((bool) v ? 1.0f : 0.0f) : (float) (double) v; }
+        void write (float v, UndoManager* um)
+        {
+            { const ScopedValueSetter<bool> ours (voice.applying, true); voice.state.setProperty (Identifier (paramID), kind == sw ? var (v > 0.5f) : var ((double) v), um); }
+            voice.applyState();
+        }
+        void parameterChanged (float v, bool byAutomation) override
+        {
+            if (byAutomation) { moved = true; return; }            // (the audio thread: a render takes it at once, the timer otherwise)
+            if (std::abs (stated() - v) > 1.0e-4f) write (v, voice.getUndoManager());
+        }
+        MaxVoicePlugin& voice; const Kind kind; const float def; std::atomic<bool> moved { false }; float rendered = std::numeric_limits<float>::quiet_NaN();
+    };
+    MaxVoicePlugin (te::PluginCreationInfo info) : Plugin (info)
+    {
+        auto add = [this] (KeyParam::Kind k, const char* key, const char* name, float lo, float hi, float d) { auto* p = new KeyParam (*this, k, key, name, lo, hi, d); addAutomatableParameter (*p); params.add (p); };
+        add (KeyParam::intensity, "intensity", "Intensity", 0, 150, 50); add (KeyParam::input, "inDb", "Input", -24, 24, 0);
+        add (KeyParam::output, "outDb", "Output", -24, 24, 0); add (KeyParam::mix, "mix", "Mix", 0, 100, 100);
+        add (KeyParam::sw, "toneOn", "Tone On", 0, 1, 1); add (KeyParam::sw, "dynOn", "Dynamics On", 0, 1, 1); add (KeyParam::sw, "colorOn", "Color On", 0, 1, 1);
+        add (KeyParam::sw, "tameOn", "Tame On", 0, 1, 1); add (KeyParam::sw, "airOn", "Air On", 0, 1, 1); add (KeyParam::sw, "spaceOn", "Space On", 0, 1, 1);
+        applyState();             // the Tame mode (and its latency) from the start
+    }
+    ~MaxVoicePlugin() override { pump.stopTimer(); notifyListenersOfDeletion(); cancelPendingUpdate(); }
+    ReferenceCountedArray<te::AutomatableParameter> params;
+    te::AutomatableParameter::Ptr paramFor (const String& key) { return getAutomatableParameterByID (key); }
+    // automation that played: into the state (the window shows it) and the sound
+    struct Pump : public Timer
+    {
+        MaxVoicePlugin& o; explicit Pump (MaxVoicePlugin& p) : o (p) { if (MessageManager::getInstanceWithoutCreating() != nullptr) startTimerHz (60); }
+        void timerCallback() override
+        {
+            if (o.renderedAt.load() != 0 && Time::getMillisecondCounter() - o.renderedAt.load() < 250) return;      // (a render does this itself)
+            const ScopedValueSetter<bool> svs (o.following, true);
+            for (auto* p : o.params) if (auto* k = static_cast<KeyParam*> (p); k->moved.exchange (false)) k->write (k->getCurrentValue(), nullptr);
+        }
+    } pump { *this };
+    std::atomic<uint32> renderedAt { 0 }; bool following = false;
+    void takeAutomationNow()         // a render: exact at every block
+    {
+        renderedAt = jmax ((uint32) 1, Time::getMillisecondCounter());
+        for (auto* p : params)
+        {
+            auto* k = static_cast<KeyParam*> (p); if (! k->isAutomationActive()) continue;
+            const float v = k->getCurrentValue(); if (v == k->rendered) continue;
+            k->rendered = v; k->moved = true; const bool on = v > 0.5f;
+            if (k->kind == KeyParam::intensity) mv.setIntensity (v); else if (k->kind == KeyParam::input) mv.setInputDb (v);
+            else if (k->kind == KeyParam::output) mv.setOutputDb (v); else if (k->kind == KeyParam::mix) mixNow = v;
+            else if (k->paramID == "toneOn") mv.setToneOn (on); else if (k->paramID == "dynOn") mv.setDynamicsOn (on); else if (k->paramID == "colorOn") mv.setColorOn (on);
+            else if (k->paramID == "tameOn") mv.setTameOn (on); else if (k->paramID == "airOn") mv.setAirOn (on); else if (k->paramID == "spaceOn") mv.setSpaceOn (on);
+        }
+    }
 
     String getName() const override                     { return getPluginName(); }
     String getPluginType() override                     { return xmlTypeName; }
@@ -81,7 +147,12 @@ public:
     float echoLevelNow() const { return mv.spaceStage().echoLevelDb(); }
     float reverbLevelNow() const { return mv.spaceStage().reverbLevelDb(); }
     float duckNow() const      { return mv.spaceStage().duckDb(); }
-    void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction (undo); state.removeProperty (key, getUndoManager()); applyState(); }
+    void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; MaxUndo::begin (*this, undo); state.removeProperty (key, getUndoManager()); applyState(); }
+    void resetKeys (const char* a, const char* b, const String& undo)          // (2026-12-26, c7-17) two that belong together: one undo step
+    {
+        if (! state.hasProperty (a) && ! state.hasProperty (b)) return;
+        MaxUndo::begin (*this, undo); state.removeProperty (a, getUndoManager()); state.removeProperty (b, getUndoManager()); applyState();
+    }
     // ---- the module pages (design/324_mod_tone / _dyn / _tame.png) and the cards' on / off ----
     void applyStateNow() { applyState(); }
     // ---- TUNE (design/324_mod_tune.png) ----
@@ -125,7 +196,7 @@ public:
     void refreshTune()   // message thread: the key may follow what was heard
     {
         mv.setTune (flag ("tuneOn", false), tuneMask(), num ("tuneSpeed", 20), num ("tuneHum", 30), num ("tuneAmt", 100), flag ("tuneVib", true), flag ("tuneForm", true));
-        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
+        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; needRestart = true; triggerAsyncUpdate(); }
     }
     double toneCurveNow (double hz) const { return mv.toneCurveDb (hz); }
     double opt (const char* k) const { return state.hasProperty (k) ? (double) state[k] : std::numeric_limits<double>::quiet_NaN(); }
@@ -135,18 +206,22 @@ public:
     double mixPct() const { return num ("mix", 100.0); }
     // the whole chain at another Mix (dry delayed by the latency so they line up)
     // the song's tempo (message thread): the echo follows it
-    void syncTempo() { const double b = edit.tempoSequence.getBpmAt (te::TimePosition()); if (std::abs (b - bpm) > 1e-6) { bpm = b; mv.setTempo (bpm); } }
+    void syncTempo()
+    {
+        if (edit.isRendering() || edit.getTransport().isPlaying()) return;       // (the audio thread takes it at the place it plays)
+        const double b = edit.tempoSequence.getBpmAt (edit.getTransport().getPosition()); if (std::abs (b - bpm.load()) > 1e-6) { bpm = b; mv.setTempo (b); }
+    }
     // what the stage does now, for the display: a copy with the same settings (not the one the audio thread runs)
     const std::array<double, 10>& colorHarmonics() const { return colorHarm; }
     double colorTransfer (double x) const { return colorPreview.transfer (x); }
-    void resetColor (const char* key) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction ("Max Voice Color"); state.removeProperty (key, getUndoManager()); applyState(); }
-    void setAirAuto() { if (airAuto()) return; edit.getUndoManager().beginNewTransaction ("Max Voice Air"); state.removeProperty ("airDb", getUndoManager()); applyState(); }
+    void resetColor (const char* key) { if (! state.hasProperty (key)) return; MaxUndo::begin (*this, "Max Voice Color"); state.removeProperty (key, getUndoManager()); applyState(); }
+    void setAirAuto() { if (airAuto()) return; MaxUndo::begin (*this, "Max Voice Air"); state.removeProperty ("airDb", getUndoManager()); applyState(); }
     double airCurveDb (double hz) const { return mv.airCurveDb (hz); }
     void set (const Identifier& id, const var& v, const String& undoName)
     {
         if (state.getProperty (id) == v) return;
-        if (undoName.isNotEmpty()) edit.getUndoManager().beginNewTransaction (undoName);
-        state.setProperty (id, v, getUndoManager());
+        if (undoName.isNotEmpty()) MaxUndo::begin (*this, undoName);
+        { const ScopedValueSetter<bool> ours (applying, true); state.setProperty (id, v, getUndoManager()); }
         applyState();
     }
     // the Match EQ's effective amount (it follows Intensity until it is set by hand)
@@ -162,7 +237,7 @@ public:
     void stopListening()   // the audio thread stops feeding first; the result is made one block later (handleAsyncUpdate)
     {
         if (! listening) return;
-        mv.stopFeeding(); listening = false; finishAfterBlock = blocks.load() + 2; triggerAsyncUpdate();
+        mv.stopFeeding(); listening = false; finishAfterBlock = blocks.load() + 2; finishBy = Time::getMillisecondCounter() + 200; tick.startTimer (50);
     }
     // a reference vocal from a file (an isolated / acapella vocal of a finished song): its spectrum becomes the target
     bool loadReference (const File& f, String& message)
@@ -180,7 +255,7 @@ public:
         for (int i = 0; i < maxLen; ++i) mono[(size_t) i] = b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i);
         m.learnFeed (mono.data(), maxLen);
         if (! m.learnStop()) { message = "Too little voice in this file (needs singing above -50 dBFS)."; return false; }
-        edit.getUndoManager().beginNewTransaction ("Max Voice Reference");
+        MaxUndo::begin (*this, "Max Voice Reference");
         state.setProperty ("refSpec", toText (m.referenceDb()), getUndoManager());
         state.setProperty ("refName", f.getFileNameWithoutExtension(), getUndoManager());
         mv.updateTone();
@@ -189,7 +264,7 @@ public:
     void clearReference()
     {
         mv.matchEq().clearReference(); mv.updateTone();
-        edit.getUndoManager().beginNewTransaction ("Max Voice Reference");
+        MaxUndo::begin (*this, "Max Voice Reference");
         state.removeProperty ("refSpec", getUndoManager()); state.removeProperty ("refName", getUndoManager());
     }
     String referenceName() const { return state.getProperty ("refName", "").toString(); }
@@ -206,7 +281,7 @@ public:
     void switchAB (int slot)
     {
         if (slot == abSlot()) return;
-        edit.getUndoManager().beginNewTransaction (slot == 0 ? "Max Voice A" : "Max Voice B");
+        MaxUndo::begin (*this, slot == 0 ? "Max Voice A" : "Max Voice B");
         auto other = state.getChildWithName ("AB_OTHER");
         ValueTree now ("AB_OTHER");
         for (auto& k : abKeys()) if (state.hasProperty (k)) now.setProperty (k, state[k], nullptr);
@@ -235,25 +310,31 @@ public:
         mv.prepare (sr, 1024); restoreSpectra(); applyState();
         preparedOnce = true;
     }
-    std::atomic<float> analyseProgress { 0.0f };
+    std::shared_ptr<std::atomic<float>> analyseP = std::make_shared<std::atomic<float>> (0.0f);      // (shared: the worker outlives the plug-in when the project is closed)
+    float analyseProgress() const { return analyseP->load(); }
     String heard (const String& k) const { return state.getProperty ("heard" + k, "").toString(); }
     bool learnWholeSong (std::function<void (const String&)> done)
     {
         if (analysing.load() || listening) return false;
         auto* at = dynamic_cast<te::AudioTrack*> (getOwnerTrack());
         if (at == nullptr) { done ("Max Voice is not on a track."); return false; }
-        struct Seg { File f; double start, len; };
+        struct Seg { File f; double start, len; float gain; double speed; };      // seconds of the file
         std::vector<Seg> segs;
         for (auto* c : at->getClips())
             if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())
-                segs.push_back ({ w->getOriginalFile(), w->getPosition().getOffset().inSeconds(), w->getPosition().getLength().inSeconds() });
+                {
+                    // (2026-12-24) what the clip plays: its speed / tempo, its gain (they were left out: another part of the file, another level)
+                    const double k = Tools::fileRate (*w);
+                    segs.push_back ({ w->getOriginalFile(), w->getPosition().getOffset().inSeconds() * k, w->getPosition().getLength().inSeconds() * k, Decibels::decibelsToGain (w->getGainDB()), k });
+                }
         if (segs.empty()) { done ("There are no audio clips on this track."); return false; }
         ensurePrepared();
-        analysing = true; analyseProgress = 0.0f;
-        te::Plugin::Ptr keep (this);
+        analysing = true; *analyseP = 0.0f;
+        // (2026-12-24) the worker holds no plug-in: one kept alive past its project crashed when it finished
+        auto weak = std::make_shared<te::SafeSelectable<te::Plugin>> (te::makeSafeRef (static_cast<te::Plugin&> (*this)));
         const double intensityNow = intensity();
         const auto refNow = fromText (state.getProperty ("refSpec", "").toString());
-        std::thread ([this, keep, segs, done, intensityNow, refNow]
+        std::thread ([weak, segs, done, intensityNow, refNow, prog = analyseP]
         {
             AudioFormatManager fm; fm.registerBasicFormats();
             std::vector<float> mono; double rate = 0;
@@ -268,10 +349,13 @@ public:
                 if (len <= 0) continue;
                 AudioBuffer<float> b ((int) jmin (2u, r->numChannels), len);
                 r->read (&b, 0, len, start, true, true);
-                for (int i = 0; i < len; ++i) mono.push_back (b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i));
+                auto at = [&] (int i) { i = jlimit (0, len - 1, i); return s.gain * (b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i)); };
+                if (std::abs (r->sampleRate - rate) < 0.5) for (int i = 0; i < len; ++i) mono.push_back (at (i));
+                else       // a file of another rate: to the first one's
+                    for (double q = 0; q < len; q += r->sampleRate / rate) { const int i = (int) q; const float t = (float) (q - i); mono.push_back (at (i) + (at (i + 1) - at (i)) * t); }
                 if (mono.size() / rate >= maxSeconds) break;
             }
-            analyseProgress = 0.3f;
+            *prog = 0.3f;
             String message; bool ok = false;
             std::vector<float> voice;
             MaxVoiceHeard::Result res;
@@ -282,7 +366,7 @@ public:
                 // the playing instance is not touched (stage 3, MaxVoice::learnTake)
                 double p10 = 0;
                 res = MaxVoiceHeard::analyse (mono, rate, {}, {}, &p10);
-                analyseProgress = 0.5f;
+                *prog = 0.5f;
                 const auto l = maxdsp::MaxVoice::learnTake (mono.data(), (int) mono.size(), rate, p10, intensityNow, refNow, voice);
                 ok = l.valid;
                 if (ok)
@@ -294,23 +378,27 @@ public:
                 }
             }
             if (! ok) message = mono.empty() ? "The clips' audio could not be read." : "Too little voice in the clips (needs singing above -50 dBFS).";
-            MessageManager::callAsync ([this, keep, ok, voice, res, message, done, learntText]
+            MessageManager::callAsync ([weak, ok, voice, res, message, done, learntText]
             {
-                analysing = false; analyseProgress = 1.0f;
-                if (ok)
-                {
-                    edit.getUndoManager().beginNewTransaction ("Max Voice Learn whole song");
-                    state.setProperty ("voiceSpec", toText (voice), getUndoManager());
-                    state.setProperty ("learnt", learntText, getUndoManager());
-                    restoreSpectra(); applyState();
-                    for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) state.removeProperty (String ("heard") + k, getUndoManager());
-                    for (auto& k : res.order) state.setProperty ("heard" + k, res.rows[k], getUndoManager());
-                    learnFailed = false;
-                }
+                auto* self = dynamic_cast<MaxVoicePlugin*> (weak->get());
+                if (self == nullptr) return;
+                self->learnt (ok, voice, res, learntText);
                 if (done) done (message);
             });
         }).detach();
         return true;
+    }
+    void learnt (bool ok, const std::vector<float>& voice, const MaxVoiceHeard::Result& res, const String& learntText)
+    {
+        analysing = false; *analyseP = 1.0f;
+        if (! ok) return;
+        MaxUndo::begin (*this, "Max Voice Learn whole song");
+        state.setProperty ("voiceSpec", toText (voice), getUndoManager());
+        state.setProperty ("learnt", learntText, getUndoManager());
+        restoreSpectra(); applyState();
+        for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) state.removeProperty (String ("heard") + k, getUndoManager());
+        for (auto& k : res.order) state.setProperty ("heard" + k, res.rows[k], getUndoManager());
+        learnFailed = false;
     }
     const maxdsp::VoiceMatchEq& matchEq() { return mv.matchEq(); }
     // what the tone stage does now (low cut + tone match + air), for the display; the 3 strongest tone bands
@@ -335,8 +423,10 @@ public:
         mv.prepare (sr, jmax (512, info.blockSizeSamples));
         preparedOnce = true;
         restoreSpectra(); applyState();
-        if (mv.latency() != latency.load()) { latency = mv.latency(); triggerAsyncUpdate(); }
-        dry[0].assign (8192, 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;   // the bypass delay: the longest latency
+        if (mv.latency() != latency.load()) { latency = mv.latency(); needRestart = true; triggerAsyncUpdate(); }
+        for (auto* p : params) static_cast<KeyParam*> (p)->rendered = std::numeric_limits<float>::quiet_NaN();
+        mixS = -1.0f;
+        dry[0].assign ((size_t) jmax (8192, (int) (sr * 0.18)), 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;   // the bypass delay: the longest latency (dsp-35: at 192 kHz too)
     }
     void deinitialise() override {}
     void reset() override { pendingReset = true; }
@@ -348,23 +438,39 @@ public:
         auto& b = *rc.destBuffer; const int nch = jmin (2, b.getNumChannels()), n = rc.bufferNumSamples, s0 = rc.bufferStartSample;
         if (nch <= 0) return;
         if (pendingReset.exchange (false)) mv.reset();
+        if (rc.isRendering) takeAutomationNow();
+        mv.setDeltaAllowed (! rc.isRendering);          // (2026-12-26, plugins-9)
+        if (rc.isPlaying || rc.isRendering)       // (2026-12-24: the tempo where it plays, window open or not)
+            if (const double t = edit.tempoSequence.getInternalSequence().getBpmAt (rc.editTime.getStart()); std::abs (t - bpm.load()) > 1e-6) { bpm = t; mv.setTempo (t); }
         // a mono voice arrives in the left channel only (the right one is empty): it goes to both sides, so the chain
         // works on the centred voice (before, AIR's mid / side kept it on the left)
-        if (nch == 2 && (monoIn.load() || (b.getMagnitude (1, s0, n) == 0.0f && b.getMagnitude (0, s0, n) > 0.0f)))
+        if (nch == 2 && (monoIn.load() || (! stereoSource.load() && b.getMagnitude (1, s0, n) == 0.0f && b.getMagnitude (0, s0, n) > 0.0f)))
             b.copyFrom (1, s0, b, 0, s0, n);
         float in = 0; for (int c = 0; c < nch; ++c) in = jmax (in, b.getMagnitude (c, s0, n)); inPeak = jmax (inPeak.load(), in);
         float* p[2] = { b.getWritePointer (0, s0), nch > 1 ? b.getWritePointer (1, s0) : nullptr };
+        // (2026-12-26, app6-3) a card's switch crossfades. A project from before with a drawn curve on a switch keeps what it had
+        const bool inPhase = sound4.load(); bool soft = inPhase;
+        if (! soft) { soft = true; for (auto* q : params) if (static_cast<KeyParam*> (q)->kind == KeyParam::sw && q->isAutomationActive()) soft = false; }
+        mv.setSoftSwitches (soft);
         for (int i = 0; i < n; i += 1024)   // the DSP's own block limit
         {
             const int m = jmin (1024, n - i); float* q[2] = { p[0] + i, p[1] != nullptr ? p[1] + i : nullptr };
             if (isEnabled())
             {
-                const float mx = (float) jlimit (0.0, 1.0, mixPct() / 100.0);
-                if (mx < 0.999f) for (int c = 0; c < nch; ++c) std::copy (q[c], q[c] + m, mixDry[c].begin());
+                const float mxTo = (float) jlimit (0.0, 1.0, mixNow.load() / 100.0), mxFrom = mixS < 0.0f ? mxTo : mixS, mx = jmin (mxTo, mxFrom); mixS = mxTo;
+                // (2026-12-26, app6-2) the dry part runs all the time, in time and in phase with the chain (in projects from before only in time: maxVersion under 4)
+                maxdsp::silenceBadSamples (q, nch, m);          // (app6-1: the dry part has filters too)
+                if (inPhase || mx < 0.999f) for (int c = 0; c < nch; ++c) std::copy (q[c], q[c] + m, mixDry[c].begin());
+                if (inPhase)
+                {
+                    float* d[2] = { mixDry[0].data(), mixDry[1].data() };
+                    for (int c = 0; c < nch; ++c) delayDry (c, d[c], m);
+                    mv.alignDry (d, nch, m);
+                }
                 mv.process (q, nch, m);
                 if (mx < 0.999f)
                     for (int c = 0; c < nch; ++c)
-                    { float* d = mixDry[c].data(); delayDry (c, d, m); for (int k = 0; k < m; ++k) q[c][k] = d[k] + (q[c][k] - d[k]) * mx; }
+                    { float* d = mixDry[c].data(); if (! inPhase) delayDry (c, d, m); for (int k = 0; k < m; ++k) q[c][k] = d[k] + (q[c][k] - d[k]) * (mxFrom + (mxTo - mxFrom) * (float) (k + 1) / (float) m); }
             }
             else for (int c = 0; c < nch; ++c) delayDry (c, q[c], m);   // bypassed: the same latency
         }
@@ -417,7 +523,7 @@ public:
 
 private:
     maxdsp::MaxVoice mv;
-    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {}; double bpm = 0;
+    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {}; std::atomic<double> bpm { 0.0 };
     double sr = 48000.0;
     std::atomic<int> latency { 0 };
     std::atomic<bool> pendingReset { false };
@@ -426,9 +532,10 @@ private:
     AbstractFifo scope { 1 << 15 }; std::vector<float> scopeBuf = std::vector<float> (1 << 15);
     AbstractFifo scopeLR { 1 << 13 }; std::vector<float> lrBuf = std::vector<float> (2 << 13);
     std::vector<float> dry[2]; int dryPos[2] {};
-    std::atomic<bool> monoIn { false };
+    std::atomic<bool> monoIn { false }, stereoSource { false };       // (a stereo file with sound on the left only stays there)
     std::array<std::vector<float>, 2> mixDry { std::vector<float> (1024), std::vector<float> (1024) };
 
+    float mixS = -1.0f;
     void delayDry (int c, float* x, int n)
     {
         if (x == nullptr) return;
@@ -444,12 +551,16 @@ private:
         const auto ref = fromText (state.getProperty ("refSpec", "").toString());
         if ((int) ref.size() == maxdsp::VoiceMatchEq::kGridN) m.setReferenceSpectrum (ref); else m.clearReference();
         const auto voice = fromText (state.getProperty ("voiceSpec", "").toString());
-        if ((int) voice.size() == maxdsp::VoiceMatchEq::kGridN) m.setVoiceSpectrum (voice);
+        if ((int) voice.size() == maxdsp::VoiceMatchEq::kGridN) m.setVoiceSpectrum (voice); else m.clearVoice();   // (Undo of a Listen)
         mv.setLearnt (maxdsp::MaxVoice::Learnt::fromText (state.getProperty ("learnt", "").toString().toStdString()));
         mv.updateTone();
     }
+    std::atomic<bool> sound4 { true };
+    std::atomic<float> mixNow { 100.0f };        // (the audio thread does not read the project's state)
     void applyState()
     {
+        sound4 = MaxState::version (state) >= 4;
+        mixNow = (float) mixPct(); mv.setCardsAlone (MaxState::fixed (state));
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
         mv.setTameOn (flag ("tameOn")); mv.setAirOn (flag ("airOn")); mv.setSpaceOn (flag ("spaceOn"));
         mv.setTune (flag ("tuneOn", false), tuneMask(), num ("tuneSpeed", 20), num ("tuneHum", 30), num ("tuneAmt", 100), flag ("tuneVib", true), flag ("tuneForm", true));
@@ -476,26 +587,66 @@ private:
             mv.setEchoFilter (echoLo(), echoHi()); mv.setReverbFilter (revLo(), revHi());
             syncTempo();
         }
-        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
+        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; needRestart = true; triggerAsyncUpdate(); }
+        if (matchAmount() < 0) mv.setMatchAuto();           // (2026-12-26, plugins-7: back to automatic kept the last amount)
         mv.setIntensity (intensity());
         if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
+        if (! following)
+            for (auto* p : params) { auto* k = static_cast<KeyParam*> (p); if (const float v = k->stated(); std::abs (v - k->getCurrentExplicitValue()) > 1.0e-4f) k->setParameter (v, dontSendNotification); }
     }
+    // (2026-12-24) Undo / Redo changes the state only: the sound follows it here (the setters above apply it at once themselves)
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& p) override
+    {
+        te::Plugin::valueTreePropertyChanged (v, p);
+        if (applying || v != state || p == te::IDs::enabled || p.toString().startsWith ("window") || p.toString().startsWith ("heard")) return;
+        if (p == Identifier ("voiceSpec") || p == Identifier ("refSpec") || p == Identifier ("learnt")) spectraDirty = true;
+        stateDirty = true; triggerAsyncUpdate();
+    }
+    juce::uint32 finishBy = 0;
+    // (2026-12-24) in the plug-in, not in its window: the echo and AUTO KEY followed the song only while the window was open
+    struct Tick : public Timer
+    {
+        int round = 0;
+        MaxVoicePlugin& o; explicit Tick (MaxVoicePlugin& p) : o (p) { if (MessageManager::getInstanceWithoutCreating() != nullptr) startTimer (250); }
+        ~Tick() override { stopTimer(); }
+        void timerCallback() override
+        {
+            if (o.finishAfterBlock >= 0) { o.handleAsyncUpdate(); if (o.finishAfterBlock < 0) startTimer (250); return; }
+            if (getTimerInterval() != 250) startTimer (250);
+            if (! o.preparedOnce) return;
+            o.syncTempo();
+            if (++round % 4 == 1)
+            {
+                bool st = false;
+                if (auto* t = dynamic_cast<te::ClipTrack*> (o.getOwnerTrack()))
+                    for (auto* c : t->getClips()) if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) if (w->getWaveInfo().numChannels > 1) { st = true; break; }
+                o.stereoSource = st;
+            }
+            if (o.flag ("tuneOn", false) && o.tuneAuto()) o.refreshTune();
+        }
+    } tick { *this };
+    bool applying = false, stateDirty = false, spectraDirty = false, needRestart = false;
     void handleAsyncUpdate() override
     {
+        if (std::exchange (stateDirty, false))
+        {
+            if (std::exchange (spectraDirty, false)) restoreSpectra();
+            applyState();
+        }
         if (finishAfterBlock >= 0)
         {
-            if (blocks.load() < finishAfterBlock && isEnabled()) { triggerAsyncUpdate(); return; }   // wait for the audio thread
+            if (blocks.load() < finishAfterBlock && isEnabled() && Time::getMillisecondCounter() < finishBy) return;   // wait for the audio thread (the timer asks again; a resting plug-in gets no blocks)
             finishAfterBlock = -1;
             if (mv.finishLearning())
             {
-                edit.getUndoManager().beginNewTransaction ("Max Voice Listen");
+                MaxUndo::begin (*this, "Max Voice Listen");
                 state.setProperty ("voiceSpec", toText (mv.matchEq().voiceDb()), getUndoManager());
                 learnFailed = false;
             }
             else learnFailed = true;
             return;
         }
-        edit.restartPlayback();   // a new latency
+        if (std::exchange (needRestart, false)) edit.restartPlayback();   // a new latency
     }
 public:
     bool learnFailed = false;   // the last listen heard too little voice (the window says so)
@@ -696,7 +847,7 @@ public:
         for (size_t i = 0; i < big.size(); ++i)
         {
             const auto& k = big[i];
-            const auto r = bigKnobR ((int) i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            const auto r = bigCardR ((int) i);
             g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
             const float D = jmin (r.getWidth() - 70, 150.0f);
             const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
@@ -712,7 +863,6 @@ public:
     }
     void pageMouseDown (Point<float> p)
     {
-        auto& um = plugin.edit.getUndoManager();
         if (colorModeR (0).contains (p) || colorModeR (1).contains (p) || colorModeR (2).contains (p))
         {
             const int i = colorModeR (0).contains (p) ? 0 : colorModeR (1).contains (p) ? 1 : 2;
@@ -729,16 +879,9 @@ public:
         if (selected == tone)
         {
             for (int i = 0; i < 5; ++i) if (nodePos (i).getDistanceFrom (p) < 14.0f)
-            { dragKind = 340 + i; dragPos0 = p; dragSpecs = rowSpecs(); dragStart = specValue (dragSpecs[(size_t) (i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : i)]); um.beginNewTransaction ("Max Voice Tone"); return; }
-            if (smoothR().expanded (0, 10).contains (p)) { dragKind = 330; pageDrag (p); um.beginNewTransaction ("Max Voice Smooth"); return; }
-            if (orbR().contains (p)) { dragKind = 2; dragStart = plugin.matchShown(); um.beginNewTransaction ("Max Voice Match"); return; }
+            { dragKind = 340 + i; dragPos0 = p; dragSpecs = rowSpecs(); dragStart = specValue (dragSpecs[(size_t) (i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : i)]); MaxUndo::begin (plugin, "Max Voice Tone"); return; }
+            if (smoothR().expanded (0, 10).contains (p)) { dragKind = 330; MaxUndo::begin (plugin, "Max Voice Smooth"); pageDrag (p); return; }      // (2026-12-26, plugins-37: the step first)
         }
-        const auto big = bigSpecs();
-        for (size_t i = 0; i < big.size(); ++i) if (bigKnobR ((int) i).contains (p))
-        { dragKind = 320 + (int) i; dragSpecs = big; dragStart = specValue (big[i]); um.beginNewTransaction ("Max Voice"); return; }
-        const auto row = rowSpecs();
-        for (size_t i = 0; i < row.size(); ++i) if (rowKnob ((int) i).contains (p))
-        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); um.beginNewTransaction ("Max Voice"); return; }
     }
     void setSpec (const KSpec& k, double v)
     {
@@ -791,17 +934,20 @@ public:
         static const char* names[] { "Static (learnt bands, 0 ms)", "Dynamic (learnt bands while they ring, 0 ms)", "Spectral (every frequency, 21 ms)" };
         for (int i = 0; i < 3; ++i) tm.addItem (names[i], true, plugin.tameMode() == i, [this, i] { plugin.set ("tameMode", i, "Max Voice Tame mode"); repaint(); });
         m.addSubMenu ("Tame mode", tm);
+        MaxPresets::addTo (m, plugin, *this);          // (2026-12-26, plugins-40)
+        m.addSeparator();
         m.addItem ("Every knob back to automatic", [this]
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice automatic");
+            MaxUndo::begin (plugin, "Max Voice automatic");
             for (auto* k : { "tSmooth", "tDeess", "tSens", "tRange", "tSpeed", "tHarsh", "tFocus", "tWide", "tDelta", "dStyle", "dAmount", "dMix", "dThr", "dRatio",
-                             "dAtk", "dRel", "dMakeup", "uLowCut", "uMud", "uBody", "uPres", "uSmooth", "match", "airDb" })
+                             "dAtk", "dRel", "dMakeup", "uLowCut", "uMud", "uBody", "uPres", "uSmooth", "match", "airDb",
+                             "colorDrive", "colorEO", "colorFocus", "colorWarmth", "echoDb", "reverbDb" })       // (2026-12-26, plugins-37)
                 plugin.state.removeProperty (k, plugin.getUndoManager());
             plugin.applyStateNow(); repaint();
         });
         m.addSeparator();
         m.addItem ("Latency " + String (roundToInt (plugin.getLatencySeconds() * 1000.0)) + " ms", false, false, [] {});
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (gearR().toNearestInt())));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (gearR().toNearestInt())));
     }
     // Analysis: what Max Voice heard and learnt (over the page; a click closes it)
     bool showAnalysis = false;
@@ -856,7 +1002,6 @@ public:
         pill (g, tuneChipR (0), plugin.tuneKeyName().toUpperCase() + " " + String::fromUTF8 ("\xe2\x96\xbe"), true);
         pill (g, tuneChipR (1), "AUTO KEY", plugin.tuneAuto());
         pill (g, tuneChipR (2), "VIBRATO", plugin.flag ("tuneVib", true));
-        pill (g, tuneChipR (3), "FORMANT", plugin.flag ("tuneForm", true));
         // the wheel: 12 notes, the scale's on (the root brightest), the note sung now marked on the ring
         const auto w = tuneWheelR(); const auto c = w.getCentre().translated (0, -14); const float R = jmin (w.getWidth(), w.getHeight() - 40) * 0.5f - 6, r0 = R * 0.36f;
         for (int pc = 0; pc < 12; ++pc)
@@ -925,7 +1070,7 @@ public:
             { const float y = yOf ((float) k); if (y < pr.getY() || y > pr.getBottom()) continue;
               g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (pr.getX(), y, pr.getWidth() - 30, 1.0f);
               if (pr.getHeight() / (2 * span) >= 13.0f || (k % 12 + 12) % 12 == 0 || (k % 3) == 0)   // names only where they fit
-              { g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 1), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); } }
+              { g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 5 + Prefs::middleC()), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); } }
         for (int pass = 0; pass < 2; ++pass)
         {
             Path p; bool pen = false;
@@ -949,23 +1094,19 @@ public:
         if (tuneChipR (0).contains (p)) { tuneKeyMenu(); return; }
         if (tuneChipR (1).contains (p))
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Auto key");
+            MaxUndo::begin (plugin, "Max Voice Auto key");
             const bool a = ! plugin.tuneAuto();
             if (a) plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.set ("tuneAuto", a, {}); repaint(); return;
         }
         if (tuneChipR (2).contains (p)) { plugin.set ("tuneVib", ! plugin.flag ("tuneVib", true), "Max Voice Vibrato"); repaint(); return; }
-        if (tuneChipR (3).contains (p)) { plugin.set ("tuneForm", ! plugin.flag ("tuneForm", true), "Max Voice Formant"); repaint(); return; }
         if (const int pc = wheelNoteAt (p); pc >= 0)
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Scale");
+            MaxUndo::begin (plugin, "Max Voice Scale");
             const unsigned m = plugin.tuneMask() ^ (1u << pc);
             plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
             plugin.set ("tuneMask", (int) (m == 0 ? (1u << pc) : m), {}); repaint(); return;
         }
-        const auto row = rowSpecs();
-        for (size_t i = 0; i < row.size(); ++i) if (rowKnob ((int) i).contains (p))
-        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Tune"); return; }
     }
     void tuneKeyMenu()
     {
@@ -973,7 +1114,7 @@ public:
         PopupMenu m, ma, mi;
         auto pick = [this] (int r, bool minor)
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Key");
+            MaxUndo::begin (plugin, "Max Voice Key");
             plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
             plugin.state.setProperty ("tuneMinor", minor, plugin.getUndoManager());
@@ -983,18 +1124,23 @@ public:
         m.addSubMenu ("Major", ma); m.addSubMenu ("Minor", mi);
         m.addItem ("Chromatic (every note)", [this]
         {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Key");
+            MaxUndo::begin (plugin, "Max Voice Key");
             plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
             plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
             plugin.state.removeProperty ("tuneKey", plugin.getUndoManager()); plugin.applyStateNow(); repaint();
         });
-        m.addItem ("Auto key (from what is sung)", true, plugin.tuneAuto(), [this] { plugin.state.removeProperty ("tuneMask", nullptr); plugin.set ("tuneAuto", true, "Max Voice Auto key"); repaint(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (tuneChipR (0).toNearestInt())));
+        m.addItem ("Auto key (from what is sung)", true, plugin.tuneAuto(), [this]
+        {
+            MaxUndo::begin (plugin, "Max Voice Auto key");        // (2026-12-26, dsp-15: the own scale was not in the undo step)
+            plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
+            plugin.state.setProperty ("tuneAuto", true, plugin.getUndoManager()); plugin.applyStateNow(); repaint();
+        });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (tuneChipR (0).toNearestInt())));
     }
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
     void mouseDown (const MouseEvent& e) override
     {
-        const auto p = e.position; dragKind = 0;
+        const auto p = e.position; dragKind = 0; idleTicks = 0;
         if (showAnalysis) { showAnalysis = false; repaint(); return; }
         for (int m = 0; m < numMods; ++m) if (onKey (m) != nullptr && toggleR (m).expanded (6).contains (p))
         { plugin.set (onKey (m), ! plugin.flag (onKey (m)), "Max Voice on / off"); repaint(); return; }
@@ -1014,27 +1160,18 @@ public:
         }
         if (gearR().contains (p)) { gearMenu(); return; }
         if (analysisR().contains (p)) { showAnalysis = true; repaint(); return; }
-        if (againR().contains (p)) { learnSong(); return; }
-        if (inputR().contains (p))  { dragKind = 3; dragStart = plugin.inDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Input"); return; }
-        if (outputR().contains (p)) { dragKind = 4; dragStart = plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Output"); return; }
-        if (mixR().contains (p))    { dragKind = 23; dragStart = plugin.mixPct(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Mix"); return; }
-        if (intensityR().contains (p)) { dragKind = 1; dragStart = plugin.intensity(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Intensity"); return; }
-        if (selected == air) for (int k = 0; k < 4; ++k) if (rowKnob (k).contains (p))
+        // (2026-12-26, plugins-37) Listen again listens to the voice as it plays (press again to take it); it started Learn whole song
+        if (againR().contains (p)) { if (plugin.isListening()) plugin.stopListening(); else plugin.startListening(); repaint(); return; }
+        if (pressKnob (p))
         {
-            dragKind = 5 + k; dragStart = k == 0 ? plugin.airShownDb() : k == 1 ? plugin.widthPct() : k == 2 ? plugin.doublerPct() : plugin.airHz();
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Air"); return;
+            if (e.mods.isCommandDown()) { typeKnob (p); dragKind = 0; return; }           // (plugins-41)
+            MaxUndo::begin (plugin, knobStep);
+            if (dragKind < 24) if (held = plugin.paramFor (dragRule (dragKind).key); held != nullptr) held->parameterChangeGestureBegin();
+            return;
         }
         if (selected == color)
         {
             for (int i = 0; i < 3; ++i) if (colorModeR (i).contains (p)) { plugin.set ("colorMode", i, "Max Voice Color mode"); repaint(); return; }
-            for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
-            { dragKind = 9 + i; dragStart = i == 0 ? plugin.colorDriveShown() : plugin.colorMix(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Color"); return; }
-            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
-            {
-                dragKind = 11 + k;
-                dragStart = k == 0 ? plugin.colorWarmth() : k == 1 ? plugin.colorEO() : k == 2 ? plugin.colorTone() : k == 3 ? plugin.colorFocus() : plugin.colorOut();
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Color"); return;
-            }
             return;
         }
         if (selected == space)
@@ -1044,20 +1181,12 @@ public:
             if (echoFilterR().expanded (6, 8).contains (p))
             {
                 dragKind = std::abs (p.x - filterX (plugin.echoLo())) < std::abs (p.x - filterX (plugin.echoHi())) ? 24 : 25;
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Echo filter"); return;
+                MaxUndo::begin (plugin, "Max Voice Echo filter"); return;
             }
             if (filterR (1).expanded (6, 8).contains (p))
             {
                 dragKind = std::abs (p.x - filterX (plugin.revLo(), 1)) < std::abs (p.x - filterX (plugin.revHi(), 1)) ? 26 : 27;
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Reverb EQ"); return;
-            }
-            for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
-            { dragKind = 16 + i; dragStart = i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return; }
-            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
-            {
-                dragKind = 18 + k;
-                dragStart = k == 0 ? plugin.echoFb() : k == 1 ? plugin.decaySec() : k == 2 ? plugin.preDelayMs() : k == 3 ? (double) plugin.room() : plugin.duckPct();
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return;
+                MaxUndo::begin (plugin, "Max Voice Reverb EQ"); return;
             }
             return;
         }
@@ -1065,40 +1194,99 @@ public:
         if (selected == tune) { tuneMouseDown (p); return; }
         if (selected == tone || selected == dyn || selected == tame) pageMouseDown (p);
     }
+    // ---- the knobs, one description for drag, wheel and typed value (2026-12-26, plugins-37 / 41) ----
+    struct Rule { const char* key; double lo, hi, step, per; bool log; };      // per: value per unit of drag, or units per octave (log)
+    static Rule dragRule (int kind)
+    {
+        static const Rule r[] { { "", 0, 0, 1, 1, false }, { "intensity", 0, 150, 1, 1, false }, { "match", 0, 100, 1, 1, false }, { "inDb", -24, 24, 0.1, 0.1, false }, { "outDb", -24, 24, 0.1, 0.1, false },
+            { "airDb", -6, 12, 0.1, 0.1, false }, { "width", 0, 200, 1, 1, false }, { "doubler", 0, 100, 1, 0.5, false }, { "airHz", 2000, 16000, 100, 100, true }, { "colorDrive", 0, 100, 1, 0.5, false },
+            { "colorMix", 0, 100, 1, 0.5, false }, { "colorWarmth", -6, 6, 0.1, 0.05, false }, { "colorEO", -100, 100, 1, 1, false }, { "colorTone", -100, 100, 1, 1, false }, { "colorFocus", 100, 10000, 10, 60, true },
+            { "colorOut", -12, 12, 0.1, 0.1, false }, { "echoDb", -40, 0, 0.5, 0.2, false }, { "reverbDb", -40, 0, 0.5, 0.2, false }, { "echoFb", 0, 95, 1, 0.5, false }, { "decay", 0.3, 8, 0.1, 80, true },
+            { "preDelay", 0, 200, 1, 1, false }, { "room", 0, 3, 1, 1.0 / 40.0, false }, { "duck", 0, 100, 1, 0.5, false }, { "mix", 0, 100, 1, 0.5, false } };
+        return r[jlimit (0, 23, kind)];
+    }
+    // the knob under p: dragKind, dragStart (its value now) and knobStep (the undo step's name); nothing is changed yet
+    String knobStep; te::AutomatableParameter::Ptr held;
+    bool pressKnob (Point<float> p)
+    {
+        auto hit = [this] (int kind, double v, const char* step) { dragKind = kind; dragStart = v; knobStep = step; return true; };
+        if (inputR().contains (p))     return hit (3, plugin.inDb(), "Max Voice Input");
+        if (outputR().contains (p))    return hit (4, plugin.outDb(), "Max Voice Output");
+        if (mixR().contains (p))       return hit (23, plugin.mixPct(), "Max Voice Mix");
+        if (intensityR().contains (p)) return hit (1, plugin.intensity(), "Max Voice Intensity");
+        if (selected == air) for (int k = 0; k < 4; ++k) if (rowKnob (k).contains (p))
+            return hit (5 + k, k == 0 ? plugin.airShownDb() : k == 1 ? plugin.widthPct() : k == 2 ? plugin.doublerPct() : plugin.airHz(), "Max Voice Air");
+        if (selected == color)
+        {
+            for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p)) return hit (9 + i, i == 0 ? plugin.colorDriveShown() : plugin.colorMix(), "Max Voice Color");
+            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
+                return hit (11 + k, k == 0 ? plugin.colorWarmth() : k == 1 ? plugin.colorEO() : k == 2 ? plugin.colorTone() : k == 3 ? plugin.colorFocus() : plugin.colorOut(), "Max Voice Color");
+        }
+        if (selected == space && ! echoFilterR().expanded (6, 8).contains (p) && ! filterR (1).expanded (6, 8).contains (p))
+        {
+            for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p)) return hit (16 + i, i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb(), "Max Voice Space");
+            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
+                return hit (18 + k, k == 0 ? plugin.echoFb() : k == 1 ? plugin.decaySec() : k == 2 ? plugin.preDelayMs() : k == 3 ? (double) plugin.room() : plugin.duckPct(), "Max Voice Space");
+        }
+        if (selected == tone && orbR().contains (p)) return hit (2, plugin.matchShown(), "Max Voice Match");
+        if (selected == tone || selected == dyn || selected == tame || selected == tune)
+        {
+            const auto big = bigSpecs(), row = rowSpecs();
+            for (size_t i = 0; i < big.size(); ++i) if (bigKnobR ((int) i).contains (p)) { dragSpecs = big; return hit (320 + (int) i, specValue (big[i]), "Max Voice"); }
+            for (size_t i = 0; i < row.size(); ++i) if (rowKnob ((int) i).contains (p)) { dragSpecs = row; return hit (300 + (int) i, specValue (row[i]), selected == tune ? "Max Voice Tune" : "Max Voice"); }
+        }
+        return false;
+    }
+    void setKnobTo (int kind, double v)
+    {
+        if (kind >= 300) { const size_t i = (size_t) (kind >= 320 ? kind - 320 : kind - 300); if (i < dragSpecs.size()) setSpec (dragSpecs[i], v); return; }
+        const auto r = dragRule (kind); v = jlimit (r.lo, r.hi, std::round (v / r.step) * r.step);
+        if (kind == 21) plugin.set (r.key, (int) v, {}); else plugin.set (r.key, v, {});
+    }
+    double movedBy (int kind, double d) const
+    {
+        if (kind >= 300) { const size_t i = (size_t) (kind >= 320 ? kind - 320 : kind - 300); if (i >= dragSpecs.size()) return dragStart; const auto& k = dragSpecs[i];
+                           return k.log ? dragStart * std::pow (k.hi / k.lo, d / 300.0) : dragStart + d / 150.0 * (k.hi - k.lo); }
+        const auto r = dragRule (kind); return r.log ? dragStart * std::pow (2.0, d / r.per) : dragStart + d * r.per;
+    }
+    void typeKnob (Point<float> p)
+    {
+        const int kind = dragKind; const bool words = kind == 21 || (kind >= 300 && dragSpecs[(size_t) (kind >= 320 ? kind - 320 : kind - 300)].key == std::string_view ("tSpeed"));
+        if (words) return;
+        const String key = kind >= 300 ? String (dragSpecs[(size_t) (kind >= 320 ? kind - 320 : kind - 300)].key) : String (dragRule (kind).key);
+        const bool hz = key == "airHz" || key == "colorFocus" || key == "uLowCut" || key == "tFocus", down = key == "tRange" || key == "tHarsh";
+        MaxType::open (*this, p, hz ? hzText (dragStart) : String (dragStart, std::abs (dragStart - std::round (dragStart)) < 1.0e-6 ? 0 : 1), [this, kind, hz, down, specs = dragSpecs, step = knobStep] (const String& t)
+        {
+            dragSpecs = specs; MaxUndo::begin (plugin, step);
+            const double v = hz ? MaxType::hertz (t) : MaxType::number (t); setKnobTo (kind, down ? std::abs (v) : v); repaint();
+        });
+    }
+    double wheelLeft = 0; int wheelKind = 0;
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        const double dy = Wheel::turn (w);
+        if (dy == 0 || w.isInertial || dragKind != 0 || showAnalysis || ! pressKnob (e.position)) return;
+        const int kind = std::exchange (dragKind, 0);
+        if (kind != wheelKind) { wheelKind = kind; wheelLeft = 0; }
+        wheelLeft += dy * (e.mods.isShiftDown() ? 12.0 : 60.0);         // (what is less than a step waits for the next turn)
+        const double v = movedBy (kind, wheelLeft), step = kind >= 300 ? dragSpecs[(size_t) (kind >= 320 ? kind - 320 : kind - 300)].step : dragRule (kind).step;
+        if (std::abs (v - dragStart) < step * 0.5) return;
+        MaxWheel::step (plugin, (const void*) (pointer_sized_int) (kind + 1), knobStep); wheelLeft = 0; setKnobTo (kind, v); repaint();
+    }
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragKind == 0) return;
-        const double d = -e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.1 : 0.5);
-        if (dragKind == 1) plugin.set ("intensity", jlimit (0.0, 150.0, std::round (dragStart + d)), {});
-        if (dragKind == 2) plugin.set ("match", jlimit (0.0, 100.0, std::round (dragStart + d)), {});
-        if (dragKind == 3) plugin.set ("inDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
-        if (dragKind == 4) plugin.set ("outDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
-        if (dragKind == 5) plugin.set ("airDb", jlimit (-6.0, 12.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
-        if (dragKind == 6) plugin.set ("width", jlimit (0.0, 200.0, std::round (dragStart + d)), {});
-        if (dragKind == 7) plugin.set ("doubler", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
-        if (dragKind == 9)  plugin.set ("colorDrive", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
-        if (dragKind == 10) plugin.set ("colorMix", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
-        if (dragKind == 11) plugin.set ("colorWarmth", jlimit (-6.0, 6.0, std::round ((dragStart + d * 0.05) * 10) / 10), {});
-        if (dragKind == 12) plugin.set ("colorEO", jlimit (-100.0, 100.0, std::round (dragStart + d)), {});
-        if (dragKind == 13) plugin.set ("colorTone", jlimit (-100.0, 100.0, std::round (dragStart + d)), {});
-        if (dragKind == 14) plugin.set ("colorFocus", jlimit (100.0, 10000.0, std::round (dragStart * std::pow (2.0, d / 60.0) / 10.0) * 10.0), {});
-        if (dragKind == 15) plugin.set ("colorOut", jlimit (-12.0, 12.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
-        if (dragKind == 16) plugin.set ("echoDb", jlimit (-40.0, 0.0, std::round ((dragStart + d * 0.2) * 2) / 2), {});
-        if (dragKind == 17) plugin.set ("reverbDb", jlimit (-40.0, 0.0, std::round ((dragStart + d * 0.2) * 2) / 2), {});
-        if (dragKind == 18) plugin.set ("echoFb", jlimit (0.0, 95.0, std::round (dragStart + d * 0.5)), {});
-        if (dragKind == 19) plugin.set ("decay", jlimit (0.3, 8.0, std::round (dragStart * std::pow (2.0, d / 80.0) * 10) / 10), {});
-        if (dragKind == 20) plugin.set ("preDelay", jlimit (0.0, 200.0, std::round (dragStart + d)), {});
-        if (dragKind == 21) plugin.set ("room", jlimit (0, 3, (int) std::round (dragStart + d / 40.0)), {});
-        if (dragKind == 22) plugin.set ("duck", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
+        idleTicks = 0;                                          // (c7-2: the window moves with the hand)
+        const bool knob = dragKind < 24 || (dragKind >= 300 && dragKind < 330);
+        const double d = FineDrag::up (e) * 0.5;                // (2026-12-26, control-15: Shift = a fifth of the way, no jump when it changes)
+        if (knob) { setKnobTo (dragKind, movedBy (dragKind, d)); return; }
         if (dragKind == 24) plugin.set ("echoLo", jlimit (20.0, plugin.echoHi() / 1.5, std::round (filterHz (e.position.x))), {});
         if (dragKind == 25) plugin.set ("echoHi", jlimit (jmax (1000.0, plugin.echoLo() * 1.5), 20000.0, std::round (filterHz (e.position.x) / 10.0) * 10.0), {});
         if (dragKind == 26) plugin.set ("revLo", jlimit (20.0, plugin.revHi() / 1.5, std::round (filterHz (e.position.x, 1))), {});
         if (dragKind == 27) plugin.set ("revHi", jlimit (jmax (1000.0, plugin.revLo() * 1.5), 20000.0, std::round (filterHz (e.position.x, 1) / 10.0) * 10.0), {});
-        if (dragKind == 23) plugin.set ("mix", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
         if (dragKind >= 300) pageDrag (e, d);
-        if (dragKind == 8) plugin.set ("airHz", jlimit (2000.0, 16000.0, std::round (dragStart * std::pow (2.0, d / 100.0) / 100.0) * 100.0), {});
     }
-    void mouseUp (const MouseEvent&) override { dragKind = 0; }
+    void mouseUp (const MouseEvent&) override { dragKind = 0; if (held != nullptr) { held->parameterChangeGestureEnd(); held = nullptr; } }
     void mouseDoubleClick (const MouseEvent& e) override
     {
         const auto p = e.position;
@@ -1109,8 +1297,8 @@ public:
         if (selected == tone || selected == dyn || selected == tame || selected == tune) { pageDoubleClick (p); return; }
         if (selected == space)
         {
-            if (echoFilterR().expanded (6, 8).contains (p)) { plugin.resetKey ("echoLo", "Max Voice Echo filter"); plugin.resetKey ("echoHi", "Max Voice Echo filter"); return; }
-            if (filterR (1).expanded (6, 8).contains (p)) { plugin.resetKey ("revLo", "Max Voice Reverb EQ"); plugin.resetKey ("revHi", "Max Voice Reverb EQ"); return; }
+            if (echoFilterR().expanded (6, 8).contains (p)) { plugin.resetKeys ("echoLo", "echoHi", "Max Voice Echo filter"); return; }
+            if (filterR (1).expanded (6, 8).contains (p)) { plugin.resetKeys ("revLo", "revHi", "Max Voice Reverb EQ"); return; }
             if (bigKnobR (0).contains (p)) plugin.resetKey ("echoDb", "Max Voice Space");      // follows Intensity again
             if (bigKnobR (1).contains (p)) plugin.resetKey ("reverbDb", "Max Voice Space");
             if (rowKnob (0).contains (p)) plugin.set ("echoFb", 28.0, "Max Voice Space");
@@ -1182,7 +1370,6 @@ private:
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
         readDots();
-        if (++tempoTick % 30 == 0) { plugin.syncTempo(); plugin.refreshTune(); }   // the echo follows the tempo; auto key follows what was heard
         if (demo) for (int k = 0; k < 6; ++k) { auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots; demoRng = demoRng * 1664525u + 1013904223u; const float r1 = (demoRng >> 8) / 16777216.0f - 0.5f; demoRng = demoRng * 1664525u + 1013904223u; const float r2 = (demoRng >> 8) / 16777216.0f; d.x = 0.35f * r1 * r2; d.y = 0.25f + 0.6f * r2; d.a = 0.9f; }
         // analyser frames from the plug-in's output
         float tmp[4096]; int got; bool scope = false;
@@ -1203,8 +1390,12 @@ private:
         if (wasAnalysing && ! plugin.analysing.load()) idleTicks = 0;
         wasAnalysing = plugin.analysing.load();
         idleTicks = moving ? 0 : idleTicks + 1;
+        // (2026-12-26, c7-2) at rest too a knob, Undo, automation or a preset is seen (10 times a second)
+        if (++hashTick % 6 == 0)
+            if (const auto h = (int64) ((uint64) UI::treeHash (plugin.state) * 2) + (plugin.isEnabled() ? 1 : 0); h != seenHash) { seenHash = h; idleTicks = 0; }
         if (idleTicks < 180) repaint();
     }
+    int64 seenHash = 0; int hashTick = 0;
     int idleTicks = 0; bool wasAnalysing = false; bool demo = false; float demoT = 0; uint32 demoRng = 1;
     void analyse()
     {
@@ -1344,7 +1535,7 @@ private:
             {
                 static const char* nn[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
                 const int k = (int) std::lround (sung); const int c = (int) std::lround ((sung - k) * 100);
-                v = String (nn[(k % 12 + 12) % 12]) + String (k / 12 - 1) + " " + (c >= 0 ? "+" : String::fromUTF8 ("\xe2\x88\x92")) + String (std::abs (c)) + String::fromUTF8 ("\xc2\xa2");
+                v = String (nn[(k % 12 + 12) % 12]) + String (k / 12 - 5 + Prefs::middleC()) + " " + (c >= 0 ? "+" : String::fromUTF8 ("\xe2\x88\x92")) + String (std::abs (c)) + String::fromUTF8 ("\xc2\xa2");
             }
             footer (g, r, v, plugin.tuneKeyName().toUpperCase(), on);
         }
@@ -1496,7 +1687,7 @@ private:
         { g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (11.0f));
           g.drawText ("DUCK " + String::fromUTF8 ("\xe2\x88\x92") + String (-plugin.duckNow(), 1) + " dB", right.reduced (14, 12).withTrimmedTop (18).removeFromTop (16), Justification::centredLeft); }
     }
-    float ringPhase = 0; int tempoTick = 0;
+    float ringPhase = 0;
     void spaceControls (Graphics& g)
     {
         static const char* nn[] { "1/4", "1/8 D", "1/8" };
@@ -1505,7 +1696,7 @@ private:
         auto sgn = [] (double x, int dec) { return (x > 0 ? "+" : x < 0 ? String::fromUTF8 ("\xe2\x88\x92") : String()) + String (std::abs (x), dec); };
         for (int i = 0; i < 2; ++i)
         {
-            const auto r = bigKnobR (i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            const auto r = bigCardR (i);
             g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
             const float D = jmin (r.getWidth() - 70, 150.0f);
             const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
@@ -1529,7 +1720,7 @@ private:
         for (int i = 0; i < 3; ++i) pill (g, colorModeR (i), mn[i], plugin.colorMode() == i);
         for (int i = 0; i < 2; ++i)
         {
-            const auto r = bigKnobR (i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            const auto r = bigCardR (i);
             g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
             const float D = jmin (r.getWidth() - 70, 150.0f);
             const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
@@ -1664,7 +1855,7 @@ private:
     Rectangle<float> tuneRightR() const { const auto d = detailR(); return { d.getX() + 444, d.getY() + 54, d.getWidth() - 468, d.getHeight() - 74 }; }
     Rectangle<float> tuneKeysR() const  { const auto r = tuneRightR(); return r.withHeight (150); }
     Rectangle<float> tuneTraceR() const { const auto r = tuneRightR(); return { r.getX(), r.getY() + 162, r.getWidth(), detailR().getBottom() - 124 - (r.getY() + 162) }; }
-    Rectangle<float> tuneChipR (int i) const { const auto d = detailR(); const float w[4] { 128, 112, 100, 104 }; float x = d.getRight() - 24; for (int k = 3; k >= i; --k) x -= w[k] + 8; return { x + 8, d.getY() + 12, w[i], 30 }; }
+    Rectangle<float> tuneChipR (int i) const { const auto d = detailR(); const float w[3] { 128, 112, 100 }; float x = d.getRight() - 24; for (int k = 2; k >= i; --k) x -= w[k] + 8; return { x + 8, d.getY() + 12, w[i], 30 }; }
     Rectangle<float> colorModeR (int i) const { auto d = detailR(); return { d.getRight() - 24 - (3 - i) * 116.0f + 8, d.getY() + 12, 108, 30 }; }
     Rectangle<float> filterR (int k) const   // 0: the echo's filter (left panel), 1: the reverb's EQ (right panel)
     {
@@ -1674,8 +1865,10 @@ private:
     Rectangle<float> echoFilterR() const { return filterR (0); }
     float filterX (double hz, int k = 0) const { const auto r = filterR (k); return r.getX() + r.getWidth() * (float) (std::log (hz / 20.0) / std::log (1000.0)); }
     double filterHz (float x, int k = 0) const { const auto r = filterR (k); return 20.0 * std::pow (1000.0, jlimit (0.0, 1.0, (double) ((x - r.getX()) / r.getWidth()))); }
-    Rectangle<float> syncR() const { auto d = detailR(); return { d.getRight() - 24 - 108.0f, d.getY() + 12, 100, 30 }; }
-    Rectangle<float> noteR (int i) const { auto d = detailR(); return { d.getRight() - 24 - 108.0f - (3 - i) * 100.0f, d.getY() + 12, 92, 30 }; }
+    // (2026-12-26, design-34) the cards of the two big knobs: equally wide (so the knobs stand level), the second one on the page's right edge
+    Rectangle<float> bigCardR (int i) const { return i == 0 ? bigKnobR (0).withTrimmedRight (9) : bigKnobR (1).withTrimmedLeft (9); }
+    Rectangle<float> syncR() const { auto d = detailR(); return { d.getRight() - 24 - 100.0f, d.getY() + 12, 100, 30 }; }
+    Rectangle<float> noteR (int i) const { auto d = detailR(); return { d.getRight() - 24 - 100.0f - (3 - i) * 100.0f, d.getY() + 12, 92, 30 }; }
     Rectangle<float> bigKnobR (int i) const { const auto b = bigR(); const float w = b.getWidth() / 2; return Rectangle<float> (w, b.getHeight()).withPosition (b.getX() + i * w, b.getY()); }
     void knobCard (Graphics& g, int k, const String& label, const String& value, float v01, bool isSwitch = false, bool switchOn = true)
     {
@@ -1913,7 +2106,7 @@ private:
         };
         sb (gearR(), String::fromUTF8 ("\xe2\x9a\x99"), false, Colours::transparentBlack);
         sb (analysisR(), "Analysis", showAnalysis, Colour (0xff4d78ff));
-        sb (againR(), plugin.analysing.load() ? String ("Listening") + String (CharPointer_UTF8 ("\xe2\x80\xa6")) : String ("Listen again"), plugin.analysing.load(), Colours::transparentBlack);
+        sb (againR(), plugin.isListening() ? String ("Stop and take") : String ("Listen again"), plugin.isListening(), Colours::transparentBlack);
         auto val = [&] (Rectangle<float> r, const String& k, const String& v)
         {
             g.setColour (Colour (0xff1f2230)); g.fillRect (r.getX(), r.getY() + 9, 1.0f, r.getHeight() - 18);
@@ -1938,7 +2131,7 @@ private:
     void referenceMenu()
     {
         PopupMenu m;
-        m.addItem ("Load a reference vocal (isolated / acapella)...", [this]
+        m.addItem (String (CharPointer_UTF8 ("Load a reference vocal (isolated / acapella)\xe2\x80\xa6")), [this]
         {
             chooser = std::make_unique<FileChooser> ("Reference vocal", File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
@@ -1949,7 +2142,7 @@ private:
             });
         });
         m.addItem ("Use the built-in target", plugin.referenceName().isNotEmpty(), false, [this] { plugin.clearReference(); repaint(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (colorModeR (1).toNearestInt())));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (colorModeR (1).toNearestInt())));
     }
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxVoiceEditor)
 };

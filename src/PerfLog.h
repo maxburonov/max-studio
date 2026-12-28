@@ -29,8 +29,9 @@ namespace PerfLog
     inline File file()
     {
         File drive ("/Volumes/T9/Max Studio/Logs");
-        return drive.isDirectory() ? drive.getChildFile ("perf.log")
-                                   : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("perf.log");
+        if (drive.isDirectory()) return drive.getChildFile ("perf.log");
+        static const File local = AppFolder::kept ("perf.log");         // (2026-12-26, main-38)
+        return local;
     }
 
     // (any thread) one line; the file is started again when a run begins and kept under 2 MB
@@ -181,7 +182,7 @@ namespace PerfLog
         std::atomic<double> last { 0 };
         std::atomic<const char*> stallWhat { nullptr };
         double minuteStart = Time::getMillisecondCounterHiRes(), longest = 0, prevTick = 0, secStart = 0;
-        int late = 0, ticks = 0, lastXruns = -1, scanTicks = 39;
+        int late = 0, ticks = 0, lastXruns = -1, scanTicks = 39; int held1 = 0, held2 = 0, held3 = 0;
         PaintWatch paintWatch;
         bool wasPlaying = false;
         double playStart = 0;
@@ -436,10 +437,20 @@ namespace PerfLog
             if (auto* w = current().load(); w != nullptr && ! seenThisSecond.contains (w) && seenThisSecond.size() < 6) seenThisSecond.add (w);
             ++ticks;
             if (gap > 60) ++late;
+            if (gap > 58) (gap < 67 ? held1 : gap < 83 ? held2 : held3)++;       // (the 50 ms tick came over 8 / 17 / 33 ms late)
             longest = jmax (longest, gap);
             if (now - minuteStart >= 60000.0)
             {
                 if (late > 0) write ("SCREEN last minute: " + String (late) + " of " + String (ticks) + " frames late (> 60 ms), the longest " + String ((int) longest) + " ms");
+                // (2026-12-23) "free" is felt from about one frame (16 ms): short holds are counted too, and what the playback graph cost
+                if (auto& b = te::EditPlaybackContext::buildTimes(); b.count > 0 || held1 + held2 + held3 > 10)
+                {
+                    write ("FEEL last minute: held 8-17 ms " + String (held1) + "x, 17-33 ms " + String (held2) + "x, longer " + String (held3) + "x"
+                           + (b.count > 0 ? "; playback graph made " + String (b.count) + " times, mean " + String ((b.nodesMs + b.prepareMs) / b.count, 1) + " ms (nodes "
+                                            + String (b.nodesMs / b.count, 1) + ", prepare " + String (b.prepareMs / b.count, 1) + "), longest " + String (b.longestMs, 1) + " ms" : String()));
+                    b = {};
+                }
+                held1 = held2 = held3 = 0;
                 minuteStart = now; late = 0; ticks = 0; longest = 0;
             }
             if (now - secStart >= 1000.0) { secStart = now; everySecond(); }
@@ -510,12 +521,15 @@ namespace PerfLog
                                          + String (dev->getCurrentBufferSizeSamples()) + " (" + String (1000.0 * dev->getCurrentBufferSizeSamples() / jmax (1.0, dev->getCurrentSampleRate()), 1) + " ms)"
                                        : String ("no device"))
                        + ", " + String (plugins) + " plug-ins on, audio threads " + String (engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio())
-                       + [this]
+                       + [this, e]
                          {
                              // input and output on two devices: the system joins them (a "combiner"), which drifts and drops
                              auto st = engine.getDeviceManager().deviceManager.getAudioDeviceSetup();
-                             return st.inputDeviceName.isNotEmpty() && st.inputDeviceName != st.outputDeviceName
-                                        ? ", INPUT ON ANOTHER DEVICE: " + st.inputDeviceName + " / output " + st.outputDeviceName : String();
+                             StringArray offline;       // (left in the render's mode: they may crackle)
+                             for (auto p : te::getAllPlugins (*e, true))
+                                 if (auto x = dynamic_cast<te::ExternalPlugin*> (p)) if (auto* pi = x->getAudioPluginInstance(); pi != nullptr && pi->isNonRealtime()) offline.add (p->getName());
+                             return (offline.isEmpty() ? String() : ", STILL OFFLINE: " + offline.joinIntoString (", ")) + String (st.inputDeviceName.isNotEmpty() && st.inputDeviceName != st.outputDeviceName
+                                        ? ", INPUT ON ANOTHER DEVICE: " + st.inputDeviceName + " / output " + st.outputDeviceName : String());
                          }());
                 // (2026-11-13) every plug-in with a latency: what the delay compensation uses, and what the plug-in says
                 // now (they differ = that track plays early / late: "STALE"); written when it changes
@@ -556,6 +570,8 @@ namespace PerfLog
                         const double gap = callbacks.maxGapMs.load(), blk = callbacks.blockMs.load();
                         why << " | " << String ((Time::getMillisecondCounterHiRes() - playStart) / 1000.0, 1) << " s into playback; longest gap between audio callbacks "
                             << String (gap, 1) << " ms (a buffer is " << String (blk, 1) << " ms)"
+                            << [&] { auto& t = dm.callbackTimes; return "; from call to call " + String (t.startGapMs.load(), 1) + " ms, the longest block took " + String (t.blockMs.load(), 1) + " ms, waited for the context lock " + String (t.lockMs.load(), 2) + " ms, reading files " + String (engine.getAudioFileManager().cache.getCpuUsage().inSeconds() * 1000.0, 2) + " ms"; }()
+                            << [&] { auto& tr = e->getTransport(); return tr.looping ? "; cycle on, " + String (tr.getLoopRange().getLength().inSeconds(), 2) + " s, playhead " + String (tr.getPosition().inSeconds() - tr.getLoopRange().getStart().inSeconds(), 2) + " s after its start" : String ("; playhead at ") + String (tr.getPosition().inSeconds(), 2) + " s"; }()
                             << "; main thread: " << (seenThisSecond.isEmpty() ? String ("idle / drawing") : seenThisSecond.joinIntoString (", "));
                     }
                     write ("PLAY load " + String (roundToInt (cpu * 100)) + " %" + (drops > 0 ? ", " + String (drops) + " buffers DROPPED" : String()) + " - most time: " + topPlugins (*e) + why);
@@ -566,6 +582,7 @@ namespace PerfLog
                 for (auto& l : ps) write (l);
             }
             callbacks.maxGapMs = 0;
+            { auto& t = engine.getDeviceManager().callbackTimes; t.startGapMs = 0; t.blockMs = 0; t.lockMs = 0; }
             seenThisSecond.clear();
             if (! playing && wasPlaying) write ("PLAY stop");
             lastXruns = xr;

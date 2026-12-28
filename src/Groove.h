@@ -1,5 +1,6 @@
 #pragma once
 #include "Project.h"
+#include "Tools.h"
 
 //==============================================================================
 // Grooves: the built-in 6/8 groove plus grooves read from an existing file
@@ -31,6 +32,74 @@ namespace Groove
         for (int i = m.getNumTemplates(); --i >= 0;)
             if (m.getTemplateName (i) == name) m.deleteTemplate (i);
         m.updateTemplate (-1, gt);
+    }
+
+    // (2026-12-24) the templates are written in 16ths (or 8ths) of a quarter, the engine counts in its own beat, an eighth in
+    // 6/8: the notes per beat follow the song's signature (the "6/8" groove was on 32nds there)
+    inline bool eighths (const String& name) { return name.startsWith ("MPC 8 "); }
+    inline int notesPerBeat (te::Edit& edit, bool eighthSteps)
+    {
+        return jmax (1, (eighthSteps ? 8 : 16) / jmax (1, edit.tempoSequence.getTimeSig (0)->denominator.get()));
+    }
+    // (2026-12-26, app3-3) the song's swing travels with the song: the list of grooves is in the settings of one computer, on another Mac the
+    // song played straight. "maxGrooveData" = notes per beat : latenesses
+    inline const Identifier dataID ("maxGrooveData");
+    inline String current (te::Edit& edit)        { return edit.state.getProperty ("maxGroove", {}).toString(); }
+    inline String dataOf (te::Engine& e, const String& name)
+    {
+        auto* t = name.isEmpty() ? nullptr : manager (e).getTemplateByName (name);
+        if (t == nullptr || t->isEmpty()) return {};
+        StringArray v;
+        for (int i = 0; i < t->getNumberOfNotes(); ++i) v.add (String (t->getLatenessProportion (i, 1.0f), 5));
+        return String (t->getNotesPerBeat()) + ":" + v.joinIntoString (" ");
+    }
+    inline void ensureBuiltIns (te::Engine&);
+    inline bool parseMpc (const String&, bool&, double&);
+    inline String makeMpc (te::Engine&, bool, double);
+    // the groove the song names is made known here; false = it is nowhere (the song plays straight)
+    inline bool ensureKnown (te::Edit& edit)
+    {
+        const auto name = current (edit);
+        if (name.isEmpty()) return true;
+        auto& m = manager (edit.engine);
+        bool sixteenths; double percent;
+        if (name == sixEightName) ensureBuiltIns (edit.engine);
+        else if (parseMpc (name, sixteenths, percent)) { if (m.getTemplateByName (name) == nullptr) makeMpc (edit.engine, sixteenths, percent); }
+        else if (const auto data = edit.state[dataID].toString(); data.isNotEmpty())
+        {
+            // (the song's own copy wins over another groove of the same name; the notes per beat may differ, fitToSignature sees to them)
+            const auto known = dataOf (edit.engine, name);
+            if (known.fromFirstOccurrenceOf (":", false, false) != data.fromFirstOccurrenceOf (":", false, false))
+            {
+                Array<float> lat;
+                for (auto& t : StringArray::fromTokens (data.fromFirstOccurrenceOf (":", false, false), " ", {})) lat.add (t.getFloatValue());
+                if (! lat.isEmpty()) addTemplate (edit.engine, name, jmax (1, data.getIntValue()), lat);
+            }
+        }
+        return m.getTemplateByName (name) != nullptr;
+    }
+
+    // (a song from before gets its own copy with its next save)
+    inline void keepCopy (te::Edit& edit)
+    {
+        if (current (edit).isNotEmpty() && ! edit.state.hasProperty (dataID))
+            if (const auto data = dataOf (edit.engine, current (edit)); data.isNotEmpty()) edit.state.setProperty (dataID, data, nullptr);
+    }
+
+    inline void fitToSignature (te::Edit& edit)
+    {
+        auto& m = manager (edit.engine);
+        ensureKnown (edit);
+        for (auto& name : m.getTemplateNames())
+        {
+            if (name.startsWith ("Basic ")) continue;
+            auto* t = m.getTemplateByName (name);
+            const int want = notesPerBeat (edit, eighths (name));
+            if (t == nullptr || t->getNotesPerBeat() == want) continue;
+            Array<float> lat;
+            for (int i = 0; i < t->getNumberOfNotes(); ++i) lat.add (t->getLatenessProportion (i, 1.0f));
+            addTemplate (edit.engine, name, want, lat);
+        }
     }
 
     inline void ensureBuiltIns (te::Engine& e)
@@ -86,17 +155,19 @@ namespace Groove
         return true;
     }
 
-    inline String current (te::Edit& edit)        { return edit.state.getProperty ("maxGroove", {}).toString(); }
     inline float strength (te::Edit& edit)        { return (float) (double) edit.state.getProperty ("maxGrooveStrength", 1.0); }
 
     inline void applyToClips (te::Edit& edit)
     {
+        fitToSignature (edit);
         auto name = current (edit);
         auto s = strength (edit);
         for (auto t : te::getAudioTracks (edit))
             for (auto c : t->getClips())
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))
                 {
+                    // (2026-12-26, app3-5) the swing is written into its notes already: never a second time on top
+                    if (mc->state.hasProperty ("maxOwnGroove")) { if (mc->getGrooveTemplate().isNotEmpty()) mc->setGrooveTemplate ({}); continue; }
                     if (mc->getGrooveTemplate() != name) mc->setGrooveTemplate (name);
                     if (std::abs (mc->getGrooveStrength() - s) > 0.001f) mc->setGrooveStrength (s);
                 }
@@ -106,8 +177,59 @@ namespace Groove
     {
         edit.state.setProperty ("maxGroove", name, &edit.getUndoManager());
         edit.state.setProperty ("maxGrooveStrength", s, &edit.getUndoManager());
+        if (const auto data = dataOf (edit.engine, name); data.isNotEmpty()) edit.state.setProperty (dataID, data, &edit.getUndoManager());       // (app3-3)
+        else edit.state.removeProperty (dataID, &edit.getUndoManager());
         applyToClips (edit);
     }
+
+    // (2026-12-26, midi-23) the chosen swing for MIDI clips made afterwards (recorded, drawn, dropped, pasted): they played straight.
+    // In the same undo step, a message later. An older song where some clips are straight already is left as it sounds: there
+    // only choosing the swing again takes them all.
+    class Watcher : private ValueTree::Listener, private AsyncUpdater
+    {
+    public:
+        ~Watcher() override { follow (nullptr); }
+        void follow (te::Edit* e)
+        {
+            if (edit != nullptr) tree.removeListener (this);
+            cancelPendingUpdate(); added.clear();
+            edit = e; tree = e != nullptr ? e->state : ValueTree();
+            if (edit != nullptr) tree.addListener (this);
+        }
+        te::Edit* following() const { return edit; }
+    private:
+        te::Edit* edit = nullptr;
+        ValueTree tree;
+        std::vector<ValueTree> added;
+        void valueTreeChildAdded (ValueTree&, ValueTree& child) override
+        {
+            if (edit == nullptr || edit->getUndoManager().isPerformingUndoRedo() || ! tree.hasProperty ("maxGroove")) return;
+            if (child.hasType (te::IDs::MIDICLIP)) added.push_back (child);
+            else if (child.hasType (te::IDs::TRACK)) { for (auto c : child) if (c.hasType (te::IDs::MIDICLIP)) added.push_back (c); }
+            else return;
+            if (! added.empty()) triggerAsyncUpdate();
+        }
+        void handleAsyncUpdate() override
+        {
+            auto fresh = std::exchange (added, {});
+            if (edit == nullptr || fresh.empty() || current (*edit).isEmpty()) return;
+            const auto name = current (*edit); const float s = strength (*edit);
+            std::vector<te::MidiClip*> todo;
+            for (auto t : te::getAudioTracks (*edit))
+                for (auto c : t->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        if (mc->state.hasProperty ("maxOwnGroove")) continue;                 // (glued: the swing is in its notes)
+                        if (std::find (fresh.begin(), fresh.end(), mc->state) != fresh.end()) todo.push_back (mc);
+                        else if (mc->getGrooveTemplate() != name) return;
+                    }
+            for (auto* mc : todo)
+            {
+                if (mc->getGrooveTemplate() != name) mc->setGrooveTemplate (name);
+                if (std::abs (mc->getGrooveStrength() - s) > 0.001f) mc->setGrooveStrength (s);
+            }
+        }
+    };
 
     //==============================================================================
     // onsets (in beats, quarter = 1) -> per-16th latenesses over one bar
@@ -140,13 +262,10 @@ namespace Groove
         return jmax (2, sig.numerator.get() * 16 / jmax (1, sig.denominator.get()));
     }
 
-    inline double bpmFromName (const String& fileName, double fallback)
+    inline double bpmFromName (const String& fileName, double seconds, double fallback)
     {
-        auto tokens = StringArray::fromTokens (fileName.toLowerCase().replace ("bpm", " "), " _-.()[]", {});
-        for (auto t : tokens)
-            if (t.containsOnly ("0123456789.") && t.getDoubleValue() >= 60.0 && t.getDoubleValue() <= 200.0)
-                return t.getDoubleValue();
-        return fallback;
+        bool says; const double b = Tools::tempoInName (fileName, seconds, says);      // (2026-12-26, dsp-24: one rule for names)
+        return b > 0 ? b : fallback;
     }
 
     // simple energy-flux onset detector
@@ -212,7 +331,7 @@ namespace Groove
             if (reader == nullptr) return Result::fail ("Can't read this audio file");
             auto onsets = detectOnsetsSeconds (*reader);
             if (onsets.size() < 4) return Result::fail ("Not enough hits found in this file");
-            auto bpm = bpmFromName (f.getFileNameWithoutExtension(), edit.tempoSequence.getTempo (0)->getBpm());
+            auto bpm = bpmFromName (f.getFileNameWithoutExtension(), (double) reader->lengthInSamples / jmax (1.0, reader->sampleRate), edit.tempoSequence.getTempo (0)->getBpm());
             auto t0 = onsets.getFirst();     // first hit = downbeat
             for (auto t : onsets) beats.add ((t - t0) * bpm / 60.0);
         }
@@ -222,7 +341,7 @@ namespace Groove
             return Result::fail ("Not enough notes to read a groove");
 
         nameOut = f.getFileNameWithoutExtension().substring (0, 24);
-        addTemplate (project.engine, nameOut, 4, lat);
+        addTemplate (project.engine, nameOut, notesPerBeat (edit, false), lat);
         return Result::ok();
     }
 
@@ -233,16 +352,31 @@ namespace Groove
         {
             Array<double> beats;
             auto b0 = edit.tempoSequence.toBeats (mc->getTimeOfContentBeat (tracktion::core::BeatPosition())).inBeats();
-            for (auto n : mc->getSequence().getNotes()) beats.add (b0 + n->getStartBeat().inBeats());
+            const double q = 4.0 / jmax (1, edit.tempoSequence.getTimeSig (0)->denominator.get());      // engine beats -> quarters
+            for (auto n : mc->getSequence().getNotes()) beats.add ((b0 + n->getStartBeat().inBeats()) * q);
             Array<float> lat;
             if (! latenessesFromOnsets (beats, sixteenthsPerBar (edit), lat))
                 return Result::fail ("Not enough notes to read a groove");
             nameOut = clip.getName().substring (0, 24);
-            addTemplate (project.engine, nameOut, 4, lat);
+            addTemplate (project.engine, nameOut, notesPerBeat (edit, false), lat);
             return Result::ok();
         }
         if (auto wc = dynamic_cast<te::WaveAudioClip*> (&clip))
-            return extractFromFile (project, wc->getOriginalFile(), nameOut);
+        {
+            // (2026-12-26, midi-40) the hits of the CLIP, where they play in the song (its trims, stretch and place were ignored, and the
+            // tempo came from a number in the file's name)
+            Array<double> beats;
+            auto& ts = edit.tempoSequence;
+            const double q = 4.0 / jmax (1, ts.getTimeSig (0)->denominator.get());
+            for (auto h : Tools::clipTransients (*wc, 0.5f))
+                beats.add (ts.toBeats (wc->getPosition().getStart() + te::TimeDuration::fromSeconds (h)).inBeats() * q);
+            Array<float> lat;
+            if (! latenessesFromOnsets (beats, sixteenthsPerBar (edit), lat))
+                return Result::fail ("Not enough hits found in this clip");
+            nameOut = clip.getName().substring (0, 24);
+            addTemplate (project.engine, nameOut, notesPerBeat (edit, false), lat);
+            return Result::ok();
+        }
         return Result::fail ("Select a MIDI or audio clip");
     }
 }

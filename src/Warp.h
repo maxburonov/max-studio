@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 // included from Arrange.h (after ChordTrack.h)
 
 //==============================================================================
@@ -12,10 +13,12 @@ namespace Warp
     struct Info
     {
         double bpm = 0, length = 0, beats = 0;
-        bool bpmFromName = false, oneShot = false;
+        bool bpmFromName = false, saysBpm = false, oneShot = false;
         int root = -1;            // 0..11
         bool minor = false;
         float keyConfidence = 0;  // Pearson correlation of the best key profile
+        float bpmSure = 0;        // (2026-12-26, ideas-B) how plainly the hits repeat at the tempo heard (1: exactly) ...
+        double bpmHeard = 0;      // ... and that tempo measured over 16 and 32 beats (`bpm` is good to about half a BPM), only told, not used
     };
 
     inline const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
@@ -118,6 +121,51 @@ namespace Warp
         return std::round (bestBpm * 2.0) / 2.0;
     }
 
+    // (2026-12-26, ideas-B) the hits compared with themselves one, two and four beats later: near 1 for drums and loops, near 0 for a pad, a voice, noise
+    constexpr float plainTempo = 0.35f;
+    inline float tempoStrength (const std::vector<float>& a, double rate, double bpm, double& heard)
+    {
+        heard = bpm;
+        const auto env = onsetEnvelope (a, 512);
+        if (env.size() < 64 || bpm <= 0) return 0;
+        // (a chord held long beats evenly too: without real hits - 3 dB louder within 40 ms, at a loud place - one in two seconds at least, there is
+        // no tempo to tell)
+        std::vector<float> level (env.size() / 4, 0.0f);
+        for (size_t i = 0; i < level.size(); ++i) { for (size_t k = i * 2048; k < (i + 1) * 2048 && k < a.size(); ++k) level[i] += a[k] * a[k]; level[i] = std::sqrt (level[i]); }
+        const float loud = 0.25f * *std::max_element (level.begin(), level.end());
+        int hits = 0;
+        for (size_t i = 1; i < level.size(); ++i) if (level[i] >= loud && level[i] > 1.41f * level[i - 1]) ++hits;
+        if (hits * 2.0 < (double) a.size() / rate) return 0;
+        auto at = [&] (double lag)
+        {
+            double best = 0;
+            for (int l = jmax (1, (int) lag - 1); l <= (int) lag + 2; ++l)
+            {
+                double s = 0, p = 0, q = 0;
+                for (size_t i = 0; i + (size_t) l < env.size(); ++i) { s += env[i] * env[i + (size_t) l]; p += env[i] * env[i]; q += env[i + (size_t) l] * env[i + (size_t) l]; }
+                if (p > 0 && q > 0) best = jmax (best, s / std::sqrt (p * q));
+            }
+            return best;
+        };
+        const double lag = 60.0 * rate / 512.0 / bpm;
+        double best = -1;
+        for (int k = -10; k <= 10; ++k)
+        {
+            const double b = bpm + k * 0.1;
+            double s = 0;
+            for (double beats : { 16.0, 32.0 })
+            {
+                const double l = beats * 60.0 * rate / 512.0 / b; const size_t l0 = (size_t) l; const float fr = (float) (l - (double) l0);
+                if (l0 + 1 >= env.size() / 2) continue;
+                double x = 0; for (size_t i = 0; i + l0 + 1 < env.size(); ++i) x += env[i] * (env[i + l0] * (1.0f - fr) + env[i + l0 + 1] * fr);
+                s += x / (double) (env.size() - l0);
+            }
+            if (s > best + 1.0e-12 && s > 0) { best = s; heard = b; }
+        }
+        if (std::abs (heard - std::round (heard)) < 0.25) heard = std::round (heard);
+        return (float) ((at (lag) + at (lag * 2.0) + at (lag * 4.0)) / 3.0);
+    }
+
     // Krumhansl-Kessler key profiles
     inline void estimateKey (const std::vector<float>& a, double rate, Info& info)
     {
@@ -164,13 +212,12 @@ namespace Warp
     // key / tempo written in the file name win ("Loop_92bpm_Am.wav")
     inline void fromName (const String& name, Info& info)
     {
+        // (2026-12-26, dsp-24: a bare number is a tempo only for a loop - "Lead Vox 102" was stretched; `info.length` is known here)
+        if (const double b = Tools::tempoInName (name, info.length, info.saysBpm); b > 0) { info.bpm = b; info.bpmFromName = true; }
         auto tokens = StringArray::fromTokens (name.replace ("bpm", " bpm ", true).replace ("BPM", " bpm "), " _-.()[]", {});
         for (int i = 0; i < tokens.size(); ++i)
         {
             auto t = tokens[i];
-            if (t.containsOnly ("0123456789.") && t.getDoubleValue() >= 60.0 && t.getDoubleValue() <= 200.0
-                 && (tokens[i + 1].equalsIgnoreCase ("bpm") || ! t.contains (".")))
-            { info.bpm = t.getDoubleValue(); info.bpmFromName = true; }
             int r; bool m;
             auto next = tokens[i + 1].toLowerCase();
             bool spelledOut = next == "maj" || next == "major" || next == "min" || next == "minor";
@@ -182,11 +229,23 @@ namespace Warp
         }
     }
 
+    struct Analysed { std::map<String, Info> cache; std::mutex lock; };
+    inline Analysed& analysed() { static Analysed a; return a; }
+    // (2026-12-24) what is known already, without reading the file (for menus and panels on the window's thread)
+    inline bool known (const File& f, Info& out)
+    {
+        auto& [cache, lock] = analysed();
+        std::lock_guard<std::mutex> g (lock);
+        auto it = cache.find (f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds()));
+        if (it == cache.end()) return false;
+        out = it->second; return true;
+    }
+
     inline Info analyse (te::Engine& engine, const File& f)
     {
-        static std::map<String, Info> cache;
+        auto& [cache, lock] = analysed();       // (2026-12-22) a dropped file is analysed on a background thread now
         auto key = f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds());
-        if (auto it = cache.find (key); it != cache.end()) return it->second;
+        { std::lock_guard<std::mutex> g (lock); if (auto it = cache.find (key); it != cache.end()) return it->second; }
 
         Info info;
         std::vector<float> a; double rate = 0;
@@ -195,34 +254,69 @@ namespace Warp
             info.length = te::AudioFile (engine, f).getLength();
             info.oneShot = info.length < 1.2;
             fromName (f.getFileNameWithoutExtension(), info);
-            if (! info.bpmFromName && ! info.oneShot) info.bpm = estimateBpm (a, rate, info.length);
+            if (! info.bpmFromName && ! info.oneShot) { info.bpm = estimateBpm (a, rate, info.length); info.bpmSure = tempoStrength (a, rate, info.bpm, info.bpmHeard); }
             if (info.keyConfidence < 1.0f) estimateKey (a, rate, info);
             if (info.bpm > 0) info.beats = std::round (info.length * info.bpm / 60.0 * 4.0) / 4.0;
         }
-        cache[key] = info;
+        { std::lock_guard<std::mutex> g (lock); cache[key] = info; }
         return info;
+    }
+
+    // (2026-12-26, ui-10) `fn` for each clip with what its file is. All known: now, inside the caller's undo step. Else the files are read
+    // on a background thread first, and it is one step of its own then (ids, not pointers: the clips may be gone by then)
+    inline void withInfo (te::Edit& edit, const Array<te::WaveAudioClip*>& clips, const String& undoName, std::function<void (te::WaveAudioClip&, const Info&)> fn)
+    {
+        bool all = true;
+        Info x;
+        std::vector<te::EditItemID> ids; std::vector<File> files;
+        for (auto* c : clips) { ids.push_back (c->itemID); files.push_back (c->getOriginalFile()); all = all && known (files.back(), x); }
+        auto& engine = edit.engine;
+        auto apply = [ids, fn, weak = te::makeSafeRef (edit)]
+        {
+            te::Edit* e = weak.get();
+            if (e == nullptr) return;
+            for (auto& id : ids)
+                if (auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (*e, id))) fn (*c, analyse (e->engine, c->getOriginalFile()));
+        };
+        if (all || ! Tools::background()) { apply(); return; }
+        Tools::background() ("Listening to " + (files.size() == 1 ? files[0].getFileName() : String ((int) files.size()) + " files"),
+                             [files, &engine] { for (auto& f : files) analyse (engine, f); },
+                             [apply, undoName, weak = te::makeSafeRef (edit)] { if (te::Edit* e = weak.get()) { e->getUndoManager().beginNewTransaction (undoName); apply(); } });
+    }
+
+    // the clip does not follow the key and the chords any more
+    inline void dropKey (te::WaveAudioClip& c)
+    {
+        auto* um = &c.edit.getUndoManager();
+        if (c.state.hasProperty ("maxSampleKey")) { c.setPitchChange (0.0f); c.state.removeProperty ("maxSampleKey", um); }
+        c.state.removeProperty ("maxFollowChords", um);
     }
 
     //==============================================================================
     inline bool followTempo (te::WaveAudioClip& c, const Info& info)
     {
-        if (info.bpm <= 0 || info.oneShot) return false;
+        if (! (info.bpm > 0) || ! std::isfinite (info.bpm) || info.oneShot) return false;      // (never a NaN tempo into a clip)
         auto& edit = c.edit;
         auto& ts = edit.tempoSequence;
         te::AudioFile af (edit.engine, c.getOriginalFile());
+        const double rateBefore = Tools::fileRate (c);
         auto li = c.getLoopInfo();
         li.setBpm (info.bpm, af.getInfo());
+        // (2026-12-26, c2-1) the file is read in the song's note: a loop marked 4/4, or put in before the signature was changed, ran twice as fast in 6/8
+        li.setDenominator (jmax (1, ts.getTimeSigAt (c.getPosition().getStart()).denominator.get()));
         c.setLoopInfo (li);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
             c.setTimeStretchMode (StretchModes::preferredFor (c));
+        const double fileAt = c.getPosition().getOffset().inSeconds() * rateBefore;       // where in the file the clip starts
         auto start = c.getPosition().getStart();
         auto startBeat = ts.toBeats (start);
-        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * c.getSpeedRatio();
-        auto beats = jmax (0.25, visibleSourceSec * info.bpm / 60.0);
+        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * rateBefore;
+        // (2026-12-24) the engine's beat follows the time signature (in 6/8 an eighth), the bpm counts quarters
+        auto beats = jmax (0.25, visibleSourceSec * info.bpm / 60.0 * ts.getTimeSigAt (start).denominator.get() / 4.0);
         c.setAutoTempo (true);
         auto end = ts.toTime (startBeat + te::BeatDuration::fromBeats (beats));
-        c.setPosition ({ { start, end }, c.getPosition().getOffset() });
-        c.state.setProperty ("maxSampleBpm", info.bpm, nullptr);
+        c.setPosition ({ { start, end }, te::TimeDuration::fromSeconds (fileAt / Tools::fileRate (c)) });      // (a clip trimmed at its start keeps its place in the file)
+        c.state.setProperty ("maxSampleBpm", info.bpm, &c.edit.getUndoManager());
         return true;
     }
 
@@ -245,7 +339,7 @@ namespace Warp
             c.setTimeStretchMode (StretchModes::preferredFor (c));
         c.setAutoPitch (false);
         c.setPitchChange ((float) projectKeyShift (c.edit, info));
-        c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
+        c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), &c.edit.getUndoManager());
         return true;
     }
 
@@ -369,14 +463,15 @@ namespace Warp
         const bool haveAudio = readMono (edit.engine, c.getOriginalFile(), mono, rate);
         const double fileLen = haveAudio && rate > 0 ? (double) mono.size() / rate : 0.0;
         const double clipStartBeat = ts.toBeats (c.getPosition().getStart()).inBeats();
+        const double rateOf = Tools::fileRate (c);
         auto sourceSeconds = [&] (double songSec)
         {
             double t;
             if (c.getAutoTempo() && info.bpm > 0)
-                t = (ts.toBeats (te::TimePosition::fromSeconds (songSec)).inBeats() - clipStartBeat) * 60.0 / info.bpm;
+                t = (ts.toBeats (te::TimePosition::fromSeconds (songSec)).inBeats() - clipStartBeat) * 4.0 / ts.getTimeSigAt (c.getPosition().getStart()).denominator.get() * 60.0 / info.bpm;
             else
-                t = songSec - s;
-            t += c.getPosition().getOffset().inSeconds();
+                t = (songSec - s) * rateOf;
+            t += c.getPosition().getOffset().inSeconds() * rateOf;
             return fileLen > 0 ? std::fmod (std::fmod (t, fileLen) + fileLen, fileLen) : t;
         };
 
@@ -399,8 +494,8 @@ namespace Warp
                 auto shift = root < 0 ? projectKeyShift (edit, info) : wrap6 (root - from);
                 w->setAutoPitch (false);   // an explicit shift per part (auto pitch would follow the key instead)
                 w->setPitchChange ((float) shift);
-                w->state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
-                w->state.setProperty ("maxFollowChords", true, nullptr);
+                w->state.setProperty ("maxSampleKey", keyName (info.root, info.minor), &w->edit.getUndoManager());
+                w->state.setProperty ("maxFollowChords", true, &w->edit.getUndoManager());
                 w->setFadeIn (te::TimeDuration::fromSeconds (0.004));
                 w->setFadeOut (te::TimeDuration::fromSeconds (0.004));
             }
@@ -413,13 +508,16 @@ namespace Warp
     inline int warpToGrid (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, Tools::QuantizeRange range = {});
     inline int warpToGrid (te::WaveAudioClip& c, double gridBeats, float strength)
     {
-        maxdsp::QuantizeGrid q; q.gridBeats = gridBeats; q.strength = strength;
+        // (2026-12-26, midi-7: the value is a note value, 4 = a bar)
+        maxdsp::QuantizeGrid q; q.gridBeats = Tools::quantizeStep (c.edit.tempoSequence, c.getPosition().getStart(), gridBeats); q.strength = strength;
         return warpToGrid (c, q);
     }
     // (308) with the full grid settings and an optional time range (markers outside it are kept)
     inline int warpToGrid (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, Tools::QuantizeRange range)
     {
-        auto hits = Tools::clipTransients (c, sensitivity);
+        auto part = Tools::partOf (c);
+        part.warp.clear();                              // (2026-12-26, c3-1) the hits of the file as it is: the markers are made anew from them
+        auto hits = Tools::clipTransients (part, sensitivity);
         if (hits.empty()) return 0;
         auto& ts = c.edit.tempoSequence;
         c.setWarpTime (true);
@@ -428,9 +526,11 @@ namespace Warp
         auto& wtm = c.getWarpTimeManager();
         auto start = c.getPosition().getStart().inSeconds();
         auto offset = c.getPosition().getOffset().inSeconds();
+        const double rate = Tools::fileRate (c);       // (2026-12-24) markers are in the file's seconds, hits and lines in the song's
         // keep the two end markers (and, with a range, the markers outside it), rebuild the rest
         for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
-            if (range.contains (start + wtm.getMarkers()[i]->warpTime.inSeconds() - offset)) wtm.removeMarker (i);
+            if (range.contains (start + wtm.getMarkers()[i]->warpTime.inSeconds() / rate - offset)) wtm.removeMarker (i);
+        const double per = Tools::beatsPerQuarter (ts, c.getPosition().getStart());
         double prev = -1.0;
         int n = 0;
         for (auto h : hits)
@@ -439,12 +539,13 @@ namespace Warp
             auto t = start + h;
             if (! range.contains (t)) continue;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-            if (q.leftAlone (b)) continue;
-            auto target = ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds();
+            const auto qb = Tools::inBar (q, ts, b, per);      // (2026-12-26, c3-4: from its bar line)
+            if (qb.leftAlone (b)) continue;
+            auto target = ts.toTime (te::BeatPosition::fromBeats (qb.target (b))).inSeconds();
             if (target <= prev + 0.03) continue;
-            auto src = te::TimePosition::fromSeconds (h + offset);
+            auto src = te::TimePosition::fromSeconds ((h + offset) * rate);
             auto idx = wtm.insertMarker (te::WarpMarker (src, src));
-            wtm.moveMarker (idx, te::TimePosition::fromSeconds (target - start + offset));
+            wtm.moveMarker (idx, te::TimePosition::fromSeconds ((target - start + offset) * rate));
             prev = target;
             ++n;
         }
@@ -464,8 +565,17 @@ namespace Warp
     // Called for every audio file that lands in the project (drag & drop, browser).
     // Loops and played samples follow the project tempo, key and chord track
     // (Options in Settings: followOnDrop / followChordsOnDrop). Long files are left alone.
+    // is there anything for autoFollowOnInsert to find in this file? (over 45 s it changes nothing, but the whole file -
+    // a full song - used to be read and analysed before its length was looked at)
+    inline bool wouldAnalyseOnInsert (te::Engine& engine, const File& f)
+    {
+        if (! Settings::get().getBoolValue ("followOnDrop", true)) return false;
+        const double len = te::AudioFile (engine, f).getLength();
+        return len > 0.0 && len <= 45.0;
+    }
     inline String autoFollowOnInsert (te::WaveAudioClip& c)
     {
+        if (! wouldAnalyseOnInsert (c.edit.engine, c.getOriginalFile())) return {};
         if (! Settings::get().getBoolValue ("followOnDrop", true)) return {};
         auto info = analyse (c.edit.engine, c.getOriginalFile());
         if (info.length > 45.0 || info.length <= 0.0) return {};
@@ -475,12 +585,13 @@ namespace Warp
         const double bars = info.bpm > 0 ? info.length * info.bpm / 240.0 : 0.0;
         const double whole = std::round (bars);
         const bool loopLike = whole >= 1 && (whole == 1 || whole == 2 || whole == 4 || whole == 8 || whole == 16) && std::abs (bars - whole) < 0.03 * whole;
-        if (! info.oneShot && info.bpm > 0 && (info.bpmFromName || (info.length > 1.5 && loopLike)))
+        // (dsp-24) a voice is followed only when its name says "bpm": a take of about whole bars is no loop
+        const bool voice = c.getTrack() != nullptr && StretchModes::isVoiceTrack (c.getTrack()), sung = voice || Tools::voiceName (c.getOriginalFile().getFileNameWithoutExtension());
+        if (! info.oneShot && info.bpm > 0 && (info.saysBpm || (! sung && (info.bpmFromName || (info.length > 1.5 && loopLike)))))
             if (followTempo (c, info)) did.add ("tempo " + String (info.bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
         // (2026-11-14, review Q6) key / chords only for loops and samples: a vocal take (or any recording) dropped in was
         // silently transposed or split before. Never on a voice track.
         const bool looksLikeLoop = info.oneShot || info.bpmFromName || loopLike;
-        const bool voice = c.getTrack() != nullptr && StretchModes::isVoiceTrack (c.getTrack());
         bool tonal = info.root >= 0 && info.keyConfidence > 0.6f && looksLikeLoop && ! voice;
         // (user 2026-12-14 05:52: a kick dropped in came back "+4 st" - a drum hit has one pitch, so the key profile "fits" it)
         // a one-shot follows the key only when its name says it is a pitched sound; drum names never
@@ -606,19 +717,30 @@ namespace StretchMarkers
         return removed;
     }
 
+    // (2026-12-26, ui-16) a marker taken away by hand, with its pin and its helper anchors (inside the caller's undo step)
+    inline void remove (te::WaveAudioClip& w, int idx)
+    {
+        auto& wtm = w.getWarpTimeManager();
+        if (! isPositiveAndBelow (idx, wtm.getMarkers().size())) return;
+        unpin (w, wtm.getMarkers()[idx]->sourceTime.inSeconds());
+        wtm.removeMarker (idx);
+        removeUnneeded (w);
+    }
+
     inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)
     {
         enable (clip);
         auto& wtm = clip.getWarpTimeManager();
         auto off = clip.getPosition().getOffset().inSeconds();
-        auto warpPos = te::TimePosition::fromSeconds (atSec + off);
+        const double rate = Tools::fileRate (clip);
+        auto warpPos = te::TimePosition::fromSeconds ((atSec + off) * rate);
         auto src = wtm.warpTimeToSourceTime (warpPos);
         auto idx = wtm.insertMarker (te::WarpMarker (src, warpPos));
         auto& ms = wtm.getMarkers();
         if (! isPositiveAndBelow (idx, ms.size())) return idx;
         double lo = idx > 0 ? ms[idx - 1]->warpTime.inSeconds() + 0.01 : 0.0;
         double hi = idx + 1 < ms.size() ? ms[idx + 1]->warpTime.inSeconds() - 0.01 : 1.0e9;
-        auto to = jlimit (lo, jmax (lo, hi), targetSec + off);
+        auto to = jlimit (lo, jmax (lo, hi), (targetSec + off) * rate);
         wtm.moveMarker (idx, te::TimePosition::fromSeconds (to));
         return idx;
     }
@@ -661,7 +783,7 @@ namespace Warp
         else
         {
             const double sp = jmax (1.0e-6, c.getSpeedRatio());
-            q = songQuarter * sp; fileAtStart = off;
+            q = songQuarter * sp; fileAtStart = off * sp;
             songOf = [=] (double f) { return cs + (f - fileAtStart) / sp; };
         }
         auto& ms = wtm.getMarkers();
