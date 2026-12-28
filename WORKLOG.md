@@ -3196,3 +3196,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 01:29 UTC (TODO 372): design/inspector_slots_v1.html / .png - now / A / B. No code changed, version stays 0.1.145.
 - 2026-12-28 01:41 UTC: branch t9-latest (T9 state, 0.1.191) merged into claude/clever-feynman-t3tsfv (conflicts only in TODO.md / WORKLOG.md: both kept). tools/syntax_check.sh on 0.1.191: 0 errors, 78 warnings.
 - 2026-12-28 01:41 UTC (0.1.192, TODO 372): SmartInspector.h TRACK rows and MIDI "what is in it" removed, MIDI Gain a fixed row; ChannelStrip.h consoleRows sends min 5 -> 6. Clang syntax check clean (0 errors); NOT run. T9 NOT synced (no link to the Mac from this session).
+- 2026-12-28 01:51 UTC: TODO 374 (old waveform look) answered from WORKLOG / git log; no code changed.
+- 2026-12-28 01:52 UTC: TODO 374 PNG design/wave_old_vs_now.png + .py; no app code changed.
+- 2026-12-28 01:54 UTC (0.1.193, TODO 374): setting clips.waveDraw (Smooth default / Sharp), Arrange.h + SettingsCatalogue.h. Syntax check clean; NOT run. Not on main, not on T9.
+- 2026-12-28 01:58 UTC (user: "Main'ga qo'sh", "CHIQAR"): main = T9 state 0.1.191 + 0.1.192 + 0.1.193, each as one commit under the user's name (same files as the working branch). T9 still at 0.1.191 (no link to the Mac from the cloud session).

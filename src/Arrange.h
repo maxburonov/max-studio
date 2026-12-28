@@ -2439,7 +2439,9 @@ inline void drawWaveSmooth (Graphics& g, Thumb& th, AudioFormatReader* file, Rec
     const double secPerCol = len / (double) cols;
 
     std::vector<float> lo ((size_t) cols, 0.0f), hi ((size_t) cols, 0.0f);
-    bool done = false, crisp = true;
+    // (user 2026-12-28, TODO 374: "the old one was better") Settings > Appearance > Colours and grid > Waveforms > Waveform drawing:
+    // 0 smooth (the anti-aliased outline, as before 0.1.172; the default again), 1 sharp (whole pixels, 0.1.172)
+    bool done = false, crisp = Settings::get().getIntValue ("clips.waveDraw", 0) == 1;
     // zoomed in past the finest peak level (64 samples a peak): the samples themselves (only the part on screen)
     if (file != nullptr && file->sampleRate > 0 && secPerCol * file->sampleRate < (peaks != nullptr ? (double) Peaks::spp[0] : 512.0))
     {
@@ -4477,7 +4479,7 @@ private:
         bool inMarquee = t != nullptr && view.marqueeTracks.count (t->itemID) > 0;
         k.add (project.getSelection().isSelected (clip.get())).add (view.waveScale).add (view.pxPerSec)
          .add (inMarquee ? view.marqueeStart : -1.0).add (inMarquee ? view.marqueeEnd : -1.0)
-         .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme()).add (Settings::get().getIntValue ("clips.waveStyle", 0))
+         .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme()).add (Settings::get().getIntValue ("clips.waveStyle", 0)).add (Settings::get().getIntValue ("clips.waveDraw", 0))
          .add ((int) hoverZone).add ((int) mode).add (playingNow).add (slipping).add (isMouseOver())
          .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats)
          .add (clip->getPosition().getOffset().inSeconds()).add (clip->getPosition().getStart().inSeconds()).add (clip->getPosition().getLength().inSeconds())
