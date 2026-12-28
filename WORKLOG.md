@@ -3219,3 +3219,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-28 13:03 UTC (TODO 376, step 3): user asked for another change of mockup v5 without saying what; asked.
 - 2026-12-28 13:33 UTC (TODO 376, step 3): design/maxmatch_v6.py / .html / .png (dark, new layout, three accents). No app code changed (0.1.194).
 - 2026-12-28 13:36 UTC (TODO 376, step 3): design/maxmatch_v7.py / .html / .png (three wholly different directions). No app code changed (0.1.194).
+- 2026-12-28 16:32 UTC (TODO 376, step 3): design/maxmatch_v8.py / .html / .png (dark channel strip, coloured modules). Xvox's window not seen, descriptions only. No app code changed (0.1.194).
