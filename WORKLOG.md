@@ -2830,3 +2830,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-14 06:30 (0.1.145 +): Project.h AutoFades: no fade in for clips under 1.5 s. Clang syntax check clean.
 - 2026-12-14 06:35: T9 sync 0.1.145 done (5 files; base = 0.1.144; read back equal).
 - 2026-12-14 06:13 (user): 0.1.145 built - "endi joyiga tushdi": a dropped kick now sounds like the Browser. VERIFIED.
+- 2026-12-28 01:20 UTC (user): the project is now run from the Claude Code cloud session (repo checkout /home/user/max-studio, branch claude/clever-feynman-t3tsfv). State found: 0.1.145, verified. Not here: the old server build folder (/home/claude/maxstudio, xstub), the T9 drive (needs the Mac attached).
