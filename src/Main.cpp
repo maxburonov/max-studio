@@ -18534,7 +18534,15 @@ private:
     // the Smart Inspector's buttons: the clip it shows is selected first (the commands work on the selection)
     void smartAction (const String& a, te::Clip* c, Component* origin)
     {
-        if (c != nullptr && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
+        // (2026-12-28) the inspector always shows a clip now (the one under the playhead when none is selected): a button of the
+        // TRACK works on the track, with the selection as it is; only a clip's own button selects that clip
+        const bool forTrack = a == "freeze" || a == "bouncetrack" || a == "template" || a == "loadtemplate" || a == "openautofx";
+        if (forTrack)
+        {
+            if (auto* t = c != nullptr ? c->getTrack() : nullptr; t != nullptr && t != project.selectedTrack.get()) project.selectTrack (t);
+            if (a == "bouncetrack") for (auto sc : project.getSelection().getItemsOfType<te::Clip>()) project.getSelection().deselect (sc);      // (with a clip selected the bounce is of that clip)
+        }
+        else if (c != nullptr && a != "readkey") project.getSelection().selectOnly (c);
         if (a == "readkey")     { smartInspector.readTempoKey (c); return; }
         if (a == "autofx" || a == "openautofx") { autoFx(); return; }
         if (a == "stems")       { stemSplit(); return; }

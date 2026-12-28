@@ -264,6 +264,7 @@ private:
         String k; k << String::toHexString ((pointer_sized_int) project.getEditPtr()) << (project.masterSelected ? "M" : "");
         if (project.selectedTrack != nullptr) k << project.selectedTrack->itemID.toString();
         if (project.getEditPtr() != nullptr) for (auto c : project.getSelection().getItemsOfType<te::Clip>()) k << "," << c->itemID.toString();
+        if (shownClip != nullptr) k << ";" << shownClip->itemID.toString();        // (2026-12-28: a typed value goes only to the clip it was read from)
         return k;
     }
     Item* numberRow (const String& label)
@@ -448,7 +449,15 @@ private:
         if (ct == nullptr || ct->getClips().isEmpty()) return nullptr;
         const auto now = project.getEdit().getTransport().getPosition();
         for (auto c : ct->getClips()) if (c->getPosition().time.containsInclusive (now)) return c;
-        return ct->getClips().getFirst();
+        // (2026-12-28) in a gap: the clip nearest to the playhead (it was the first clip of the track, perhaps far away)
+        te::Clip* best = nullptr; double bestD = 1.0e18;
+        for (auto c : ct->getClips())
+        {
+            const auto r = c->getPosition().time;
+            const double d = jmin (std::abs ((r.getStart() - now).inSeconds()), std::abs ((r.getEnd() - now).inSeconds()));
+            if (d < bestD) { bestD = d; best = c; }
+        }
+        return best;
     }
 
     //==========================================================================
@@ -472,6 +481,8 @@ private:
         // (user 2026-12-28, design/inspector_v7.png) one inspector whatever is selected: with no clip selected it shows the
         // track's clip under the playhead, so the same rows stand in the same places
         te::Clip::Ptr under = clip == nullptr && tr != nullptr ? clipFor (*tr) : nullptr;
+        // (2026-12-28) while a value is dragged or held by the mouse the clip does not change under it (the playhead moves on in playback)
+        if (clip == nullptr && tr != nullptr && (dragCtl >= 0 || isMouseButtonDown()) && model.fallback != nullptr && model.fallback->getTrack() == tr) under = model.fallback;
         model.fallback = under;
         if (clip == nullptr && under != nullptr) { clip = under.get(); numClips = 1; }
         shownClip = clip;

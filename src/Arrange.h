@@ -3164,11 +3164,14 @@ public:
             {
                 if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
                 {
-                    auto len = ac->getPosition().getLength().inSeconds();
-                    if (mode == Mode::fadeIn)
-                        ac->setFadeIn (te::TimeDuration::fromSeconds (jlimit (0.0, len - ac->getFadeOut().inSeconds(), e.x / view.pxPerSec)));
-                    else
-                        ac->setFadeOut (te::TimeDuration::fromSeconds (jlimit (0.0, len - ac->getFadeIn().inSeconds(), (getWidth() - e.x) / view.pxPerSec)));
+                    const bool in = mode == Mode::fadeIn;
+                    const double want = in ? e.x / view.pxPerSec : (getWidth() - e.x) / view.pxPerSec;
+                    eachFadeClip (*ac, [in, want] (te::AudioClipBase& x)
+                    {
+                        const double len = x.getPosition().getLength().inSeconds();
+                        if (in) x.setFadeIn (te::TimeDuration::fromSeconds (jlimit (0.0, jmax (0.0, len - x.getFadeOut().inSeconds()), want)));
+                        else    x.setFadeOut (te::TimeDuration::fromSeconds (jlimit (0.0, jmax (0.0, len - x.getFadeIn().inSeconds()), want)));
+                    });
                     repaint();
                 }
                 return;
@@ -3517,7 +3520,7 @@ public:
             if ((z == Zone::fadeIn && ac->getFadeIn().inSeconds() > 0) || (z == Zone::fadeOut && ac->getFadeOut().inSeconds() > 0))
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Remove fade");
-                if (z == Zone::fadeIn) ac->setFadeIn (te::TimeDuration()); else ac->setFadeOut (te::TimeDuration());
+                eachFadeClip (*ac, [in = z == Zone::fadeIn] (te::AudioClipBase& x) { if (in) x.setFadeIn (te::TimeDuration()); else x.setFadeOut (te::TimeDuration()); });
                 repaint();
                 return;
             }
@@ -4076,8 +4079,7 @@ private:
         {
             um.beginNewTransaction ("Fade curve");
             if (isX) { if (left) left->setFadeOutType (tOut); if (right) right->setFadeInType (tIn); }
-            else if (isIn) ac->setFadeInType (tIn);
-            else ac->setFadeOutType (tOut);
+            else eachFadeClip (*ac, [isIn, tIn, tOut] (te::AudioClipBase& x) { if (isIn) x.setFadeInType (tIn); else x.setFadeOutType (tOut); });
             if (auto* lane = getParentComponent()) lane->repaint();
         };
         PopupMenu m;
@@ -4124,9 +4126,12 @@ private:
                 }
                 else
                 {
-                    auto clipLen = ac->getPosition().getLength().inSeconds();
-                    if (isIn) ac->setFadeIn (te::TimeDuration::fromSeconds (jmin (sec, clipLen - ac->getFadeOut().inSeconds())));
-                    else      ac->setFadeOut (te::TimeDuration::fromSeconds (jmin (sec, clipLen - ac->getFadeIn().inSeconds())));
+                    eachFadeClip (*ac, [isIn, sec] (te::AudioClipBase& x)
+                    {
+                        const double clipLen = x.getPosition().getLength().inSeconds();
+                        if (isIn) x.setFadeIn (te::TimeDuration::fromSeconds (jmax (0.0, jmin (sec, clipLen - x.getFadeOut().inSeconds()))));
+                        else      x.setFadeOut (te::TimeDuration::fromSeconds (jmax (0.0, jmin (sec, clipLen - x.getFadeIn().inSeconds()))));
+                    });
                 }
                 if (auto* lane = getParentComponent()) lane->repaint();
             });
@@ -4136,11 +4141,11 @@ private:
         {
             auto beh = isIn ? ac->getFadeInBehaviour() : ac->getFadeOutBehaviour();
             m.addItem (isIn ? "Tape start (speed-up instead of volume)" : "Tape stop (slow-down instead of volume)", true, beh == te::AudioClipBase::speedRamp,
-                       [ac, isIn, beh, &um]
+                       [this, keep, ac, isIn, beh, &um]
             {
                 um.beginNewTransaction ("Fade behaviour");
                 auto nb = beh == te::AudioClipBase::speedRamp ? te::AudioClipBase::gainFade : te::AudioClipBase::speedRamp;
-                if (isIn) ac->setFadeInBehaviour (nb); else ac->setFadeOutBehaviour (nb);
+                eachFadeClip (*ac, [isIn, nb] (te::AudioClipBase& x) { if (isIn) x.setFadeInBehaviour (nb); else x.setFadeOutBehaviour (nb); });
             });
         }
         m.addSeparator();
@@ -4161,11 +4166,23 @@ private:
                     }
                 }
             }
-            else if (isIn) ac->setFadeIn ({});
-            else ac->setFadeOut ({});
+            else eachFadeClip (*ac, [isIn] (te::AudioClipBase& x) { if (isIn) x.setFadeIn ({}); else x.setFadeOut ({}); });
             if (auto* lane = getParentComponent()) lane->repaint();
         });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+
+    // (user 2026-12-28) a fade made on one of several selected clips goes to all of them (it changed only the clip under the mouse)
+    template <typename Fn> void eachFadeClip (te::AudioClipBase& mine, Fn&& fn)
+    {
+        fn (mine);
+        if (! project.getSelection().isSelected (&mine)) return;
+        bool others = false;
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>())
+            if (auto* o = dynamic_cast<te::AudioClipBase*> (c); o != nullptr && o != &mine) { fn (*o); others = true; }
+        if (others)
+            if (auto* lane = getParentComponent())
+                if (auto* lanes = lane->getParentComponent()) for (auto* sib : lanes->getChildren()) sib->repaint();
     }
 
     void applyCrossfade (double length)
