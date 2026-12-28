@@ -54,6 +54,6 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)
-- App: `cd /home/claude/maxstudio && CPATH=/home/claude/xstub cmake --build build -j2 --target MaxStudio`
+- App syntax check (cloud session): `tools/syntax_check.sh` (sets itself up on the first run; exit 0 = clean)
 - Plug-in DSP alone: `cmake -S maxdsp -B /tmp/mdb -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/mdb && /tmp/mdb/maxdsp_tests`
 - Screenshots: `./shot.sh <name> "<hooks>" dark|logic <secs>` (WINSIZE=1280x760 for a window size)
