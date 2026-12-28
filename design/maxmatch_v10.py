@@ -52,7 +52,10 @@ for n, c, fr, led, unit, leds, on in MODS:
     row = "".join(f'<i class="{"on" if i < leds else ""}"></i>' for i in range(5))
     ch += f'''<div class="ch"><div class="lamp{" on" if on else ""}" style="--c:{c}"><span></span></div><div class="lg">{n}</div>{knob(30, fr)}<div class="lg s">AMOUNT</div>
 <div class="seg{"" if on else " off"}">{led}</div><div class="lg s">{unit}</div><div class="ld">{row}</div><div class="lg s">MATCH</div></div>'''
-grid = "".join(f'<line x1="{x}" y1="0" x2="{x}" y2="{SH}" stroke="#12361f" stroke-width="1"/>' for x in range(38, SW, 38)) + "".join(f'<line x1="0" y1="{y}" x2="{SW}" y2="{y}" stroke="#12361f" stroke-width="1"/>' for y in range(25, SH, 25))
+def gx(f): return math.log(f / 60) / math.log(16000 / 60) * SW
+grid = "".join(f'<line x1="{gx(f):.1f}" y1="0" x2="{gx(f):.1f}" y2="{SH}" stroke="#1b1610" stroke-opacity="{.38 if f in (100,1000,10000) else .16}" stroke-width="1"/>' for f in (100, 200, 500, 1000, 2000, 5000, 10000))
+grid += "".join(f'<line x1="0" y1="{SH*0.5-d*(SH/2)/24:.1f}" x2="{SW}" y2="{SH*0.5-d*(SH/2)/24:.1f}" stroke="#1b1610" stroke-opacity="{.38 if d==0 else .16}" stroke-width="1"/><text x="5" y="{SH*0.5-d*(SH/2)/24-3:.1f}" font-size="8" font-weight="600" fill="#1b1610" fill-opacity=".7" font-family="Helvetica Neue,Arial">{("+" if d>0 else "")+str(d)}</text>' for d in (12, 0, -12))
+flab = "".join(f'<text x="{gx(f)+4:.1f}" y="{SH-6}" font-size="8" font-weight="600" fill="#1b1610" fill-opacity=".7" font-family="Helvetica Neue,Arial">{l}</text>' for f, l in ((100, "100"), (1000, "1k"), (10000, "10k")))
 html = f'''<!doctype html><html><head><meta charset="utf-8"><style>
 *{{box-sizing:border-box}}body{{margin:0;background:#141416;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#e9e3d2}}
 .page{{padding:28px 34px 44px;width:1428px}}h2{{margin:0 0 4px;font-size:17px;color:#f2f4ff}}.lead{{color:#a5a9b8;font-size:12px;margin:0 0 20px;line-height:1.5}}
@@ -69,8 +72,7 @@ html = f'''<!doctype html><html><head><meta charset="utf-8"><style>
 .cowl{{position:absolute;left:50%;bottom:-40px;width:84px;height:66px;margin-left:-42px;border-radius:50% 50% 0 0;background:linear-gradient(180deg,#2a2b2d,#0d0d0e);box-shadow:0 -2px 5px rgba(60,30,0,.5)}}
 .gl{{position:absolute;inset:0;background:linear-gradient(118deg,rgba(255,255,255,.36) 0,rgba(255,255,255,.06) 26%,rgba(255,255,255,0) 42%)}}
 .scope{{width:420px;height:206px;border-radius:14px;padding:14px 20px;background:linear-gradient(180deg,#0c0c0d,#1c1d1f);box-shadow:0 2px 0 rgba(255,255,255,.14),0 -1px 0 #000,inset 0 2px 5px #000,0 10px 20px rgba(0,0,0,.5)}}
-.crt{{width:380px;height:150px;border-radius:9px;overflow:hidden;position:relative;background:radial-gradient(260px 150px at 50% 50%,#0c2a17,#04110a 80%);box-shadow:inset 0 0 26px #000,inset 0 0 0 1px #000}}
-.crt::after{{content:"";position:absolute;inset:0;background:linear-gradient(120deg,rgba(255,255,255,.16),rgba(255,255,255,0) 34%),repeating-linear-gradient(0deg,rgba(0,0,0,.25) 0 1px,transparent 1px 3px)}}
+.crt{{width:380px;height:150px;border-radius:5px;overflow:hidden;position:relative;background:radial-gradient(300px 170px at 50% 112%,#fff3cf 0,#f6dfa6 38%,#e3bd72 72%,#b98a45 100%);box-shadow:inset 0 0 22px rgba(90,50,0,.55),inset 0 0 0 1px rgba(0,0,0,.6)}}
 .scl{{display:flex;justify-content:space-between;margin-top:9px;font-size:7px;letter-spacing:.2em;font-weight:600;color:#cfc9b8}}.scl i{{display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:5px}}
 .rule{{position:absolute;left:30px;right:30px;top:316px;height:2px;background:#0d0e0f;box-shadow:0 1px 0 rgba(255,255,255,.12)}}
 .row{{position:absolute;left:30px;right:30px;top:328px;bottom:22px;display:flex}}
@@ -105,9 +107,9 @@ html = f'''<!doctype html><html><head><meta charset="utf-8"><style>
 <div class="brand"><b>MAX MATCH</b><span>VOCAL MATCHING PROCESSOR</span></div>
 <div class="note"><b>NOT MATCHED</b><br>REFERENCE IS MONO: NO WIDTH TO MATCH<br>16 KHZ: REFERENCE DIFFERS BY 8.7 DB, 6 DB APPLIED</div>
 <div class="bridge">{vu("INPUT", -4)}
-<div class="scope"><div class="crt"><svg width="{SW}" height="{SH}"><defs><filter id="ph" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>{grid}
-<path d="{curve(own)}" fill="none" stroke="#3f8f5c" stroke-width="1.1" stroke-dasharray="2 4"/><path d="{curve(ref)}" fill="none" stroke="#e6fff0" stroke-width="1.2" filter="url(#ph)"/><path d="{curve(res)}" fill="none" stroke="#49ff8f" stroke-width="1.8" filter="url(#ph)"/></svg></div>
-<div class="scl"><span>TONE &nbsp; 60 HZ &ndash; 16 KHZ</span><span><i style="background:#e6fff0"></i>REFERENCE &nbsp; <i style="background:#49ff8f"></i>MATCHED &nbsp; <i style="background:#3f8f5c"></i>YOURS</span></div></div>
+<div class="scope"><div class="crt"><svg width="{SW}" height="{SH}">{grid}
+<path d="{curve(own)}" fill="none" stroke="#5a4a30" stroke-width="1.1" stroke-dasharray="2 4"/><path d="{curve(ref)}" fill="none" stroke="#16110c" stroke-width="1.5"/><path d="{curve(res)}" fill="none" stroke="#b3201a" stroke-width="2"/>{flab}</svg><div class="gl"></div></div>
+<div class="scl"><span>TONE</span><span><i style="background:#e9e3d2"></i>REFERENCE &nbsp; <i style="background:#ff5a45"></i>MATCHED &nbsp; <i style="background:repeating-linear-gradient(90deg,#e9e3d2 0 2px,transparent 2px 5px)"></i>YOURS</span></div></div>
 {vu("OUTPUT", -2)}</div>
 <div class="rule"></div>
 <div class="row">
